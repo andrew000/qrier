@@ -44,3 +44,24 @@
 - **[Ref 26]** J. Iyengar, M. Thomson (ред.). *QUIC: A UDP-Based Multiplexed and Secure Transport.* RFC 9000, 2021. <https://www.rfc-editor.org/rfc/rfc9000>
 - **[Ref 27]** S. Cheshire, M. Krochmal. *Multicast DNS.* RFC 6762, 2013. <https://www.rfc-editor.org/rfc/rfc6762>
 - **[Ref 28]** Zetetic LLC. *SQLCipher: Design.* Документація. <https://www.zetetic.net/sqlcipher/design/>
+
+## Гібридні конструкції та постквантові протоколи
+
+- **[Ref 29]** NIST. *Recommendations for Key-Encapsulation Mechanisms.* SP 800-227, 2025. <https://csrc.nist.gov/pubs/sp/800/227/final>
+- **[Ref 30]** M. Barbosa, D. Connolly, J. D. Duarte, A. Kaiser, P. Schwabe, K. Varner, B. Westerbaan. *X-Wing: The Hybrid KEM You've Been Looking For.* IACR ePrint 2024/039. <https://eprint.iacr.org/2024/039>
+- **[Ref 31]** F. Giacon, F. Heuer, B. Poettering. *KEM Combiners.* PKC 2018.
+- **[Ref 32]** N. Bindel, J. Brendel, M. Fischlin, B. Goncalves, D. Stebila. *Hybrid Key Encapsulation Mechanisms and Authenticated Key Exchange.* PQCrypto 2019.
+- **[Ref 33]** J. Alwen, S. Coretti, Y. Dodis. *The Double Ratchet: Security Notions, Proofs, and Modularization for the Signal Protocol.* EUROCRYPT 2019.
+- **[Ref 34]** Signal. *Signal Protocol and Post-Quantum Ratchets.* Блог, 2025. <https://signal.org/blog/spqr/>
+- **[Ref 35]** A. Czeskis, D. J. St. Hilaire, K. Koscher, S. D. Gribble, T. Kohno, B. Schneier. *Defeating Encrypted and Deniable File Systems: TrueCrypt v5.1a and the Case of the Tattling OS and Applications.* USENIX HotSec, 2008.
+
+## Вади та перевірка залежностей
+
+- **[Ref 36]** RustSec. *RUSTSEC-2025-0144: Timing side-channel in ML-DSA decomposition* (крейт `ml-dsa`). <https://rustsec.org/advisories/RUSTSEC-2025-0144.html>
+- **[Ref 37]** *CVE-2026-24850: ML-DSA Signature Verification Accepts Signatures with Repeated Hint Indices* (крейт `ml-dsa`, GHSA-5x2r-hc65-25f9). <https://advisories.gitlab.com/cargo/ml-dsa/CVE-2026-24850/>
+- **[Ref 38]** *GHSA-h37v-hp6w-2pp8: помилка в `use_hint` за `r0 = 0`* (крейт `ml-dsa`). <https://advisories.gitlab.com/cargo/ml-dsa/GHSA-h37v-hp6w-2pp8/>
+- **[Ref 39]** NIST. *Automated Cryptographic Validation Protocol: ACVP-Server, gen-val/json-files.* <https://github.com/usnistgov/ACVP-Server>
+- **[Ref 40]** Репозиторій `snow`. *tests/vectors/cacophony.txt.* <https://github.com/mcginty/snow/tree/main/tests/vectors>
+- **[Ref 41]** Репозиторій BLAKE3. *test_vectors/test_vectors.json.* <https://github.com/BLAKE3-team/BLAKE3/tree/master/test_vectors>
+- **[Ref 42]** S. Arciszewski. *XChaCha: eXtended-nonce ChaCha and AEAD_XChaCha20_Poly1305.* draft-irtf-cfrg-xchacha-03, 2020. <https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-xchacha-03>
+- **[Ref 43]** RustCrypto. Документація крейтів `ml-kem` 0.3.4 і `ml-dsa` 0.1.2. <https://docs.rs/ml-kem/0.3.4/ml_kem/>, <https://docs.rs/ml-dsa/0.1.2/ml_dsa/>
