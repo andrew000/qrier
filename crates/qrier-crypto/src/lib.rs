@@ -34,6 +34,7 @@ pub mod kdf;
 pub mod kem;
 pub mod prekey;
 pub mod ratchet;
+pub mod sender_keys;
 pub mod session;
 pub mod sig;
 pub mod tags;
@@ -49,6 +50,7 @@ pub use prekey::{
     VerifiedPreKeyBundle,
 };
 pub use ratchet::SessionConfig;
+pub use sender_keys::{SenderKeyChain, SenderKeyDistribution, SenderKeyReceiver};
 pub use session::{FirstMessage, Responded, SenderForm, Session};
 pub use sig::{HybridSignature, HybridVerifyingKey, SigDomain};
 pub use tags::{AckCommit, AckSecret, DestTag, Epoch, RouteHint, TagKey};

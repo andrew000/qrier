@@ -346,7 +346,7 @@ impl Session {
 
 Симетричний ланцюг кожного відправника розсилається через 1:1-сесії [Ref 18]; ротація при виключенні учасника виконується викликачем (`qrier-group` поза етапом 0). Властивості: forward secrecy всередині ланцюга, без post-compromise security.
 
-Автентифікація відправника всередині групи (П4): кожен ланцюг має власний ефемерний ключ Ed25519, публічна частина йде в `SenderKeyDistribution`. Кожне повідомлення містить підпис (64 байти) над `"qrier sender-key v1" ‖ aad ‖ ciphertext`, перевірка виконується до розшифрування. Це не identity-ключ, тому `SigDomain` не застосовується; `AGENTS.md` §3 забороняє саме identity-підпис на повідомленнях, а deniability зберігається, бо ключ розходиться лише через deniable 1:1-сесії.
+Автентифікація відправника всередині групи (П4): кожен ланцюг має власний ефемерний ключ Ed25519, публічна частина йде в `SenderKeyDistribution`. Кожне повідомлення містить підпис (64 байти) над `chain_id ‖ counter ‖ ciphertext` (рішення власника), перевірка виконується до розшифрування. Це не identity-ключ, тому `SigDomain` не застосовується; `AGENTS.md` §3 забороняє саме identity-підпис на повідомленнях, а deniability зберігається, бо ключ розходиться лише через deniable 1:1-сесії. Обґрунтування наведено в ADR-0010.
 
 ```rust
 impl SenderKeyChain {
@@ -354,11 +354,19 @@ impl SenderKeyChain {
     pub fn distribution(&self) -> SenderKeyDistribution;
     /// Шифрує і підписує повідомлення ефемерним ключем ланцюга.
     pub fn encrypt(&mut self, plaintext: &[u8], aad: &[u8]) -> Result<Vec<u8>, CryptoError>;
+    pub fn to_bytes(&self) -> Zeroizing<Vec<u8>>;
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError>;
 }
 impl SenderKeyReceiver {
-    pub fn from_distribution(d: &SenderKeyDistribution) -> Result<Self, CryptoError>;
-    pub fn decrypt(&mut self, wire: &[u8], aad: &[u8]) -> Result<Zeroizing<Vec<u8>>, CryptoError>;
+    pub fn from_distribution(d: &SenderKeyDistribution) -> Self;
+    pub fn decrypt(
+        &mut self, wire: &[u8], aad: &[u8], now: u64,
+    ) -> Result<Zeroizing<Vec<u8>>, CryptoError>;
+    pub fn expire_skipped(&mut self, now: u64);
+    pub fn to_bytes(&self) -> Zeroizing<Vec<u8>>;
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError>;
 }
+pub fn chain_id_of(wire: &[u8]) -> Result<[u8; 16], CryptoError>;
 ```
 
 ### 7.2. `dest_tag`, `route_hint` і `ack_commit`

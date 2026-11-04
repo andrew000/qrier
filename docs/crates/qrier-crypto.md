@@ -4,7 +4,7 @@
 
 Криптографічне ядро: гібридні постквантові примітиви, з яких будуються сесії, групи й захист профілів. Специфікація конструкцій міститься в [protocol/crypto.md](../protocol/crypto.md), повний дизайн у [plan-crypto.md](../plan-crypto.md).
 
-**Стан:** реалізовано `kdf`, `aead`, `kem`, `sig`, `identity`, `prekey`, `session`, `ratchet`, `tags`. У роботі: `sender_keys`, `pow`, `pin_slots`, `noise`.
+**Стан:** реалізовано `kdf`, `aead`, `kem`, `sig`, `identity`, `prekey`, `session`, `ratchet`, `tags`, `sender_keys`. У роботі: `pow`, `pin_slots`, `noise`.
 
 ## Межі
 
@@ -22,6 +22,7 @@
 | `prekey` | `PreKeyPool`, `PreKeyBundle`, `VerifiedPreKeyBundle`, `ContactCommitment`, `PreKeyPublic`, `PreKeyId`, `PreKeyKind` |
 | `session` | `Session`, `FirstMessage`, `Responded`, `SenderForm` |
 | `ratchet` | `SessionConfig`, `MAX_KEM_EVERY_K`, `SKIPPED_KEY_TTL_SECONDS` |
+| `sender_keys` | `SenderKeyChain`, `SenderKeyDistribution`, `SenderKeyReceiver`, `chain_id_of` |
 | `tags` | `TagKey`, `Epoch`, `DestTag`, `RouteHint`, `AckSecret`, `AckCommit` |
 | `kdf` | `derive_key` |
 | `aead` | `seal`, `open`, `xseal`, `xopen` |
@@ -66,6 +67,7 @@ docker compose run --rm dev just test
 
 - `ml-kem` і `ml-dsa` не проходили незалежного аудиту [Ref 43]. Власні комбайнер, початок сесії й ratchet теж не проходили.
 - Автентифікація ініціатора лише класична [Ref 17].
+- Автентифікація відправника в групі лише класична: квантовий зловмисник серед учасників може видати себе за іншого учасника, поки діє ланцюг (ADR-0010).
 - Одночасний початок сесії двома сторонами дає дві сесії; вибір між ними належить вищому рівню.
 - Припущення про BLAKE3 як PRF описано в ADR-0001, формального доказу для наших конструкцій немає.
 - `snow` (буде додано разом із Noise) тягне другі копії `curve25519-dalek` і `chacha20poly1305`; `cargo deny` показує це попередженням.
