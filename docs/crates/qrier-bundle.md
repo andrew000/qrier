@@ -4,7 +4,7 @@
 
 Формат bundle: незмінної самодостатньої одиниці передачі в меші. Крейт збирає й перевіряє пакети, але не шифрує їх і нічого не зберігає. Байт-у-байт формат описано в [protocol/bundle.md](../protocol/bundle.md), повний дизайн у [plan-bundle.md](../plan-bundle.md).
 
-**Стан:** реалізовано `class`, `header`, `bundle`, `padding`, `envelope`, `ack`. У роботі: `merkle`, `chunk`, `frame`.
+**Стан:** реалізовано `class`, `header`, `bundle`, `padding`, `envelope`, `ack`. У роботі: `merkle`, `chunk`, `frame`; разом із ними `Body` отримає варіант фрагмента файлу.
 
 ## Межі
 
@@ -70,5 +70,5 @@ docker compose run --rm dev just test
 - Кур'єр може безкоштовно мінтити варіанти bundle зі зміненими полями. Захист становлять лише квоти на peer у `qrier-store` і `qrier-sync` (ADR-0019).
 - `kind`, `flags`, `priority`, `ttl`, `size_class` і `created_at` з точністю до години видно кур'єру.
 - Клас натякає на вміст: ланцюг з `ek` чи `ct` не вміщується в 1 KiB (ADR-0016). Sender Keys показують кур'єру `chain_id` і `counter` до появи `qrier-group`.
-- ACK показує релею, який bundle підтверджено (ADR-0021).
+- ACK показує релею, який bundle підтверджено, а кур'єру, що бачив обидва пакети, що теги двох напрямків належать одній парі (ADR-0021).
 - Формат не проходив незалежного аудиту.

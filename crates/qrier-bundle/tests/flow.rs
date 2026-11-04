@@ -252,9 +252,9 @@ fn minted_variants_parse_but_the_addressee_rejects_them() {
     assert_eq!(read(&plain).0, b"secret");
 }
 
-/// Підміна окремих байтів payload і заголовка не проходить.
+/// Підміна байтів заголовка і payload не проходить уже розбір. Рівень AEAD перевіряє тест варіантів вище.
 #[test]
-fn tampering_is_detected_at_each_layer() {
+fn tampered_bytes_are_rejected_by_the_parser() {
     let mut pair = established(4, b"tamper");
     let tag = pair.b.send_tag_key().dest_tag(epoch());
     let (bundle, _) = send(&mut pair.b, tag, b"secret", &mut pair.rng);
