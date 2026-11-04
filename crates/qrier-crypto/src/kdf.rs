@@ -26,6 +26,9 @@ pub(crate) const CONTEXT_SENDER_KEY_BODY: &str = "qrier 2026-11-04 sender-key-bo
 /// Контекст ключа запису у файлі PIN-слотів.
 pub(crate) const CONTEXT_PIN_SLOT: &str = "qrier 2026-11-04 pin-slot v1";
 
+/// Контекст маски поля довжини.
+const CONTEXT_LENGTH_MASK: &str = "qrier 2026-11-04 length-mask v1";
+
 /// Мітка кроку ланцюга ratchet.
 const CHAIN_NEXT: &[u8] = &[1];
 /// Мітка ключа повідомлення ratchet.
@@ -79,6 +82,12 @@ pub(crate) fn key_at<const N: usize>(material: &[u8; N], index: usize) -> Key {
     key
 }
 
+/// Маска 2-байтового поля довжини: PRF від ключа і nonce повідомлення (ADR-0016).
+pub(crate) fn length_mask(key: &[u8; 32], nonce: &[u8; 24]) -> u16 {
+    let output = derive_key(CONTEXT_LENGTH_MASK, &[key, nonce]);
+    u16::from_le_bytes([output[0], output[1]])
+}
+
 /// Кореневий крок ratchet: `(новий корінь, ключ ланцюга, наступний ключ заголовків)`.
 pub(crate) fn kdf_root(root: &[u8; 32], input: &[u8; 32]) -> (Key, Key, Key) {
     let material = derive_expand::<96>(CONTEXT_RATCHET_ROOT, &[root, input]);
@@ -112,6 +121,19 @@ mod tests {
         assert_ne!(*next, *message);
         let (next2, _) = kdf_chain(&next);
         assert_ne!(*next2, *next);
+    }
+
+    #[test]
+    fn length_mask_depends_on_the_key_and_the_nonce() {
+        let values: Vec<u16> = (0u8..16)
+            .map(|byte| length_mask(&[1u8; 32], &[byte; 24]))
+            .collect();
+        assert!(values.iter().any(|value| *value != values[0]), "nonce");
+        let values: Vec<u16> = (0u8..16)
+            .map(|byte| length_mask(&[byte; 32], &[1u8; 24]))
+            .collect();
+        assert!(values.iter().any(|value| *value != values[0]), "ключ");
+        assert!((0u8..16).any(|byte| length_mask(&[byte; 32], &[byte; 24]) != 0));
     }
 
     #[test]

@@ -26,6 +26,10 @@ mut() {
     local module="$1" name="$2" expr="$3"
     INDEX=$((INDEX + 1))
     [ $((INDEX % WORKERS)) -eq "$WORKER" ] || return 0
+    # MUTATION_ONLY: регулярний вираз над «модуль|назва», щоб перевірити лише змінений код.
+    if [ -n "${MUTATION_ONLY:-}" ] && ! [[ "$module|$name" =~ $MUTATION_ONLY ]]; then
+        return 0
+    fi
     local file="$C/$module.rs"
     cp "$file" "$WORK/orig.rs"
     perl -0pi -e "$expr" "$file"
@@ -73,6 +77,17 @@ mutations() {
     mut kem "інкапсуляція приймає нульовий X25519" 's/let result = if contributory \{\n(\s+let shared = combine)/let result = if contributory || true {\n$1/'
     mut kem "декапсуляція приймає нульовий X25519" 's/let result = if contributory \{\n(\s+Ok\(combine)/let result = if contributory || true {\n$1/'
     mut kdf "контекст комбайнера змінено" 's/"qrier 2026-11-04 hybrid-kem v1"/"qrier 2026-11-04 hybrid-kem v2"/'
+
+    # Маска довжини і next_overhead (ADR-0016).
+    mut kdf "маска не залежить від ключа" 's/derive_key\(CONTEXT_LENGTH_MASK, &\[key, nonce\]\)/{ let _ = key; derive_key(CONTEXT_LENGTH_MASK, \&[nonce]) }/'
+    mut kdf "маска не залежить від nonce" 's/derive_key\(CONTEXT_LENGTH_MASK, &\[key, nonce\]\)/{ let _ = nonce; derive_key(CONTEXT_LENGTH_MASK, \&[key]) }/'
+    mut kdf "маска нульова" 's/u16::from_le_bytes\(\[output\[0\], output\[1\]\]\)/{ let _ = output; 0 }/'
+    mut ratchet "перелік довжин заголовка не перевіряється" 's/if !\[\n\s+HEADER_BASE_LEN,.*?\.contains\(&plain_len\)\n\s+\|\| rest\.len\(\) < header_len/if rest.len() < header_len/s'
+    mut ratchet "next_overhead без ek" 's/if ek \{\n\s+plain_header \+= ML_KEM_EK_LEN;\n\s+\}//'
+    mut ratchet "next_overhead без ct" 's/if ct \{\n\s+plain_header \+= ML_KEM_CT_LEN;\n\s+\}//'
+    mut ratchet "next_overhead ігнорує майбутній крок" 's/let \(ek, ct\) = if self\.pending_send \{/let (ek, ct) = if false {/'
+    mut session "next_overhead без Initiation" 's/Some\(pending\) => ratchet \+ 2 \+ WRAP_NONCE_LEN \+ pending\.inner\.len\(\) \+ aead::TAG_LEN,/Some(_) => ratchet,/'
+    mut session "чужий ключ у FirstMessage дає InvalidEncoding" 's/sealed_len > reader\.rest\(\)\.len\(\) \{\n\s+return Err\(CryptoError::Aead\);/sealed_len > reader.rest().len() {\n            return Err(CryptoError::InvalidEncoding);/'
 
     # kdf і aead.
     mut kdf "ключ повідомлення збігається з наступним ключем ланцюга" 's/CHAIN_MESSAGE: &\[u8\] = &\[2\]/CHAIN_MESSAGE: \&[u8] = \&[1]/'

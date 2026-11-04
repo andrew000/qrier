@@ -59,7 +59,7 @@ use crate::aead;
 use crate::identity::{IdentityKeys, IdentityPublic, NodeId};
 use crate::kdf::{
     CONTEXT_INIT_WRAP, CONTEXT_SENDER_BOX, CONTEXT_SESSION_INIT, CONTEXT_SESSION_KEYS,
-    derive_expand, derive_key, key_at,
+    derive_expand, derive_key, key_at, length_mask,
 };
 use crate::kem::{HybridCiphertext, x25519_dh};
 use crate::prekey::{PreKeyId, PreKeyKind, PreKeyPool, VerifiedPreKeyBundle};
@@ -221,22 +221,20 @@ impl FirstMessage {
     ///
     /// # Помилки
     ///
-    /// [`CryptoError::InvalidEncoding`] за неправильного формату, [`CryptoError::Aead`], якщо
-    /// повідомлення не призначене цьому ключу або підмінене.
+    /// [`CryptoError::InvalidEncoding`], якщо вхід коротший за поля довжини й nonce;
+    /// [`CryptoError::Aead`], якщо повідомлення не призначене цьому ключу або підмінене. Довжина
+    /// замаскована ключем (ADR-0016), тому чужий ключ завжди дає саме цю помилку.
     pub fn open(wire: &[u8], first_contact_tag_key: &TagKey) -> Result<Self, CryptoError> {
         let mut reader = Reader::new(wire);
-        let sealed_len = usize::from(reader.u16()?);
+        let masked_len = reader.u16()?;
         let nonce = reader.array::<WRAP_NONCE_LEN>()?;
-        if sealed_len > INNER_MAX_LEN + aead::TAG_LEN {
-            return Err(CryptoError::InvalidEncoding);
+        let wrap_key = wrap_key_of(first_contact_tag_key);
+        let sealed_len = usize::from(masked_len ^ length_mask(&wrap_key, &nonce));
+        if sealed_len > INNER_MAX_LEN + aead::TAG_LEN || sealed_len > reader.rest().len() {
+            return Err(CryptoError::Aead);
         }
         let sealed = reader.take(sealed_len)?;
-        let inner = aead::xopen(
-            &wrap_key_of(first_contact_tag_key),
-            &nonce,
-            WRAP_AAD,
-            sealed,
-        )?;
+        let inner = aead::xopen(&wrap_key, &nonce, WRAP_AAD, sealed)?;
 
         let mut inner_reader = Reader::new(&inner);
         let prekey_id = PreKeyId(inner_reader.array::<{ PreKeyId::LEN }>()?);
@@ -532,7 +530,8 @@ impl Session {
         let mut nonce = [0u8; WRAP_NONCE_LEN];
         rng.fill_bytes(&mut nonce);
         let sealed = aead::xseal(&pending.wrap_key, &nonce, WRAP_AAD, &pending.inner)?;
-        let sealed_len = u16::try_from(sealed.len()).map_err(|_| CryptoError::InvalidEncoding)?;
+        let sealed_len = u16::try_from(sealed.len()).map_err(|_| CryptoError::InvalidEncoding)?
+            ^ length_mask(&pending.wrap_key, &nonce);
 
         let mut wire = Vec::with_capacity(2 + WRAP_NONCE_LEN + sealed.len() + ratchet_wire.len());
         wire.extend_from_slice(&sealed_len.to_le_bytes());
@@ -588,6 +587,18 @@ impl Session {
     #[must_use]
     pub const fn recv_tag_key(&self) -> &TagKey {
         &self.recv_tag
+    }
+
+    /// Скільки байтів наступний [`Self::encrypt`] додасть до відкритого тексту, зокрема
+    /// `Initiation`, доки немає відповіді. Значення залежить від кроку ratchet і потрібне, щоб
+    /// доповнити відкритий текст до класу розміру bundle ще до шифрування.
+    #[must_use]
+    pub fn next_overhead(&self) -> usize {
+        let ratchet = self.ratchet.next_overhead();
+        match &self.pending {
+            Some(pending) => ratchet + 2 + WRAP_NONCE_LEN + pending.inner.len() + aead::TAG_LEN,
+            None => ratchet,
+        }
     }
 
     /// Кількість збережених ключів пропущених повідомлень.
@@ -1095,6 +1106,44 @@ mod tests {
             !wire_1[28..]
                 .windows(32)
                 .any(|window| wire_2.windows(32).any(|other| other == window))
+        );
+    }
+
+    /// Довжина `Initiation` замаскована: кур'єр не впізнає перше повідомлення за нею, а чужий
+    /// ключ завжди дає ту саму помилку незалежно від того, яку довжину він вивів.
+    #[test]
+    fn initiation_length_is_masked_and_a_foreign_key_gives_aead() {
+        let mut w = world(b"masked initiation", PreKeyKind::OneTime);
+        let mut a = initiate(&mut w, SenderForm::NodeIdOnly);
+        let plain = (INNER_FIXED_LEN + 4 + 1 + NodeId::LEN + 2 * aead::TAG_LEN) as u16;
+        let mut fields = Vec::new();
+        for _ in 0..32 {
+            let wire = a.encrypt(b"x", b"aad", &mut w.rng).unwrap();
+            let field = u16::from_le_bytes([wire[0], wire[1]]);
+            assert_ne!(field, plain);
+            fields.push(field);
+        }
+        let mut distinct = fields.clone();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert!(distinct.len() > 24, "{}", distinct.len());
+
+        let wire = a.encrypt(b"x", b"aad", &mut w.rng).unwrap();
+        for _ in 0..256 {
+            let foreign = TagKey::generate(&mut w.rng);
+            assert_eq!(
+                FirstMessage::open(&wire, &foreign).unwrap_err(),
+                CryptoError::Aead
+            );
+        }
+        assert_eq!(
+            FirstMessage::open(&wire[..10], &w.tag_key).unwrap_err(),
+            CryptoError::InvalidEncoding
+        );
+        assert_eq!(
+            FirstMessage::open(&wire[..100], &w.tag_key).unwrap_err(),
+            CryptoError::Aead,
+            "зрізане повідомлення"
         );
     }
 
