@@ -37,4 +37,8 @@ RUN set -eu; \
     tar -xzf /tmp/act.tar.gz -C /usr/local/bin act; \
     rm /tmp/act.tar.gz
 
+# Nightly лише для cargo fuzz: на stable цей інструмент не працює (ADR-0004).
+# Збірка, тести й release-артефакти ніколи його не використовують.
+RUN rustup toolchain install nightly-2026-11-01 --profile minimal
+
 WORKDIR /workspace

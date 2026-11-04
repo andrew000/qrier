@@ -32,9 +32,9 @@ deny:
 doc:
     @{{ skip_if_empty }} RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 
-# Фаззинг цілі t; типова тривалість — 1 година
+# Фаззинг цілі t; типова тривалість — 1 година. Nightly лише тут (ADR-0004)
 fuzz t seconds="3600":
-    cargo fuzz run {{ t }} -- -max_total_time={{ seconds }}
+    cargo +nightly-2026-11-01 fuzz run {{ t }} -- -max_total_time={{ seconds }}
 
 # Симулятор із параметрами за замовчуванням (крейт tests/sim, поки відсутній)
 sim:
