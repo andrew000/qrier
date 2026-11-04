@@ -1,0 +1,12 @@
+[package]
+name = "qrier-crypto"
+description = "Гібридна постквантова криптографія Qrier: ключі, ratchet, Sender Keys, PoW, PIN-слоти"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
