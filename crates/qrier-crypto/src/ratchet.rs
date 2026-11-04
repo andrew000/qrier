@@ -1136,6 +1136,64 @@ mod tests {
         }
     }
 
+    /// Межа `max_skip` включна: рівно стільки пропущених проходить, на одне більше ні.
+    #[test]
+    fn skip_limit_is_inclusive() {
+        let (mut a, mut b, mut rng) = pair(4, b"skip boundary");
+        converse(&mut a, &mut b, &mut rng, 1);
+        let wires: Vec<Vec<u8>> = (0..=1001)
+            .map(|_| a.encrypt(b"x", b"", &mut rng).unwrap())
+            .collect();
+
+        let mut exact = b.clone();
+        assert_eq!(&exact.decrypt(&wires[1000], b"", 0).unwrap()[..], b"x");
+        assert_eq!(exact.skipped_count(), 1000);
+        assert_eq!(
+            b.decrypt(&wires[1001], b"", 0).unwrap_err(),
+            CryptoError::TooManySkipped
+        );
+    }
+
+    /// Прострочений ключ не діє в самому `decrypt`, навіть якщо його ще не прибрано окремо.
+    #[test]
+    fn decrypt_does_not_use_an_expired_skipped_key() {
+        let (mut a, mut b, mut rng) = pair(4, b"expired key");
+        converse(&mut a, &mut b, &mut rng, 1);
+        let lost = a.encrypt(b"lost", b"", &mut rng).unwrap();
+        let read = a.encrypt(b"read", b"", &mut rng).unwrap();
+        b.decrypt(&read, b"", 0).unwrap();
+        assert_eq!(b.skipped_count(), 1);
+
+        let mut in_time = b.clone();
+        let last_moment = SKIPPED_KEY_TTL_SECONDS - 1;
+        assert_eq!(
+            &in_time.decrypt(&lost, b"", last_moment).unwrap()[..],
+            b"lost"
+        );
+
+        let state = b.to_bytes();
+        assert_eq!(
+            b.decrypt(&lost, b"", SKIPPED_KEY_TTL_SECONDS).unwrap_err(),
+            CryptoError::Replay
+        );
+        assert_eq!(&*b.to_bytes(), &*state, "помилка не змінює стану");
+    }
+
+    /// Кодування AAD тіла однозначне й містить кожну частину.
+    #[test]
+    fn body_aad_binds_every_part_unambiguously() {
+        let ad = [1u8; AD_LEN];
+        let base = body_aad(&ad, b"ab", b"c");
+        assert_ne!(
+            base,
+            body_aad(&ad, b"a", b"bc"),
+            "межа між aad і заголовком"
+        );
+        assert_ne!(base, body_aad(&[2u8; AD_LEN], b"ab", b"c"), "ad");
+        assert_ne!(base, body_aad(&ad, b"ax", b"c"), "aad");
+        assert_ne!(base, body_aad(&ad, b"ab", b"x"), "заголовок");
+    }
+
     /// Секрет ML-KEM видаляється після використання.
     #[test]
     fn kem_seed_is_erased_after_the_ciphertext_arrives() {

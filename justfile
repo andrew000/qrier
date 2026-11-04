@@ -32,6 +32,10 @@ doc:
 fuzz t seconds="3600":
     cargo +nightly-2026-11-01 fuzz run {{ t }} -- -max_total_time={{ seconds }}
 
+# Мутаційна перевірка qrier-crypto в окремих target-каталозі й копії коду (AGENTS.md §8)
+mutation:
+    bash docs/research/mutation/run.sh
+
 # Симулятор із параметрами за замовчуванням (крейт tests/sim, поки відсутній)
 sim:
     cargo run --release --locked -p qrier-sim
