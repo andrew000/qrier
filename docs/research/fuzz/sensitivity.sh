@@ -56,3 +56,9 @@ try bundle_frame "завершений потік не запам'ятовуєт
     's/self\.remember\(frame\.stream_id\);//'
 try bundle_frame "потік завершується без усіх кадрів" crates/qrier-bundle/src/frame.rs \
     's/\.is_some_and\(\|last\| self\.frames\.len\(\) == usize::from\(last\) \+ 1\)/.is_some()/'
+try bundle_parse "from_bundle приймає ненульовий pow" crates/qrier-bundle/src/ack.rs \
+    's/\n\s+\|\| bundle\.pow\(\) != &\[0u8; 8\]//'
+try bundle_chunk "повторний begin приймає іншу довжину" crates/qrier-bundle/src/chunk.rs \
+    's/existing\.file_len == file_len/existing.file_len == existing.file_len/'
+try bundle_frame "межа довжини потоку не перевіряється" crates/qrier-bundle/src/frame.rs \
+    's/if bytes > MAX_STREAM_LEN \{\n\s+return Err\(BundleError::TooLarge\);\n\s+\}//'

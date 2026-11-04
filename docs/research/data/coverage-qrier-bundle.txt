@@ -1,0 +1,47 @@
+# qrier-bundle: покриття за рядками на мінімізованому корпусі fuzz/corpus
+# commit=cb65f19030e1be1fcd0400639d36df71b0ac29f9 rustc=rustc 1.101.0-nightly (f9ceb4a4d 2026-10-31)
+# ціль|файл|рядків|пропущено|покрито, %
+bundle_parse|ack.rs|64|14|78.12%
+bundle_parse|bundle.rs|178|46|74.16%
+bundle_parse|chunk.rs|195|195|0.00%
+bundle_parse|class.rs|44|15|65.91%
+bundle_parse|envelope.rs|71|71|0.00%
+bundle_parse|error.rs|27|27|0.00%
+bundle_parse|frame.rs|171|171|0.00%
+bundle_parse|header.rs|99|11|88.89%
+bundle_parse|merkle.rs|61|61|0.00%
+bundle_parse|padding.rs|25|25|0.00%
+bundle_parse|TOTAL|935|636|31.98%
+bundle_envelope|ack.rs|64|54|15.62%
+bundle_envelope|bundle.rs|178|178|0.00%
+bundle_envelope|chunk.rs|195|119|38.97%
+bundle_envelope|class.rs|44|44|0.00%
+bundle_envelope|envelope.rs|71|5|92.96%
+bundle_envelope|error.rs|27|27|0.00%
+bundle_envelope|frame.rs|171|171|0.00%
+bundle_envelope|header.rs|99|99|0.00%
+bundle_envelope|merkle.rs|61|5|91.80%
+bundle_envelope|padding.rs|25|1|96.00%
+bundle_envelope|TOTAL|935|703|24.81%
+bundle_chunk|ack.rs|64|64|0.00%
+bundle_chunk|bundle.rs|178|178|0.00%
+bundle_chunk|chunk.rs|195|18|90.77%
+bundle_chunk|class.rs|44|44|0.00%
+bundle_chunk|envelope.rs|71|71|0.00%
+bundle_chunk|error.rs|27|27|0.00%
+bundle_chunk|frame.rs|171|171|0.00%
+bundle_chunk|header.rs|99|99|0.00%
+bundle_chunk|merkle.rs|61|2|96.72%
+bundle_chunk|padding.rs|25|25|0.00%
+bundle_chunk|TOTAL|935|699|25.24%
+bundle_frame|ack.rs|64|64|0.00%
+bundle_frame|bundle.rs|178|178|0.00%
+bundle_frame|chunk.rs|195|195|0.00%
+bundle_frame|class.rs|44|44|0.00%
+bundle_frame|envelope.rs|71|71|0.00%
+bundle_frame|error.rs|27|27|0.00%
+bundle_frame|frame.rs|171|15|91.23%
+bundle_frame|header.rs|99|99|0.00%
+bundle_frame|merkle.rs|61|61|0.00%
+bundle_frame|padding.rs|25|25|0.00%
+bundle_frame|TOTAL|935|779|16.68%
