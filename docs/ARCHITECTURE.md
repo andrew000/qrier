@@ -35,7 +35,47 @@
 
 ## Загальна схема шарів
 
-&#91;embedded content: шари системи · UI → ядро → сервіси → sync → транспорти\]
+```mermaid
+flowchart TD
+    UI["UI"]
+    CORE["qrier-core"]
+
+    subgraph SERVICES["Сервіси"]
+        CRYPTO["qrier-crypto"]
+        GROUP["qrier-group"]
+        ROUTER["qrier-router"]
+        STORE["qrier-store"]
+    end
+
+    SYNC["qrier-sync"]
+    TRANSPORT["qrier-transport"]
+
+    subgraph LINKS["Транспорти"]
+        LAN["LAN"]
+        BLE["BLE"]
+        AWARE["Wi-Fi Aware"]
+        INET["inet"]
+        LORA["LoRa"]
+        FILE["file"]
+    end
+
+    UI --> CORE
+    CORE --> CRYPTO
+    CORE --> GROUP
+    CORE --> ROUTER
+    CORE --> STORE
+    CRYPTO --> SYNC
+    GROUP --> SYNC
+    ROUTER --> SYNC
+    STORE --> SYNC
+    SYNC --> TRANSPORT
+    TRANSPORT --> LAN
+    TRANSPORT --> BLE
+    TRANSPORT --> AWARE
+    TRANSPORT --> INET
+    TRANSPORT --> LORA
+    TRANSPORT --> FILE
+```
 
 Зверху вниз: UI говорить лише з mm-core; ядро складає повідомлення в зашифровані bundle, сховище їх тримає, mm-sync обмінює їх при кожній зустрічі через будь-який доступний транспорт. Транспорти не знають про bundle, ядро не знає про радіо.
 
