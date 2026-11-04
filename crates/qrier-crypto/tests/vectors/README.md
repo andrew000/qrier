@@ -1,0 +1,25 @@
+# Тестові вектори `qrier-crypto`
+
+Вектори зберігаються в репозиторії: тести працюють офлайн і не залежать від доступності джерел. Зовнішні файли відтворює [`fetch.sh`](fetch.sh), який звіряє sha256 завантаженого і фільтрує його через [`examples/filter_acvp.rs`](../../examples/filter_acvp.rs). Перевірено 2026-11-04.
+
+## Зовнішні
+
+Вектори ACVP [Ref 39] отримано з commit `a7f283cdc87d2d6dd93c1bac59e5622c5f9f8324` (`internalProjection.json`). Лишено лише групи потрібного набору параметрів, режими `preHash` та `externalMu` відкинуто, бо `qrier-crypto` їх не використовує.
+
+| Файл | Джерело | Випадків | sha256 відфільтрованого файлу |
+| --- | --- | --- | --- |
+| `acvp/ML-KEM-keyGen-FIPS203.json` | ACVP, ML-KEM-768 | 25 | `f096da27e773b4b420913f6a6a8218636ebf9240845e6640676e834f69d8dc77` |
+| `acvp/ML-KEM-encapDecap-FIPS203.json` | ACVP, ML-KEM-768 | 55 | `3cd63b9e39c27b13edb35a649836a872b269d0f87defe3c57d351001bcf25eed` |
+| `acvp/ML-DSA-keyGen-FIPS204.json` | ACVP, ML-DSA-65 | 25 | `7f3e3bc50c62baa611f0766b37c0b967b58e858833448070c63afd2f796f180a` |
+| `acvp/ML-DSA-sigGen-FIPS204.json` | ACVP, ML-DSA-65, pure | 60 | `0af7978917e4fbba5ff137881bb2e56350f2741a727c32eb90d046af25e723ea` |
+| `acvp/ML-DSA-sigVer-FIPS204.json` | ACVP, ML-DSA-65, pure | 30 | `97159c6f1495794f9a1f0ad45b0477a1954f83fc1256456f2548c67e1b73f56a` |
+| `blake3-test-vectors.json` | репозиторій BLAKE3, тег 1.8.2 [Ref 41], без змін | 35 | `dcb91ea8accc77e6d6e632af7cdc1a99a9f3ae78cf648da595c7d064db32f624` |
+| `rfc8032-ed25519.json` | RFC 8032 §7.1 [Ref 7], перенесено у JSON | 5 | |
+
+Вектори RFC 8439 §2.8.2 [Ref 9], draft-irtf-cfrg-xchacha-03 A.3.1 [Ref 42] та RFC 7748 §5.2, §6.1 [Ref 8] вміщено безпосередньо в тести `kat_aead.rs` і `kat_x25519.rs`.
+
+Ці вектори перевіряють залежності та захищають від регресій при їх оновленні.
+
+## Власні
+
+`qrier-hybrid-kem-v1.json` і `qrier-hybrid-sig-v1.json` створює [`examples/gen_qrier_kats.rs`](../../examples/gen_qrier_kats.rs). Вони фіксують формат власних конструкцій і **не є незалежною перевіркою правильності**, бо створені цим самим кодом. Зміна цих файлів можлива лише разом зі зміною версії контексту KDF і записом в ADR.
