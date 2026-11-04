@@ -9,7 +9,7 @@
 ## Межі
 
 - Без вводу-виводу, годинника, мережі, async і сховища. Час передає викликач, випадковість надходить через параметр `rng`.
-- Залежить лише від `qrier-crypto`, `blake3`, `postcard`, `serde`, `rand_core`, `zeroize`; не залежить від tokio (`AGENTS.md` §2).
+- Залежить лише від `qrier-crypto`, `postcard`, `serde`, `rand_core`, `zeroize`; не залежить від tokio (`AGENTS.md` §2).
 - Не шифрує: payload дає `Session::encrypt` або `SenderKeyChain::encrypt`, а крейт дає для них AAD.
 - Не знає про TTL від «вперше побачив», квоти, пріоритет вузла, spray і структуру повідомлення.
 

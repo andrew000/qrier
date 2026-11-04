@@ -43,7 +43,7 @@ IF DENIED: власне кодування заголовка (Б1, варіан
 
 **Інваріанти крейта:**
 
-- `#![forbid(unsafe_code)]`, `#![deny(missing_docs)]`; залежить лише від `qrier-crypto`, `blake3`, `postcard`, `serde`, без tokio і сховища (`AGENTS.md` §2).
+- `#![forbid(unsafe_code)]`, `#![deny(missing_docs)]`; залежить лише від `qrier-crypto`, `postcard`, `serde`, без tokio і сховища (`AGENTS.md` §2).
 - Чисті функції: час передається як `now`, випадковість як `rng`.
 - Довжини перевіряються до виділення пам'яті: `from_bytes` приймає лише точні розміри класів.
 - `bundle_id` завжди перевіряється під час розбору. Об'єкта `Bundle` із неправильним ідентифікатором не існує.
