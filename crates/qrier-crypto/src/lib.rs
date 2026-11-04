@@ -32,7 +32,11 @@ mod error;
 pub mod identity;
 pub mod kdf;
 pub mod kem;
+pub mod prekey;
+pub mod ratchet;
+pub mod session;
 pub mod sig;
+pub mod tags;
 
 #[cfg(test)]
 mod test_rng;
@@ -40,4 +44,11 @@ mod test_rng;
 pub use error::CryptoError;
 pub use identity::{IdentityKeys, IdentityPublic, NodeId};
 pub use kem::{HybridCiphertext, HybridKemPublicKey, HybridKemSecretKey, SharedSecret};
+pub use prekey::{
+    ContactCommitment, PreKeyBundle, PreKeyId, PreKeyKind, PreKeyPool, PreKeyPublic,
+    VerifiedPreKeyBundle,
+};
+pub use ratchet::SessionConfig;
+pub use session::{FirstMessage, Responded, SenderForm, Session};
 pub use sig::{HybridSignature, HybridVerifyingKey, SigDomain};
+pub use tags::TagKey;

@@ -22,10 +22,73 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::CryptoError;
 use crate::kdf::{CONTEXT_HYBRID_KEM, derive_key};
 
-const X25519_LEN: usize = 32;
-const ML_KEM_EK_LEN: usize = 1184;
-const ML_KEM_CT_LEN: usize = 1088;
-const ML_KEM_SEED_LEN: usize = 64;
+pub(crate) const X25519_LEN: usize = 32;
+pub(crate) const ML_KEM_EK_LEN: usize = 1184;
+pub(crate) const ML_KEM_CT_LEN: usize = 1088;
+pub(crate) const ML_KEM_SEED_LEN: usize = 64;
+
+/// Публічний ключ X25519 для секретного.
+pub(crate) fn x25519_public(secret: &[u8; X25519_LEN]) -> [u8; X25519_LEN] {
+    X25519Public::from(&StaticSecret::from(*secret)).to_bytes()
+}
+
+/// Обмін X25519 із перевіркою нульового результату (RFC 7748 §6.1).
+pub(crate) fn x25519_dh(
+    secret: &[u8; X25519_LEN],
+    public: &[u8; X25519_LEN],
+) -> Result<Zeroizing<[u8; 32]>, CryptoError> {
+    let shared = StaticSecret::from(*secret).diffie_hellman(&X25519Public::from(*public));
+    if shared.was_contributory() {
+        Ok(Zeroizing::new(*shared.as_bytes()))
+    } else {
+        Err(CryptoError::KemFailure)
+    }
+}
+
+/// Розбирає ключ інкапсуляції з перевіркою модуля FIPS 203 §7.2.
+fn ml_kem_encapsulation_key(
+    ek: &[u8; ML_KEM_EK_LEN],
+) -> Result<EncapsulationKey<MlKem768>, CryptoError> {
+    let array = Key::<EncapsulationKey<MlKem768>>::try_from(&ek[..])
+        .map_err(|_| CryptoError::InvalidEncoding)?;
+    EncapsulationKey::<MlKem768>::new(&array).map_err(|_| CryptoError::InvalidKey)
+}
+
+/// Перевіряє ключ інкапсуляції ML-KEM, отриманий від співрозмовника.
+pub(crate) fn ml_kem_check_ek(ek: &[u8; ML_KEM_EK_LEN]) -> Result<(), CryptoError> {
+    ml_kem_encapsulation_key(ek).map(|_| ())
+}
+
+/// Ключ інкапсуляції ML-KEM для зерна.
+pub(crate) fn ml_kem_ek_from_seed(seed: &[u8; ML_KEM_SEED_LEN]) -> [u8; ML_KEM_EK_LEN] {
+    let dk = DecapsulationKey::<MlKem768>::from_seed(Seed::from(*seed));
+    dk.encapsulation_key().to_bytes().into()
+}
+
+/// Інкапсуляція ML-KEM на байти ключа.
+pub(crate) fn ml_kem_encapsulate<R: CryptoRng + ?Sized>(
+    ek: &[u8; ML_KEM_EK_LEN],
+    rng: &mut R,
+) -> Result<([u8; ML_KEM_CT_LEN], Zeroizing<[u8; 32]>), CryptoError> {
+    let (ct, mut shared) = ml_kem_encapsulation_key(ek)?.encapsulate_with_rng(rng);
+    let mut bytes = Zeroizing::new([0u8; 32]);
+    bytes.copy_from_slice(&shared);
+    shared.as_mut_slice().zeroize();
+    Ok((ct.into(), bytes))
+}
+
+/// Декапсуляція ML-KEM за зерном. Підміна `ct` не дає помилки: див. опис модуля.
+pub(crate) fn ml_kem_decapsulate(
+    seed: &[u8; ML_KEM_SEED_LEN],
+    ct: &[u8; ML_KEM_CT_LEN],
+) -> Zeroizing<[u8; 32]> {
+    let dk = DecapsulationKey::<MlKem768>::from_seed(Seed::from(*seed));
+    let mut shared = dk.decapsulate(&Ciphertext::<MlKem768>::from(*ct));
+    let mut bytes = Zeroizing::new([0u8; 32]);
+    bytes.copy_from_slice(&shared);
+    shared.as_mut_slice().zeroize();
+    bytes
+}
 
 /// Спільний секрет гібридного KEM. Очищається при знищенні; копіювання заборонено.
 ///
@@ -77,6 +140,11 @@ pub struct HybridKemPublicKey {
 impl HybridKemPublicKey {
     /// Довжина закодованого ключа.
     pub const LEN: usize = X25519_LEN + ML_KEM_EK_LEN;
+
+    /// Публічний ключ X25519.
+    pub(crate) const fn x25519_bytes(&self) -> &[u8; X25519_LEN] {
+        &self.x
+    }
 
     /// Розбирає ключ. Ключ ML-KEM проходить перевірку модуля FIPS 203 §7.2.
     ///
@@ -259,6 +327,13 @@ impl HybridKemSecretKey {
     #[must_use]
     pub fn to_seed(&self) -> Zeroizing<[u8; Self::SEED_LEN]> {
         Zeroizing::new(*self.seed)
+    }
+
+    /// Секретний ключ X25519: частина зерна.
+    pub(crate) fn x25519_secret(&self) -> Zeroizing<[u8; X25519_LEN]> {
+        let mut secret = Zeroizing::new([0u8; X25519_LEN]);
+        secret.copy_from_slice(&self.seed[..X25519_LEN]);
+        secret
     }
 
     /// Відповідний публічний ключ.

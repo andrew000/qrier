@@ -5,8 +5,25 @@
 
 use zeroize::{Zeroize, Zeroizing};
 
+type Key = Zeroizing<[u8; 32]>;
+
 /// Контекст комбайнера гібридного KEM.
 pub(crate) const CONTEXT_HYBRID_KEM: &str = "qrier 2026-11-04 hybrid-kem v1";
+/// Контекст ключа шифрування `Initiation` (приховує його від кур'єрів без картки).
+pub(crate) const CONTEXT_INIT_WRAP: &str = "qrier 2026-11-04 init-wrap v1";
+/// Контекст ключа, яким зашифровано відомості про відправника в `Initiation`.
+pub(crate) const CONTEXT_SENDER_BOX: &str = "qrier 2026-11-04 session-sender v1";
+/// Контекст спільного секрету початку сесії.
+pub(crate) const CONTEXT_SESSION_INIT: &str = "qrier 2026-11-04 session-init v1";
+/// Контекст розгортання спільного секрету в ключі сесії.
+pub(crate) const CONTEXT_SESSION_KEYS: &str = "qrier 2026-11-04 session-keys v1";
+/// Контекст кореневого кроку ratchet.
+pub(crate) const CONTEXT_RATCHET_ROOT: &str = "qrier 2026-11-04 ratchet-root v1";
+
+/// Мітка кроку ланцюга ratchet.
+const CHAIN_NEXT: &[u8] = &[1];
+/// Мітка ключа повідомлення ratchet.
+const CHAIN_MESSAGE: &[u8] = &[2];
 
 /// Виводить 32-байтовий ключ із конкатенації `parts` у заданому контексті.
 ///
@@ -33,4 +50,83 @@ pub fn derive_key(context: &str, parts: &[&[u8]]) -> Zeroizing<[u8; 32]> {
     hash.zeroize();
     hasher.zeroize();
     output
+}
+
+/// Виводить `N` байтів у режимі XOF. Вимоги до `parts` ті самі, що в [`derive_key`].
+pub(crate) fn derive_expand<const N: usize>(context: &str, parts: &[&[u8]]) -> Zeroizing<[u8; N]> {
+    let mut hasher = blake3::Hasher::new_derive_key(context);
+    for part in parts {
+        hasher.update(part);
+    }
+    let mut reader = hasher.finalize_xof();
+    let mut output = Zeroizing::new([0u8; N]);
+    reader.fill(&mut output[..]);
+    reader.zeroize();
+    hasher.zeroize();
+    output
+}
+
+/// Розбиває 32-байтовий зріз виходу KDF на окремий ключ.
+pub(crate) fn key_at<const N: usize>(material: &[u8; N], index: usize) -> Key {
+    let mut key = Zeroizing::new([0u8; 32]);
+    key.copy_from_slice(&material[index * 32..(index + 1) * 32]);
+    key
+}
+
+/// Кореневий крок ratchet: `(новий корінь, ключ ланцюга, наступний ключ заголовків)`.
+pub(crate) fn kdf_root(root: &[u8; 32], input: &[u8; 32]) -> (Key, Key, Key) {
+    let material = derive_expand::<96>(CONTEXT_RATCHET_ROOT, &[root, input]);
+    (
+        key_at(&material, 0),
+        key_at(&material, 1),
+        key_at(&material, 2),
+    )
+}
+
+/// Крок симетричного ланцюга: `(наступний ключ ланцюга, ключ повідомлення)`.
+pub(crate) fn kdf_chain(chain: &[u8; 32]) -> (Key, Key) {
+    let mut next = blake3::keyed_hash(chain, CHAIN_NEXT);
+    let mut message = blake3::keyed_hash(chain, CHAIN_MESSAGE);
+    let keys = (
+        Zeroizing::new(*next.as_bytes()),
+        Zeroizing::new(*message.as_bytes()),
+    );
+    next.zeroize();
+    message.zeroize();
+    keys
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chain_step_separates_next_and_message_keys() {
+        let (next, message) = kdf_chain(&[1u8; 32]);
+        assert_ne!(*next, *message);
+        let (next2, _) = kdf_chain(&next);
+        assert_ne!(*next2, *next);
+    }
+
+    #[test]
+    fn root_step_depends_on_both_inputs() {
+        let reference = *kdf_root(&[1u8; 32], &[2u8; 32]).0;
+        assert_ne!(*kdf_root(&[3u8; 32], &[2u8; 32]).0, reference);
+        assert_ne!(*kdf_root(&[1u8; 32], &[3u8; 32]).0, reference);
+    }
+
+    #[test]
+    fn root_step_outputs_are_distinct() {
+        let (root, chain, header) = kdf_root(&[1u8; 32], &[2u8; 32]);
+        assert_ne!(*root, *chain);
+        assert_ne!(*chain, *header);
+        assert_ne!(*root, *header);
+    }
+
+    #[test]
+    fn expand_matches_derive_key_prefix() {
+        let short = derive_key("qrier test expand v1", &[b"a"]);
+        let long = derive_expand::<64>("qrier test expand v1", &[b"a"]);
+        assert_eq!(&long[..32], &short[..]);
+    }
 }

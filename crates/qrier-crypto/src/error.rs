@@ -20,6 +20,20 @@ pub enum CryptoError {
     Signature,
     /// Не вдалося створити підпис: збій джерела випадковості або вибірки з відхиленням.
     SigningFailed,
+    /// Термін дії pre-key bundle минув.
+    PreKeyExpired,
+    /// Pre-key із таким ідентифікатором немає: він уже спожитий або ніколи не існував.
+    PreKeyUnknown,
+    /// У пулі вже максимальна кількість одноразових ключів.
+    PoolFull,
+    /// Сесію з таким `init_id` уже створено; повідомлення слід передати до наявної сесії.
+    AlreadyResponded,
+    /// Ініціатор назвав себе лише Node ID, а його ключі невідомі.
+    UnknownSender,
+    /// Повідомлення вже було прочитане.
+    Replay,
+    /// Пропущено більше повідомлень, ніж дозволяє `max_skip`.
+    TooManySkipped,
     /// Автентифікований шифротекст не пройшов перевірку.
     Aead,
 }
@@ -32,6 +46,13 @@ impl fmt::Display for CryptoError {
             Self::KemFailure => "збій компонента гібридного KEM",
             Self::Signature => "недійсний гібридний підпис",
             Self::SigningFailed => "не вдалося створити підпис",
+            Self::PreKeyExpired => "термін дії pre-key bundle минув",
+            Self::PreKeyUnknown => "невідомий pre-key",
+            Self::PoolFull => "пул pre-key заповнений",
+            Self::AlreadyResponded => "сесію з таким init_id уже створено",
+            Self::UnknownSender => "ключі ініціатора невідомі",
+            Self::Replay => "повідомлення вже прочитане",
+            Self::TooManySkipped => "забагато пропущених повідомлень",
             Self::Aead => "автентифікований шифротекст не пройшов перевірку",
         })
     }
