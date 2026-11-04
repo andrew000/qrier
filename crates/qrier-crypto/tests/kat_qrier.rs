@@ -1,10 +1,12 @@
-//! Власні KAT конструкцій Qrier: комбайнер, гібридний підпис, Node ID.
+//! Власні KAT конструкцій Qrier: комбайнер, гібридний підпис, Node ID, початок сесії, ratchet.
 //!
 //! Виявляють випадкову зміну формату, але не є незалежною перевіркою правильності:
 //! файли створює `examples/gen_qrier_kats.rs` із цього самого коду.
 
 use qrier_crypto::{
-    HybridCiphertext, HybridKemSecretKey, HybridSignature, IdentityKeys, IdentityPublic, SigDomain,
+    ContactCommitment, FirstMessage, HybridCiphertext, HybridKemSecretKey, HybridSignature,
+    IdentityKeys, IdentityPublic, PreKeyBundle, PreKeyPool, SenderForm, Session, SessionConfig,
+    SigDomain, TagKey,
 };
 use serde_json::Value;
 
@@ -82,5 +84,122 @@ fn hybrid_signature() {
             .sign(domain, &message, &mut TestRng::new(rng_seed.as_bytes()))
             .unwrap();
         assert_eq!(fresh, signature);
+    }
+}
+
+/// Початок сесії і перший крок ratchet: стан відтворюється з зерен, а зафіксовані байти
+/// приймаються незалежно від випадковості.
+#[test]
+fn session_init_and_first_ratchet_step() {
+    let inits = cases(include_str!("vectors/qrier-session-init-v1.json"));
+    let ratchets = cases(include_str!("vectors/qrier-ratchet-v1.json"));
+
+    for (init, ratchet) in inits.iter().zip(&ratchets) {
+        let alice_seed: [u8; IdentityKeys::SEED_LEN] =
+            bytes(init, "alice_seed").try_into().unwrap();
+        let bob_seed: [u8; IdentityKeys::SEED_LEN] = bytes(init, "bob_seed").try_into().unwrap();
+        let tag_bytes: [u8; TagKey::LEN] = bytes(init, "tag_key").try_into().unwrap();
+        let text = |case: &Value, name: &str| case[name].as_str().unwrap().to_owned();
+        let number = |name: &str| init[name].as_u64().unwrap();
+
+        let alice = IdentityKeys::from_seed(&alice_seed);
+        let bob = IdentityKeys::from_seed(&bob_seed);
+        let tag = TagKey::from_bytes(&tag_bytes);
+        let aad = bytes(init, "aad");
+        let now = number("now");
+        let config = SessionConfig {
+            kem_every_k: u32::try_from(number("kem_every_k")).unwrap(),
+            ..SessionConfig::default()
+        };
+        let form = match init["sender_form"].as_str().unwrap() {
+            "NodeIdOnly" => SenderForm::NodeIdOnly,
+            "FullIdentity" => SenderForm::FullIdentity,
+            other => panic!("невідома форма {other}"),
+        };
+
+        // Картка і зобов'язання.
+        let pool_rng = text(init, "pool_rng");
+        let mut pool = PreKeyPool::new(&mut TestRng::new(pool_rng.as_bytes()));
+        let prekey = pool
+            .generate_one_time(&mut TestRng::new(pool_rng.as_bytes()))
+            .unwrap();
+        let card = PreKeyBundle::create(
+            &bob,
+            &prekey,
+            &tag,
+            number("expires_at"),
+            &mut TestRng::new(text(init, "card_rng").as_bytes()),
+        )
+        .unwrap();
+        assert_eq!(card.to_bytes(), bytes(init, "card"));
+        assert_eq!(
+            &card.commitment().to_bytes()[..],
+            &bytes(init, "commitment")[..]
+        );
+        let fixed_card = PreKeyBundle::from_bytes(&bytes(init, "card")).unwrap();
+        assert!(
+            ContactCommitment::from_bytes(&bytes(init, "commitment"))
+                .unwrap()
+                .matches(&fixed_card)
+        );
+
+        // Перше повідомлення A.
+        let mut alice_rng = TestRng::new(text(init, "alice_rng").as_bytes());
+        let mut alice_session = Session::initiate(
+            &alice,
+            &fixed_card.verify(now).unwrap(),
+            config,
+            form,
+            &mut alice_rng,
+        )
+        .unwrap();
+        let first_wire = bytes(init, "first_wire");
+        assert_eq!(
+            alice_session
+                .encrypt(&bytes(init, "first_plaintext"), &aad, &mut alice_rng)
+                .unwrap(),
+            first_wire
+        );
+        assert_eq!(&alice_session.init_id()[..], &bytes(init, "init_id")[..]);
+
+        // B приймає зафіксовані байти.
+        let first = FirstMessage::open(&first_wire, &tag).unwrap();
+        assert_eq!(&first.init_id()[..], &bytes(init, "init_id")[..]);
+        let known = alice.public().clone();
+        let responded =
+            Session::respond(&bob, &mut pool, &first, |_| Some(known), &aad, config, now).unwrap();
+        assert_eq!(
+            &responded.plaintext[..],
+            &bytes(init, "first_plaintext")[..]
+        );
+        assert_eq!(pool.one_time_count(), 0);
+        let mut bob_session = responded.session;
+
+        // Перша відповідь B: перший крок ratchet.
+        let mut bob_rng = TestRng::new(text(ratchet, "bob_rng").as_bytes());
+        let reply_wire = bytes(ratchet, "reply_wire");
+        assert_eq!(
+            bob_session
+                .encrypt(&bytes(ratchet, "reply_plaintext"), &aad, &mut bob_rng)
+                .unwrap(),
+            reply_wire
+        );
+        assert_eq!(
+            &alice_session.decrypt(&reply_wire, &aad, now).unwrap()[..],
+            &bytes(ratchet, "reply_plaintext")[..]
+        );
+
+        // Наступний крок A.
+        let second_wire = bytes(ratchet, "second_wire");
+        assert_eq!(
+            alice_session
+                .encrypt(&bytes(ratchet, "second_plaintext"), &aad, &mut alice_rng)
+                .unwrap(),
+            second_wire
+        );
+        assert_eq!(
+            &bob_session.decrypt(&second_wire, &aad, now).unwrap()[..],
+            &bytes(ratchet, "second_plaintext")[..]
+        );
     }
 }

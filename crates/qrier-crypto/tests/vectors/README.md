@@ -22,4 +22,4 @@
 
 ## Власні
 
-`qrier-hybrid-kem-v1.json` і `qrier-hybrid-sig-v1.json` створює [`examples/gen_qrier_kats.rs`](../../examples/gen_qrier_kats.rs). Вони фіксують формат власних конструкцій і **не є незалежною перевіркою правильності**, бо створені цим самим кодом. Зміна цих файлів можлива лише разом зі зміною версії контексту KDF і записом в ADR.
+`qrier-hybrid-kem-v1.json`, `qrier-hybrid-sig-v1.json`, `qrier-session-init-v1.json` і `qrier-ratchet-v1.json` створює [`examples/gen_qrier_kats.rs`](../../examples/gen_qrier_kats.rs). Вони фіксують формат власних конструкцій і **не є незалежною перевіркою правильності**, бо створені цим самим кодом. Зміна цих файлів можлива лише разом зі зміною версії контексту KDF і записом в ADR.

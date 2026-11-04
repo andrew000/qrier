@@ -243,7 +243,7 @@ SK := BLAKE3-derive_key("qrier 2026-11-04 session-init v1",
 ```rust
 impl PreKeyBundle {
     pub fn create<R: CryptoRng + ?Sized>(
-        identity: &IdentityKeys, prekey: &PreKeySecret, first_contact_tag_key: &TagKey,
+        identity: &IdentityKeys, prekey: &PreKeyPublic, first_contact_tag_key: &TagKey,
         expires_at: u64, rng: &mut R,
     ) -> Result<Self, CryptoError>;
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError>;
@@ -264,12 +264,15 @@ impl ContactCommitment {
 
 impl Session {
     pub fn initiate<R: CryptoRng + ?Sized>(
-        me: &IdentityKeys, peer: &VerifiedPreKeyBundle, cfg: SessionConfig, rng: &mut R,
-    ) -> Result<(Self, Initiation), CryptoError>;
-    pub fn respond<R: CryptoRng + ?Sized>(
-        me: &IdentityKeys, prekey: &PreKeySecret, init: &Initiation,
-        peer: &IdentityPublic, cfg: SessionConfig, rng: &mut R,
+        me: &IdentityKeys, peer: &VerifiedPreKeyBundle, config: SessionConfig,
+        sender: SenderForm, rng: &mut R,
     ) -> Result<Self, CryptoError>;
+    /// Детермінований; змінює пул лише після успішного AEAD. Ідемпотентний за `init_id`.
+    pub fn respond(
+        me: &IdentityKeys, pool: &mut PreKeyPool, first: &FirstMessage,
+        known_peer: impl FnOnce(&NodeId) -> Option<IdentityPublic>,
+        aad: &[u8], config: SessionConfig, now: u64,
+    ) -> Result<Responded, CryptoError>;
 }
 ```
 
@@ -291,10 +294,11 @@ impl Session {
 
 | Випадок | Накладні витрати ratchet | Мінімальний клас bundle |
 | --- | --- | --- |
-| Ланцюг без KEM | ~97 байтів | 1 KiB |
-| Ланцюг із KEM | ~2369 байтів (+ `ek` 1184, + `ct` 1088) | **4 KiB** |
-| Перше повідомлення, B знає A | ~2,4 КіБ | 4 KiB |
-| Перше повідомлення, B не знає A (додається `IdentityPublic`) | ~5,6 КіБ | **16 KiB** |
+| Ланцюг без KEM | 99 байтів | 1 KiB |
+| Ланцюг із `ct` або `ek` | 1187 або 1283 байти | **4 KiB** |
+| Ланцюг з `ek` і `ct` (лише K = 1) | 2371 байт | **4 KiB** |
+| Перше повідомлення, B знає A | 2442 байти | 4 KiB |
+| Перше повідомлення, B не знає A (додається `IdentityPublic`) | 5610 байтів | **16 KiB** |
 
 Заголовок bundle додає близько 89 байтів до postcard-кодування. За бюджету архітектури 190 КБ на контакт BLE: K = 1 зробив би кожне direct-повідомлення пакетом 4 KiB, тобто близько 46 на контакт замість приблизно 185 для класу 1 KiB. Тому за замовчуванням K = 4 (П1).
 
@@ -315,7 +319,7 @@ impl Session {
 
 ```rust
 pub struct SessionConfig {
-    pub kem_every_k: NonZeroU32,
+    pub kem_every_k: u32,
     pub max_skip: u32,
     pub max_skipped_total: u32,
 }
@@ -324,8 +328,8 @@ impl Session {
     pub fn encrypt<R: CryptoRng + ?Sized>(
         &mut self, plaintext: &[u8], aad: &[u8], rng: &mut R,
     ) -> Result<Vec<u8>, CryptoError>;
-    pub fn decrypt<R: CryptoRng + ?Sized>(
-        &mut self, wire: &[u8], aad: &[u8], rng: &mut R,
+    pub fn decrypt(
+        &mut self, wire: &[u8], aad: &[u8], now: u64,
     ) -> Result<Zeroizing<Vec<u8>>, CryptoError>;
     pub fn send_tag_key(&self) -> &TagKey;
     pub fn recv_tag_key(&self) -> &TagKey;
