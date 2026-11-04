@@ -6,7 +6,7 @@
 use proptest::prelude::*;
 use qrier_crypto::ratchet::SKIPPED_KEY_TTL_SECONDS;
 use qrier_crypto::{
-    CryptoError, FirstMessage, IdentityKeys, PreKeyBundle, PreKeyPool, SenderForm, Session,
+    CryptoError, Epoch, FirstMessage, IdentityKeys, PreKeyBundle, PreKeyPool, SenderForm, Session,
     SessionConfig, TagKey,
 };
 
@@ -101,6 +101,60 @@ fn send(
             (from.encrypt(&plaintext, AAD, rng).unwrap(), plaintext)
         })
         .collect()
+}
+
+/// Теги супроводжують фази сесії: перший контакт до відповіді, далі pairwise. Адресат упізнає їх
+/// за розбіжності годинників до двох діб.
+#[test]
+fn tags_follow_the_session_phase() {
+    let mut rng = TestRng::new(b"tags follow");
+    let alice = IdentityKeys::generate(&mut rng);
+    let bob = IdentityKeys::generate(&mut rng);
+    let mut pool = PreKeyPool::new(&mut rng);
+    let bob_card_key = TagKey::generate(&mut rng);
+    let prekey = pool.generate_one_time(&mut rng).unwrap();
+    let card = PreKeyBundle::create(&bob, &prekey, &bob_card_key, NOW + 1, &mut rng)
+        .unwrap()
+        .verify(NOW)
+        .unwrap();
+    let config = SessionConfig::default();
+    let mut a =
+        Session::initiate(&alice, &card, config, SenderForm::FullIdentity, &mut rng).unwrap();
+
+    let alice_day = Epoch::from_unix(NOW);
+    let bob_day = Epoch::from_unix(NOW + 2 * 86_400);
+
+    // До відповіді ключ є лише в картці.
+    assert!(a.awaiting_reply());
+    let card_key = card.first_contact_tag_key();
+    let first_tag = card_key.first_contact_tag(alice_day);
+    let hint = card_key.route_hint(alice_day);
+    assert!(bob_card_key.window(bob_day).contains(&first_tag));
+    assert!(bob_card_key.route_hint_window(bob_day).contains(&hint));
+
+    let wire = a.encrypt(b"hello", AAD, &mut rng).unwrap();
+    let first = FirstMessage::open(&wire, &bob_card_key).unwrap();
+    let mut b = Session::respond(&bob, &mut pool, &first, |_| None, AAD, config, NOW)
+        .unwrap()
+        .session;
+
+    // Відповідь B уже під pairwise-тегом, який A впізнає.
+    let reply_tag = b.send_tag_key().dest_tag(bob_day);
+    assert!(a.recv_tag_key().window(alice_day).contains(&reply_tag));
+    assert!(!bob_card_key.window(bob_day).contains(&reply_tag));
+    let reply = b.encrypt(b"hi", AAD, &mut rng).unwrap();
+    a.decrypt(&reply, AAD, NOW).unwrap();
+
+    // Після відповіді A переходить на pairwise-тег свого напрямку.
+    assert!(!a.awaiting_reply());
+    let next_tag = a.send_tag_key().dest_tag(alice_day);
+    assert!(b.recv_tag_key().window(bob_day).contains(&next_tag));
+    assert_ne!(next_tag, first_tag);
+    assert!(!a.recv_tag_key().window(alice_day).contains(&next_tag));
+
+    // Поза вікном адресат тега не впізнає.
+    let too_far = Epoch::from_unix(NOW + 3 * 86_400);
+    assert!(!b.recv_tag_key().window(too_far).contains(&next_tag));
 }
 
 /// Випадкова перестановка повідомлень одного ланцюга.

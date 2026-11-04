@@ -379,15 +379,17 @@ impl TagKey {
     pub fn generate<R: CryptoRng + ?Sized>(rng: &mut R) -> Self;
     pub fn dest_tag(&self, epoch: Epoch) -> DestTag;
     pub fn route_hint(&self, epoch: Epoch) -> RouteHint;
+    /// `dest_tag` повідомлень до першої відповіді від `first_contact_tag_key`.
+    pub fn first_contact_tag(&self, epoch: Epoch) -> DestTag;
     /// Теги вікна ±2 доби (П7).
-    pub fn dest_tag_window(&self, now: Epoch) -> [DestTag; 5];
+    pub fn window(&self, now: Epoch) -> [DestTag; 5];
     pub fn route_hint_window(&self, now: Epoch) -> [RouteHint; 5];
 }
-impl Epoch  { pub fn from_unix(seconds: u64) -> Self; }
+impl Epoch  { pub fn from_unix(seconds: u64) -> Self; pub fn index(self) -> u64; }
 impl AckSecret {
     pub fn generate<R: CryptoRng + ?Sized>(rng: &mut R) -> Self;
     pub fn commit(&self) -> AckCommit;
-    pub fn verify(bytes: &[u8; 32], commit: &AckCommit) -> bool;
+    pub fn verify(revealed: &[u8; 32], commit: &AckCommit) -> bool;
 }
 ```
 

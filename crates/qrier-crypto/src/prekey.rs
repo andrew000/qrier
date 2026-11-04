@@ -447,7 +447,10 @@ impl VerifiedPreKeyBundle {
         &self.0.prekey
     }
 
-    pub(crate) fn first_contact_tag_key(&self) -> TagKey {
+    /// `first_contact_tag_key` адресата: дає `dest_tag` повідомлень до першої відповіді
+    /// ([`TagKey::first_contact_tag`]) і `route_hint` ([`TagKey::route_hint`]).
+    #[must_use]
+    pub fn first_contact_tag_key(&self) -> TagKey {
         TagKey::from_bytes(&self.0.first_contact_tag_key)
     }
 

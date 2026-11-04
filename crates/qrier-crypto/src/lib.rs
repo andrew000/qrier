@@ -51,4 +51,4 @@ pub use prekey::{
 pub use ratchet::SessionConfig;
 pub use session::{FirstMessage, Responded, SenderForm, Session};
 pub use sig::{HybridSignature, HybridVerifyingKey, SigDomain};
-pub use tags::TagKey;
+pub use tags::{AckCommit, AckSecret, DestTag, Epoch, RouteHint, TagKey};

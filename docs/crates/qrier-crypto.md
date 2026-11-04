@@ -4,7 +4,7 @@
 
 Криптографічне ядро: гібридні постквантові примітиви, з яких будуються сесії, групи й захист профілів. Специфікація конструкцій міститься в [protocol/crypto.md](../protocol/crypto.md), повний дизайн у [plan-crypto.md](../plan-crypto.md).
 
-**Стан:** реалізовано `kdf`, `aead`, `kem`, `sig`, `identity`, `prekey`, `session`, `ratchet`; у `tags` поки лише тип ключа. У роботі: `sender_keys`, обчислення тегів, `pow`, `pin_slots`, `noise`.
+**Стан:** реалізовано `kdf`, `aead`, `kem`, `sig`, `identity`, `prekey`, `session`, `ratchet`, `tags`. У роботі: `sender_keys`, `pow`, `pin_slots`, `noise`.
 
 ## Межі
 
@@ -22,7 +22,7 @@
 | `prekey` | `PreKeyPool`, `PreKeyBundle`, `VerifiedPreKeyBundle`, `ContactCommitment`, `PreKeyPublic`, `PreKeyId`, `PreKeyKind` |
 | `session` | `Session`, `FirstMessage`, `Responded`, `SenderForm` |
 | `ratchet` | `SessionConfig`, `MAX_KEM_EVERY_K`, `SKIPPED_KEY_TTL_SECONDS` |
-| `tags` | `TagKey` |
+| `tags` | `TagKey`, `Epoch`, `DestTag`, `RouteHint`, `AckSecret`, `AckCommit` |
 | `kdf` | `derive_key` |
 | `aead` | `seal`, `open`, `xseal`, `xopen` |
 | корінь | `CryptoError` і реекспорт основних типів |
