@@ -32,6 +32,7 @@ mod error;
 pub mod identity;
 pub mod kdf;
 pub mod kem;
+pub mod noise;
 pub mod pin_slots;
 pub mod pow;
 pub mod prekey;
@@ -47,6 +48,9 @@ mod test_rng;
 pub use error::CryptoError;
 pub use identity::{IdentityKeys, IdentityPublic, NodeId};
 pub use kem::{HybridCiphertext, HybridKemPublicKey, HybridKemSecretKey, SharedSecret};
+pub use noise::{
+    InitiatorPattern, LinkKey, NoiseHandshake, NoisePrologue, NoiseTransport, ResponderPattern,
+};
 pub use pin_slots::{ProfileKey, SlotFile, SlotKind, SlotParams, Unlocked};
 pub use pow::{PowParams, pow_solve, pow_verify};
 pub use prekey::{

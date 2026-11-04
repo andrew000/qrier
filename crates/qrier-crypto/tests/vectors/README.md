@@ -15,6 +15,7 @@
 | `acvp/ML-DSA-sigVer-FIPS204.json` | ACVP, ML-DSA-65, pure | 30 | `97159c6f1495794f9a1f0ad45b0477a1954f83fc1256456f2548c67e1b73f56a` |
 | `blake3-test-vectors.json` | репозиторій BLAKE3, тег 1.8.2 [Ref 41], без змін | 35 | `dcb91ea8accc77e6d6e632af7cdc1a99a9f3ae78cf648da595c7d064db32f624` |
 | `rfc8032-ed25519.json` | RFC 8032 §7.1 [Ref 7], перенесено у JSON | 5 | |
+| `noise-cacophony.json` | `tests/vectors/cacophony.txt` крейта `snow` 0.10.0 [Ref 40] (sha256 вихідного файлу `3bde7c09a6f349ee11c825c50fcc02649f8f02a47c857a459206b357f9386cae`), лише XX та IK на 25519, ChaChaPoly і BLAKE2s | 2 | `116b32a8237793ff199f2a3919e0742e1f7ee2d0466f7ef2db2795f4421a5546` |
 
 Вектори RFC 8439 §2.8.2 [Ref 9], draft-irtf-cfrg-xchacha-03 A.3.1 [Ref 42], RFC 7748 §5.2, §6.1 [Ref 8] та RFC 9106 §5.3 [Ref 10] вміщено безпосередньо в тести `kat_aead.rs`, `kat_x25519.rs` і `kat_argon2.rs`.
 

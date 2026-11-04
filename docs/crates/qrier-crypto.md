@@ -4,7 +4,7 @@
 
 Криптографічне ядро: гібридні постквантові примітиви, з яких будуються сесії, групи й захист профілів. Специфікація конструкцій міститься в [protocol/crypto.md](../protocol/crypto.md), повний дизайн у [plan-crypto.md](../plan-crypto.md).
 
-**Стан:** реалізовано `kdf`, `aead`, `kem`, `sig`, `identity`, `prekey`, `session`, `ratchet`, `tags`, `sender_keys`, `pow`, `pin_slots`. У роботі: `noise`.
+**Стан:** реалізовано `kdf`, `aead`, `kem`, `sig`, `identity`, `prekey`, `session`, `ratchet`, `tags`, `sender_keys`, `pow`, `pin_slots`, `noise`.
 
 ## Межі
 
@@ -26,6 +26,7 @@
 | `tags` | `TagKey`, `Epoch`, `DestTag`, `RouteHint`, `AckSecret`, `AckCommit` |
 | `pow` | `PowParams`, `pow_solve`, `pow_verify` |
 | `pin_slots` | `SlotFile`, `SlotParams`, `SlotKind`, `Unlocked`, `ProfileKey` |
+| `noise` | `NoiseHandshake`, `NoiseTransport`, `LinkKey`, `NoisePrologue`, `InitiatorPattern`, `ResponderPattern` |
 | `kdf` | `derive_key` |
 | `aead` | `seal`, `open`, `xseal`, `xopen` |
 | корінь | `CryptoError` і реекспорт основних типів |
@@ -62,6 +63,7 @@ docker compose run --rm dev just test
 | | `tests/kat_ed25519.rs`, `tests/kat_x25519.rs` | RFC 8032 §7.1 [Ref 7], RFC 7748 §5.2, §6.1 [Ref 8], точки малого порядку |
 | | `tests/kat_aead.rs`, `tests/kat_blake3.rs` | RFC 8439 [Ref 9], XChaCha [Ref 42], офіційні вектори BLAKE3 [Ref 41] |
 | | `tests/kat_argon2.rs` | RFC 9106 §5.3 [Ref 10] |
+| | `src/noise.rs` | cacophony [Ref 40]: XX та IK, усі повідомлення рукостискання і транспорту, хеш рукостискання |
 | Власні KAT | `tests/kat_qrier.rs` | фіксація формату комбайнера, підпису, Node ID, картки, зобов'язання, початку сесії, перших кроків ratchet, тегів, `ack_commit`, Sender Keys, PoW і файлу PIN-слотів |
 | DTN-сценарії | `tests/scenarios.rs` | переставлення, дублікати, втрати перших повідомлень, довгі розриви, одночасне надсилання, ліміти, збереження стану, копія стану, теги за фазами сесії, модель на `proptest` для K = 1, 2, 4, 8 |
 | Модульні | `src/*.rs` | кругові тести, підміна кожного компонента, перенесення компонентів підпису між ключами, вплив кожного входу комбайнера, неявне відхилення до AEAD, підробка учасником групи з ключем ланцюга, межі складності PoW, лічильники спроб AEAD і викликів Argon2 у файлі слотів, вигляд файлів з 1 і 8 записами, розбір без паніки (`proptest`) |
@@ -92,6 +94,7 @@ docker compose run --rm dev just test
 - Заперечуваність профілів обмежена загрозами, наведеними в [protocol/crypto.md](../protocol/crypto.md#від-чого-це-не-захищає): порівняння знімків файлу видає кількість активних записів, а сторонні сліди лежать поза цим крейтом.
 - Типові параметри Argon2id для PIN і межі у файлі ще не перевірено вимірюваннями на телефоні (ADR-0013).
 - Припущення про BLAKE3 як PRF описано в ADR-0001, формального доказу для наших конструкцій немає.
-- `snow` (буде додано разом із Noise) тягне другі копії `curve25519-dalek` і `chacha20poly1305`; `cargo deny` показує це попередженням.
+- `snow` тягне другі копії 13 крейтів, зокрема `curve25519-dalek` і `chacha20poly1305`; `cargo deny` показує це попередженням (ADR-0014).
+- Noise-лінк стійкий лише проти класичного зловмисника до PQ-rekey, який виконує `qrier-sync` (ADR-0015).
 - Сталий час гарантується лише в межах можливостей крейтів і компілятора; автоматичної перевірки немає.
 - `zeroize` очищає поточне місце зберігання, але не копії, зроблені компілятором під час переміщення, чи сторінки у swap.

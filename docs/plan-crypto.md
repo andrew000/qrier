@@ -417,14 +417,16 @@ pub fn pow_verify(challenge: &[u8; 32], nonce: &[u8; 8], params: PowParams) -> R
 
 ### 7.4. Noise
 
-Обгортка без I/O над `snow`, яку використає `qrier-sync`. У `prologue` входить версія протоколу, тому зміна версії під час рукостискання призведе до його збою.
+Обгортка без I/O над `snow`, яку використає `qrier-sync`. `prologue` = версія протоколу ‖ transport id (рішення власника), тому зміна будь-якого з них призведе до збою рукостискання.
 
 `snow` дає `get_handshake_hash()` лише на стані рукостискання, тому обгортка зберігає hash під час `into_transport` і надає його разом із ручним rekey (`TransportState::rekey_manually`).
 
 **План для `qrier-sync` (П5).** Сам Noise класичний. Після рукостискання вузли обмінюються гібридними KEM ciphertext на ефемерні ключі й виконують rekey обох напрямків ключем, виведеним із `handshake_hash ‖ hybrid_ss`, після чого лінк стійкий і до квантового зловмисника. Кроки будуть описані в плані `qrier-sync`; `qrier-crypto` дає лише `HybridKemSecretKey`, `handshake_hash`, `rekey` і KDF.
 
 ```rust
-pub enum NoisePattern<'a> { Xx, Ik { remote_static: &'a [u8; 32] } }
+pub enum InitiatorPattern<'a> { Xx, Ik { remote_static: &'a [u8; 32] } }
+pub enum ResponderPattern { Xx, Ik }
+pub struct NoisePrologue { pub protocol_version: u16, pub transport_id: u16 }
 
 impl NoiseTransport {
     pub fn handshake_hash(&self) -> &[u8; 32];
@@ -434,8 +436,8 @@ impl NoiseTransport {
 }
 
 impl NoiseHandshake {
-    pub fn initiator(p: NoisePattern<'_>, local: &LinkKey, prologue: &[u8]) -> Result<Self, CryptoError>;
-    pub fn responder(p: NoisePattern<'_>, local: &LinkKey, prologue: &[u8]) -> Result<Self, CryptoError>;
+    pub fn initiator(p: InitiatorPattern<'_>, local: &LinkKey, prologue: NoisePrologue) -> Result<Self, CryptoError>;
+    pub fn responder(p: ResponderPattern, local: &LinkKey, prologue: NoisePrologue) -> Result<Self, CryptoError>;
     pub fn write_message(&mut self, payload: &[u8], out: &mut [u8]) -> Result<usize, CryptoError>;
     pub fn read_message(&mut self, msg: &[u8], out: &mut [u8]) -> Result<usize, CryptoError>;
     pub fn is_finished(&self) -> bool;

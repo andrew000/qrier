@@ -29,3 +29,8 @@ fetch_acvp ML-DSA-sigVer-FIPS204 47cdd6314c7f746d02421ffcba89d4dbc7bb875ac49e07a
 curl -fsSL -o blake3-test-vectors.json \
     https://raw.githubusercontent.com/BLAKE3-team/BLAKE3/1.8.2/test_vectors/test_vectors.json
 echo "dcb91ea8accc77e6d6e632af7cdc1a99a9f3ae78cf648da595c7d064db32f624  blake3-test-vectors.json" | sha256sum -c --quiet -
+
+# Вектори cacophony беруться зі закріпленого крейта `snow` у реєстрі Cargo: мережа не потрібна.
+cacophony="$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/snow-0.10.0/tests/vectors/cacophony.txt)"
+echo "3bde7c09a6f349ee11c825c50fcc02649f8f02a47c857a459206b357f9386cae  $cacophony" | sha256sum -c --quiet -
+cargo run --quiet --locked -p qrier-crypto --example filter_cacophony -- "$cacophony" noise-cacophony.json
