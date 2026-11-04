@@ -245,8 +245,8 @@ pub(crate) struct Ratchet {
     next_recv_header: Key,
     send_chain: Option<Key>,
     recv_chain: Option<Key>,
-    /// Секрет X25519 поточного ланцюга надсилання. Порожній від кроку отримання до наступного
-    /// кроку надсилання.
+    /// Секрет X25519 поточного ланцюга надсилання. Порожній до першого кроку надсилання та від
+    /// кроку отримання до наступного кроку надсилання.
     dh_secret: Option<Key>,
     dh_remote: Option<[u8; X25519_LEN]>,
     send_number: u32,
@@ -612,6 +612,11 @@ impl Ratchet {
         self.skipped.len()
     }
 
+    #[cfg(test)]
+    pub(crate) const fn has_dh_secret(&self) -> bool {
+        self.dh_secret.is_some()
+    }
+
     pub(crate) fn to_bytes(&self) -> Zeroizing<Vec<u8>> {
         fn optional(out: &mut Vec<u8>, value: Option<&[u8]>) {
             match value {
@@ -803,8 +808,6 @@ mod tests {
         let mut bob_secret = Zeroizing::new([0u8; 32]);
         rng.fill_bytes(&mut bob_secret[..]);
         let bob_public = x25519_public(&bob_secret);
-        let mut alice_secret = Zeroizing::new([0u8; 32]);
-        rng.fill_bytes(&mut alice_secret[..]);
 
         let common = |dh_secret: Option<Key>, dh_remote, pending_send, send: u8, recv: u8| {
             Ratchet::new(RatchetInit {
@@ -821,7 +824,7 @@ mod tests {
             })
         };
         (
-            common(Some(alice_secret), Some(bob_public), true, 2, 3),
+            common(None, Some(bob_public), true, 2, 3),
             common(Some(bob_secret), None, false, 3, 2),
             rng,
         )

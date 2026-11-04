@@ -367,8 +367,6 @@ impl Session {
             &ct_2,
         );
 
-        let mut dh_secret = Zeroizing::new([0u8; 32]);
-        rng.fill_bytes(&mut dh_secret[..]);
         let ratchet = Ratchet::new(RatchetInit {
             k: config.kem_every_k,
             max_skip: config.max_skip,
@@ -377,8 +375,8 @@ impl Session {
             root: keys.root,
             next_send_header: keys.header_initiator,
             next_recv_header: keys.header_responder,
-            // Цей ключ не бере участі в обчисленнях: перший `encrypt` замінює його новим.
-            dh_secret: Some(dh_secret),
+            // Ключ створить перший `encrypt`: до нього в стані немає приватного ключа X25519.
+            dh_secret: None,
             dh_remote: Some(*prekey.key().x25519_bytes()),
             pending_send: true,
         });
@@ -932,6 +930,33 @@ mod tests {
             .unwrap();
             assert_eq!(responded.peer.node_id(), mallory.node_id());
         }
+    }
+
+    /// Приватний ключ X25519 ratchet є в стані лише від надсилання до наступного отримання.
+    #[test]
+    fn ratchet_secret_exists_only_between_send_and_receive() {
+        let mut w = world(b"secret lifetime", PreKeyKind::OneTime);
+        let mut a = initiate(&mut w, SenderForm::FullIdentity);
+        assert!(
+            !a.ratchet.has_dh_secret(),
+            "ініціатор до першого надсилання"
+        );
+        let wire = a.encrypt(b"x", b"aad", &mut w.rng).unwrap();
+        assert!(a.ratchet.has_dh_secret());
+
+        let first = FirstMessage::open(&wire, &w.tag_key).unwrap();
+        let mut b = respond(&mut w, &first).unwrap().session;
+        assert!(!b.ratchet.has_dh_secret(), "відповідач до першої відповіді");
+
+        let reply = b.encrypt(b"y", b"aad", &mut w.rng).unwrap();
+        assert!(b.ratchet.has_dh_secret());
+        a.decrypt(&reply, b"aad", NOW).unwrap();
+        assert!(!a.ratchet.has_dh_secret());
+
+        // Стан ініціатора до першого надсилання переживає збереження.
+        let fresh = initiate(&mut w, SenderForm::NodeIdOnly);
+        let restored = Session::from_bytes(&fresh.to_bytes()).unwrap();
+        assert!(!restored.ratchet.has_dh_secret());
     }
 
     /// Копія секрету X25519 одноразового pre-key не лишається в стані сесії до першої відповіді.
