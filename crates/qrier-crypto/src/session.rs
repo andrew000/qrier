@@ -377,7 +377,8 @@ impl Session {
             root: keys.root,
             next_send_header: keys.header_initiator,
             next_recv_header: keys.header_responder,
-            dh_secret,
+            // Цей ключ не бере участі в обчисленнях: перший `encrypt` замінює його новим.
+            dh_secret: Some(dh_secret),
             dh_remote: Some(*prekey.key().x25519_bytes()),
             pending_send: true,
         });
@@ -404,14 +405,17 @@ impl Session {
     /// викликач передає `first.ratchet_wire()` до [`Session::decrypt`] наявної сесії.
     ///
     /// `known_peer` повертає ключі ініціатора, якщо він назвав себе лише Node ID. Значення
-    /// `kem_every_k` обирає ініціатор, тому `config.kem_every_k` тут не використовується.
-    /// Пул і сесію викликач зберігає в одній транзакції.
+    /// `kem_every_k` обирає ініціатор, тому `config.kem_every_k` тут не використовується, а
+    /// `config.max_kem_every_k` задає найбільше значення, яке приймає відповідач: більший K
+    /// уповільнив би відновлення сесії після компрометації (ADR-0007). Пул і сесію викликач
+    /// зберігає в одній транзакції.
     ///
     /// # Помилки
     ///
     /// [`CryptoError::AlreadyResponded`], [`CryptoError::PreKeyUnknown`],
-    /// [`CryptoError::UnknownSender`], [`CryptoError::KemFailure`], а [`CryptoError::Aead`],
-    /// якщо будь-яка частина підмінена. В усіх випадках пул не змінюється.
+    /// [`CryptoError::UnknownSender`], [`CryptoError::KemFailure`], [`CryptoError::Policy`],
+    /// а [`CryptoError::Aead`], якщо будь-яка частина підмінена. В усіх випадках пул не
+    /// змінюється.
     pub fn respond(
         me: &IdentityKeys,
         pool: &mut PreKeyPool,
@@ -446,6 +450,9 @@ impl Session {
         let k = reader.u32()?;
         if k == 0 || k > MAX_KEM_EVERY_K {
             return Err(CryptoError::InvalidEncoding);
+        }
+        if k > config.max_kem_every_k {
+            return Err(CryptoError::Policy);
         }
         let peer = match reader.u8()? {
             SENDER_NODE_ID => {
@@ -484,7 +491,7 @@ impl Session {
             root: keys.root,
             next_send_header: keys.header_responder,
             next_recv_header: keys.header_initiator,
-            dh_secret: prekey_secret,
+            dh_secret: Some(prekey_secret),
             dh_remote: None,
             pending_send: false,
         });
@@ -927,6 +934,19 @@ mod tests {
         }
     }
 
+    /// Копія секрету X25519 одноразового pre-key не лишається в стані сесії до першої відповіді.
+    #[test]
+    fn prekey_secret_does_not_stay_in_the_session_state() {
+        let mut w = world(b"prekey erased", PreKeyKind::OneTime);
+        let mut a = initiate(&mut w, SenderForm::FullIdentity);
+        let wire = a.encrypt(b"x", b"aad", &mut w.rng).unwrap();
+        let first = FirstMessage::open(&wire, &w.tag_key).unwrap();
+        let secret = w.pool.find(first.prekey_id).unwrap().0.x25519_secret();
+
+        let state = respond(&mut w, &first).unwrap().session.to_bytes();
+        assert!(!state.windows(32).any(|window| window == &secret[..]));
+    }
+
     /// Обов'язкова вимога власника: ідемпотентність за `init_id`.
     #[test]
     fn respond_is_idempotent_by_init_id() {
@@ -1104,6 +1124,100 @@ mod tests {
                 };
                 b.decrypt(&wire, b"", NOW).unwrap();
             }
+        }
+    }
+
+    /// Обов'язкова вимога власника: K понад політику відповідача відхиляється без змін стану.
+    #[test]
+    fn k_above_the_responder_policy_is_rejected_without_changes() {
+        let mut w = world(b"k policy", PreKeyKind::OneTime);
+        let config = SessionConfig {
+            kem_every_k: 16,
+            ..SessionConfig::default()
+        };
+        assert_eq!(SessionConfig::default().max_kem_every_k, 8);
+        let mut a = Session::initiate(
+            &w.alice,
+            &w.card,
+            config,
+            SenderForm::FullIdentity,
+            &mut w.rng,
+        )
+        .unwrap();
+        let wire = a.encrypt(b"x", b"aad", &mut w.rng).unwrap();
+        let first = FirstMessage::open(&wire, &w.tag_key).unwrap();
+        let before = w.pool.to_bytes();
+
+        assert_eq!(respond(&mut w, &first).unwrap_err(), CryptoError::Policy);
+        assert_eq!(&*w.pool.to_bytes(), &*before, "пул не змінюється");
+        assert_eq!(w.pool.one_time_count(), 1);
+        assert!(!w.pool.has_responded(first.init_id()));
+
+        // Межа включна: той самий K за вищої політики проходить, pre-key не втрачено.
+        let result = Session::respond(
+            &w.bob,
+            &mut w.pool,
+            &first,
+            |_| None,
+            b"aad",
+            SessionConfig {
+                max_kem_every_k: 16,
+                ..SessionConfig::default()
+            },
+            NOW,
+        );
+        assert_eq!(&result.unwrap().plaintext[..], b"x");
+    }
+
+    /// Абсолютну межу не можна розширити політикою, навіть якщо запис про відправника справний.
+    #[test]
+    fn k_outside_the_hard_limit_is_rejected_by_the_responder() {
+        for k in [0, MAX_KEM_EVERY_K + 1] {
+            let mut w = world(b"k limit", PreKeyKind::OneTime);
+            let mut a = initiate(&mut w, SenderForm::FullIdentity);
+            let wire = a.encrypt(b"x", b"aad", &mut w.rng).unwrap();
+            let first = FirstMessage::open(&wire, &w.tag_key).unwrap();
+
+            // Ініціатор-порушник переписує K у власному записі про відправника.
+            let (prekey, _) = w.pool.find(first.prekey_id).unwrap();
+            let box_key = sender_box_key(
+                w.bob
+                    .kem_secret()
+                    .decapsulate(&first.ct_1)
+                    .unwrap()
+                    .as_bytes(),
+                prekey.decapsulate(&first.ct_2).unwrap().as_bytes(),
+                &w.bob.node_id(),
+                &first.prekey_id,
+                &first.ct_1,
+                &first.ct_2,
+            );
+            let mut plain =
+                aead::open(&box_key, &[0u8; 12], &first.init_id, &first.sender_box).unwrap();
+            plain[..4].copy_from_slice(&k.to_le_bytes());
+            let sender_box = aead::seal(&box_key, &[0u8; 12], &first.init_id, &plain).unwrap();
+            let forged = FirstMessage {
+                prekey_id: first.prekey_id,
+                ct_1: first.ct_1.clone(),
+                ct_2: first.ct_2.clone(),
+                sender_box,
+                init_id: first.init_id,
+                ratchet_wire: first.ratchet_wire.clone(),
+            };
+
+            let result = Session::respond(
+                &w.bob,
+                &mut w.pool,
+                &forged,
+                |_| None,
+                b"aad",
+                SessionConfig {
+                    max_kem_every_k: u32::MAX,
+                    ..SessionConfig::default()
+                },
+                NOW,
+            );
+            assert_eq!(result.unwrap_err(), CryptoError::InvalidEncoding, "K = {k}");
         }
     }
 

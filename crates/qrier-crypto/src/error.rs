@@ -36,6 +36,8 @@ pub enum CryptoError {
     TooManySkipped,
     /// Автентифікований шифротекст не пройшов перевірку.
     Aead,
+    /// Значення, обране співрозмовником, виходить за межі локальної політики.
+    Policy,
 }
 
 impl fmt::Display for CryptoError {
@@ -54,6 +56,7 @@ impl fmt::Display for CryptoError {
             Self::Replay => "повідомлення вже прочитане",
             Self::TooManySkipped => "забагато пропущених повідомлень",
             Self::Aead => "автентифікований шифротекст не пройшов перевірку",
+            Self::Policy => "значення виходить за межі локальної політики",
         })
     }
 }

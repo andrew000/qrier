@@ -10,7 +10,9 @@
 //!   перше повідомлення ланцюга може загубитися або прийти останнім.
 //! - **Лінивий крок відправника.** Новий ключ X25519 і крок надсилання виконуються під час
 //!   першого `encrypt` після отримання нового ланцюга. Тому `decrypt` не потребує випадковості
-//!   і детермінований, що робить початок сесії ідемпотентним.
+//!   і детермінований, що робить початок сесії ідемпотентним. Використаний секрет X25519
+//!   стирається одразу в кроці отримання, тож до наступного надсилання в стані немає жодного
+//!   приватного ключа X25519.
 //! - **Атомарність.** Кожна операція працює над копією стану, яка замінює поточний лише після
 //!   успіху. Підроблений пакет не може змінити стан.
 
@@ -48,6 +50,9 @@ pub struct SessionConfig {
     /// Період PQ-кроку в ланцюгах (рішення власника: 4). Обирає ініціатор, значення входить
     /// до спільного секрету.
     pub kem_every_k: u32,
+    /// Політика відповідача: найбільший `kem_every_k` ініціатора, який він приймає (типово 8).
+    /// Абсолютна межа [`MAX_KEM_EVERY_K`] діє незалежно від цього значення.
+    pub max_kem_every_k: u32,
     /// Скільки повідомлень одного ланцюга можна пропустити за один крок.
     pub max_skip: u32,
     /// Скільки ключів пропущених повідомлень зберігати. Найстаріші витісняються.
@@ -58,6 +63,7 @@ impl Default for SessionConfig {
     fn default() -> Self {
         Self {
             kem_every_k: 4,
+            max_kem_every_k: 8,
             max_skip: 1000,
             max_skipped_total: 2000,
         }
@@ -81,7 +87,7 @@ pub(crate) struct RatchetInit {
     pub(crate) root: Key,
     pub(crate) next_send_header: Key,
     pub(crate) next_recv_header: Key,
-    pub(crate) dh_secret: Key,
+    pub(crate) dh_secret: Option<Key>,
     pub(crate) dh_remote: Option<[u8; X25519_LEN]>,
     pub(crate) pending_send: bool,
 }
@@ -239,7 +245,9 @@ pub(crate) struct Ratchet {
     next_recv_header: Key,
     send_chain: Option<Key>,
     recv_chain: Option<Key>,
-    dh_secret: Key,
+    /// Секрет X25519 поточного ланцюга надсилання. Порожній від кроку отримання до наступного
+    /// кроку надсилання.
+    dh_secret: Option<Key>,
     dh_remote: Option<[u8; X25519_LEN]>,
     send_number: u32,
     recv_number: u32,
@@ -317,7 +325,7 @@ impl Ratchet {
         self.send_chain = Some(chain);
         self.previous_send = self.send_number;
         self.send_number = 0;
-        self.dh_secret = secret;
+        self.dh_secret = Some(secret);
         self.chain += 1;
         self.pending_send = false;
         Ok(())
@@ -355,8 +363,13 @@ impl Ratchet {
             .as_ref()
             .ok_or(CryptoError::InvalidEncoding)?;
 
+        let dh_secret = self
+            .dh_secret
+            .as_ref()
+            .ok_or(CryptoError::InvalidEncoding)?;
+
         let header = Header {
-            dh: x25519_public(&self.dh_secret),
+            dh: x25519_public(dh_secret),
             previous: self.previous_send,
             number: self.send_number,
             ek: self.send_ek.clone(),
@@ -500,7 +513,9 @@ impl Ratchet {
         {
             return Err(CryptoError::InvalidEncoding);
         }
-        let dh = x25519_dh(&self.dh_secret, &header.dh)?;
+        // Секрет виконав свою роль і стирається тут: наступний крок надсилання створить новий.
+        let secret = self.dh_secret.take().ok_or(CryptoError::InvalidEncoding)?;
+        let dh = x25519_dh(&secret, &header.dh)?;
         let input: Key = if let Some(ct) = &header.ct {
             let seed = self
                 .my_decapsulation
@@ -508,7 +523,7 @@ impl Ratchet {
                 .ok_or(CryptoError::InvalidEncoding)?;
             let shared = ml_kem_decapsulate(&seed, ct);
             let ek = ml_kem_ek_from_seed(&seed);
-            let public = x25519_public(&self.dh_secret);
+            let public = x25519_public(&secret);
             let combined = combine(&shared, &dh, ct, &header.dh, &ek, &public);
             Zeroizing::new(*combined.as_bytes())
         } else {
@@ -622,7 +637,7 @@ impl Ratchet {
         out.extend_from_slice(&self.next_recv_header[..]);
         optional(&mut out, self.send_chain.as_deref().map(|key| &key[..]));
         optional(&mut out, self.recv_chain.as_deref().map(|key| &key[..]));
-        out.extend_from_slice(&self.dh_secret[..]);
+        optional(&mut out, self.dh_secret.as_deref().map(|key| &key[..]));
         optional(&mut out, self.dh_remote.as_ref().map(|key| &key[..]));
         out.extend_from_slice(&self.send_number.to_le_bytes());
         out.extend_from_slice(&self.recv_number.to_le_bytes());
@@ -680,7 +695,11 @@ impl Ratchet {
         } else {
             None
         };
-        let dh_secret = reader.key()?;
+        let dh_secret = if reader.present()? {
+            Some(reader.key()?)
+        } else {
+            None
+        };
         let dh_remote = if reader.present()? {
             Some(reader.array::<X25519_LEN>()?)
         } else {
@@ -787,7 +806,7 @@ mod tests {
         let mut alice_secret = Zeroizing::new([0u8; 32]);
         rng.fill_bytes(&mut alice_secret[..]);
 
-        let common = |dh_secret: Key, dh_remote, pending_send, send: u8, recv: u8| {
+        let common = |dh_secret: Option<Key>, dh_remote, pending_send, send: u8, recv: u8| {
             Ratchet::new(RatchetInit {
                 k,
                 max_skip: 1000,
@@ -802,8 +821,8 @@ mod tests {
             })
         };
         (
-            common(alice_secret, Some(bob_public), true, 2, 3),
-            common(bob_secret, None, false, 3, 2),
+            common(Some(alice_secret), Some(bob_public), true, 2, 3),
+            common(Some(bob_secret), None, false, 3, 2),
             rng,
         )
     }
@@ -1008,10 +1027,11 @@ mod tests {
                     receiver.decrypt(&wire, b"", 0).unwrap();
 
                     let remote = sender.dh_remote.unwrap();
-                    let dh = x25519_dh(&sender.dh_secret, &remote).unwrap();
+                    let secret = sender.dh_secret.as_ref().unwrap();
+                    let dh = x25519_dh(secret, &remote).unwrap();
                     let input: Key = if carries_ct(chain, k) {
                         let ct = sender.send_ct.as_ref().unwrap();
-                        let public = x25519_public(&sender.dh_secret);
+                        let public = x25519_public(secret);
                         // Секрет ML-KEM відомий лише за викраденим зерном.
                         let seed = stolen_seed.take();
                         let (shared, ek) = match &seed {
@@ -1051,10 +1071,42 @@ mod tests {
         for _ in 0..30 {
             let wire = sender.encrypt(b"x", b"", &mut rng).unwrap();
             receiver.decrypt(&wire, b"", 0).unwrap();
-            let dh = x25519_dh(&sender.dh_secret, &sender.dh_remote.unwrap()).unwrap();
+            let secret = sender.dh_secret.as_ref().unwrap();
+            let dh = x25519_dh(secret, &sender.dh_remote.unwrap()).unwrap();
             attacker_root = kdf_root(&attacker_root, &dh).0;
             assert_eq!(*attacker_root, *sender.root);
             core::mem::swap(&mut sender, &mut receiver);
+        }
+    }
+
+    /// Між кроком отримання і наступним надсиланням у стані немає приватного ключа X25519:
+    /// ні використаного, ні ще не використаного (ADR-0008). Копія стану в цьому вікні не дозволяє
+    /// ні перерахувати минулий обмін, ні обчислити наступний ланцюг надсилання.
+    #[test]
+    fn no_x25519_secret_is_kept_between_receive_and_send() {
+        let (mut a, mut b, mut rng) = pair(4, b"erase dh");
+        let prekey = **b.dh_secret.as_ref().unwrap();
+        let wire = a.encrypt(b"x", b"", &mut rng).unwrap();
+        b.decrypt(&wire, b"", 0).unwrap();
+        assert!(b.dh_secret.is_none());
+        assert!(!contains(&b.to_bytes(), &prekey));
+
+        for _ in 0..3 {
+            let wire = b.encrypt(b"y", b"", &mut rng).unwrap();
+            let used = **b.dh_secret.as_ref().unwrap();
+            a.decrypt(&wire, b"", 0).unwrap();
+            assert!(a.dh_secret.is_none());
+            let wire = a.encrypt(b"z", b"", &mut rng).unwrap();
+            b.decrypt(&wire, b"", 0).unwrap();
+            assert!(b.dh_secret.is_none());
+            assert!(!contains(&b.to_bytes(), &used));
+
+            // Порожній секрет переживає збереження стану, і крок надсилання його створює.
+            let state = b.to_bytes();
+            let mut restored = Ratchet::from_reader(&mut Reader::new(&state)).unwrap();
+            assert!(restored.dh_secret.is_none());
+            restored.encrypt(b"w", b"", &mut rng).unwrap();
+            assert!(restored.dh_secret.is_some());
         }
     }
 
