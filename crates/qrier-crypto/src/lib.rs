@@ -1,4 +1,28 @@
 //! Криптографічне ядро Qrier: гібридні постквантові примітиви без мережі, сховища й годинника.
+//!
+//! Крейт є чистою бібліотекою: час передається викликачем, випадковість надходить через
+//! параметр `rng`, а збереження стану виконує викликач. Опис конструкцій міститься в
+//! `docs/protocol/crypto.md`, межі й обмеження в `docs/crates/qrier-crypto.md`.
+//!
+//! # Приклад
+//!
+//! Гібридний KEM між двома сторонами:
+//!
+//! ```
+//! use qrier_crypto::{HybridCiphertext, HybridKemPublicKey, HybridKemSecretKey};
+//! use rand_core::UnwrapErr;
+//!
+//! let mut rng = UnwrapErr(getrandom::SysRng);
+//! let receiver = HybridKemSecretKey::generate(&mut rng);
+//! let public = HybridKemPublicKey::from_bytes(&receiver.public_key().to_bytes())?;
+//!
+//! let (ciphertext, sender_secret) = public.encapsulate(&mut rng)?;
+//! let ciphertext = HybridCiphertext::from_bytes(&ciphertext.to_bytes())?;
+//! let receiver_secret = receiver.decapsulate(&ciphertext)?;
+//!
+//! assert_eq!(sender_secret.as_bytes(), receiver_secret.as_bytes());
+//! # Ok::<(), qrier_crypto::CryptoError>(())
+//! ```
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -6,5 +30,10 @@
 pub mod aead;
 mod error;
 pub mod kdf;
+pub mod kem;
+
+#[cfg(test)]
+mod test_rng;
 
 pub use error::CryptoError;
+pub use kem::{HybridCiphertext, HybridKemPublicKey, HybridKemSecretKey, SharedSecret};
