@@ -1,0 +1,39 @@
+x-image: &image
+  image: qrier-dev:local
+  build:
+    context: .
+
+services:
+  # Щоденна робота: docker compose run --rm dev just check
+  dev:
+    <<: *image
+    working_dir: /workspace
+    environment:
+      CARGO_TARGET_DIR: /cargo-target
+    volumes:
+      - .:/workspace
+      - cargo-registry:/usr/local/cargo/registry
+      - cargo-git:/usr/local/cargo/git
+      - cargo-target:/cargo-target
+
+  # Локальний прогін CI: docker compose run --rm ci just ci
+  # Сокет Docker потрібен лише act, тому він є тільки в цьому сервісі.
+  ci:
+    <<: *image
+    working_dir: /workspace
+    volumes:
+      - .:/workspace:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  # Чистий контейнер для just build-repro: код лише для читання, без спільних кешів.
+  repro:
+    <<: *image
+    working_dir: /workspace
+    volumes:
+      - .:/workspace:ro
+      - ./dist:/out
+
+volumes:
+  cargo-registry:
+  cargo-git:
+  cargo-target:

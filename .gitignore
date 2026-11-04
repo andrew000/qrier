@@ -1,0 +1,18 @@
+/target
+/.idea
+
+# Відтворювана збірка
+/dist
+/vendor
+
+# Фаззинг: корпус і знайдені падіння не є частиною коду
+/fuzz/target
+/fuzz/corpus
+/fuzz/artifacts
+/fuzz/coverage
+
+# Локальні бази вузла
+*.db
+*.db-shm
+*.db-wal
+*.sqlite

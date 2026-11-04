@@ -1,0 +1,5 @@
+# Точна версія збігається з базовим образом у Dockerfile. Змінювати лише разом.
+[toolchain]
+channel = "1.99.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

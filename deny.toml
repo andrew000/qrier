@@ -1,0 +1,49 @@
+# Перевірка залежностей (AGENTS.md §3, §4). Структуру взято з `cargo deny init` версії 0.20.2.
+
+[graph]
+# Платформи проєкту: Windows, Linux, Android.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-linux-android",
+    "x86_64-linux-android",
+]
+all-features = true
+
+[advisories]
+ignore = []
+
+[licenses]
+# Лише дозвільні ліцензії, сумісні з MIT і Apache-2.0.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "MIT",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.8
+
+[licenses.private]
+ignore = true
+
+[bans]
+# Дублікати поки неминучі: `snow` залежить від старіших RustCrypto-крейтів
+# (docs/plan-crypto.md). Попередження лишається видимим у кожному прогоні.
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+allow-wildcard-paths = true
+# Заборонено правилами проєкту, AGENTS.md §3.
+deny = [
+    { crate = "iroh", reason = "AGENTS.md §3: власна мережева зв'язка" },
+    { crate = "libp2p", reason = "AGENTS.md §3: власна мережева зв'язка" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

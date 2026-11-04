@@ -1,0 +1,25 @@
+[workspace]
+resolver = "3"
+# Крейти етапу 0 додаються сюди по одному, у порядку з AGENTS.md §1:
+# crates/qrier-crypto, crates/qrier-bundle, crates/qrier-store, crates/qrier-sync,
+# crates/qrier-router, crates/qrier-cli, tests/sim.
+members = []
+# Fuzz-крейт збирається окремо через cargo-fuzz і не входить до workspace.
+exclude = ["fuzz"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99.1"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Відтворювана release-збірка, AGENTS.md §6.
+# Опція `trim-paths` на stable Cargo 1.99.1 недоступна, тому шляхи очищує
+# `--remap-path-prefix` у рецепті `_repro-once` файлу justfile.
+[profile.release]
+incremental = false
+codegen-units = 1
+panic = "abort"
+strip = true
+lto = "fat"
