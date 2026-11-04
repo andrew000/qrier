@@ -21,7 +21,7 @@ const NOW: u64 = 1_800_000_000;
 const POW: PowParams = PowParams {
     mem_kib: 8,
     iterations: 1,
-    difficulty_bits: 4,
+    difficulty_bits: 10,
 };
 
 fn bytes<const N: usize>(label: &str) -> [u8; N] {

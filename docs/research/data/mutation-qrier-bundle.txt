@@ -1,12 +1,12 @@
 # qrier-crypto: мутаційна перевірка
-# commit=8ec717ba7932634a5c08a032cbc1669e89c290df змінених файлів у crates=10 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13)
+# commit=9ee726e61ce64b7f83ff2fafd012d3b02ecea1d3 змінених файлів у crates=0 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13)
 # індекс|модуль|стан|мутація|кількість тестів|тести
 10|bundle/bundle|caught|pow не входить до bundle_id|8|ack_bundle_and_proof channel_bundle_with_proof_of_work direct_bundle every_immutable_field_changes_the_id group_bundle_without_hint_or_commit only_hops_and_route_hint_can_change_without_breaking_the_id proof_matches_only_its_bundle_and_secret tampering_is_detected_at_each_layer
-11|bundle/bundle|nocompile|payload не входить до bundle_id|0|error[E0716]: temporary value dropped while borrowed
+11|bundle/bundle|caught|payload не входить до bundle_id|7|ack_bundle_and_proof channel_bundle_with_proof_of_work direct_bundle every_immutable_field_changes_the_id group_bundle_without_hint_or_commit only_hops_and_route_hint_can_change_without_breaking_the_id tampering_is_detected_at_each_layer
 12|bundle/bundle|caught|незмінні поля не входять до bundle_id|8|ack_bundle_and_proof channel_bundle_with_proof_of_work direct_bundle every_immutable_field_changes_the_id group_bundle_without_hint_or_commit only_hops_and_route_hint_can_change_without_breaking_the_id repeated_acks_deduplicate_within_the_hour tampering_is_detected_at_each_layer
 13|bundle/bundle|caught|payload не входить до challenge|2|channel_bundle_with_proof_of_work proof_of_work_binds_the_addressee_and_the_payload
 14|bundle/bundle|caught|незмінні поля не входять до challenge|2|channel_bundle_with_proof_of_work proof_of_work_binds_the_addressee_and_the_payload
-15|bundle/bundle|survived|контекст bundle_id змінено|0|
+15|bundle/bundle|kat-only|контекст bundle_id змінено|4|ack_bundle_and_proof channel_bundle_with_proof_of_work direct_bundle group_bundle_without_hint_or_commit
 16|bundle/bundle|survived|контекст challenge змінено|0|
 17|bundle/bundle|caught|bundle_id не перевіряється під час розбору|3|every_invalid_field_is_rejected_with_its_error only_hops_and_route_hint_can_change_without_breaking_the_id tampering_is_detected_at_each_layer
 18|bundle/bundle|caught|значення полів не перевіряються під час розбору|1|every_invalid_field_is_rejected_with_its_error
