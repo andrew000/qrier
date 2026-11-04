@@ -93,27 +93,27 @@ flowchart TD
 | Node ID | BLAKE3(identity pub keys)\[0..32\] | Адреса в меші, показується як base32 або 6 слів |
 | Ephemeral BLE/link ID | випадковий, ротація кожні 15 хв | Щоб радіо не видавало, хто поруч |
 
-Зберігання: приватні ключі в Android Keystore / Windows DPAPI / Linux secret-service, база даних шифрується SQLCipher з ключем із PIN (Argon2id). Апаратний ключ (твій TROPIC01) — як опційний бекенд для identity-підпису.
+Зберігання: приватні ключі в Android Keystore / Windows DPAPI / Linux secret-service, база даних шифрується SQLCipher із ключем, захищеним Argon2id над PIN та обов'язковим 32-байтовим pepper із keystore ОС. Апаратний ключ (твій TROPIC01) — як опційний бекенд для identity-підпису.
 
 **Додавання контакту**
 
-1. QR на екрані A: `node_id + identity pubkeys + pre-key + підпис`.
-2. B сканує, перевіряє підпис, показує 6-слівний fingerprint для усного звірення.
+1. QR на екрані A містить зобов'язання: `node_id (32) ‖ first_contact_tag_key (32) ‖ expires_at (8) ‖ BLAKE3(повна картка)[0..16]`. Повна картка (`identity pubkeys + pre-key + first_contact_tag_key + expires_at + підпис`, 7829 байтів) не вміщується в один QR-код і передається по лінку або серією QR (етап 1).
+2. B сканує зобов'язання, отримує повну картку, звіряє її хеш і `node_id`, перевіряє підпис, показує 6-слівний fingerprint для усного звірення.
 3. B підписує «я знаю A» → запис у локальний web-of-trust (використовується для пріоритету ретрансляції, не для доставки).
 4. Без зустрічі: обмін через довірений контакт (той підписує introduction).
 
 **Сесії 1:1**
 
-- Перше повідомлення: гібридний KEM до identity+pre-key адресата (аналог X3DH), усередині — Noise XX або одразу Double Ratchet (`vodozemac`-подібна логіка, але з PQ-ratchet: кожні K повідомлень новий ML-KEM-обмін).
+- Перше повідомлення: гібридний KEM до identity+pre-key адресата (аналог X3DH), усередині — одразу Double Ratchet (`vodozemac`-подібна логіка, але з PQ-ratchet: кожен K-й DH-крок містить новий ML-KEM-обмін, K = 4 за замовчуванням, значення уточнює симулятор).
 - Кожне повідомлення має forward secrecy; скомпрометований телефон не розкриває минулого.
 - Доставка асинхронна: адресат може бути офлайн тижні, тому pre-keys у bundle мають запас, а при їх вичерпанні використовується «last resort» ключ.
 
 **Групи**
 
-- MLS (`openmls`) з гібридним PQ ciphersuite коли з'явиться; до того — Sender Keys (кожен учасник розсилає свій симетричний ключ через 1:1-сесії, ротація при виключенні учасника).
+- MLS (`openmls`) з гібридним PQ ciphersuite коли з'явиться; до того — Sender Keys (кожен учасник розсилає свій симетричний ключ через 1:1-сесії разом із публічним ефемерним ключем Ed25519 цього ланцюга, ротація при виключенні учасника). Кожне групове повідомлення підписується цим ефемерним ключем (64 байти, без ML-DSA), щоб учасник групи не міг підробити повідомлення іншого.
 - Групові операції (add/remove) впорядковуються як CRDT-лог, бо немає сервера-секвенсора (див. розділ про групи).
 
-**Deniability**: identity-підпис стоїть лише на pre-key bundle, групових операціях і постах каналів. Самі повідомлення автентифікуються MAC-ом на спільному сесійному ключі (як у Signal), а не підписом, тож отриманий чат не є криптографічним доказом авторства.
+**Deniability**: identity-підпис стоїть лише на pre-key bundle, групових операціях і постах каналів. Самі повідомлення автентифікуються MAC-ом на спільному сесійному ключі (як у Signal), а не підписом, тож отриманий чат не є криптографічним доказом авторства. Ефемерний ключ ланцюга Sender Keys не є identity-ключем і поширюється лише через deniable 1:1-сесії, тому його підпис не прив'язує повідомлення до особи для стороннього.
 
 **Крейти**: `ed25519-dalek`, `x25519-dalek`, `ml-kem`, `ml-dsa` (RustCrypto), `blake3`, `chacha20poly1305`, `snow`, `argon2`, `openmls`.
 
@@ -123,15 +123,16 @@ flowchart TD
 
 ```
 Bundle (CBOR / postcard, max 64 KiB; більше — через chunking)
-├── header (відкритий, підписаний відправником через ephemeral-ключ)
+├── header (відкритий, не підписується)
 │   ├── version: u8
-│   ├── bundle_id: [u8;32]      = BLAKE3(header без id + payload)
+│   ├── bundle_id: [u8;32]      = BLAKE3(незмінні поля header ‖ payload); hops і route_hint не входять
 │   ├── kind: u8                 (direct | group | channel | ack | prekey_bundle | control)
-│   ├── dest_tag: [u8;16]        = HMAC(pairwise_secret, epoch)[0..16] — pairwise, адресат і відправник не видно
+│   ├── dest_tag: [u8;16]        = BLAKE3-keyed(pairwise_secret, epoch)[0..16] — pairwise, адресат і відправник не видно
+│   ├── route_hint: Option<[u8;16]> = tag(hint_key_B, epoch); опційна підказка для контактів адресата
 │   ├── ack_commit: [u8;16]      = BLAKE3(ack_secret)[0..16]; ACK розкриває ack_secret, релеї перевіряють без ключів
 │   ├── created_at: u64          (секунди, грубо — ±годин; точний час в payload)
 │   ├── ttl: u32                 (секунди; типово 7 днів, макс 30)
-│   ├── hops: u8                 (лічильник, НЕ підписаний, суто дорадчий; життя пакета обмежує лише TTL)
+│   ├── hops: u8                 (лічильник, лише статистика; життя пакета обмежує виключно TTL)
 │   ├── priority: u8             (0 … 3; підказка відправника — реальний пріоритет вузол ставить за своєю довірою до нього)
 │   ├── pow: [u8;8]              (nonce; потрібен лише для kind=channel/publ.)
 │   └── size_class: u8           (пакет добивається padding'ом до 1/4/16/64 KiB)
@@ -141,7 +142,9 @@ Bundle (CBOR / postcard, max 64 KiB; більше — через chunking)
 
 **Ключові рішення**
 
-- `dest_tag` з epoch (добова ротація): тег pairwise — HMAC від спільного секрету пари (відправник, адресат), тож ні спостерігач, ні контакт, що знає node\_id, не вирахує чужі теги; адресат перевіряє по одному тегу на кожного контакта. Адресат перевіряє теги для поточної й попередньої доби.
+- `dest_tag` з epoch (добова ротація): тег pairwise — ключове хешування BLAKE3 зі спільним секретом пари (відправник, адресат), тож ні спостерігач, ні контакт, що знає node\_id, не вирахує чужі теги; адресат перевіряє теги кожного контакта у вікні ±2 доби (5 тегів на контакт).
+- **Перше повідомлення**: pairwise-секрету ще немає, тому `dest_tag` обчислюється з `first_contact_tag_key` із контактної картки адресата. Адресат перевіряє один додатковий набір тегів.
+- **`route_hint`**: опційне поле, `route_hint = tag(hint_key_B, epoch)`, де `hint_key_B` = `first_contact_tag_key` із картки B. Контакти B розпізнають пакет для B і застосовують PRoPHET; `dest_tag` лишається pairwise. Відправник може вимкнути hint для контакта. Ціну описано в розділі безпеки.
 - Для **груп** `dest_tag` рахується від group\_id, тож усі члени групи фільтрують однаково.
 - `bundle_id` = хеш вмісту → дедуплікація в будь-якому сховищі без координації.
 - Padding до класів розміру ламає кореляцію за довжиною.
@@ -172,7 +175,7 @@ pub enum LinkEvent {
 
 | Транспорт | Windows | Linux | Android | Крейт / API | Дискавері | Пропускна |
 | --- | --- | --- | --- | --- | --- | --- |
-| LAN: mDNS + QUIC | так | так | так | `mdns-sd`, `quinn`; або цілком `iroh` | mDNS `_meshmsg._udp` | 10–100 МБ/с |
+| LAN: mDNS + QUIC | так | так | так | `mdns-sd`, `quinn` | mDNS `_meshmsg._udp` | 10–100 МБ/с |
 | LAN: UDP broadcast fallback | так | так | так | `tokio` UDP | broadcast 255.255.255.255 | те саме |
 | BLE central (сканер + GATT client) | так | так | так | `btleplug` (десктоп), Kotlin/JNI (Android) | advertising service UUID | 5–50 КБ/с |
 | BLE peripheral (advertising + GATT server) | так (WinRT) | так (BlueZ) | так | WinRT через `windows` crate; `bluer` на Linux; Kotlin/JNI | — | те саме |
@@ -198,8 +201,8 @@ pub enum LinkEvent {
 
 **Фази**
 
-1. **Link handshake** — Noise `XX` (або `IK`, якщо peer відомий) на ephemeral ключах; після нього лінк зашифрований і автентифікований, але вузли ще не знають реальних identity один одного.
-2. **Hello** — обмін `{ proto_version, caps, node_epoch_tags: [dest_tag за сьогодні/вчора], store_summary, reveal: Option<signed identity> }`. Identity розкривається лише якщо peer у контактах (перевірка через той самий dest\_tag: «чи ти той, кого я знаю?» через challenge).
+1. **Link handshake** — Noise `XX` (або `IK`, якщо peer відомий) на ephemeral ключах; після нього лінк зашифрований і автентифікований, але вузли ще не знають реальних identity один одного. Сам Noise класичний, тому далі вузли обмінюються гібридними KEM ciphertext і виконують rekey обох напрямків ключем, виведеним із `Noise handshake hash ‖ hybrid ss`. Після цього лінк стійкий і до квантового зловмисника.
+2. **Hello** — обмін `{ proto_version, caps, node_epoch_tags: [dest_tag у вікні ±2 доби], store_summary, reveal: Option<signed identity> }`. Identity розкривається лише якщо peer у контактах (перевірка через той самий dest\_tag: «чи ти той, кого я знаю?» через challenge).
 3. **Reconcile** — з'ясувати різницю сховищ без передачі всіх id:
    - маленькі сховища (< 2k bundle): обмін Bloom/Cuckoo-фільтром (16 біт/елемент).
    - великі: IBLT або range-based set reconciliation (`negentropy` протокол з Nostr — є Rust-реалізація), який дає різницю за O(diff).
@@ -224,9 +227,9 @@ Store summary в hello: `{ count, newest_ts, oldest_ts, filter_kind, filter_byte
 **Правила поширення**
 
 - Відправник створює bundle з `copies = L` (типово 8). При передачі кур'єру віддається половина копій (binary spray). Вузол з 1 копією віддає її лише адресату або вузлу, що «краще знає» адресата.
-- «Краще знає» = PRoPHET-оцінка: кожен вузол тримає `P(dest_tag)` — ймовірність зустріти адресата, яка росте при кожному контакті з ним і експоненційно згасає з часом. Оцінки обмінюються в hello лише для спільних контактів (щоб не зливати соціальний граф).
+- «Краще знає» = PRoPHET-оцінка: кожен вузол локально тримає `P(node_id контакта)` — ймовірність зустріти цього контакта, яка росте при кожному контакті з ним і експоненційно згасає з часом. Пакет для контакта B вузол розпізнає за `route_hint`; добова ротація тегів не обнуляє оцінку, бо індекс не залежить від тега. Оцінки обмінюються в hello лише для спільних контактів (щоб не зливати соціальний граф).
 - Для **груп/каналів** — epidemic у межах підписників: кожен підписник бере все, що є для group\_id.
-- `hops` > 16 або прострочений `ttl` → пакет видаляється.
+- Прострочений `ttl` (відлік від моменту «вперше побачив») → пакет видаляється. `hops` є лише статистикою і на життя пакета не впливає.
 
 **Сховище (SQLite)**
 
@@ -234,7 +237,7 @@ Store summary в hello: `{ count, newest_ts, oldest_ts, filter_kind, filter_byte
 bundles(id BLOB PK, kind, dest_tag, created_at, expires_at, priority, copies_left, size, body BLOB, state)
 seen(id BLOB PK, until)                   -- дедуп, 30 днів після видалення тіла
 acked(id BLOB PK, until)                  -- доставлені: видалити тіло, тримати id
-prophet(dest_tag BLOB PK, p REAL, updated_at)
+prophet(contact_node_id BLOB PK, p REAL, updated_at)
 peers(ephemeral_id, last_seen, cursor, transport)
 ```
 
@@ -289,7 +292,6 @@ peers(ephemeral_id, last_seen, cursor, transport)
 - **PoW на публічні пакети**: `kind=channel` і direct до не-контактів вимагають Hashcash-подібний nonce; складність залежить від розміру (64 КіБ файл ≈ 10 с CPU телефону). Контактам PoW не потрібен.
 - **Квоти по джерелу лінка**: кожен peer за один контакт може «залити» не більше N байт нe-контактних пакетів; перевищення — лінк розривається, ephemeral\_id потрапляє в тимчасовий бан.
 - **Rate-limit по dest\_tag**: більше 50 пакетів на один тег за годину від одного peer — відкидаємо.
-- **Hop budget**: публічні пакети обмежені 6 хопами, direct — 16.
 
 **Sybil**
 
@@ -326,7 +328,7 @@ meshmsg/
 │   ├── mm-transport/     trait Transport + LinkIo, мультиплексор лінків
 │   ├── mm-transport-lan/     mDNS + QUIC (quinn), UDP broadcast fallback
 │   ├── mm-transport-ble/     btleplug (desktop), bluer peripheral (linux), winrt (windows); на Android — FFI до Kotlin
-│   ├── mm-transport-inet/    інтернет: quinn + власний рандеву/relay (без iroh)
+│   ├── mm-transport-inet/    інтернет: quinn + власний рандеву/relay
 │   ├── mm-transport-serial/  LoRa / Meshtastic
 │   ├── mm-transport-file/    sneakernet .mmb + QR fountain
 │   ├── mm-core/          збирає все: Node { identity, store, router, transports }, публічний API, events
@@ -363,7 +365,7 @@ node.export_sneakernet(filter) -> Vec<u8>; node.import_sneakernet(bytes)?;
 
 Рекомендація: **Tauri 2 + Svelte** для десктопу з самого початку, Android спочатку як **нативний Kotlin/Compose поверх uniffi** (бо BLE/Wi-Fi Direct/foreground service і так пишуться на Kotlin, а Compose дає нормальний Android-UX). Якщо пізніше захочеться одного UI — Tauri на Android стане зрілішим, а ядро не зміниться.
 
-**Рішення по стеку**: `tokio`, `quinn`, `iroh`, `btleplug`, `bluer`, `uniffi`, `postcard` (компактніше за CBOR, детермінований), `rusqlite`+`sqlcipher`, `blake3`, `tracing`.
+**Рішення по стеку**: `tokio`, `quinn`, `btleplug`, `bluer`, `uniffi`, `postcard` (компактніше за CBOR, детермінований), `rusqlite`+`sqlcipher`, `blake3`, `tracing`.
 
 ## Android-специфіка
 
@@ -430,8 +432,9 @@ Android — найважча платформа, бо система актив�
 | Вразливість | Міра |
 | --- | --- |
 | Фейковий ACK змушує релеї викинути недоставлене | `ack_commit` у header; ACK розкриває секрет, релей перевіряє хеш |
-| Трекінг за `dest_tag` тим, хто знає `node_id` | Pairwise-теги `HMAC(спільний секрет, epoch)`; адресат перевіряє по одному тегу на контакт |
-| Кур'єр підробляє `hops`/`priority` | `hops` дорадчий; життя — лише TTL; пріоритет визначається локальною довірою |
+| Трекінг за `dest_tag` тим, хто знає `node_id` | Pairwise-теги `BLAKE3-keyed(спільний секрет, epoch)`; адресат перевіряє теги кожного контакта у вікні ±2 доби |
+| Контакти B бачать обсяг його вхідного через `route_hint` | Свідомий компроміс заради PRoPHET: кожен власник картки B розпізнає пакети для B і оцінює їхню кількість, хоча не бачить відправника чи вмісту. `dest_tag` лишається pairwise; відправник може вимкнути hint для контакта |
+| Кур'єр підробляє `hops`/`priority` | `hops` є лише статистикою; життя — лише TTL; пріоритет визначається локальною довірою |
 | Збитий годинник без NTP | Вікно тегів ±2 доби; TTL від моменту «вперше побачив», не від `created_at` |
 | Вичерпання pre-keys / старі pre-key bundle в меші | Ліміт видачі на peer; короткий термін дії bundle; last-resort окремо позначений в UI |
 | Downgrade версії протоколу | Мінімальна версія жорстко в коді |
@@ -473,7 +476,7 @@ Android — найважча платформа, бо система актив�
 6. **Етап 5 — групи й канали (2–3 тижні).** CRDT-DAG, Sender Keys, канали з PoW.
 7. **Етап 6 — інтернет як транспорт + шлюзи (1–2 тижні).** `власний relay-сервер на quinn`, `has_uplink`.
 8. **Етап 7 — Wi-Fi Aware/Direct, LoRa (по 1–2 тижні кожне).**
-9. **v1 — hardening.** Зовнішній аудит крипто-шару, PQ-ratchet, MLS, паніка-стирання, переклад, поширення APK мешем.
+9. **v1 — hardening.** Зовнішній аудит крипто-шару, MLS, паніка-стирання, переклад, поширення APK мешем.
 
 **Що перевіряє симулятор на кожному етапі**: відсоток доставки й затримка при 20/100/500 вузлах; поведінка при заповненні сховища; злиття двох островів для групи з конкурентними add/remove; спам-атака з 50 Sybil-вузлами.
 
@@ -481,11 +484,17 @@ Android — найважча платформа, бо система актив�
 
 | Питання | Рішення |
 | --- | --- |
-| iroh чи своє | Своя зв'язка: `mdns-sd` + `quinn` для LAN, `mm-transport-inet` з власним рандеву/relay на `quinn` для інтернету. Жодної залежності від чужої інфраструктури. |
+| Мережева зв'язка | Своя: `mdns-sd` + `quinn` для LAN, `mm-transport-inet` з власним рандеву/relay на `quinn` для інтернету. Жодної залежності від чужої інфраструктури. |
 | Bluetooth | Обов'язковий транспорт на всіх трьох платформах: BLE central + peripheral (Android Kotlin, Linux `bluer`, Windows WinRT). Входить у MVP для Android, не відкладається |
-| PQ-ratchet | Самопис у `mm-crypto`: Double Ratchet з гібридним X25519+ML-KEM-768 на кожному DH-кроці; окремий крейт із фаззингом і test vectors |
+| PQ-ratchet | Самопис у `qrier-crypto` на етапі 0, а не в hardening: Double Ratchet із X25519 на кожному DH-кроці та ML-KEM-768 на кожному K-му; параметр `kem_every_k`, K = 4 за замовчуванням, значення уточнює симулятор; фаззинг і test vectors |
+| KDF, PRF, MAC | Усі на BLAKE3 (`derive_key`, `keyed_hash`). `hmac` і `hkdf` не використовуються. Припущення про BLAKE3 як PRF зафіксовано в окремому ADR |
+| `first_contact_tag_key` | Входить до контактної картки; дає `dest_tag` першого повідомлення і є `hint_key` для `route_hint` |
+| Sender Keys | Ефемерний Ed25519 на кожен ланцюг, публічний ключ у `SenderKeyDistribution`, підпис 64 байти на повідомлення, без ML-DSA |
+| Лінк | `Noise_XX/IK_25519_ChaChaPoly_BLAKE2s`, після рукостискання обмін гібридними KEM ciphertext і rekey обох напрямків |
+| Pepper для PIN | Обов'язковий 32-байтовий; мінімальну довжину PIN (≥ 6) перевіряє `qrier-core`, а не `qrier-crypto` |
+| `bundle_id` і підпис header | Header не підписується; `bundle_id` = BLAKE3(незмінні поля header ‖ payload), `hops` і `route_hint` не входять |
 | Сумісність з Reticulum | Ні. Власний формат bundle |
-| Spray-and-wait стартові параметри | L = 8 копій (direct), L = 16 (групи); TTL direct 7 д, групи 7 д, канали 3 д, ACK 2 д; hops 16/6; PRoPHET: P\_init 0.5, γ 0.98 за годину. Тюнити в симуляторі для щільності 20 / 100 / 500 вузлів на район |
+| Spray-and-wait стартові параметри | L = 8 копій (direct), L = 16 (групи); TTL direct 7 д, групи 7 д, канали 3 д, ACK 2 д; PRoPHET: P\_init 0.5, γ 0.98 за годину. Тюнити в симуляторі для щільності 20 / 100 / 500 вузлів на район |
 | Пасивний режим | Обов'язково: окремий перемикач, лише прийом, без анонсів в ефірі |
 | UI на Android | Нативний Compose поверх uniffi; переглянути після етапу 4 |
 | Ліцензія | MIT OR Apache-2.0 |
