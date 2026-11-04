@@ -1,0 +1,275 @@
+#!/usr/bin/env bash
+# Мутаційна перевірка qrier-crypto. Методику описано в docs/research/mutation-testing.md.
+# Запуск у контейнері: docker compose run --rm dev just mutation
+#
+# Кожна мутація застосовується до окремої копії коду в /tmp і збирається в окремому target-каталозі
+# (AGENTS.md §8), тому робоче дерево і том cargo-target не зачіпаються.
+# Формат рядка результату: модуль|стан|мутація|кількість тестів|тести
+#   caught    виявив хоча б один тест, не лише власний KAT
+#   kat-only  виявили лише зафіксовані власні KAT
+#   survived  не виявив жоден тест
+#   nocompile мутація не компілюється (дефект цього списку)
+#   notapplied шаблон не знайшов код (дефект цього списку)
+set -u
+
+WORKERS="${MUTATION_WORKERS:-4}"
+OUT="${1:-docs/research/data/mutation-qrier-crypto.txt}"
+COMMIT="$(git -c safe.directory='*' rev-parse HEAD 2>/dev/null || echo unknown)"
+DIRTY="$(git -c safe.directory='*' status --porcelain -- crates 2>/dev/null | wc -l)"
+ROOT="$(pwd)"
+mkdir -p "$(dirname "$OUT")"
+KAT_TESTS='^(session_init_and_first_ratchet_step|hybrid_kem|hybrid_signature|tags_and_ack_commit|sender_keys|proof_of_work|pin_slots)$'
+C=crates/qrier-crypto/src
+
+# Кожен робочий процес обробляє свою частину списку.
+mut() {
+    local module="$1" name="$2" expr="$3"
+    INDEX=$((INDEX + 1))
+    [ $((INDEX % WORKERS)) -eq "$WORKER" ] || return 0
+    local file="$C/$module.rs"
+    cp "$file" "$WORK/orig.rs"
+    perl -0pi -e "$expr" "$file"
+    if cmp -s "$file" "$WORK/orig.rs"; then
+        echo "$INDEX|$module|notapplied|$name|0|"
+        return 0
+    fi
+    local out status=0
+    out="$(timeout 900 cargo test -p qrier-crypto --locked --no-fail-fast --lib --tests 2>&1)" || status=$?
+    cp "$WORK/orig.rs" "$file"
+    if echo "$out" | grep -q "could not compile"; then
+        echo "$INDEX|$module|nocompile|$name|0|$(echo "$out" | grep -m1 -E '^error')"
+        return 0
+    fi
+    if [ "$status" -eq 124 ]; then
+        echo "$INDEX|$module|caught|$name|1|timeout"
+        return 0
+    fi
+    local failed count
+    failed="$(echo "$out" | grep -E '^test .* FAILED$' | sed -E 's/^test (.*) \.\.\. FAILED$/\1/; s/^.*:://' | sort -u)"
+    count="$(echo "$failed" | grep -c .)"
+    local list
+    list="$(echo "$failed" | tr '\n' ' ' | sed 's/ $//')"
+    if [ "$count" -eq 0 ]; then
+        if [ "$status" -ne 0 ]; then
+            echo "$INDEX|$module|caught|$name|1|abort"
+        else
+            echo "$INDEX|$module|survived|$name|0|"
+        fi
+    elif ! echo "$failed" | grep -qvE "$KAT_TESTS"; then
+        echo "$INDEX|$module|kat-only|$name|$count|$list"
+    else
+        echo "$INDEX|$module|caught|$name|$count|$list"
+    fi
+}
+
+mutations() {
+    # kem: комбайнер і перевірка нульового секрету.
+    mut kem "ss_m не входить до комбайнера" 's/&\[ss_m, ss_x, ct_m, ct_x, ek_m, pk_x\]/&[ss_x, ct_m, ct_x, ek_m, pk_x]/'
+    mut kem "ss_x не входить до комбайнера" 's/&\[ss_m, ss_x, ct_m, ct_x, ek_m, pk_x\]/&[ss_m, ct_m, ct_x, ek_m, pk_x]/'
+    mut kem "ct_m не входить до комбайнера" 's/&\[ss_m, ss_x, ct_m, ct_x, ek_m, pk_x\]/&[ss_m, ss_x, ct_x, ek_m, pk_x]/'
+    mut kem "ct_x не входить до комбайнера" 's/&\[ss_m, ss_x, ct_m, ct_x, ek_m, pk_x\]/&[ss_m, ss_x, ct_m, ek_m, pk_x]/'
+    mut kem "ek_m не входить до комбайнера" 's/&\[ss_m, ss_x, ct_m, ct_x, ek_m, pk_x\]/&[ss_m, ss_x, ct_m, ct_x, pk_x]/'
+    mut kem "pk_x не входить до комбайнера" 's/&\[ss_m, ss_x, ct_m, ct_x, ek_m, pk_x\]/&[ss_m, ss_x, ct_m, ct_x, ek_m]/'
+    mut kem "інкапсуляція приймає нульовий X25519" 's/let result = if contributory \{\n(\s+let shared = combine)/let result = if contributory || true {\n$1/'
+    mut kem "декапсуляція приймає нульовий X25519" 's/let result = if contributory \{\n(\s+Ok\(combine)/let result = if contributory || true {\n$1/'
+    mut kdf "контекст комбайнера змінено" 's/"qrier 2026-11-04 hybrid-kem v1"/"qrier 2026-11-04 hybrid-kem v2"/'
+
+    # kdf і aead.
+    mut kdf "ключ повідомлення збігається з наступним ключем ланцюга" 's/CHAIN_MESSAGE: &\[u8\] = &\[2\]/CHAIN_MESSAGE: \&[u8] = \&[1]/'
+    mut kdf "кореневий крок не залежить від кореня" 's/&\[root, input\]/\&[input]/'
+    mut kdf "кореневий крок не залежить від входу" 's/&\[root, input\]/\&[root]/'
+    mut aead "seal не прив'язує aad" 's/(pub fn seal\(.*?)aad,\n(\s+\},)/$1aad: b"",\n$2/s'
+    mut aead "open не прив'язує aad" 's/(pub fn open\(.*?)Payload \{ msg: wire, aad \}/$1Payload { msg: wire, aad: b"" }/s'
+    mut aead "xseal не прив'язує aad" 's/(pub fn xseal\(.*?)aad,\n(\s+\},)/$1aad: b"",\n$2/s'
+    mut aead "xopen не прив'язує aad" 's/(pub fn xopen\(.*?)Payload \{ msg: wire, aad \}/$1Payload { msg: wire, aad: b"" }/s'
+
+    # sig і identity.
+    mut sig "успіх лише за Ed25519" 's/if ed_ok & ml_ok/if ed_ok/'
+    mut sig "успіх лише за ML-DSA" 's/if ed_ok & ml_ok/if ml_ok/'
+    mut sig "успіх за будь-яким компонентом" 's/if ed_ok & ml_ok/if ed_ok | ml_ok/'
+    mut sig "домен не підписується" 's/\n\s+signed\.push\(domain\.as_byte\(\)\);//'
+    mut sig "node_id не підписується" 's/\n\s+signed\.extend_from_slice\(node_id\.as_bytes\(\)\);//'
+    mut sig "префікс не підписується" 's/\n\s+signed\.extend_from_slice\(SIGNED_PREFIX\);//'
+    mut sig "контекст ML-DSA змінено" 's/b"qrier-hybrid-v1"/b"qrier-hybrid-v2"/'
+    mut identity "ключ підпису не входить до Node ID" 's/\n\s+hasher\.update\(&verifying\.to_bytes\(\)\);//'
+    mut identity "ключ KEM не входить до Node ID" 's/\n\s+hasher\.update\(&kem\.to_bytes\(\)\);//'
+
+    # prekey.
+    mut prekey "картка без перевірки підпису" 's/self\.identity\n\s+\.verify\(SigDomain::PreKeyBundle, &signed, &self\.signature\)\?;/let _ = (\&signed, \&self.signature);/'
+    mut prekey "картка без перевірки терміну" 's/if now >= self\.expires_at \{\n\s+return Err\(CryptoError::PreKeyExpired\);\n\s+\}//'
+    mut prekey "межа терміну картки" 's/if now >= self\.expires_at/if now > self.expires_at/'
+    mut prekey "зобов'язання завжди збігається" 's/expected\[\.\.\]\.ct_eq\(&self\.to_bytes\(\)\[\.\.\]\)\.into\(\)/{ let _ = expected; true }/'
+    mut prekey "ключ тега не підписано" 's/\n\s+out\.extend_from_slice\(first_contact_tag_key\);//'
+    mut prekey "термін не підписано" 's/(first_contact_tag_key\);)\n\s+out\.extend_from_slice\(&expires_at\.to_le_bytes\(\)\);/$1/'
+    mut prekey "одноразовий ключ не видаляється" 's/\n\s+self\.one_time\.remove\(&id\);//'
+    mut prekey "init_id не запам'ятовується" 's/\n\s+self\.responded\.push_back\(init_id\);//'
+    mut prekey "init_id не витісняються" 's/self\.responded\.pop_front\(\);//'
+
+    # session: входи SK і поведінка.
+    mut session "K не входить до SK" 's/\n\s+&k\.to_le_bytes\(\),//'
+    mut session "dh_a не входить до SK" 's/\n\s+dh_initiator,(\n\s+initiator\.as_bytes)/$1/'
+    mut session "node_id ініціатора не входить до SK" 's/(dh_initiator,)\n\s+initiator\.as_bytes\(\),/$1/'
+    mut session "node_id відповідача не входить до SK" 's/(initiator\.as_bytes\(\),)\n\s+responder\.as_bytes\(\),(\n\s+prekey_id)/$1$2/'
+    mut session "prekey_id не входить до SK" 's/(responder\.as_bytes\(\),)\n\s+prekey_id\.as_bytes\(\),(\n\s+&k\.to_le)/$1$2/'
+    mut session "ct_1 не входить до SK" 's/(&k\.to_le_bytes\(\),)\n\s+&ct_1\.to_bytes\(\),/$1/'
+    mut session "ct_2 не входить до SK" 's/(&k\.to_le_bytes\(\),\n\s+&ct_1\.to_bytes\(\),)\n\s+&ct_2\.to_bytes\(\),/$1/'
+    mut session "відповідач не входить до ключа запису про відправника" 's/(ss_2,)\n\s+responder\.as_bytes\(\),(\n\s+prekey_id\.as_bytes\(\),\n\s+&ct_1)/$1$2/'
+    mut session "init_id не входить до AAD запису про відправника" 's/&\[0u8; 12\], &init_id, /\&[0u8; 12], b"", /; s/&\[0u8; 12\], &first\.init_id, /\&[0u8; 12], b"", /'
+    mut session "pre-key споживається до AEAD" 's/(let plaintext = ratchet\.decrypt\(&first\.ratchet_wire, aad, now\)\?;)/pool.mark_responded(first.prekey_id, first.init_id);\n        $1/'
+    mut session "pre-key не споживається" 's/\n\s+pool\.mark_responded\(first\.prekey_id, first\.init_id\);//'
+    mut session "без перевірки AlreadyResponded" 's/if pool\.has_responded\(&first\.init_id\) \{\n\s+return Err\(CryptoError::AlreadyResponded\);\n\s+\}//'
+    mut session "чужі ключі під Node ID приймаються" 's/if peer\.node_id\(\) != node_id \{\n\s+return Err\(CryptoError::UnknownSender\);\n\s+\}//'
+    mut session "Initiation із фіксованим nonce" 's/(let mut nonce = \[0u8; WRAP_NONCE_LEN\];)\n\s+rng\.fill_bytes\(&mut nonce\);/$1/'
+    mut session "Initiation не завершується відповіддю" 's/\n\s+self\.pending = None;//'
+    mut session "без політики K" 's/if k > config\.max_kem_every_k \{\n\s+return Err\(CryptoError::Policy\);\n\s+\}//'
+    mut session "межа політики K" 's/if k > config\.max_kem_every_k/if k >= config.max_kem_every_k/'
+    mut session "без абсолютної межі K у відповідача" 's/let k = reader\.u32\(\)\?;\n\s+if k == 0 \|\| k > MAX_KEM_EVERY_K \{\n\s+return Err\(CryptoError::InvalidEncoding\);\n\s+\}/let k = reader.u32()?;/'
+    mut session "ключі тегів напрямків переплутано" 's/send_tag: keys\.tag_initiator,\n(\s+)recv_tag: keys\.tag_responder,/send_tag: keys.tag_responder,\n$1recv_tag: keys.tag_initiator,/'
+    mut session "ініціатор зберігає невикористаний секрет" 's/dh_secret: None,\n(\s+dh_remote: Some\(\*prekey)/dh_secret: Some(Zeroizing::new([1u8; 32])),\n$1/'
+    mut kdf "контекст зовнішнього шару змінено" 's/"qrier 2026-11-04 init-wrap v1"/"qrier 2026-11-04 init-wrap v2"/'
+
+    # ratchet.
+    mut ratchet "decrypt не атомарний" 's/let mut next = self\.clone\(\);\n\s+let plaintext = next\.decrypt_in_place\(wire, aad, now\)\?;\n\s+\*self = next;/let plaintext = self.decrypt_in_place(wire, aad, now)?;/'
+    mut ratchet "encrypt не атомарний" 's/let mut next = self\.clone\(\);\n\s+let wire = next\.encrypt_in_place\(plaintext, aad, rng\)\?;\n\s+\*self = next;/let wire = self.encrypt_in_place(plaintext, aad, rng)?;/'
+    mut ratchet "PQ-крок не виконується при надсиланні" 's/let input: Key = if carries_ct\(self\.chain, self\.k\) \{/let input: Key = if false \&\& carries_ct(self.chain, self.k) {/'
+    mut ratchet "немає звіряння з розкладом" 's/if header\.ek\.is_some\(\) != publishes_ek\(self\.chain, self\.k\)\n\s+\|\| header\.ct\.is_some\(\) != carries_ct\(self\.chain, self\.k\)\n\s+\{\n\s+return Err\(CryptoError::InvalidEncoding\);\n\s+\}//'
+    mut ratchet "ct лише в першому повідомленні ланцюга" 's/ct: self\.send_ct\.clone\(\),/ct: if self.send_number == 0 { self.send_ct.clone() } else { None },/'
+    mut ratchet "ek лише в першому повідомленні ланцюга" 's/ek: self\.send_ek\.clone\(\),/ek: if self.send_number == 0 { self.send_ek.clone() } else { None },/'
+    mut ratchet "секрет ML-KEM не стирається" 's/\.my_decapsulation\n\s+\.take\(\)/.my_decapsulation\n                .clone()/'
+    mut ratchet "ключ пропущеного не стирається" 's/\n\s+self\.skipped\.remove\(position\);//'
+    mut ratchet "aad не входить до AEAD тіла" 's/\n\s+out\.extend_from_slice\(aad\);//'
+    mut ratchet "довжина aad не кодується" 's/\n\s+out\.extend_from_slice\(&\(aad\.len\(\) as u64\)\.to_le_bytes\(\)\);//'
+    mut ratchet "заголовок не входить до AAD тіла" 's/\n\s+out\.extend_from_slice\(sealed_header\);//'
+    mut ratchet "ad не входить до AAD тіла" 's/(Vec::with_capacity\(AD_LEN \+ 8 \+ aad\.len\(\) \+ sealed_header\.len\(\)\);)\n\s+out\.extend_from_slice\(ad\);/$1/'
+    mut ratchet "Replay не перевіряється" 's/if header\.number < self\.recv_number \{\n\s+return Err\(CryptoError::Replay\);\n\s+\}//'
+    mut ratchet "max_skip не перевіряється" 's/if until - self\.recv_number > self\.max_skip \{\n\s+return Err\(CryptoError::TooManySkipped\);\n\s+\}//'
+    mut ratchet "межа max_skip" 's/if until - self\.recv_number > self\.max_skip/if until - self.recv_number >= self.max_skip/'
+    mut ratchet "витіснення не працює" 's/if self\.skipped\.len\(\) > limit \{\n\s+self\.skipped\.drain\(\.\.self\.skipped\.len\(\) - limit\);\n\s+\}//'
+    mut ratchet "витісняються найновіші" 's/self\.skipped\.drain\(\.\.self\.skipped\.len\(\) - limit\);/self.skipped.truncate(limit);/'
+    mut ratchet "термін ключів не застосовується" 's/\n\s+self\.expire_skipped\(now\);//'
+    mut ratchet "новий ланцюг без нашої відповіді" 's/if self\.pending_send \{\n\s+\/\/[^\n]*\n\s+return Err\(CryptoError::InvalidEncoding\);\n\s+\}//'
+    mut ratchet "ek співрозмовника не перевіряється" 's/\n\s+ml_kem_check_ek\(ek\)\?;//'
+    mut ratchet "використаний X25519 не стирається" 's/let secret = self\.dh_secret\.take\(\)\.ok_or/let secret = self.dh_secret.clone().ok_or/'
+    mut ratchet "межа K у стані не перевіряється" 's/let k = reader\.u32\(\)\?;\n\s+if k == 0 \|\| k > MAX_KEM_EVERY_K \{\n\s+return Err\(CryptoError::InvalidEncoding\);\n\s+\}/let k = reader.u32()?;/'
+    mut kdf "контекст ratchet змінено" 's/"qrier 2026-11-04 ratchet-root v1"/"qrier 2026-11-04 ratchet-root v2"/'
+
+    # tags.
+    mut tags "route_hint має мітку dest_tag" 's/self\.tag\(ROUTE_HINT_LABEL, epoch\)/self.tag(DEST_TAG_LABEL, epoch)/'
+    mut tags "епоха не хешується" 's/\n\s+hasher\.update\(&epoch\.0\.to_le_bytes\(\)\);//'
+    mut tags "вікно зсунуто" 's/\(WINDOW_LEN as u64 - 1\) \/ 2/1/'
+    mut tags "вікно з переповненням" 's/\.saturating_sub\(/.wrapping_sub(/'
+    mut tags "епоха триває годину" 's/SECONDS_PER_EPOCH: u64 = 86_400/SECONDS_PER_EPOCH: u64 = 3_600/'
+    mut tags "ACK перевіряється завжди успішно" 's/ack_commit_of\(revealed\)\.ct_eq\(&commit\.0\)\.into\(\)/{ let _ = (revealed, commit); true }/'
+    mut tags "ACK звіряє 15 байтів" 's/ack_commit_of\(revealed\)\.ct_eq\(&commit\.0\)\.into\(\)/ack_commit_of(revealed)[..15].ct_eq(\&commit.0[..15]).into()/'
+    mut tags "мітку dest_tag змінено" 's/b"qrier dest-tag v1"/b"qrier dest-tag v2"/'
+
+    # sender_keys.
+    mut sender_keys "підпис не перевіряється" 's/\.map_err\(\|_\| CryptoError::Signature\)\?;/.map_err(|_| CryptoError::Signature).ok();/'
+    mut sender_keys "chain_id не перевіряється" 's/if chain_id != self\.chain_id \{\n\s+return Err\(CryptoError::Signature\);\n\s+\}//'
+    mut sender_keys "counter не підписано" 's/\n\s+signed\.extend_from_slice\(&counter\.to_le_bytes\(\)\);//'
+    mut sender_keys "chain_id не підписано" 's/\n\s+signed\.extend_from_slice\(chain_id\);//'
+    mut sender_keys "ciphertext не підписано" 's/\n\s+signed\.extend_from_slice\(ciphertext\);//'
+    mut sender_keys "aad не входить до ключа тіла" 's/\n\s+blake3::hash\(aad\)\.as_bytes\(\),//'
+    mut sender_keys "counter не входить до ключа тіла" 's/(message_key,\n\s+chain_id,)\n\s+&counter\.to_le_bytes\(\),/$1/'
+    mut sender_keys "chain_id не входить до ключа тіла" 's/(message_key,)\n\s+chain_id,(\n\s+&counter)/$1$2/'
+    mut sender_keys "пропущений ключ не стирається" 's/\n\s+self\.skipped\.remove\(position\);//'
+    mut sender_keys "слабкий ключ приймається" 's/if key\.is_weak\(\) \{\n\s+return Err\(CryptoError::InvalidKey\);\n\s+\}//'
+    mut sender_keys "стан просувається до AEAD" 's/(let key = body_key\(&message_key, &self\.chain_id, counter, aad\);\n\s+let plaintext = aead::open)/self.next_counter = next_counter;\n        $1/'
+    mut sender_keys "без межі пропуску" 's/if gap > MAX_SKIP \{\n\s+return Err\(CryptoError::TooManySkipped\);\n\s+\}//'
+    mut sender_keys "межа пропуску" 's/if gap > MAX_SKIP/if gap >= MAX_SKIP/'
+    mut sender_keys "витіснення не працює" 's/if self\.skipped\.len\(\) > MAX_SKIPPED_TOTAL \{\n\s+self\.skipped\.drain\(\.\.self\.skipped\.len\(\) - MAX_SKIPPED_TOTAL\);\n\s+\}//'
+    mut sender_keys "витісняються найновіші" 's/self\.skipped\.drain\(\.\.self\.skipped\.len\(\) - MAX_SKIPPED_TOTAL\)/self.skipped.truncate(MAX_SKIPPED_TOTAL)/'
+    mut sender_keys "прострочений ключ діє" 's/now\.saturating_sub\(stored_at\) < SKIPPED_KEY_TTL_SECONDS/{ let _ = (stored_at, now); true }/'
+    mut sender_keys "межа терміну ключів" 's/now\.saturating_sub\(stored_at\) < SKIPPED_KEY_TTL_SECONDS/now.saturating_sub(stored_at) <= SKIPPED_KEY_TTL_SECONDS/'
+    mut sender_keys "ланцюг не просувається під час шифрування" 's/\n\s+self\.chain_key = next_chain;\n\s+self\.counter = next_counter;\n\s+Ok\(wire\)/\n        let _ = next_chain;\n        self.counter = next_counter;\n        Ok(wire)/'
+    mut sender_keys "читання не прибирає прострочені ключі" 's/(self\.skipped\.append\(&mut new_skipped\);)\n\s+self\.expire_skipped\(now\);/$1/'
+    mut sender_keys "розсилка починається з нуля" 's/counter: self\.counter,\n(\s+chain_key: self\.chain_key\.clone\(\),)/counter: 0,\n$1/'
+
+    # pow.
+    mut pow "межа перевірки" 's/if leading_zero_bits\(&hash\) >= u32::from\(params\.difficulty_bits\)/if leading_zero_bits(\&hash) > u32::from(params.difficulty_bits)/'
+    mut pow "межа пошуку" 's/(if leading_zero_bits\(&work\(&argon2, challenge, &nonce\)\?\)\s*)>=/$1>/'
+    mut pow "nonce і challenge переставлено" 's/\.hash_password_into\(nonce, challenge, &mut hash\)/.hash_password_into(challenge, nonce, \&mut hash)/'
+    mut pow "переповнення лічильника" 's/start\.wrapping_add\(attempt\)/(start + attempt)/'
+    mut pow "зайва спроба" 's/for attempt in 0\.\.max_attempts/for attempt in 0..=max_attempts/'
+    mut pow "start ігнорується" 's/start\.wrapping_add\(attempt\)/{ let _ = start; attempt }/'
+    mut pow "неповний байт не лічиться" 's/return bits \+ byte\.leading_zeros\(\);/return bits;/'
+    mut pow "інший алгоритм" 's/Algorithm::Argon2id, Version::V0x13, params\)\)/Algorithm::Argon2i, Version::V0x13, params))/'
+
+    # pin_slots.
+    mut pin_slots "вихід після першого успіху" 's/attempt\.found \|= opened;/attempt.found |= opened; if bool::from(attempt.found) { break; }/'
+    mut pin_slots "останній запис пропускається" 's/for index in 0\.\.SLOT_COUNT as u8 \{\n(\s+let key = slot_key\(master, index\);)/for index in 0..(SLOT_COUNT as u8 - 1) {\n$1/'
+    mut pin_slots "індекс не входить до ключа запису" 's/derive_key\(CONTEXT_PIN_SLOT, &\[master, &\[index\]\]\)/{ let _ = index; derive_key(CONTEXT_PIN_SLOT, \&[master]) }/'
+    mut pin_slots "індекс не входить до AAD" 's/aad\[HEADER_LEN\] = index;/let _ = index;/'
+    mut pin_slots "заголовок не входить до AAD" 's/aad\[\.\.HEADER_LEN\]\.copy_from_slice\(&self\.header\(\)\);//'
+    mut pin_slots "pepper ігнорується" 's/Argon2::new_with_secret\(pepper, /Argon2::new_with_secret(\&[0u8; 32], /'
+    mut pin_slots "сіль фіксована" 's/\.hash_password_into\(pin, &self\.salt, /.hash_password_into(pin, \&[0u8; 32], /'
+    mut pin_slots "Duress може додавати записи" 's/if session\.kind != SlotKind::Normal \|\| kind == SlotKind::Normal/if kind == SlotKind::Normal/'
+    mut pin_slots "другий Normal дозволено" 's/if session\.kind != SlotKind::Normal \|\| kind == SlotKind::Normal/if session.kind != SlotKind::Normal/'
+    mut pin_slots "add_slot без перевірки збігу PIN" 's/let master = self\.derive_master\(pin, pepper\)\?;\n\s+if bool::from\(self\.try_all_slots\(&master\)\.found\) \{\n\s+return Err\(CryptoError::PinInUse\);\n\s+\}/let master = self.derive_master(pin, pepper)?;/'
+    mut pin_slots "change_pin без перевірки збігу PIN" 's/let master = self\.derive_master\(new_pin, pepper\)\?;\n\s+if bool::from\(self\.try_all_slots\(&master\)\.found\) \{\n\s+return Err\(CryptoError::PinInUse\);\n\s+\}/let master = self.derive_master(new_pin, pepper)?;/'
+    mut pin_slots "новий запис знає всю маску" 's/let record = build_record\(kind, bit, &profile_key\);/let record = build_record(kind, mask | bit, \&profile_key);/'
+    mut pin_slots "маска Normal не оновлюється" 's/updated\[MASK_OFFSET\] = mask \| bit;//'
+    mut pin_slots "запис Normal не переписується" 's/self\.slots\[usize::from\(session\.slot\)\] = own_slot;/let _ = own_slot;/'
+    mut pin_slots "ключ сесії не оновлюється після зміни PIN" 's/session\.slot_key = key;/let _ = key;/'
+    mut pin_slots "change_pin змінює сіль" 's/(self\.slots\[usize::from\(session\.slot\)\] = self\.seal_slot\(&key, session\.slot, &own, rng\)\?;)/$1 rng.fill_bytes(\&mut self.salt);/'
+    mut pin_slots "власний запис не перевіряється" 's/\.map_err\(\|_\| CryptoError::SlotDenied\)\?;/.unwrap_or_else(|_| Zeroizing::new(vec![0u8; RECORD_LEN]));/'
+    mut pin_slots "незайняті записи нульові" 's/for slot in &mut slots \{\n\s+rng\.fill_bytes\(slot\);\n\s+\}//'
+    mut pin_slots "позиція першого запису стала" 's/let index = random_free_index\(0, rng\)\?;/let index = 0u8;/'
+    mut pin_slots "вибір позиції ігнорує маску" 's/if mask & \(1 << index\) == 0 \{/if mask \& (1 << index) <= 255 {/'
+    mut pin_slots "без верхньої межі пам'яті" 's/\(MIN_MEM_KIB\.\.=MAX_MEM_KIB\)\.contains\(&self\.mem_kib\)/(MIN_MEM_KIB..).contains(\&self.mem_kib)/'
+    mut pin_slots "без нижньої межі пам'яті" 's/\(MIN_MEM_KIB\.\.=MAX_MEM_KIB\)\.contains\(&self\.mem_kib\)/(..=MAX_MEM_KIB).contains(\&self.mem_kib)/'
+    mut pin_slots "без межі проходів" 's/\|\| !\(1\.\.=MAX_ITERATIONS\)\.contains\(&self\.iterations\)//'
+    mut pin_slots "без межі ліній" 's/\|\| !\(1\.\.=MAX_PARALLELISM\)\.contains\(&self\.parallelism\)//'
+    mut pin_slots "from_bytes не перевіряє параметри" 's/\};\n\s+params\.validate\(\)\?;\n\s+let salt = reader/};\n        let salt = reader/'
+    mut pin_slots "create не перевіряє параметри" 's/params\.validate\(\)\?;\n\s+let mut salt = \[0u8; SALT_LEN\];/let mut salt = [0u8; SALT_LEN];/'
+    mut pin_slots "індекс результату не вибирається" 's/attempt\.index\.conditional_assign\(&index, opened\);//'
+    mut pin_slots "ключ результату не вибирається" 's/for \(target, source\) in attempt\.key\.iter_mut\(\)\.zip\(key\.iter\(\)\) \{\n\s+target\.conditional_assign\(source, opened\);\n\s+\}//'
+    mut pin_slots "інший алгоритм" 's/Algorithm::Argon2id, Version::V0x13, params\)/Algorithm::Argon2i, Version::V0x13, params)/'
+    mut pin_slots "типова пам'ять змінена" 's/mem_kib: 64 \* 1024,/mem_kib: 32 * 1024,/'
+
+    # noise.
+    mut noise "версія не входить до prologue" 's/out\[\.\.2\]\.copy_from_slice\(&self\.protocol_version\.to_le_bytes\(\)\);//'
+    mut noise "транспорт не входить до prologue" 's/out\[2\.\.\]\.copy_from_slice\(&self\.transport_id\.to_le_bytes\(\)\);//'
+    mut noise "prologue не передається" 's/\.prologue\(prologue\)/.prologue(\&prologue[..0])/'
+    mut noise "хеш рукостискання нульовий" 's/\.state\n\s+\.get_handshake_hash\(\)\n\s+\.try_into\(\)\n\s+\.map_err\(noise_error\)\?;/.state.get_handshake_hash().try_into().map(|_: [u8; HANDSHAKE_HASH_LEN]| [0u8; HANDSHAKE_HASH_LEN]).map_err(noise_error)?;/'
+    mut noise "rekey переставляє напрямки" 's/\.rekey_manually\(Some\(initiator_key\), Some\(responder_key\)\)/.rekey_manually(Some(responder_key), Some(initiator_key))/'
+    mut noise "rekey лише напрямку ініціатора" 's/\.rekey_manually\(Some\(initiator_key\), Some\(responder_key\)\)/.rekey_manually(Some(initiator_key), { let _ = responder_key; None })/'
+    mut noise "rekey лише напрямку відповідача" 's/\.rekey_manually\(Some\(initiator_key\), Some\(responder_key\)\)/.rekey_manually({ let _ = initiator_key; None }, Some(responder_key))/'
+    mut noise "відповідач IK працює за XX" 's/ResponderPattern::Ik => IK/ResponderPattern::Ik => XX/'
+    mut noise "ініціатор IK працює за XX" 's/InitiatorPattern::Ik \{ remote_static \} => \(IK, Some\(remote_static\)\)/InitiatorPattern::Ik { remote_static } => (XX, { let _ = remote_static; None })/'
+    mut noise "локальний ключ не використовується" 's/\.local_private_key\(&local\[\.\.\]\)/.local_private_key(\&[1u8; 32])/'
+}
+
+worker() {
+    WORKER="$1"
+    WORK="/tmp/mutation-$WORKER"
+    rm -rf "$WORK"
+    mkdir -p "$WORK/tree"
+    (cd "$ROOT" && tar --exclude=./target --exclude=./.git --exclude=./fuzz --exclude=./dist -cf - .) | (cd "$WORK/tree" && tar xf -)
+    cd "$WORK/tree" || exit 1
+    export CARGO_TARGET_DIR="/tmp/mutation-target-$WORKER"
+    INDEX=0
+    if [ "$WORKER" -eq 0 ]; then
+        local control
+        control="$(cargo test -p qrier-crypto --locked --no-fail-fast --lib --tests 2>&1)"
+        if echo "$control" | grep -qE '^test .* FAILED$|could not compile'; then
+            echo "control failed" >&2
+            echo "$control" | tail -20 >&2
+            exit 1
+        fi
+    fi
+    mutations
+}
+
+{
+    echo "# qrier-crypto: мутаційна перевірка"
+    echo "# commit=$COMMIT змінених файлів у crates=$DIRTY rustc=$(rustc --version)"
+    echo "# індекс|модуль|стан|мутація|кількість тестів|тести"
+    for id in $(seq 0 $((WORKERS - 1))); do
+        worker "$id" &
+    done | sort -t'|' -k1,1n
+    wait
+} > "$OUT"
+
+echo "Результат: $OUT"
+cut -d'|' -f2,3 "$OUT" | grep -v '^#' | sort | uniq -c

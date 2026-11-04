@@ -1,6 +1,6 @@
 # План крейта `qrier-crypto`
 
-**Статус:** схвалено власником 2026-11-04 із рішеннями, наведеними в §1. Реалізація ведеться в гілці `crypto`, опис PR — у `docs/pr-qrier-crypto.md` (`AGENTS.md` §8).
+**Статус:** схвалено власником 2026-11-04 із рішеннями, наведеними в §1. Усі пункти §10 реалізовано в гілці `crypto`, відхилення від плану перелічено в [pr-qrier-crypto.md](pr-qrier-crypto.md) (`AGENTS.md` §8).
 
 Цитування `[Ref N]` ведуть до [references.md](references.md). Розміри примітивів, поведінку та сигнатури крейтів перевірено 2026-11-04 на закріплених версіях у тимчасовому спайку поза репозиторієм.
 
@@ -42,12 +42,12 @@ crates/qrier-crypto/
 │   ├── lib.rs           реекспорт, правила крейта
 │   ├── error.rs         CryptoError
 │   ├── kdf.rs           контексти derive_key, KDF ланцюгів
-│   ├── rng.rs           DeterministicRng (фіча deterministic-rng), системний RNG
+│   ├── test_rng.rs      детермінований RNG лише для тестів (`cfg(test)`, `#[path]`)
 │   ├── aead.rs          ChaCha20-Poly1305, XChaCha20-Poly1305
 │   ├── sig.rs           гібридний підпис Ed25519 + ML-DSA-65
 │   ├── kem.rs           гібридний KEM X25519 + ML-KEM-768, комбайнер
 │   ├── identity.rs      IdentityKeys, NodeId
-│   ├── prekey.rs        PreKeyBundle, ContactCard, зобов'язання для QR, last-resort ключі
+│   ├── prekey.rs        PreKeyBundle (контактна картка), зобов'язання для QR, last-resort ключі
 │   ├── session.rs       асинхронний початок сесії (аналог X3DH/PQXDH)
 │   ├── ratchet.rs       PQ Double Ratchet із шифруванням заголовків
 │   ├── sender_keys.rs   групові ланцюги
@@ -72,7 +72,7 @@ fuzz/                    спільний для workspace, поза members
 | --- | --- | --- | --- |
 | `ml-kem` | 0.3.4 | `zeroize`; у dev також `hazmat` | ML-KEM-768 [Ref 5] |
 | `ml-dsa` | 0.1.2 | `zeroize`, `alloc`, `rand_core` | ML-DSA-65 [Ref 6] |
-| `ed25519-dalek` | 3.0.0 | `zeroize`, `rand_core` | Ed25519 [Ref 7] |
+| `ed25519-dalek` | 3.0.0 | `zeroize` | Ed25519 [Ref 7] |
 | `x25519-dalek` | 3.0.0 | `zeroize`, `static_secrets` | X25519 [Ref 8] |
 | `chacha20poly1305` | 0.11.0 | `zeroize` | AEAD [Ref 9] |
 | `blake3` | 1.8.7 | `zeroize` | KDF, PRF, Node ID [Ref 11] |
@@ -80,10 +80,10 @@ fuzz/                    спільний для workspace, поза members
 | `snow` | 0.10.0 | без `default`, `use-chacha20poly1305`, `use-blake2`, `use-curve25519`, `use-getrandom` | Noise [Ref 14] |
 | `zeroize` | 1.9.1 | `derive` | стирання секретів |
 | `subtle` | 2.6.1 | | сталий час |
-| `getrandom` | 0.4.3 | `sys_rng` | `SysRng` для застосунку |
+| `getrandom` | 0.4.3 | `sys_rng` | наразі лише dev: `SysRng` у доктестах; застосунок передає RNG через параметр |
 | `rand_core` | 0.10.1 | | трейт `CryptoRng` в API |
 
-Лише для тестів: `serde_json`, `hex`, `proptest`. Лише у `fuzz/`: `libfuzzer-sys`, `arbitrary`.
+Детермінованість симулятора забезпечує сам симулятор через свій RNG у параметрі `rng`; у крейті немає окремої фічі для цього. Лише для тестів: `serde_json`, `hex`, `proptest`. Лише у `fuzz/`: `libfuzzer-sys`, `arbitrary`.
 
 **Перевірка спайком.** `cargo deny` для цього набору: `advisories ok`, `bans ok`, `sources ok`, ліцензії проходять із `deny.toml` у репозиторії. Властивості, які вплинули на план:
 
@@ -168,7 +168,7 @@ impl HybridKemSecretKey {
     pub fn generate<R: CryptoRng + ?Sized>(rng: &mut R) -> Self;
     pub fn from_seed(seed: &[u8; 96]) -> Self;
     pub fn to_seed(&self) -> Zeroizing<[u8; 96]>;
-    pub fn public_key(&self) -> HybridKemPublicKey;
+    pub fn public_key(&self) -> &HybridKemPublicKey;
     pub fn decapsulate(&self, ct: &HybridCiphertext) -> Result<SharedSecret, CryptoError>;
 }
 
@@ -206,7 +206,7 @@ impl IdentityKeys {
     pub fn generate<R: CryptoRng + ?Sized>(rng: &mut R) -> Self;
     pub fn from_seed(seed: &[u8; 160]) -> Self; // підпис 64 + KEM 96
     pub fn to_seed(&self) -> Zeroizing<[u8; 160]>;
-    pub fn public(&self) -> IdentityPublic;
+    pub fn public(&self) -> &IdentityPublic;
     pub fn node_id(&self) -> NodeId;
     pub fn sign<R: CryptoRng + ?Sized>(
         &self, domain: SigDomain, msg: &[u8], rng: &mut R,
@@ -243,7 +243,7 @@ SK := BLAKE3-derive_key("qrier 2026-11-04 session-init v1",
 ```rust
 impl PreKeyBundle {
     pub fn create<R: CryptoRng + ?Sized>(
-        identity: &IdentityKeys, prekey: &PreKeySecret, first_contact_tag_key: &TagKey,
+        identity: &IdentityKeys, prekey: &PreKeyPublic, first_contact_tag_key: &TagKey,
         expires_at: u64, rng: &mut R,
     ) -> Result<Self, CryptoError>;
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError>;
@@ -264,12 +264,15 @@ impl ContactCommitment {
 
 impl Session {
     pub fn initiate<R: CryptoRng + ?Sized>(
-        me: &IdentityKeys, peer: &VerifiedPreKeyBundle, cfg: SessionConfig, rng: &mut R,
-    ) -> Result<(Self, Initiation), CryptoError>;
-    pub fn respond<R: CryptoRng + ?Sized>(
-        me: &IdentityKeys, prekey: &PreKeySecret, init: &Initiation,
-        peer: &IdentityPublic, cfg: SessionConfig, rng: &mut R,
+        me: &IdentityKeys, peer: &VerifiedPreKeyBundle, config: SessionConfig,
+        sender: SenderForm, rng: &mut R,
     ) -> Result<Self, CryptoError>;
+    /// Детермінований; змінює пул лише після успішного AEAD. Ідемпотентний за `init_id`.
+    pub fn respond(
+        me: &IdentityKeys, pool: &mut PreKeyPool, first: &FirstMessage,
+        known_peer: impl FnOnce(&NodeId) -> Option<IdentityPublic>,
+        aad: &[u8], config: SessionConfig, now: u64,
+    ) -> Result<Responded, CryptoError>;
 }
 ```
 
@@ -291,10 +294,11 @@ impl Session {
 
 | Випадок | Накладні витрати ratchet | Мінімальний клас bundle |
 | --- | --- | --- |
-| Ланцюг без KEM | ~97 байтів | 1 KiB |
-| Ланцюг із KEM | ~2369 байтів (+ `ek` 1184, + `ct` 1088) | **4 KiB** |
-| Перше повідомлення, B знає A | ~2,4 КіБ | 4 KiB |
-| Перше повідомлення, B не знає A (додається `IdentityPublic`) | ~5,6 КіБ | **16 KiB** |
+| Ланцюг без KEM | 99 байтів | 1 KiB |
+| Ланцюг із `ct` або `ek` | 1187 або 1283 байти | **4 KiB** |
+| Ланцюг з `ek` і `ct` (лише K = 1) | 2371 байт | **4 KiB** |
+| Перше повідомлення, B знає A | 2442 байти | 4 KiB |
+| Перше повідомлення, B не знає A (додається `IdentityPublic`) | 5610 байтів | **16 KiB** |
 
 Заголовок bundle додає близько 89 байтів до postcard-кодування. За бюджету архітектури 190 КБ на контакт BLE: K = 1 зробив би кожне direct-повідомлення пакетом 4 KiB, тобто близько 46 на контакт замість приблизно 185 для класу 1 KiB. Тому за замовчуванням K = 4 (П1).
 
@@ -307,6 +311,7 @@ impl Session {
 | Параметр | Значення | Обґрунтування |
 | --- | --- | --- |
 | `kem_every_k` | 4 (П1) | рішення власника; значення уточнює симулятор |
+| `max_kem_every_k` | 8, абсолютна межа 64 | рішення власника: відповідач відхиляє більший K ініціатора (ADR-0007) |
 | `max_skip` на ланцюг | 1000 | специфікація [Ref 15] вимагає межу; значення перевіряється симулятором |
 | `max_skipped_total` | 2000 | межа пам'яті стану проти підроблених номерів |
 | Термін життя пропущених ключів | 30 діб | максимальний TTL bundle |
@@ -315,7 +320,8 @@ impl Session {
 
 ```rust
 pub struct SessionConfig {
-    pub kem_every_k: NonZeroU32,
+    pub kem_every_k: u32,
+    pub max_kem_every_k: u32,
     pub max_skip: u32,
     pub max_skipped_total: u32,
 }
@@ -324,8 +330,8 @@ impl Session {
     pub fn encrypt<R: CryptoRng + ?Sized>(
         &mut self, plaintext: &[u8], aad: &[u8], rng: &mut R,
     ) -> Result<Vec<u8>, CryptoError>;
-    pub fn decrypt<R: CryptoRng + ?Sized>(
-        &mut self, wire: &[u8], aad: &[u8], rng: &mut R,
+    pub fn decrypt(
+        &mut self, wire: &[u8], aad: &[u8], now: u64,
     ) -> Result<Zeroizing<Vec<u8>>, CryptoError>;
     pub fn send_tag_key(&self) -> &TagKey;
     pub fn recv_tag_key(&self) -> &TagKey;
@@ -340,7 +346,7 @@ impl Session {
 
 Симетричний ланцюг кожного відправника розсилається через 1:1-сесії [Ref 18]; ротація при виключенні учасника виконується викликачем (`qrier-group` поза етапом 0). Властивості: forward secrecy всередині ланцюга, без post-compromise security.
 
-Автентифікація відправника всередині групи (П4): кожен ланцюг має власний ефемерний ключ Ed25519, публічна частина йде в `SenderKeyDistribution`. Кожне повідомлення містить підпис (64 байти) над `"qrier sender-key v1" ‖ aad ‖ ciphertext`, перевірка виконується до розшифрування. Це не identity-ключ, тому `SigDomain` не застосовується; `AGENTS.md` §3 забороняє саме identity-підпис на повідомленнях, а deniability зберігається, бо ключ розходиться лише через deniable 1:1-сесії.
+Автентифікація відправника всередині групи (П4): кожен ланцюг має власний ефемерний ключ Ed25519, публічна частина йде в `SenderKeyDistribution`. Кожне повідомлення містить підпис (64 байти) над `chain_id ‖ counter ‖ ciphertext` (рішення власника), перевірка виконується до розшифрування. Це не identity-ключ, тому `SigDomain` не застосовується; `AGENTS.md` §3 забороняє саме identity-підпис на повідомленнях, а deniability зберігається, бо ключ розходиться лише через deniable 1:1-сесії. Обґрунтування наведено в ADR-0010.
 
 ```rust
 impl SenderKeyChain {
@@ -348,11 +354,19 @@ impl SenderKeyChain {
     pub fn distribution(&self) -> SenderKeyDistribution;
     /// Шифрує і підписує повідомлення ефемерним ключем ланцюга.
     pub fn encrypt(&mut self, plaintext: &[u8], aad: &[u8]) -> Result<Vec<u8>, CryptoError>;
+    pub fn to_bytes(&self) -> Zeroizing<Vec<u8>>;
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError>;
 }
 impl SenderKeyReceiver {
-    pub fn from_distribution(d: &SenderKeyDistribution) -> Result<Self, CryptoError>;
-    pub fn decrypt(&mut self, wire: &[u8], aad: &[u8]) -> Result<Zeroizing<Vec<u8>>, CryptoError>;
+    pub fn from_distribution(d: &SenderKeyDistribution) -> Self;
+    pub fn decrypt(
+        &mut self, wire: &[u8], aad: &[u8], now: u64,
+    ) -> Result<Zeroizing<Vec<u8>>, CryptoError>;
+    pub fn expire_skipped(&mut self, now: u64);
+    pub fn to_bytes(&self) -> Zeroizing<Vec<u8>>;
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError>;
 }
+pub fn chain_id_of(wire: &[u8]) -> Result<[u8; 16], CryptoError>;
 ```
 
 ### 7.2. `dest_tag`, `route_hint` і `ack_commit`
@@ -373,15 +387,17 @@ impl TagKey {
     pub fn generate<R: CryptoRng + ?Sized>(rng: &mut R) -> Self;
     pub fn dest_tag(&self, epoch: Epoch) -> DestTag;
     pub fn route_hint(&self, epoch: Epoch) -> RouteHint;
+    /// `dest_tag` повідомлень до першої відповіді від `first_contact_tag_key`.
+    pub fn first_contact_tag(&self, epoch: Epoch) -> DestTag;
     /// Теги вікна ±2 доби (П7).
-    pub fn dest_tag_window(&self, now: Epoch) -> [DestTag; 5];
+    pub fn window(&self, now: Epoch) -> [DestTag; 5];
     pub fn route_hint_window(&self, now: Epoch) -> [RouteHint; 5];
 }
-impl Epoch  { pub fn from_unix(seconds: u64) -> Self; }
+impl Epoch  { pub fn from_unix(seconds: u64) -> Self; pub fn index(self) -> u64; }
 impl AckSecret {
     pub fn generate<R: CryptoRng + ?Sized>(rng: &mut R) -> Self;
     pub fn commit(&self) -> AckCommit;
-    pub fn verify(bytes: &[u8; 32], commit: &AckCommit) -> bool;
+    pub fn verify(revealed: &[u8; 32], commit: &AckCommit) -> bool;
 }
 ```
 
@@ -389,7 +405,7 @@ impl AckSecret {
 
 Перевіряється умова: `leading_zero_bits(Argon2id(nonce, salt = challenge)) ≥ d`. Крейт приймає лише 32-байтовий `challenge`; що саме до нього входить (передусім `dest_tag` для прив'язки до адресата), визначає `qrier-bundle`.
 
-Перевірка коштує одне обчислення Argon2. Це ціна memory-hard-підходу: кур'єр витрачає час на кожен сторонній пакет, тож під час затоплення перевірка сама стає навантаженням. Тому PoW має йти після квот на peer (`qrier-sync`). Параметри (`m`, `t`, `d` за класом розміру) не фіксую зараз: вони вибираються вимірюванням на цільовому обладнанні з результатом у `research/` і ADR. Орієнтир архітектури: 64 КіБ приблизно за 10 с CPU телефону.
+Перевірка коштує одне обчислення Argon2. Це ціна memory-hard-підходу: кур'єр витрачає час на кожен сторонній пакет, тож під час затоплення перевірка сама стає навантаженням. Тому PoW має йти після квот на peer (`qrier-sync`). Параметри (`m`, `t`, `d` за класом розміру) не зафіксовано (рішення власника, ADR-0011): вони вибираються вимірюванням на цільовому обладнанні з результатом у `research/`. Орієнтир архітектури: 64 КіБ приблизно за 10 с CPU телефону.
 
 ```rust
 pub struct PowParams { pub mem_kib: u32, pub iterations: u32, pub difficulty_bits: u8 }
@@ -401,14 +417,16 @@ pub fn pow_verify(challenge: &[u8; 32], nonce: &[u8; 8], params: PowParams) -> R
 
 ### 7.4. Noise
 
-Обгортка без I/O над `snow`, яку використає `qrier-sync`. У `prologue` входить версія протоколу, тому зміна версії під час рукостискання призведе до його збою.
+Обгортка без I/O над `snow`, яку використає `qrier-sync`. `prologue` = версія протоколу ‖ transport id (рішення власника), тому зміна будь-якого з них призведе до збою рукостискання.
 
 `snow` дає `get_handshake_hash()` лише на стані рукостискання, тому обгортка зберігає hash під час `into_transport` і надає його разом із ручним rekey (`TransportState::rekey_manually`).
 
 **План для `qrier-sync` (П5).** Сам Noise класичний. Після рукостискання вузли обмінюються гібридними KEM ciphertext на ефемерні ключі й виконують rekey обох напрямків ключем, виведеним із `handshake_hash ‖ hybrid_ss`, після чого лінк стійкий і до квантового зловмисника. Кроки будуть описані в плані `qrier-sync`; `qrier-crypto` дає лише `HybridKemSecretKey`, `handshake_hash`, `rekey` і KDF.
 
 ```rust
-pub enum NoisePattern<'a> { Xx, Ik { remote_static: &'a [u8; 32] } }
+pub enum InitiatorPattern<'a> { Xx, Ik { remote_static: &'a [u8; 32] } }
+pub enum ResponderPattern { Xx, Ik }
+pub struct NoisePrologue { pub protocol_version: u16, pub transport_id: u16 }
 
 impl NoiseTransport {
     pub fn handshake_hash(&self) -> &[u8; 32];
@@ -418,8 +436,8 @@ impl NoiseTransport {
 }
 
 impl NoiseHandshake {
-    pub fn initiator(p: NoisePattern<'_>, local: &LinkKey, prologue: &[u8]) -> Result<Self, CryptoError>;
-    pub fn responder(p: NoisePattern<'_>, local: &LinkKey, prologue: &[u8]) -> Result<Self, CryptoError>;
+    pub fn initiator(p: InitiatorPattern<'_>, local: &LinkKey, prologue: NoisePrologue) -> Result<Self, CryptoError>;
+    pub fn responder(p: ResponderPattern, local: &LinkKey, prologue: NoisePrologue) -> Result<Self, CryptoError>;
     pub fn write_message(&mut self, payload: &[u8], out: &mut [u8]) -> Result<usize, CryptoError>;
     pub fn read_message(&mut self, msg: &[u8], out: &mut [u8]) -> Result<usize, CryptoError>;
     pub fn is_finished(&self) -> bool;
@@ -450,7 +468,7 @@ impl NoiseHandshake {
 
 Вміст справжнього запису (64 байти): `kind` (`Normal`, `Duress`, `Nuke`), `occupied_mask`, 30 байтів резерву, `profile_key` (32 байти, ключ бази; у nuke-запису випадковий).
 
-**Параметри за замовчуванням:** `t = 3`, `m = 64 МіБ`, `p = 1`. Це другий рекомендований набір RFC 9106 §4 [Ref 10] зі зменшенням `p` з 4 до 1, бо паралельне виконання потребує додаткової залежності. Час на телефоні ще має бути виміряний, можлива зміна через ADR. `from_bytes` відхиляє параметри поза межами, щоб підроблений файл не міг запросити гігабайти пам'яті.
+**Параметри за замовчуванням:** `t = 3`, `m = 64 МіБ`, `p = 1`. Це другий рекомендований набір RFC 9106 §4 [Ref 10] зі зменшенням `p` з 4 до 1, бо паралельне виконання потребує додаткової залежності. Час на телефоні ще має бути виміряний, можлива зміна через ADR. `from_bytes` відхиляє параметри поза межами (`m` від 16 384 до 262 144 КіБ, `t` від 1 до 8, `p` від 1 до 4; ADR-0013), щоб підроблений файл не міг запросити гігабайти пам'яті.
 
 ### 8.3. Розблокування
 
@@ -485,7 +503,7 @@ flowchart TD
 | --- | --- | --- |
 | **Офлайн-перебір PIN.** Є копія файлу, 6 цифр = 10⁶ варіантів, Argon2 уповільнює лише лінійно. | За знання pepper зловмисник знаходить **усі** PIN, зокрема duress і nuke, і заперечення втрачає сенс. Лічильник спроб у файлі не допомагає: файл можна скопіювати. | Обов'язковий `pepper` із keystore через параметр `secret` в Argon2id (П6). Перебір тоді можливий лише на пристрої. Без апаратного keystore pepper можна витягти, і захист тримається лише на довжині PIN, про що попереджає інтерфейс. |
 | **Кілька знімків у часі.** Порівняння двох копій показує, які записи змінювалися [Ref 35]. | Виявляється кількість активних слотів. | Частково. Повне вирішення потребує перешифрування всіх записів, що неможливо без знання всіх PIN. Обмеження документується. |
-| **Сторонні сліди.** Журнали ОС, розмір і час зміни баз, кеші застосунків [Ref 35]. | Основна база зростає, а duress-база ні. Сама кількість файлів може видати наявність другого профілю. | Поза цим крейтом. Вимога до `qrier-store` і `qrier-core`: файл другої бази існує завжди й однакового розміру. Перейде до плану `qrier-store`. |
+| **Сторонні сліди.** Журнали ОС, розмір і час зміни баз, кеші застосунків [Ref 35]. | Основна база зростає, а duress-база ні. Сама кількість файлів може видати наявність другого профілю. | Поза цим крейтом. Вимога до `qrier-store` і `qrier-core`: файл другої бази існує завжди й однакового розміру. Записано в [plan-store.md](plan-store.md). |
 | **Примус видати справжній PIN** | Розшифрований запис `Normal` містить `occupied_mask`, тож зловмисник дізнається про наявність інших слотів. | Прийнято: на цей момент він уже має доступ до справжніх даних. |
 
 ### 8.6. API
@@ -495,10 +513,11 @@ flowchart TD
 ```rust
 pub enum SlotKind { Normal, Duress, Nuke }
 pub struct ProfileKey;   // 32 байти, ZeroizeOnDrop
-pub struct Unlocked { /* kind, slot, profile_key, occupied_mask */ }
+pub struct Unlocked { /* kind, slot, profile_key, ключ запису */ }
 
 impl Unlocked {
     pub fn kind(&self) -> SlotKind;
+    pub fn slot(&self) -> u8;
     pub fn profile_key(&self) -> &ProfileKey;
 }
 
@@ -512,11 +531,11 @@ impl SlotFile {
     pub fn unlock(&self, pin: &[u8], pepper: &[u8; 32]) -> Result<Unlocked, CryptoError>;
     /// Лише для сесії `Normal`; інакше повертає помилку.
     pub fn add_slot<R: CryptoRng + ?Sized>(
-        &mut self, session: &mut Unlocked, pin: &[u8], pepper: &[u8; 32],
+        &mut self, session: &Unlocked, pin: &[u8], pepper: &[u8; 32],
         kind: SlotKind, rng: &mut R,
     ) -> Result<ProfileKey, CryptoError>;
     pub fn change_pin<R: CryptoRng + ?Sized>(
-        &mut self, session: &Unlocked, new_pin: &[u8], pepper: &[u8; 32], rng: &mut R,
+        &mut self, session: &mut Unlocked, new_pin: &[u8], pepper: &[u8; 32], rng: &mut R,
     ) -> Result<(), CryptoError>;
 }
 ```
@@ -580,14 +599,14 @@ impl SlotFile {
 | `crypto_slot_file` | `SlotFile::from_bytes`, `unlock` | без паніки, Argon2 не виходить за межі пам'яті |
 | `crypto_noise_read` | `read_message` на кожному кроці рукостискання | без паніки |
 
-Для цілей, де дорогі примітиви заважають покриттю, використовується `cfg(fuzzing)` лише для зниження параметрів Argon2. Криптографічні перевірки не вимикаються.
+`cfg(fuzzing)` знижує параметри Argon2 і додає `Session::fuzz_seal_header`: без нього випадкові байти не проходять AEAD заголовка, а цей метод дає цілі можливості зловмисного співрозмовника, який має ключ заголовка. Криптографічні перевірки не вимикаються.
 
 ## 10. Порядок реалізації
 
 Кожен пункт є окремими комітами зі зміною документації. Перед PR: зелений `just check`, `just ci`, короткий прогін усіх fuzz-цілей.
 
 1. `nightly-2026-11-01` в образі, `just fuzz` через нього. Підключення крейта; видалення запобіжника порожнього workspace з `justfile`; видалення запису про порожнечу в `overview.md`.
-2. `error`, `kdf`, `rng`, `aead`, вектори RFC 8439, XChaCha, BLAKE3.
+2. `error`, `kdf`, `aead`, вектори RFC 8439, XChaCha, BLAKE3.
 3. `kem` із векторами ACVP і RFC 7748.
 4. `sig`, `identity` із векторами ACVP і RFC 8032.
 5. `prekey`, `session`.

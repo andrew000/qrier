@@ -1,0 +1,82 @@
+[package]
+name = "qrier-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# Окремий від кореневого workspace: збирається лише через `just fuzz` (ADR-0004).
+[workspace]
+
+[dependencies]
+blake3 = "=1.8.7"
+ed25519-dalek = "=3.0.0"
+libfuzzer-sys = "=0.4.13"
+qrier-crypto = { path = "../crates/qrier-crypto" }
+rand_core = "=0.10.1"
+
+[[bin]]
+name = "crypto_kem_parse"
+path = "fuzz_targets/crypto_kem_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "crypto_identity_parse"
+path = "fuzz_targets/crypto_identity_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "crypto_prekey_parse"
+path = "fuzz_targets/crypto_prekey_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "crypto_session_state"
+path = "fuzz_targets/crypto_session_state.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "crypto_ratchet_decrypt"
+path = "fuzz_targets/crypto_ratchet_decrypt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "crypto_ratchet_model"
+path = "fuzz_targets/crypto_ratchet_model.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "crypto_sender_key"
+path = "fuzz_targets/crypto_sender_key.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "crypto_slot_file"
+path = "fuzz_targets/crypto_slot_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "crypto_noise_read"
+path = "fuzz_targets/crypto_noise_read.rs"
+test = false
+doc = false
+bench = false

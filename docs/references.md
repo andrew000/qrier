@@ -17,7 +17,7 @@
 - **[Ref 8]** A. Langley, M. Hamburg, S. Turner. *Elliptic Curves for Security.* RFC 7748, 2016. <https://www.rfc-editor.org/rfc/rfc7748>
 - **[Ref 9]** Y. Nir, A. Langley. *ChaCha20 and Poly1305 for IETF Protocols.* RFC 8439, 2018. <https://www.rfc-editor.org/rfc/rfc8439>
 - **[Ref 10]** A. Biryukov, D. Dinu, D. Khovratovich, S. Josefsson. *Argon2 Memory-Hard Function for Password Hashing and Proof-of-Work Applications.* RFC 9106, 2021. <https://www.rfc-editor.org/rfc/rfc9106>
-- **[Ref 11]** J. O'Connor, J.-P. Aumasson, S. Neves, Z. Wilcox-O'Hearn. *BLAKE3: One Function, Fast Everywhere.* Специфікація, 2020. <https://github.com/BLAKE3-team/BLAKE3-specs>
+- **[Ref 11]** J. O'Connor, J.-P. Aumasson, S. Neves, Z. Wilcox-O'Hearn. *BLAKE3: One Function, Fast Everywhere.* Специфікація, 2020. <https://github.com/BLAKE3-team/BLAKE3-specs> (`blake3.pdf`)
 - **[Ref 12]** R. C. Merkle. *A Digital Signature Based on a Conventional Encryption Function.* CRYPTO 1987.
 - **[Ref 13]** A. Back. *Hashcash: A Denial of Service Counter-Measure.* Технічний звіт, 2002. <http://www.hashcash.org/papers/hashcash.pdf>
 
@@ -65,3 +65,8 @@
 - **[Ref 41]** Репозиторій BLAKE3. *test_vectors/test_vectors.json.* <https://github.com/BLAKE3-team/BLAKE3/tree/master/test_vectors>
 - **[Ref 42]** S. Arciszewski. *XChaCha: eXtended-nonce ChaCha and AEAD_XChaCha20_Poly1305.* draft-irtf-cfrg-xchacha-03, 2020. <https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-xchacha-03>
 - **[Ref 43]** RustCrypto. Документація крейтів `ml-kem` 0.3.4 і `ml-dsa` 0.1.2. <https://docs.rs/ml-kem/0.3.4/ml_kem/>, <https://docs.rs/ml-dsa/0.1.2/ml_dsa/>
+
+## Методи перевірки
+
+- **[Ref 44]** R. A. DeMillo, R. J. Lipton, F. G. Sayward. *Hints on Test Data Selection: Help for the Practicing Programmer.* IEEE Computer 11(4), 1978.
+- **[Ref 45]** Y. Jia, M. Harman. *An Analysis and Survey of the Development of Mutation Testing.* IEEE Transactions on Software Engineering 37(5), 2011.
