@@ -383,6 +383,10 @@ impl FileAssembler {
             .files
             .get_mut(&info.cid)
             .ok_or(BundleError::UnknownFile)?;
+        // `verify` звіряє `info` лише із самим собою, а кількість фрагментів задав `begin`.
+        if info.file_len != file.file_len {
+            return Err(BundleError::InvalidChunk);
+        }
         info.verify(data)?;
         if file.chunks.contains_key(&info.index) {
             return Ok(None);
@@ -759,6 +763,25 @@ mod tests {
         assembler.begin(cid, 10).unwrap();
         assert_eq!(assembler.begin(cid, 11), Err(BundleError::InvalidChunk));
         assert_eq!(assembler.reserved_bytes(), 10);
+    }
+
+    /// `begin` із неправильною довжиною не повинен дати «зібраного» файлу з чинних фрагментів.
+    #[test]
+    fn chunk_of_a_file_of_another_length_is_rejected() {
+        let content = file(2 * CHUNK_LEN, b"declared length");
+        let tree = FileTree::new(&content).unwrap();
+        let mut assembler = FileAssembler::new(ROOMY);
+        assembler.begin(*tree.cid(), CHUNK_LEN as u64).unwrap();
+        for index in 0..2 {
+            let (info, data) = tree.chunk(index).unwrap();
+            info.verify(data).unwrap();
+            assert_eq!(
+                assembler.push(&info, data).unwrap_err(),
+                BundleError::InvalidChunk
+            );
+        }
+        assert_eq!(assembler.buffered_bytes(), 0);
+        assert_eq!(assembler.missing(tree.cid()).unwrap(), [0]);
     }
 
     #[test]

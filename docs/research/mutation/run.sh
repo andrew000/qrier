@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Мутаційна перевірка qrier-crypto. Методику описано в docs/research/mutation-testing.md.
+# Мутаційна перевірка qrier-crypto і qrier-bundle. Методику описано в docs/research/mutation-testing.md.
 # Запуск у контейнері: docker compose run --rm dev just mutation
 #
 # Кожна мутація застосовується до окремої копії коду в /tmp і збирається в окремому target-каталозі
@@ -181,6 +181,7 @@ mutations() {
     mut bundle/chunk "межа байтів зсунута" 's/reserved > self\.limits\.max_buffered_bytes/reserved >= self.limits.max_buffered_bytes/'
     mut bundle/chunk "резервування не враховує новий файл" 's/self\.reserved_bytes\(\)\.saturating_add\(file_len\)/self.reserved_bytes()/'
     mut bundle/chunk "begin приймає іншу довжину" 's/existing\.file_len == file_len/existing.file_len != 0/'
+    mut bundle/chunk "push не звіряє file_len із begin" 's/if info\.file_len != file\.file_len \{\n\s+return Err\(BundleError::InvalidChunk\);\n\s+\}//'
     mut bundle/chunk "push не перевіряє фрагмент" 's/\n\s+info\.verify\(data\)\?;//'
     mut bundle/chunk "дублікат записується знову" 's/if file\.chunks\.contains_key\(&info\.index\) \{\n\s+return Ok\(None\);\n\s+\}//'
     mut bundle/chunk "файл завершується передчасно" 's/if file\.chunks\.len\(\) < file\.count \{/if file.chunks.len() + 1 < file.count {/'
@@ -422,7 +423,7 @@ worker() {
 }
 
 {
-    echo "# qrier-crypto: мутаційна перевірка"
+    echo "# мутаційна перевірка"
     echo "# commit=$COMMIT змінених файлів у crates=$DIRTY rustc=$(rustc --version)"
     echo "# індекс|модуль|стан|мутація|кількість тестів|тести"
     for id in $(seq 0 $((WORKERS - 1))); do

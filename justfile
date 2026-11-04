@@ -44,7 +44,7 @@ fuzz-cmin t:
 fuzz-coverage:
     bash docs/research/fuzz/coverage.sh
 
-# Мутаційна перевірка qrier-crypto в окремих target-каталозі й копії коду (AGENTS.md §8)
+# Мутаційна перевірка qrier-crypto і qrier-bundle в окремих target-каталозі й копії коду (AGENTS.md §8)
 mutation:
     bash docs/research/mutation/run.sh
 

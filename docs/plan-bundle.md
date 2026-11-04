@@ -67,6 +67,7 @@ crates/qrier-bundle/
 └── tests/
     ├── vectors/      qrier-bundle-v1.json, qrier-merkle-v1.json
     ├── kat_bundle.rs
+    ├── alloc.rs      межі пам'яті: лічильник на глобальному алокаторі
     └── flow.rs       наскрізно: сесія + bundle + padding + ACK, файл через сесію
 fuzz/fuzz_targets/    bundle_parse, bundle_envelope, bundle_chunk, bundle_frame
 ```
