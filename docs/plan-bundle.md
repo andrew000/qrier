@@ -190,11 +190,13 @@ cid     := BLAKE3-derive_key("qrier 2026-11-04 cid v1", root ‖ file_len (8, LE
 ChunkInfo := { cid: [u8; 32], index: u32, file_len: u64, proof: Vec<[u8; 32]> }
 ```
 
-Кількість фрагментів і глибина доказу виводяться з `file_len`; `proof` неправильної довжини відхиляється до виділення пам'яті. За 50 МіБ це 854 фрагменти і глибина до 10, тобто 320 байтів.
+Кількість фрагментів виводиться з `file_len`, а довжина доказу з `file_len` та індексу: у незбалансованому дереві вона різна для різних листків. `proof` неправильної довжини відхиляється до виділення пам'яті, бо на дроті це запозичений плоский масив. За 50 МіБ це 854 фрагменти і до 10 хешів, тобто 320 байтів.
 
-**Чи вміщується фрагмент.** Ємність 64 KiB становить 65 430 байтів, із них фрагмент із метаданими займає близько 61 860. Лишається близько 3 570 байтів, чого вистачає на 2 442 байти першого повідомлення `NodeIdOnly`, але не на 5 610 `FullIdentity`. Тому фрагмент файлу не можна надсилати першим повідомленням форми `FullIdentity`: помилка `TooLarge`.
+**Чи вміщується фрагмент.** Ємність 64 KiB становить 65 430 байтів, із них фрагмент із метаданими і префіксом padding займає не більше 61 840. Лишається 3 590 байтів, чого вистачає на 2 442 байти першого повідомлення `NodeIdOnly`, але не на 5 610 `FullIdentity`. Тому фрагмент файлу не можна надсилати першим повідомленням форми `FullIdentity`: помилка `TooLarge`.
 
 Кожен фрагмент добирає найменший клас, у який вміщується; усі, крім останнього, займають 64 KiB.
+
+**Стан збирання.** За рішенням власника межі пам'яті задає викликач (`max_files`, `max_buffered_bytes`), тому стан тримає перевірені фрагменти, а не лише облік, як передбачав початковий план. Збирання починає явний `begin(cid, file_len)`, який резервує довжину файлу, але не виділяє на неї пам'яті (ADR-0022).
 
 ## 9. Frame
 
@@ -205,7 +207,7 @@ Frame := stream_id (2, LE) ‖ seq (2, LE) ‖ flags (1) ‖ len (2, LE) ‖ dat
 flags: біт 0 = перший кадр потоку, біт 1 = останній; решта нулі
 ```
 
-`FrameAssembler` збирає потік із кадрів будь-якого порядку. Межі: потік до 65 536 байтів, кількість одночасних потоків задає викликач, кадр за межами вікна потоку відхиляється. Повторна передача належить вищому рівню: незавершений потік викликач скидає через `reset`.
+`FrameAssembler` збирає потік із кадрів будь-якого порядку. Межі: потік до 65 536 байтів; кількість одночасних потоків і вікно задає викликач (`FrameLimits`); кадр поза вікном відхиляється (ADR-0023). Повторна передача належить вищому рівню: незавершений потік викликач скидає через `reset`.
 
 **Вимога до `qrier-sync`.** Повідомлення Noise обмежено 65 535 байтами [Ref 14], а bundle 64 KiB займає 65 536. Тому один bundle не вміщується в одне повідомлення Noise, і `qrier-sync` має ділити передачу незалежно від транспорту. Записано в `plan-sync.md`.
 
@@ -291,7 +293,9 @@ pub struct Envelope { pub ack_secret: AckSecret, pub body: Body }
 pub enum Body { Opaque(Zeroizing<Vec<u8>>), Chunk(ChunkInfo, Zeroizing<Vec<u8>>) }
 impl Envelope {
     pub const MAX_OVERHEAD: usize;
+    pub const MAX_CHUNK_OVERHEAD: usize;
     pub fn opaque(ack_secret: AckSecret, body: &[u8]) -> Self;
+    pub fn chunk(ack_secret: AckSecret, info: ChunkInfo, data: &[u8]) -> Self;
     pub fn to_bytes(&self) -> Result<Zeroizing<Vec<u8>>, BundleError>;
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, BundleError>;
 }
@@ -317,7 +321,11 @@ pub const CHUNK_LEN: usize = 61_440;
 pub const MAX_MESH_FILE: u64 = 2 * 1024 * 1024;
 pub const MAX_DIRECT_FILE: u64 = 50 * 1024 * 1024;
 pub enum FilePolicy { Mesh, DirectOnly }
-impl FilePolicy { pub fn for_len(file_len: u64) -> Result<Self, BundleError>; }
+impl FilePolicy {
+    pub const fn for_len(file_len: u64) -> Result<Self, BundleError>;
+    pub const fn flags(self) -> Flags;
+}
+pub const FILE_PRIORITY: u8 = 3;
 
 pub struct Cid(pub [u8; 32]);
 pub struct ChunkInfo { pub cid: Cid, pub index: u32, pub file_len: u64, pub proof: Vec<[u8; 32]> }
@@ -326,36 +334,63 @@ impl ChunkInfo {
     pub fn verify(&self, data: &[u8]) -> Result<(), BundleError>;
 }
 /// Дерево файлу в пам'яті; файл не більший за `MAX_DIRECT_FILE`.
-pub struct FileTree;
-impl FileTree {
-    pub fn new(file: &[u8]) -> Result<Self, BundleError>;
+pub struct FileTree<'a>;
+impl<'a> FileTree<'a> {
+    pub fn new(file: &'a [u8]) -> Result<Self, BundleError>;
     pub const fn cid(&self) -> &Cid;
+    pub const fn file_len(&self) -> u64;
     pub fn chunk_count(&self) -> u32;
-    pub fn chunk(&self, file: &[u8], index: u32) -> Result<(ChunkInfo, &[u8]), BundleError>;
+    pub fn chunk(&self, index: u32) -> Result<(ChunkInfo, &'a [u8]), BundleError>;
 }
-/// Лише облік отриманого: самі фрагменти зберігає викликач.
-pub struct ChunkTracker;
-impl ChunkTracker {
-    pub fn new(cid: Cid, file_len: u64) -> Result<Self, BundleError>;
-    pub fn mark(&mut self, info: &ChunkInfo) -> Result<bool, BundleError>;
-    pub fn is_complete(&self) -> bool;
-    pub fn missing(&self) -> impl Iterator<Item = u32> + '_;
+/// Межі задає викликач.
+pub struct AssemblyLimits { pub max_files: usize, pub max_buffered_bytes: u64 }
+pub struct FileAssembler;
+impl FileAssembler {
+    pub const fn new(limits: AssemblyLimits) -> Self;
+    /// Резервує довжину файлу в межі, пам'ять не виділяє.
+    pub fn begin(&mut self, cid: Cid, file_len: u64) -> Result<(), BundleError>;
+    /// Перевіряє фрагмент; повертає файл, коли прийнято всі. Помилка не змінює стану.
+    pub fn push(&mut self, info: &ChunkInfo, data: &[u8]) -> Result<Option<AssembledFile>, BundleError>;
+    pub fn reset(&mut self, cid: &Cid);
+    pub fn missing(&self, cid: &Cid) -> Option<Vec<u32>>;
+    pub fn file_count(&self) -> usize;
+    pub fn buffered_bytes(&self) -> u64;
+    pub fn reserved_bytes(&self) -> u64;
 }
+pub struct AssembledFile;
+impl AssembledFile {
+    pub const fn cid(&self) -> &Cid;
+    pub const fn file_len(&self) -> u64;
+    pub fn chunks(&self) -> impl Iterator<Item = &[u8]>;
+    pub fn to_bytes(&self) -> Zeroizing<Vec<u8>>;
+}
+
+/// Публічний модуль `merkle`.
+pub type Hash = [u8; 32];
+pub fn leaf_hash(data: &[u8]) -> Hash;
+pub fn node_hash(left: &Hash, right: &Hash) -> Hash;
+pub fn root(leaves: &[Hash]) -> Option<Hash>;
+pub fn proof_len(index: usize, count: usize) -> Option<usize>;
+pub fn proof(leaves: &[Hash], index: usize) -> Option<Vec<Hash>>;
+pub fn root_from_proof(leaf: &Hash, index: usize, count: usize, proof: &[Hash]) -> Option<Hash>;
 
 pub struct Frame<'a> { pub stream_id: u16, pub seq: u16, pub flags: u8, pub data: &'a [u8] }
 impl<'a> Frame<'a> {
     pub const HEADER_LEN: usize = 7;
     /// Повертає кадр і решту вхідних байтів.
     pub fn decode(bytes: &'a [u8]) -> Result<(Self, &'a [u8]), BundleError>;
-    pub fn encode(&self, out: &mut Vec<u8>);
+    pub fn encode(&self, out: &mut Vec<u8>) -> Result<(), BundleError>;
 }
 pub fn split_frames(bytes: &[u8], stream_id: u16, mtu: usize) -> Result<Vec<Vec<u8>>, BundleError>;
+pub struct FrameLimits { pub max_streams: usize, pub window: u32 }
 pub struct FrameAssembler;
 impl FrameAssembler {
-    pub fn new(max_streams: usize) -> Self;
+    pub const fn new(limits: FrameLimits) -> Self;
     /// Повертає зібрані байти, коли надійшов увесь потік.
     pub fn push(&mut self, frame: &Frame<'_>) -> Result<Option<Vec<u8>>, BundleError>;
     pub fn reset(&mut self, stream_id: u16);
+    pub fn stream_count(&self) -> usize;
+    pub fn buffered_bytes(&self) -> usize;
 }
 ```
 
@@ -372,8 +407,8 @@ impl FrameAssembler {
 | `class` | `smallest_for` на кожній межі; понад 64 KiB дає помилку |
 | `envelope` | круговий тест; довжини перевіряються до виділення пам'яті |
 | `ack` | доказ збігається лише з bundle свого зобов'язання, зокрема з варіантом; чужий секрет не проходить; bundle ACK займає 1 KiB і не містить посилання на оригінал; для групи доказ не проходить, бо `ack_commit` випадковий |
-| `merkle`, `chunk` | вектор RFC 6962-подібної форми для 1, 2, 3, 4, 5, 7, 8 листків; переставлені фрагменти, чужий доказ, інший `file_len`, префікс файлу дають помилку; лист не можна видати за вузол; межі 2 МіБ, 50 МіБ, 0; `FileTree` і `ChunkTracker` для всіх розмірів навколо межі фрагмента |
-| `frame` | круговий тест; будь-який порядок кадрів; дублікати; кадр за межами потоку; понад 65 536 байтів; перевищення кількості потоків; MTU від найменшого допустимого |
+| `merkle`, `chunk` | вектор RFC 6962-подібної форми для 1, 2, 3, 4, 5, 7, 8 листків; переставлені фрагменти, чужий доказ, інший `file_len`, префікс файлу дають помилку; лист, що виглядає як вузол, відхиляється; доказ неправильної глибини відхиляється до виділення пам'яті; межі 2 МіБ, 50 МіБ, 0; 50 МіБ + 1 байт без виділення на файл; збирання в довільному порядку з дублікатами; чужий `cid` не потрапляє у стан; межі викликача; усі розміри навколо межі фрагмента |
+| `frame` | круговий тест; будь-який порядок кадрів; дублікати; без середнього кадру потік не завершується; `reset` звільняє пам'ять; кадр поза вікном відхиляється; понад 65 536 байтів; перевищення кількості потоків; MTU від найменшого допустимого |
 | `flow.rs` | сесія 1:1 і Sender Keys наскрізно через bundle: padding, AAD, підміна будь-якого поля дає `Aead`; `next_overhead` дає точний клас для K = 1, 2, 4, 8 і всіх фаз; файл на 35 фрагментів через сесію в довільному порядку; фрагмент у формі `FullIdentity` дає `TooLarge` |
 
 Модель на `proptest`: випадкові поля заголовка і payload, круговий тест, випадкове розбиття й перестановка кадрів. Мутаційна перевірка розширює `docs/research/mutation/run.sh` новим крейтом.
@@ -407,7 +442,7 @@ impl FrameAssembler {
 
 ## 13. ADR, що виникнуть
 
-Кодування заголовка і фіксована довжина (Б1); `route_hint` без `Option` (Б2); `pow` у `bundle_id` і окремий `challenge` (Б3); `flags` і `no_relay` (Б4); padding усередині AEAD (Б7); маска довжин (Б8); Merkle-дерево, доказ у кожному фрагменті, `cid` із довжиною (Б10); ACK без AEAD (Б11).
+ADR-0016…ADR-0021: заголовок, `bundle_id`, варіанти, padding, маска довжин, ACK. ADR-0022: дерево Меркла, доказ у кожному фрагменті, `cid` із довжиною, стан збирання (Б10). ADR-0023: транспортний кадр.
 
 ## 14. Відомі обмеження після завершення
 

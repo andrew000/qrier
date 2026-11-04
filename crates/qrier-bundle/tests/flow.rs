@@ -2,16 +2,18 @@
 //! у майбутніх вищих рівнях.
 
 use qrier_bundle::{
-    AckProof, Body, Bundle, BundleError, BundleParams, Envelope, Flags, Kind, PADDING_OVERHEAD,
-    SizeClass, pad, unpad,
+    AckProof, AssemblyLimits, Body, Bundle, BundleError, BundleParams, CHUNK_LEN, ChunkInfo, Cid,
+    Envelope, FILE_PRIORITY, FileAssembler, FilePolicy, FileTree, Flags, Kind, MAX_DIRECT_FILE,
+    MAX_MESH_FILE, PADDING_OVERHEAD, SizeClass, pad, unpad,
 };
 use qrier_crypto::sender_keys::OVERHEAD;
-use qrier_crypto::tags::DestTag;
+use qrier_crypto::tags::{AckCommit, DestTag};
 use qrier_crypto::{
     AckSecret, CryptoError, Epoch, FirstMessage, IdentityKeys, PreKeyBundle, PreKeyPool,
     SenderForm, SenderKeyChain, SenderKeyDistribution, SenderKeyReceiver, Session, SessionConfig,
     TagKey,
 };
+use rand_core::Rng as _;
 
 #[path = "../../qrier-crypto/src/test_rng.rs"]
 mod test_rng;
@@ -33,35 +35,55 @@ fn send(
     rng: &mut TestRng,
 ) -> (Bundle, AckSecret) {
     let ack_secret = AckSecret::generate(rng);
-    let commit = ack_secret.commit();
     let envelope = Envelope::opaque(AckSecret::from_bytes(ack_secret.as_bytes()), body)
         .to_bytes()
         .unwrap();
-    let plaintext_len = envelope.len() + PADDING_OVERHEAD;
+    let bundle = seal(
+        session,
+        dest_tag,
+        &envelope,
+        ack_secret.commit(),
+        (Flags::NONE, 1),
+        rng,
+    );
+    (bundle, ack_secret)
+}
+
+/// Обирає найменший клас, доповнює, шифрує і збирає bundle.
+fn seal(
+    session: &mut Session,
+    dest_tag: DestTag,
+    envelope: &[u8],
+    commit: AckCommit,
+    (flags, priority): (Flags, u8),
+    rng: &mut TestRng,
+) -> Bundle {
     let overhead = session.next_overhead();
-    let class = SizeClass::smallest_for(plaintext_len, overhead).unwrap();
+    let class = SizeClass::smallest_for(envelope.len() + PADDING_OVERHEAD, overhead).unwrap();
     let prepared = BundleParams {
         kind: Kind::Direct,
-        flags: Flags::NONE,
+        flags,
         dest_tag,
         route_hint: None,
         ack_commit: Some(commit),
         created_at: NOW,
         ttl: TTL,
-        priority: 1,
+        priority,
         size_class: class,
     }
     .prepare(rng)
     .unwrap();
-    let padded = pad(&envelope, class.plaintext_capacity(overhead).unwrap()).unwrap();
+    let padded = pad(envelope, class.plaintext_capacity(overhead).unwrap()).unwrap();
     let payload = session.encrypt(&padded, &prepared.aad(), rng).unwrap();
     assert_eq!(payload.len(), class.payload_capacity(), "точний клас");
-    (prepared.seal(payload, rng).unwrap(), ack_secret)
+    prepared.seal(payload, rng).unwrap()
 }
 
 fn read(plaintext: &[u8]) -> (Vec<u8>, AckSecret) {
     let envelope = Envelope::from_bytes(unpad(plaintext).unwrap()).unwrap();
-    let Body::Opaque(data) = &envelope.body;
+    let Body::Opaque(data) = &envelope.body else {
+        panic!("очікувалося непрозоре тіло");
+    };
     (data.to_vec(), envelope.ack_secret)
 }
 
@@ -388,5 +410,132 @@ fn message_larger_than_the_largest_class_is_rejected() {
     assert_eq!(
         SizeClass::smallest_for(envelope.len() + PADDING_OVERHEAD, 99).unwrap_err(),
         BundleError::TooLarge
+    );
+}
+
+/// Файл на 35 фрагментів через сесію: кожен фрагмент є окремим bundle зі своїм секретом ACK, а
+/// кур'єри доставляють їх у довільному порядку й іноді двічі.
+#[test]
+fn file_travels_through_a_session_in_any_order() {
+    let mut pair = established(4, b"file");
+    let mut file = vec![0u8; usize::try_from(MAX_MESH_FILE).unwrap()];
+    pair.rng.fill_bytes(&mut file);
+    let tree = FileTree::new(&file).unwrap();
+    assert_eq!(tree.chunk_count(), 35);
+    let policy = FilePolicy::for_len(tree.file_len()).unwrap();
+    assert_eq!(policy, FilePolicy::Mesh);
+
+    let tag = pair.b.send_tag_key().dest_tag(epoch());
+    let mut bundles = Vec::new();
+    let mut commits = Vec::new();
+    for index in 0..tree.chunk_count() {
+        let (info, data) = tree.chunk(index).unwrap();
+        let secret = AckSecret::generate(&mut pair.rng);
+        commits.push(secret.commit());
+        let envelope = Envelope::chunk(AckSecret::from_bytes(secret.as_bytes()), info, data)
+            .to_bytes()
+            .unwrap();
+        let bundle = seal(
+            &mut pair.b,
+            tag,
+            &envelope,
+            secret.commit(),
+            (policy.flags(), FILE_PRIORITY),
+            &mut pair.rng,
+        );
+        assert_eq!(bundle.priority(), 3);
+        assert!(!bundle.flags().no_relay());
+        // Повні фрагменти займають найбільший клас, короткий останній менший.
+        let expected = if data.len() == CHUNK_LEN {
+            SizeClass::K64
+        } else {
+            SizeClass::K16
+        };
+        assert_eq!(bundle.size_class(), expected, "фрагмент {index}");
+        bundles.push(bundle.to_bytes());
+    }
+    // Секрети незалежні: ACK одного фрагмента не підтверджує інший.
+    for (position, commit) in commits.iter().enumerate() {
+        assert!(!commits[..position].contains(commit));
+    }
+
+    let mut order: Vec<usize> = (0..bundles.len()).collect();
+    for position in (1..order.len()).rev() {
+        let other = usize::try_from(pair.rng.next_u64()).unwrap() % (position + 1);
+        order.swap(position, other);
+    }
+
+    // `cid` і довжина надходять у повідомленні вищого рівня.
+    let mut assembler = FileAssembler::new(AssemblyLimits {
+        max_files: 1,
+        max_buffered_bytes: MAX_MESH_FILE,
+    });
+    assembler.begin(*tree.cid(), tree.file_len()).unwrap();
+    let mut done = None;
+    for position in order {
+        assert!(done.is_none());
+        let parsed = Bundle::from_bytes(&bundles[position]).unwrap();
+        let plain = pair
+            .a
+            .decrypt(parsed.payload(), &parsed.aad(), NOW)
+            .unwrap();
+        let envelope = Envelope::from_bytes(unpad(&plain).unwrap()).unwrap();
+        assert_eq!(envelope.ack_secret.commit(), parsed.ack_commit());
+        let Body::Chunk(info, data) = &envelope.body else {
+            panic!("очікувався фрагмент");
+        };
+        done = assembler.push(info, data).unwrap();
+        if done.is_none() {
+            assert!(assembler.push(info, data).unwrap().is_none(), "дублікат");
+        }
+    }
+    let done = done.expect("усі фрагменти прийнято");
+    assert_eq!(&done.to_bytes()[..], &file[..]);
+    assert_eq!(assembler.file_count(), 0);
+}
+
+/// Фрагмент із найдовшим доказом вміщується за будь-якого кроку ratchet і після першого повідомлення
+/// `NodeIdOnly`, але не після `FullIdentity`.
+#[test]
+fn largest_chunk_does_not_fit_a_full_identity_first_message() {
+    let info = ChunkInfo {
+        cid: Cid([1; 32]),
+        index: 0,
+        file_len: MAX_DIRECT_FILE,
+        proof: vec![[2; 32]; 10],
+    };
+    let envelope = Envelope::chunk(AckSecret::from_bytes(&[3; 32]), info, &vec![4u8; CHUNK_LEN])
+        .to_bytes()
+        .unwrap();
+    let plaintext_len = envelope.len() + PADDING_OVERHEAD;
+
+    let mut rng = TestRng::new(b"largest chunk");
+    let alice = IdentityKeys::generate(&mut rng);
+    let bob = IdentityKeys::generate(&mut rng);
+    let mut pool = PreKeyPool::new(&mut rng);
+    let tag_key = TagKey::generate(&mut rng);
+    let prekey = pool.generate_one_time(&mut rng).unwrap();
+    let card = PreKeyBundle::create(&bob, &prekey, &tag_key, NOW + 1, &mut rng)
+        .unwrap()
+        .verify(NOW)
+        .unwrap();
+    for (form, expected) in [
+        (SenderForm::NodeIdOnly, Ok(SizeClass::K64)),
+        (SenderForm::FullIdentity, Err(BundleError::TooLarge)),
+    ] {
+        let session =
+            Session::initiate(&alice, &card, SessionConfig::default(), form, &mut rng).unwrap();
+        assert_eq!(
+            SizeClass::smallest_for(plaintext_len, session.next_overhead()),
+            expected,
+            "{form:?}"
+        );
+    }
+
+    // K = 1: кожен крок несе і `ek`, і `ct`.
+    let pair = established(1, b"largest chunk, k = 1");
+    assert_eq!(
+        SizeClass::smallest_for(plaintext_len, pair.b.next_overhead()),
+        Ok(SizeClass::K64)
     );
 }

@@ -4,7 +4,8 @@
 //! `examples/gen_bundle_kats.rs` із цього самого коду.
 
 use qrier_bundle::{
-    AckProof, Body, Bundle, BundleParams, Envelope, Flags, Kind, SizeClass, pad, unpad,
+    AckProof, Body, Bundle, BundleParams, CHUNK_LEN, Envelope, FileTree, Flags, Frame, Kind,
+    SizeClass, merkle, pad, unpad,
 };
 use qrier_crypto::tags::{AckCommit, DestTag, RouteHint};
 use qrier_crypto::{AckSecret, PowParams};
@@ -174,7 +175,9 @@ fn envelope_and_padding() {
     let document = document();
     let envelope = &document["envelope"];
     let parsed = Envelope::from_bytes(&hex_of(envelope, "bytes")).unwrap();
-    let Body::Opaque(data) = &parsed.body;
+    let Body::Opaque(data) = &parsed.body else {
+        panic!("очікувалося непрозоре тіло");
+    };
     assert_eq!(&data[..], &hex_of(envelope, "body")[..]);
     assert_eq!(
         &Envelope::opaque(
@@ -191,4 +194,90 @@ fn envelope_and_padding() {
     let padded = pad(&hex_of(padding, "data"), capacity).unwrap();
     assert_eq!(&padded[..], &hex_of(padding, "bytes")[..]);
     assert_eq!(unpad(&padded).unwrap(), &hex_of(padding, "data")[..]);
+}
+
+#[test]
+fn frame_encoding() {
+    let document = document();
+    let bytes = hex::decode(document["frame"].as_str().unwrap()).unwrap();
+    let (frame, rest) = Frame::decode(&bytes).unwrap();
+    assert!(rest.is_empty());
+    assert_eq!(frame.stream_id, 0x0102);
+    assert_eq!(frame.seq, 0);
+    assert_eq!(frame.flags, Frame::FIRST | Frame::LAST);
+    assert_eq!(frame.data, b"frame data");
+    let mut encoded = Vec::new();
+    frame.encode(&mut encoded).unwrap();
+    assert_eq!(encoded, bytes);
+}
+
+fn merkle_document() -> Value {
+    serde_json::from_str(include_str!("vectors/qrier-merkle-v1.json")).unwrap()
+}
+
+fn hash_of(value: &Value) -> merkle::Hash {
+    hex::decode(value.as_str().unwrap())
+        .unwrap()
+        .try_into()
+        .unwrap()
+}
+
+#[test]
+fn merkle_tree_vectors() {
+    let document = merkle_document();
+    let trees = document["trees"].as_array().unwrap();
+    assert_eq!(trees.len(), 7);
+    for tree in trees {
+        let count = usize::try_from(tree["count"].as_u64().unwrap()).unwrap();
+        let leaves: Vec<merkle::Hash> = tree["leaf_hashes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(hash_of)
+            .collect();
+        assert_eq!(leaves.len(), count);
+        for (index, leaf) in leaves.iter().enumerate() {
+            assert_eq!(*leaf, merkle::leaf_hash(format!("leaf {index}").as_bytes()));
+        }
+        let root = hash_of(&tree["root"]);
+        assert_eq!(merkle::root(&leaves), Some(root));
+        for (index, expected) in tree["proofs"].as_array().unwrap().iter().enumerate() {
+            let expected: Vec<merkle::Hash> =
+                expected.as_array().unwrap().iter().map(hash_of).collect();
+            assert_eq!(merkle::proof(&leaves, index).unwrap(), expected);
+            assert_eq!(
+                merkle::root_from_proof(&leaves[index], index, count, &expected),
+                Some(root)
+            );
+        }
+    }
+}
+
+#[test]
+fn file_cid_and_chunk_envelope() {
+    let document = merkle_document();
+    let case = &document["file"];
+    let len = usize::try_from(case["len"].as_u64().unwrap()).unwrap();
+    assert_eq!(len, 2 * CHUNK_LEN + 16);
+    let mut file = vec![0u8; len];
+    TestRng::new(case["rng_seed"].as_str().unwrap().as_bytes()).fill_bytes(&mut file);
+
+    let tree = FileTree::new(&file).unwrap();
+    assert_eq!(&tree.cid().0[..], &hex_of(case, "cid")[..]);
+    assert_eq!(
+        u64::from(tree.chunk_count()),
+        case["chunk_count"].as_u64().unwrap()
+    );
+
+    let envelope_bytes = hex_of(case, "last_chunk_envelope");
+    let envelope = Envelope::from_bytes(&envelope_bytes).unwrap();
+    assert_eq!(envelope.ack_secret.as_bytes(), &bytes::<32>("chunk secret"));
+    let Body::Chunk(info, data) = &envelope.body else {
+        panic!("очікувався фрагмент");
+    };
+    let (expected_info, expected_data) = tree.chunk(2).unwrap();
+    assert_eq!(info, &expected_info);
+    assert_eq!(&data[..], expected_data);
+    info.verify(data).unwrap();
+    assert_eq!(&envelope.to_bytes().unwrap()[..], &envelope_bytes[..]);
 }

@@ -7,7 +7,10 @@
 use std::error::Error;
 use std::fs;
 
-use qrier_bundle::{AckProof, Bundle, BundleParams, Envelope, Flags, Kind, SizeClass, pad};
+use qrier_bundle::{
+    AckProof, Bundle, BundleParams, CHUNK_LEN, Envelope, FileTree, Flags, Frame, Kind, SizeClass,
+    merkle, pad,
+};
 use qrier_crypto::tags::{AckCommit, DestTag, RouteHint};
 use qrier_crypto::{AckSecret, PowParams};
 use rand_core::Rng as _;
@@ -112,6 +115,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     let envelope_bytes = envelope.to_bytes()?;
     let padded = pad(b"padded data", 32)?;
 
+    let mut frame = Vec::new();
+    Frame {
+        stream_id: 0x0102,
+        seq: 0,
+        flags: Frame::FIRST | Frame::LAST,
+        data: b"frame data",
+    }
+    .encode(&mut frame)?;
+
     let document = json!({
         "pow": { "mem_kib": POW.mem_kib, "iterations": POW.iterations, "difficulty_bits": POW.difficulty_bits },
         "bundles": [
@@ -130,11 +142,60 @@ fn main() -> Result<(), Box<dyn Error>> {
             "capacity": 32,
             "bytes": hex::encode(&padded[..]),
         },
+        "frame": hex::encode(&frame),
     });
     fs::create_dir_all(directory)?;
     fs::write(
         format!("{directory}/qrier-bundle-v1.json"),
         serde_json::to_string_pretty(&document)? + "\n",
     )?;
+    fs::write(
+        format!("{directory}/qrier-merkle-v1.json"),
+        serde_json::to_string_pretty(&merkle_document()?)? + "\n",
+    )?;
     Ok(())
+}
+
+/// Форма дерева для різної кількості листків, `cid` файлу і конверт із фрагментом.
+fn merkle_document() -> Result<Value, Box<dyn Error>> {
+    let mut trees = Vec::new();
+    for count in [1usize, 2, 3, 4, 5, 7, 8] {
+        let leaves: Vec<merkle::Hash> = (0..count)
+            .map(|index| merkle::leaf_hash(format!("leaf {index}").as_bytes()))
+            .collect();
+        let root = merkle::root(&leaves).ok_or("порожнє дерево")?;
+        let proofs: Vec<Vec<String>> = (0..count)
+            .map(|index| {
+                merkle::proof(&leaves, index)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(hex::encode)
+                    .collect()
+            })
+            .collect();
+        trees.push(json!({
+            "count": count,
+            "leaf_hashes": leaves.iter().map(hex::encode).collect::<Vec<_>>(),
+            "root": hex::encode(root),
+            "proofs": proofs,
+        }));
+    }
+
+    let rng_seed = "merkle file";
+    let mut file = vec![0u8; 2 * CHUNK_LEN + 16];
+    TestRng::new(rng_seed.as_bytes()).fill_bytes(&mut file);
+    let tree = FileTree::new(&file)?;
+    let (info, data) = tree.chunk(2)?;
+    let envelope =
+        Envelope::chunk(AckSecret::from_bytes(&bytes("chunk secret")), info, data).to_bytes()?;
+    Ok(json!({
+        "trees": trees,
+        "file": {
+            "rng_seed": rng_seed,
+            "len": file.len(),
+            "cid": hex::encode(tree.cid().0),
+            "chunk_count": tree.chunk_count(),
+            "last_chunk_envelope": hex::encode(&envelope[..]),
+        },
+    }))
 }

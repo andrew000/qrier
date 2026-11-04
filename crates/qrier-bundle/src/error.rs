@@ -34,6 +34,20 @@ pub enum BundleError {
     UnsupportedKind,
     /// Неправильне кодування вкладених даних.
     InvalidEncoding,
+    /// Порожній файл не передається.
+    EmptyFile,
+    /// Фрагмент не належить заявленому файлу або має неправильну форму.
+    InvalidChunk,
+    /// Збирання цього файлу не почато.
+    UnknownFile,
+    /// Перевищено межу стану збирання файлів, яку задав викликач.
+    AssemblyLimit,
+    /// Кадр порушує формат або суперечить уже отриманому.
+    InvalidFrame,
+    /// Кадр лежить поза вікном потоку.
+    FrameOutOfWindow,
+    /// Перевищено межу кількості потоків, яку задав викликач.
+    StreamLimit,
     /// Помилка криптографічної операції, наприклад перевірки PoW.
     Crypto(CryptoError),
 }
@@ -54,6 +68,13 @@ impl fmt::Display for BundleError {
             Self::TooLarge => f.write_str("дані не вміщуються в доступний розмір"),
             Self::UnsupportedKind => f.write_str("цей вид bundle не можна створити таким способом"),
             Self::InvalidEncoding => f.write_str("неправильне кодування"),
+            Self::EmptyFile => f.write_str("порожній файл"),
+            Self::InvalidChunk => f.write_str("фрагмент не належить файлу"),
+            Self::UnknownFile => f.write_str("збирання цього файлу не почато"),
+            Self::AssemblyLimit => f.write_str("перевищено межу стану збирання файлів"),
+            Self::InvalidFrame => f.write_str("неправильний кадр"),
+            Self::FrameOutOfWindow => f.write_str("кадр поза вікном потоку"),
+            Self::StreamLimit => f.write_str("перевищено межу кількості потоків"),
             Self::Crypto(error) => write!(f, "{error}"),
         }
     }
