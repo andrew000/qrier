@@ -199,7 +199,8 @@ keys := BLAKE3-XOF("qrier 2026-11-04 session-keys v1", SK)[0..160]
 ```text
 wrap_key := BLAKE3-derive_key("qrier 2026-11-04 init-wrap v1", first_contact_tag_key)
 inner    := prekey_id (8) ‖ ct_1 (1120) ‖ ct_2 (1120) ‖ sender_box
-wire     := len (2, LE) ‖ nonce (24, випадковий) ‖ XChaCha20-Poly1305(wrap_key, nonce, "qrier init v1", inner) ‖ ratchet_message
+sealed   := XChaCha20-Poly1305(wrap_key, nonce, "qrier init v1", inner)
+wire     := (len(sealed) (2, LE) XOR LengthMask(wrap_key, nonce)) ‖ nonce (24, випадковий) ‖ sealed ‖ ratchet_message
 ```
 
 Зовнішній шар зашифрований новим nonce щоразу, тому кур'єр без картки B не може прочитати `Initiation` чи пов'язати повторні надсилання. Відправника приховано ще й від власників картки: `sender_box` зашифровано ключем із KEM (ADR-0007).
@@ -208,7 +209,7 @@ wire     := len (2, LE) ‖ nonce (24, випадковий) ‖ XChaCha20-Poly1
 
 ```text
 init_id    = b11daef94e2d503e3b4b97adf2ff2b1f409236010d0df0d1260000e1c70fd282
-first_wire = 0d09 6a188d03ed9b4932c064130cf9a68e9fd2894bafd55bcc8e 2fc6707ad8f5b042…     // 2479 байтів, len = 2317
+first_wire = 85a1 6a188d03ed9b4932c064130cf9a68e9fd2894bafd55bcc8e 2fc6707ad8f5b042…     // 2479 байтів, len = 2317 (0x090d), маска = 0xa888
 ```
 
 ### Властивості відповідача
@@ -253,7 +254,8 @@ K **не впливає на захист записаного трафіку**:
 
 ```text
 header := dh (32) ‖ previous (4, LE) ‖ number (4, LE) ‖ flags (1) ‖ [ek (1184)] ‖ [ct (1088)]       // flags: 1 = ek, 2 = ct
-wire   := header_len (2, LE) ‖ nonce (24) ‖ XChaCha20-Poly1305(header_key, nonce, ad, header) ‖ body
+sealed_header := XChaCha20-Poly1305(header_key, nonce, ad, header)
+wire   := (len(sealed_header) (2, LE) XOR LengthMask(header_key, nonce)) ‖ nonce (24) ‖ sealed_header ‖ body
 body   := ChaCha20-Poly1305(mk, nonce = 0, ad ‖ len(aad) (8, LE) ‖ aad ‖ sealed_header, plaintext)
 ad     := node_id_A ‖ node_id_B                                                                     // ініціатор ‖ відповідач
 ```
@@ -272,11 +274,21 @@ ad     := node_id_A ‖ node_id_B                                               
 Випадок 1 у [`qrier-ratchet-v1.json`](../../crates/qrier-crypto/tests/vectors/qrier-ratchet-v1.json), перший крок ratchet (`K = 4`, без PQ-полів):
 
 ```text
-reply_wire  = 3900 83accc712d9005eeb40d3c45662b2e267ac391226412e0bb b9c3057bcda8…    // 119 байтів, header_len = 57
-second_wire = 3900 fa0ca98dbaf6148733eb00b8a51aeacd3cb649b4bf410c08 2e41a59c7d6b571e…    // 122 байти
+reply_wire  = 4289 83accc712d9005eeb40d3c45662b2e267ac391226412e0bb b9c3057bcda8…    // 119 байтів, довжина заголовка 57
+second_wire = 46ab fa0ca98dbaf6148733eb00b8a51aeacd3cb649b4bf410c08 2e41a59c7d6b571e…    // 122 байти
 ```
 
 Випадок 2 (`K = 1`) має `reply_wire` 2391 байт, бо несе `ek` і `ct`. Ці вектори фіксують формат і не є незалежною перевіркою правильності.
+
+### Маска довжини
+
+```text
+LengthMask(key, nonce) := BLAKE3-derive_key("qrier 2026-11-04 length-mask v1", key ‖ nonce)[0..2]     // як u16, LE
+```
+
+Поле довжини без маски показувало б кур'єру, чи є в ланцюгу `ek` або `ct` і чи це перше повідомлення сесії. Отримувач знімає маску кожним ключем-кандидатом; чужий ключ дає псевдовипадкову довжину, яка майже завжди не належить до допустимих. Клас розміру bundle все ще показує, що ланцюг несе PQ-поля; маска приховує лише те, чого клас не видає (ADR-0016). Формальної моделі цього приховування немає.
+
+Для вибору класу розміру `Session::next_overhead()` повертає точні накладні витрати наступного `encrypt`, зокрема `Initiation`.
 
 ### Властивості стану
 
@@ -344,6 +356,8 @@ wire       := chain_id ‖ counter (4, LE) ‖ ciphertext ‖ signature (64)    
 Значення `aad` входить до `body_key`, а не до додаткових даних AEAD: учасник знає `mk` і міг би підібрати інший `aad` із тим самим тегом Poly1305 (ADR-0010).
 
 **Ліміти і властивості.** Найбільше 2000 ключів пропущених повідомлень, найстаріші витісняються; термін зберігання 30 діб. Новий учасник не читає повідомлень, надісланих до його розсилки. Forward secrecy діє всередині ланцюга, відновлення після компрометації дає лише новий ланцюг. Підпис не має постквантового компонента: чому це прийнятно, наведено в ADR-0010.
+
+**Відоме обмеження: `chain_id` і `counter` відкриті.** Кур'єр за `chain_id` зв'язує всі повідомлення одного відправника в групі між добами й бачить їхню кількість, чого заголовки ratchet не дозволяють (ADR-0008). Шифрування цих полів потребує ключа групи, який належить `qrier-group` (поза етапом 0). Виправити це слід разом із `qrier-group`, до заморожування формату.
 
 Випадок 0 у [`qrier-sender-key-v1.json`](../../crates/qrier-crypto/tests/vectors/qrier-sender-key-v1.json), перше повідомлення (27 байтів відкритого тексту, `aad` = `group 0`):
 

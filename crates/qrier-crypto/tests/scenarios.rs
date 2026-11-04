@@ -5,9 +5,10 @@
 
 use proptest::prelude::*;
 use qrier_crypto::ratchet::SKIPPED_KEY_TTL_SECONDS;
+use qrier_crypto::sender_keys::OVERHEAD;
 use qrier_crypto::{
-    CryptoError, Epoch, FirstMessage, IdentityKeys, PreKeyBundle, PreKeyPool, SenderForm, Session,
-    SessionConfig, TagKey,
+    CryptoError, Epoch, FirstMessage, IdentityKeys, PreKeyBundle, PreKeyPool, SenderForm,
+    SenderKeyChain, Session, SessionConfig, TagKey,
 };
 
 #[path = "../src/test_rng.rs"]
@@ -101,6 +102,75 @@ fn send(
             (from.encrypt(&plaintext, AAD, rng).unwrap(), plaintext)
         })
         .collect()
+}
+
+/// `next_overhead` збігається з фактичними витратами для кожного K і фази: `Initiation` в обох
+/// формах, ланцюги з PQ-полями й без них, кілька повідомлень у ланцюгу, відновлений стан.
+#[test]
+fn next_overhead_matches_every_message_for_all_k_and_phases() {
+    fn send(session: &mut Session, length: usize, rng: &mut TestRng) -> Vec<u8> {
+        let predicted = session.next_overhead();
+        let plaintext = vec![0x5a; length];
+        let wire = session.encrypt(&plaintext, AAD, rng).unwrap();
+        assert_eq!(wire.len(), predicted + length);
+        wire
+    }
+
+    for k in KS {
+        for form in [SenderForm::NodeIdOnly, SenderForm::FullIdentity] {
+            let mut rng = TestRng::new(&k.to_le_bytes());
+            let alice = IdentityKeys::generate(&mut rng);
+            let bob = IdentityKeys::generate(&mut rng);
+            let mut pool = PreKeyPool::new(&mut rng);
+            let tag_key = TagKey::generate(&mut rng);
+            let prekey = pool.generate_one_time(&mut rng).unwrap();
+            let card = PreKeyBundle::create(&bob, &prekey, &tag_key, NOW + 1, &mut rng)
+                .unwrap()
+                .verify(NOW)
+                .unwrap();
+            let config = SessionConfig {
+                kem_every_k: k,
+                ..SessionConfig::default()
+            };
+            let mut a = Session::initiate(&alice, &card, config, form, &mut rng).unwrap();
+
+            // Кілька повідомлень до першої відповіді.
+            let first = send(&mut a, 10, &mut rng);
+            send(&mut a, 0, &mut rng);
+            let opened = FirstMessage::open(&first, &tag_key).unwrap();
+            let known = alice.public().clone();
+            let mut b =
+                Session::respond(&bob, &mut pool, &opened, |_| Some(known), AAD, config, NOW)
+                    .unwrap()
+                    .session;
+
+            // Чергування напрямків проходить усі фази розкладу.
+            for round in 0..(2 * k as usize + 3) {
+                for length in [1, 100] {
+                    let wire = send(&mut b, length, &mut rng);
+                    a.decrypt(&wire, AAD, NOW).unwrap();
+                }
+                b = Session::from_bytes(&b.to_bytes()).unwrap();
+                for length in [1, 100] {
+                    let wire = send(&mut a, length, &mut rng);
+                    b.decrypt(&wire, AAD, NOW).unwrap();
+                }
+                a = Session::from_bytes(&a.to_bytes()).unwrap();
+                assert!(!a.awaiting_reply(), "раунд {round}");
+            }
+        }
+    }
+}
+
+/// Накладні витрати Sender Keys сталі.
+#[test]
+fn sender_key_overhead_is_constant() {
+    let mut rng = TestRng::new(b"sender overhead");
+    let mut chain = SenderKeyChain::generate(&mut rng);
+    for length in [0usize, 1, 100, 1000] {
+        let wire = chain.encrypt(&vec![0x5a; length], AAD).unwrap();
+        assert_eq!(wire.len(), OVERHEAD + length);
+    }
 }
 
 /// Теги супроводжують фази сесії: перший контакт до відповіді, далі pairwise. Адресат упізнає їх

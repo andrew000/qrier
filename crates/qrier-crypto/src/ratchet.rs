@@ -23,7 +23,7 @@ use zeroize::Zeroizing;
 
 use crate::CryptoError;
 use crate::aead;
-use crate::kdf::{kdf_chain, kdf_root};
+use crate::kdf::{kdf_chain, kdf_root, length_mask};
 use crate::kem::{
     ML_KEM_CT_LEN, ML_KEM_EK_LEN, ML_KEM_SEED_LEN, X25519_LEN, combine, ml_kem_check_ek,
     ml_kem_decapsulate, ml_kem_ek_from_seed, ml_kem_encapsulate, x25519_dh, x25519_public,
@@ -380,6 +380,7 @@ impl Ratchet {
         let sealed_header = aead::xseal(header_key, &nonce, &self.ad, &header.encode())?;
         let header_len =
             u16::try_from(sealed_header.len()).map_err(|_| CryptoError::InvalidEncoding)?;
+        let masked_len = header_len ^ length_mask(header_key, &nonce);
 
         let body = aead::seal(
             &message_key,
@@ -389,7 +390,7 @@ impl Ratchet {
         )?;
 
         let mut wire = Vec::with_capacity(2 + NONCE_LEN + sealed_header.len() + body.len());
-        wire.extend_from_slice(&header_len.to_le_bytes());
+        wire.extend_from_slice(&masked_len.to_le_bytes());
         wire.extend_from_slice(&nonce);
         wire.extend_from_slice(&sealed_header);
         wire.extend_from_slice(&body);
@@ -422,25 +423,9 @@ impl Ratchet {
         now: u64,
     ) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
         let mut reader = Reader::new(wire);
-        let header_len = usize::from(reader.u16()?);
-        let plain_len = header_len
-            .checked_sub(aead::TAG_LEN)
-            .ok_or(CryptoError::InvalidEncoding)?;
-        // Інших довжин заголовка не буває: перевірка до будь-якої криптографії.
-        if ![
-            HEADER_BASE_LEN,
-            HEADER_BASE_LEN + ML_KEM_EK_LEN,
-            HEADER_BASE_LEN + ML_KEM_CT_LEN,
-            HEADER_BASE_LEN + ML_KEM_EK_LEN + ML_KEM_CT_LEN,
-        ]
-        .contains(&plain_len)
-        {
-            return Err(CryptoError::InvalidEncoding);
-        }
+        let masked_len = reader.u16()?;
         let nonce = reader.array::<NONCE_LEN>()?;
-        let sealed_header = reader.take(header_len)?;
-        let body = reader.rest();
-        let full_aad = body_aad(&self.ad, aad, sealed_header);
+        let rest = reader.rest();
 
         self.expire_skipped(now);
 
@@ -452,22 +437,22 @@ impl Ratchet {
             }
         }
         for header_key in &seen {
-            let Ok(plain) = aead::xopen(header_key, &nonce, &self.ad, sealed_header) else {
+            let Some(opened) = open_header(header_key, &self.ad, masked_len, &nonce, rest) else {
                 continue;
             };
-            let header = Header::decode(&plain)?;
+            let header = Header::decode(&opened.plain)?;
             let position = self.skipped.iter().position(|entry| {
                 *entry.header_key == **header_key && entry.number == header.number
             });
             if let Some(position) = position {
-                let opened = aead::open(
+                let plaintext = aead::open(
                     &self.skipped[position].message_key,
                     &BODY_NONCE,
-                    &full_aad,
-                    body,
+                    &body_aad(&self.ad, aad, opened.sealed),
+                    opened.body,
                 )?;
                 self.skipped.remove(position);
-                return Ok(opened);
+                return Ok(plaintext);
             }
             // Ланцюг, за яким уже не буде нових повідомлень: ключ витрачено раніше.
             let current = self
@@ -481,21 +466,22 @@ impl Ratchet {
 
         // 2. Поточний ланцюг отримання.
         if let Some(header_key) = self.recv_header.clone()
-            && let Ok(plain) = aead::xopen(&header_key, &nonce, &self.ad, sealed_header)
+            && let Some(opened) = open_header(&header_key, &self.ad, masked_len, &nonce, rest)
         {
-            let header = Header::decode(&plain)?;
+            let header = Header::decode(&opened.plain)?;
             if header.number < self.recv_number {
                 return Err(CryptoError::Replay);
             }
             self.skip_to(header.number, now)?;
-            return self.open_current(&full_aad, body);
+            let full_aad = body_aad(&self.ad, aad, opened.sealed);
+            return self.open_current(&full_aad, opened.body);
         }
 
         // 3. Новий ланцюг.
         let next_key = self.next_recv_header.clone();
-        let plain = aead::xopen(&next_key, &nonce, &self.ad, sealed_header)
-            .map_err(|_| CryptoError::Aead)?;
-        let header = Header::decode(&plain)?;
+        let opened =
+            open_header(&next_key, &self.ad, masked_len, &nonce, rest).ok_or(CryptoError::Aead)?;
+        let header = Header::decode(&opened.plain)?;
         if self.pending_send {
             // Співрозмовник не може почати новий ланцюг, не отримавши нашого.
             return Err(CryptoError::InvalidEncoding);
@@ -503,7 +489,8 @@ impl Ratchet {
         self.skip_to(header.previous, now)?;
         self.step_receive(&header)?;
         self.skip_to(header.number, now)?;
-        self.open_current(&full_aad, body)
+        let full_aad = body_aad(&self.ad, aad, opened.sealed);
+        self.open_current(&full_aad, opened.body)
     }
 
     /// Крок отримання. Наявність `ek` і `ct` звіряється з розкладом: без запасного режиму.
@@ -612,6 +599,26 @@ impl Ratchet {
         self.skipped.len()
     }
 
+    /// Скільки байтів наступний `encrypt` додасть до відкритого тексту.
+    pub(crate) const fn next_overhead(&self) -> usize {
+        let (ek, ct) = if self.pending_send {
+            (
+                publishes_ek(self.chain, self.k),
+                carries_ct(self.chain, self.k),
+            )
+        } else {
+            (self.send_ek.is_some(), self.send_ct.is_some())
+        };
+        let mut plain_header = HEADER_BASE_LEN;
+        if ek {
+            plain_header += ML_KEM_EK_LEN;
+        }
+        if ct {
+            plain_header += ML_KEM_CT_LEN;
+        }
+        2 + NONCE_LEN + plain_header + aead::TAG_LEN + aead::TAG_LEN
+    }
+
     /// Шифрує довільний заголовок ключем отримання, як це може зробити лише співрозмовник.
     /// Дає фаззеру змогу перевірити поведінку проти зловмисного співрозмовника: перевірок не вимикає.
     #[cfg(fuzzing)]
@@ -627,7 +634,7 @@ impl Ratchet {
             &self.next_recv_header
         };
         let sealed = aead::xseal(key, nonce, &self.ad, header).ok()?;
-        let length = u16::try_from(sealed.len()).ok()?;
+        let length = u16::try_from(sealed.len()).ok()? ^ length_mask(key, nonce);
         let mut wire = Vec::with_capacity(2 + NONCE_LEN + sealed.len());
         wire.extend_from_slice(&length.to_le_bytes());
         wire.extend_from_slice(nonce);
@@ -808,6 +815,44 @@ impl fmt::Debug for Ratchet {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Ratchet([REDACTED])")
     }
+}
+
+/// Відкритий заголовок і частини пакета, які залежать від його довжини.
+struct OpenedHeader<'a> {
+    plain: Zeroizing<Vec<u8>>,
+    sealed: &'a [u8],
+    body: &'a [u8],
+}
+
+/// Знімає маску довжини ключем-кандидатом і відкриває заголовок. Для чужого ключа довжина
+/// псевдовипадкова, тому майже завжди відсіюється переліком, ще до AEAD.
+fn open_header<'a>(
+    key: &[u8; 32],
+    ad: &[u8; AD_LEN],
+    masked_len: u16,
+    nonce: &[u8; NONCE_LEN],
+    rest: &'a [u8],
+) -> Option<OpenedHeader<'a>> {
+    let header_len = usize::from(masked_len ^ length_mask(key, nonce));
+    let plain_len = header_len.checked_sub(aead::TAG_LEN)?;
+    if ![
+        HEADER_BASE_LEN,
+        HEADER_BASE_LEN + ML_KEM_EK_LEN,
+        HEADER_BASE_LEN + ML_KEM_CT_LEN,
+        HEADER_BASE_LEN + ML_KEM_EK_LEN + ML_KEM_CT_LEN,
+    ]
+    .contains(&plain_len)
+        || rest.len() < header_len
+    {
+        return None;
+    }
+    let (sealed, body) = rest.split_at(header_len);
+    let plain = aead::xopen(key, nonce, ad, sealed).ok()?;
+    Some(OpenedHeader {
+        plain,
+        sealed,
+        body,
+    })
 }
 
 /// Однозначне кодування: `ad` має фіксовану довжину, а `aad` передує його довжина.
@@ -1003,14 +1048,17 @@ mod tests {
         let wire = a.encrypt(b"x", b"", &mut rng).unwrap();
         let header_key = a.send_header.clone().unwrap();
 
-        let header_len = usize::from(u16::from_le_bytes([wire[0], wire[1]]));
         let nonce: [u8; NONCE_LEN] = wire[2..2 + NONCE_LEN].try_into().unwrap();
+        let length = u16::from_le_bytes([wire[0], wire[1]]) ^ length_mask(&header_key, &nonce);
+        let header_len = usize::from(length);
         let sealed = &wire[2 + NONCE_LEN..2 + NONCE_LEN + header_len];
         let plain = aead::xopen(&header_key, &nonce, &a.ad, sealed).unwrap();
 
         let other_nonce = [7u8; NONCE_LEN];
         let resealed = aead::xseal(&header_key, &other_nonce, &a.ad, &plain).unwrap();
-        let mut forged = wire[..2].to_vec();
+        let mut forged = (length ^ length_mask(&header_key, &other_nonce))
+            .to_le_bytes()
+            .to_vec();
         forged.extend_from_slice(&other_nonce);
         forged.extend_from_slice(&resealed);
         forged.extend_from_slice(&wire[2 + NONCE_LEN + header_len..]);
@@ -1134,6 +1182,47 @@ mod tests {
             restored.encrypt(b"w", b"", &mut rng).unwrap();
             assert!(restored.dh_secret.is_some());
         }
+    }
+
+    /// Кур'єр не бачить довжини заголовка: поле псевдовипадкове і різне в кожному повідомленні.
+    #[test]
+    fn header_length_is_masked_for_every_message() {
+        for (k, plain_len) in [
+            (4u32, HEADER_BASE_LEN + aead::TAG_LEN),
+            (1u32, HEADER_BASE_LEN + ML_KEM_EK_LEN + aead::TAG_LEN),
+        ] {
+            let (mut a, _, mut rng) = pair(k, b"masked length");
+            let fields: Vec<[u8; 2]> = (0..32)
+                .map(|_| {
+                    let wire = a.encrypt(b"x", b"", &mut rng).unwrap();
+                    [wire[0], wire[1]]
+                })
+                .collect();
+            let plain = (plain_len as u16).to_le_bytes();
+            assert!(fields.iter().all(|field| *field != plain), "K = {k}");
+            let mut distinct = fields.clone();
+            distinct.sort_unstable();
+            distinct.dedup();
+            assert!(distinct.len() > 24, "K = {k}: {}", distinct.len());
+        }
+    }
+
+    /// Підміна маски не проходить: довжина стає іншою, а заголовок не відкривається.
+    #[test]
+    fn tampered_length_field_is_rejected_without_changes() {
+        let (mut a, mut b, mut rng) = pair(4, b"tampered mask");
+        converse(&mut a, &mut b, &mut rng, 1);
+        let wire = a.encrypt(b"x", b"", &mut rng).unwrap();
+        let state = b.to_bytes();
+        for position in [0, 1] {
+            for bit in 0..8 {
+                let mut tampered = wire.clone();
+                tampered[position] ^= 1 << bit;
+                assert!(b.decrypt(&tampered, b"", 0).is_err());
+                assert_eq!(&*b.to_bytes(), &*state);
+            }
+        }
+        assert_eq!(&b.decrypt(&wire, b"", 0).unwrap()[..], b"x");
     }
 
     /// Межа `max_skip` включна: рівно стільки пропущених проходить, на одне більше ні.
