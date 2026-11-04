@@ -45,7 +45,7 @@ Qrier не обіцяє анонімності від глобального с�
 | --- | --- |
 | Образ, `docker compose`, `justfile`, CI | готово |
 | `qrier-crypto` | у роботі: KDF, AEAD, гібридні KEM і підпис, ідентичність, контактна картка, сесії, PQ Double Ratchet, теги, Sender Keys, PoW, PIN-слоти, Noise ([опис](crates/qrier-crypto.md)) |
-| `qrier-bundle` | у роботі: заголовок, класи розміру, padding, конверт, ACK ([опис](crates/qrier-bundle.md), [формат](protocol/bundle.md)) |
+| `qrier-bundle` | очікує фінального рев'ю: заголовок, класи розміру, padding, конверт, ACK, фрагменти файлів із деревом Меркла, транспортний кадр ([опис](crates/qrier-bundle.md), [формат](protocol/bundle.md)) |
 | `qrier-store`, `qrier-sync`, `qrier-router`, `qrier-cli` | ще не написано |
 | Симулятор `tests/sim` | ще не написано |
 
@@ -127,7 +127,7 @@ docker compose run --rm dev bash
 | `docker compose run --rm dev just check` | усе перелічене вище | працює |
 | `docker compose run --rm ci just ci` | локальний прогін GitHub Actions через `act` | працює |
 | `just build-repro` | дві чисті збірки і порівняння sha256, результат у `dist/` | працює, запускається на хості |
-| `docker compose run --rm dev just fuzz <ціль>` | фаззинг на окремому nightly-компіляторі | рецепт готовий, цілей ще немає |
+| `docker compose run --rm dev just fuzz <ціль>` | фаззинг на окремому nightly-компіляторі; цілі лежать у `fuzz/fuzz_targets` | працює |
 | `docker compose run --rm dev just sim` | симулятор | недоступно: `tests/sim` ще немає |
 
 Сервіс `ci` отримує доступ до сокета Docker, оскільки `act` запускає job у сусідньому контейнері. Сервіс `dev` такого доступу не має.
