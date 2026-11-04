@@ -156,8 +156,7 @@ fn ack_bundle_and_proof() {
         &proof.to_bytes()[..],
         &hex::decode(document["ack_proof"].as_str().unwrap()).unwrap()[..]
     );
-    let (_, direct) = fixed("direct");
-    assert_eq!(&proof.bundle_id, direct.id());
+    assert_eq!(proof.to_bytes(), bytes::<32>("direct secret"));
 
     let rebuilt = proof
         .to_bundle(

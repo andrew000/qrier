@@ -300,8 +300,17 @@ fn ack_travels_as_its_own_bundle_to_the_original_sender() {
 
     // B відповідає ACK під тегом напрямку B→A.
     let ack_tag = pair.b.send_tag_key().dest_tag(epoch());
-    let proof = AckProof::new(&bundle, &received_secret);
+    let proof = AckProof::from_secret(&received_secret);
     let ack = proof.to_bundle(ack_tag, NOW, TTL, &mut pair.rng).unwrap();
+
+    // Посилання на оригінал у байтах ACK немає: вузол без bundle отримує лише секрет.
+    let ack_bytes = ack.to_bytes();
+    assert!(!ack_bytes.windows(32).any(|part| part == bundle.id()));
+    assert!(
+        !ack_bytes
+            .windows(16)
+            .any(|part| part == bundle.ack_commit().as_bytes())
+    );
 
     // Це той самий напрямок, за яким A упізнає відповіді B, і не тег оригіналу.
     assert!(
@@ -313,16 +322,17 @@ fn ack_travels_as_its_own_bundle_to_the_original_sender() {
     assert_ne!(ack.dest_tag(), bundle.dest_tag());
     assert!(!pair.tag_key.window(epoch()).contains(&ack.dest_tag()));
 
-    // Релей без жодних ключів перевіряє доказ і може видалити оригінал.
+    // Релей без жодних ключів обчислює зобов'язання, знаходить оригінал і може видалити його.
     let carried = Bundle::from_bytes(&ack.to_bytes()).unwrap();
     let read_proof = AckProof::from_bundle(&carried).unwrap();
+    assert_eq!(read_proof.commit(), bundle.ack_commit());
     assert!(read_proof.matches(&bundle));
 
+    // Відправник упізнає ACK за своїм збереженим секретом.
+    assert_eq!(&read_proof.to_bytes(), sender_secret.as_bytes());
+
     // Підроблений ACK релей відкидає.
-    let forged = AckProof {
-        secret: [0x55; 32],
-        ..read_proof
-    };
+    let forged = AckProof::from_bytes(&[0x55; 32]).unwrap();
     assert!(!forged.matches(&bundle));
 }
 
@@ -365,7 +375,7 @@ fn sender_keys_flow_through_bundles() {
 
         // Групове `ack_commit` випадкове: жоден секрет не підтверджує цей bundle.
         let (_, secret) = read(&plain);
-        assert!(!AckProof::new(&parsed, &secret).matches(&parsed));
+        assert!(!AckProof::from_secret(&secret).matches(&parsed));
     }
 }
 

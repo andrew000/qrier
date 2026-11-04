@@ -1,17 +1,22 @@
 //! Підтвердження доставки: доказ, який релей перевіряє без ключів.
 //!
-//! Адресат розкриває `ack_secret` із конверта. Будь-який релей перевіряє його за відкритим
-//! `ack_commit` збереженого bundle, тому підроблений ACK не змусить його викинути недоставлене.
+//! Адресат розкриває `ack_secret` із конверта. Будь-який релей обчислює від нього `ack_commit`,
+//! шукає в сховищі bundle із таким зобов'язанням і може їх видалити, тому підроблений ACK не змусить
+//! його викинути недоставлене. Відправник упізнає ACK так само: за своїми збереженими секретами.
+//!
+//! **Посилання на bundle в ACK немає.** Вузол, який не бачив bundle, отримує лише секрет, що ні на
+//! що не вказує. Вузол, який бачив bundle, зв'язує два напрямки сесії: без цього він не міг би
+//! видалити свою копію. Варіанти bundle зі збереженим `ack_commit` підтверджуються разом із
+//! оригіналом (ADR-0021).
 //!
 //! **Куди йде ACK.** У DTN немає шляху назад: ACK є новим самостійним bundle, який доставляється
 //! як звичайний. Його `dest_tag` є pairwise-тегом напрямку від адресата до оригінального
 //! відправника: `session.send_tag_key().dest_tag(epoch)` на сесії адресата. Відправник упізнає його
 //! у вікні `session.recv_tag_key()`.
 //!
-//! Payload не зашифровано: релей мусить його прочитати, тому бачить, який bundle підтверджено.
-//! `ack_commit` і `pow` нульові, а доповнення складається з нулів: повторні ACK того самого bundle
-//! за однакових `dest_tag`, `ttl` і години `created_at` мають однаковий `bundle_id` і дедуплікуються.
-//! Для груп і каналів ACK немає.
+//! Payload не зашифровано, бо релей мусить його прочитати. `ack_commit` і `pow` нульові, а
+//! доповнення складається з нулів: повторні ACK того самого секрету за однакових `dest_tag`, `ttl`
+//! і години `created_at` мають однаковий `bundle_id` і дедуплікуються. Для груп і каналів ACK немає.
 
 use qrier_crypto::AckSecret;
 use qrier_crypto::tags::{AckCommit, DestTag};
@@ -22,26 +27,20 @@ use crate::bundle::{Bundle, BundleParams, PreparedBundle};
 use crate::class::SizeClass;
 use crate::header::{Flags, Kind};
 
-const ID_LEN: usize = 32;
-
-/// Доказ доставки: `bundle_id (32) ‖ ack_secret (32)`.
+/// Доказ доставки: розкритий `ack_secret (32)`. Після розкриття він уже не є секретом.
 #[derive(Clone, PartialEq, Eq)]
 pub struct AckProof {
-    /// Ідентифікатор підтвердженого bundle.
-    pub bundle_id: [u8; ID_LEN],
-    /// Розкритий секрет. Після розкриття він уже не є секретом.
-    pub secret: [u8; AckSecret::LEN],
+    secret: [u8; AckSecret::LEN],
 }
 
 impl AckProof {
     /// Довжина доказу.
-    pub const LEN: usize = ID_LEN + AckSecret::LEN;
+    pub const LEN: usize = AckSecret::LEN;
 
-    /// Створює доказ для отриманого bundle із секретом із його конверта.
+    /// Створює доказ із секрету з конверта отриманого bundle.
     #[must_use]
-    pub fn new(bundle: &Bundle, secret: &AckSecret) -> Self {
+    pub fn from_secret(secret: &AckSecret) -> Self {
         Self {
-            bundle_id: *bundle.id(),
             secret: *secret.as_bytes(),
         }
     }
@@ -52,32 +51,30 @@ impl AckProof {
     ///
     /// [`BundleError::InvalidEncoding`] за неправильної довжини.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, BundleError> {
-        let bytes: &[u8; Self::LEN] = bytes.try_into().map_err(|_| BundleError::InvalidEncoding)?;
-        let (bundle_id, secret) = bytes.split_at(ID_LEN);
-        Ok(Self {
-            bundle_id: bundle_id
-                .try_into()
-                .map_err(|_| BundleError::InvalidEncoding)?,
-            secret: secret
-                .try_into()
-                .map_err(|_| BundleError::InvalidEncoding)?,
-        })
+        let secret: &[u8; Self::LEN] =
+            bytes.try_into().map_err(|_| BundleError::InvalidEncoding)?;
+        Ok(Self { secret: *secret })
     }
 
     /// Кодує доказ.
     #[must_use]
-    pub fn to_bytes(&self) -> [u8; Self::LEN] {
-        let mut out = [0u8; Self::LEN];
-        out[..ID_LEN].copy_from_slice(&self.bundle_id);
-        out[ID_LEN..].copy_from_slice(&self.secret);
-        out
+    pub const fn to_bytes(&self) -> [u8; Self::LEN] {
+        self.secret
     }
 
-    /// Для релея: чи підтверджує цей доказ саме цей bundle. Перевіряє пару ідентифікатора й
-    /// секрету, тому варіант bundle із чужим `ack_commit` не зачіпає оригінал.
+    /// Зобов'язання, за яким релей шукає підтверджені bundle у своєму індексі.
+    #[must_use]
+    pub fn commit(&self) -> AckCommit {
+        AckSecret::from_bytes(&self.secret).commit()
+    }
+
+    /// Чи підтверджує цей доказ цей bundle: порівнює зобов'язання за сталий час.
+    ///
+    /// Прив'язки до `bundle_id` немає, тому один ACK підтверджує всі bundle з цим `ack_commit`,
+    /// зокрема варіанти, які створив кур'єр. Варіант із чужим `ack_commit` оригіналу не зачіпає.
     #[must_use]
     pub fn matches(&self, bundle: &Bundle) -> bool {
-        self.bundle_id == *bundle.id() && AckSecret::verify(&self.secret, &bundle.ack_commit())
+        AckSecret::verify(&self.secret, &bundle.ack_commit())
     }
 
     /// Створює bundle підтвердження. `dest_tag` має бути pairwise-тегом напрямку до оригінального
@@ -138,9 +135,7 @@ impl AckProof {
 
 impl core::fmt::Debug for AckProof {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("AckProof")
-            .field("bundle_id", &self.bundle_id)
-            .finish_non_exhaustive()
+        f.debug_struct("AckProof").finish_non_exhaustive()
     }
 }
 
@@ -152,16 +147,16 @@ mod tests {
 
     const NOW: u64 = 1_800_000_000;
 
-    fn original(secret: &AckSecret, label: &[u8]) -> Bundle {
+    fn original_with_commit(commit: AckCommit, ttl: u32, label: &[u8]) -> Bundle {
         let mut rng = TestRng::new(label);
         let prepared = BundleParams {
             kind: Kind::Direct,
             flags: Flags::NONE,
             dest_tag: DestTag::from_bytes([1; 16]),
             route_hint: None,
-            ack_commit: Some(secret.commit()),
+            ack_commit: Some(commit),
             created_at: NOW,
-            ttl: 3600,
+            ttl,
             priority: 1,
             size_class: SizeClass::K1,
         }
@@ -172,48 +167,67 @@ mod tests {
             .unwrap()
     }
 
+    fn original(secret: &AckSecret, label: &[u8]) -> Bundle {
+        original_with_commit(secret.commit(), 3600, label)
+    }
+
     #[test]
-    fn proof_matches_only_its_bundle_and_secret() {
+    fn proof_matches_only_its_secret() {
         let mut rng = TestRng::new(b"ack");
         let secret = AckSecret::generate(&mut rng);
         let bundle = original(&secret, b"one");
-        let proof = AckProof::new(&bundle, &secret);
+        let proof = AckProof::from_secret(&secret);
         assert!(proof.matches(&bundle));
+        assert_eq!(proof.commit(), bundle.ack_commit());
 
-        // Правильний секрет, але інший bundle.
-        let other = original(&secret, b"two");
-        assert_ne!(other.id(), bundle.id());
+        // Інший bundle зі своїм секретом: доказ не проходить.
+        let other_secret = AckSecret::generate(&mut rng);
+        let other = original(&other_secret, b"two");
         assert!(!proof.matches(&other));
 
         // Правильний bundle, але чужий секрет: релей не викине недоставлене.
-        let forged = AckProof {
-            secret: *AckSecret::generate(&mut rng).as_bytes(),
-            ..proof.clone()
-        };
-        assert!(!forged.matches(&bundle));
+        assert!(!AckProof::from_secret(&other_secret).matches(&bundle));
 
         // Bundle без справжнього зобов'язання, наприклад групове: доказ не проходить.
-        let group = AckProof {
-            bundle_id: *bundle.id(),
-            secret: [0u8; 32],
-        };
-        assert!(!group.matches(&bundle));
+        assert!(!AckProof::from_bytes(&[0u8; 32]).unwrap().matches(&bundle));
+    }
+
+    /// Прив'язки до `bundle_id` немає: один ACK підтверджує і оригінал, і варіант, який кур'єр
+    /// створив зі збереженим зобов'язанням. Варіант зі своїм зобов'язанням оригіналу не зачіпає.
+    #[test]
+    fn one_ack_confirms_every_bundle_with_the_commit() {
+        let mut rng = TestRng::new(b"variants");
+        let secret = AckSecret::generate(&mut rng);
+        let bundle = original(&secret, b"one");
+        let variant = original_with_commit(bundle.ack_commit(), 7200, b"variant");
+        assert_ne!(variant.id(), bundle.id());
+        let proof = AckProof::from_secret(&secret);
+        assert!(proof.matches(&bundle) && proof.matches(&variant));
+
+        let courier_secret = AckSecret::generate(&mut rng);
+        let foreign = original_with_commit(courier_secret.commit(), 7200, b"foreign");
+        let courier_proof = AckProof::from_secret(&courier_secret);
+        assert!(courier_proof.matches(&foreign));
+        assert!(!courier_proof.matches(&bundle));
     }
 
     #[test]
     fn bytes_round_trip_and_length_is_exact() {
-        let proof = AckProof {
-            bundle_id: [1; 32],
-            secret: [2; 32],
-        };
-        let bytes = proof.to_bytes();
-        assert_eq!(&bytes[..32], &[1; 32]);
-        assert_eq!(&bytes[32..], &[2; 32]);
-        assert_eq!(AckProof::from_bytes(&bytes).unwrap(), proof);
-        assert_eq!(
-            AckProof::from_bytes(&bytes[..63]).unwrap_err(),
-            BundleError::InvalidEncoding
-        );
+        let proof = AckProof::from_bytes(&[2; 32]).unwrap();
+        assert_eq!(proof.to_bytes(), [2; 32]);
+        assert_eq!(AckProof::LEN, 32);
+        for bad in [&[2u8; 31][..], &[2u8; 33], &[]] {
+            assert_eq!(
+                AckProof::from_bytes(bad).unwrap_err(),
+                BundleError::InvalidEncoding
+            );
+        }
+    }
+
+    #[test]
+    fn commit_is_the_commit_of_the_secret() {
+        let secret = AckSecret::from_bytes(&[3; 32]);
+        assert_eq!(AckProof::from_secret(&secret).commit(), secret.commit());
     }
 
     #[test]
@@ -221,7 +235,7 @@ mod tests {
         let mut rng = TestRng::new(b"ack bundle");
         let secret = AckSecret::generate(&mut rng);
         let bundle = original(&secret, b"one");
-        let proof = AckProof::new(&bundle, &secret);
+        let proof = AckProof::from_secret(&secret);
         let dest_tag = DestTag::from_bytes([0x77; 16]);
 
         let ack = proof.to_bundle(dest_tag, NOW + 5, 3600, &mut rng).unwrap();
@@ -230,6 +244,8 @@ mod tests {
         assert_eq!(ack.dest_tag(), dest_tag);
         assert_eq!(ack.ack_commit(), AckCommit::from_bytes([0; 16]));
         assert_eq!(ack.priority(), 0);
+        assert_eq!(&ack.payload()[..32], secret.as_bytes());
+        assert!(ack.payload()[32..].iter().all(|byte| *byte == 0));
 
         let parsed = Bundle::from_bytes(&ack.to_bytes()).unwrap();
         let read = AckProof::from_bundle(&parsed).unwrap();
@@ -242,7 +258,7 @@ mod tests {
     fn repeated_acks_deduplicate_within_the_hour() {
         let mut rng = TestRng::new(b"dedup");
         let secret = AckSecret::generate(&mut rng);
-        let proof = AckProof::new(&original(&secret, b"one"), &secret);
+        let proof = AckProof::from_secret(&secret);
         let dest_tag = DestTag::from_bytes([0x77; 16]);
         let first = proof.to_bundle(dest_tag, NOW, 3600, &mut rng).unwrap();
         let second = proof.to_bundle(dest_tag, NOW + 1, 3600, &mut rng).unwrap();
@@ -253,6 +269,11 @@ mod tests {
             .to_bundle(dest_tag, NOW + 3600, 3600, &mut rng)
             .unwrap();
         assert_ne!(first.id(), next_hour.id());
+
+        let other = AckProof::from_secret(&AckSecret::generate(&mut rng))
+            .to_bundle(dest_tag, NOW, 3600, &mut rng)
+            .unwrap();
+        assert_ne!(first.id(), other.id());
     }
 
     #[test]
@@ -265,7 +286,7 @@ mod tests {
             BundleError::UnsupportedKind
         );
 
-        let proof = AckProof::new(&bundle, &secret);
+        let proof = AckProof::from_secret(&secret);
         let dest_tag = DestTag::from_bytes([7; 16]);
         let good = proof.to_bundle(dest_tag, NOW, 3600, &mut rng).unwrap();
         let build = |class: SizeClass, commit: [u8; 16], fill: u8| {
@@ -302,10 +323,7 @@ mod tests {
     #[test]
     fn invalid_ttl_is_rejected() {
         let mut rng = TestRng::new(b"ttl");
-        let proof = AckProof {
-            bundle_id: [1; 32],
-            secret: [2; 32],
-        };
+        let proof = AckProof::from_bytes(&[2; 32]).unwrap();
         assert_eq!(
             proof
                 .to_bundle(DestTag::from_bytes([7; 16]), NOW, 0, &mut rng)
@@ -315,12 +333,9 @@ mod tests {
     }
 
     #[test]
-    fn debug_shows_only_the_identifier() {
-        let proof = AckProof {
-            bundle_id: [1; 32],
-            secret: [0xab; 32],
-        };
-        assert!(!format!("{proof:?}").contains("171"));
+    fn debug_shows_nothing() {
+        let proof = AckProof::from_bytes(&[0xab; 32]).unwrap();
+        assert_eq!(format!("{proof:?}"), "AckProof { .. }");
     }
 
     proptest! {

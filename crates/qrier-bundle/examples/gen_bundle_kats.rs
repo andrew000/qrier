@@ -100,10 +100,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let ack_seed = "bundle ack";
     let mut rng = TestRng::new(ack_seed.as_bytes());
     let secret = AckSecret::from_bytes(&bytes("direct secret"));
-    let proof = AckProof {
-        bundle_id: *direct.id(),
-        secret: *secret.as_bytes(),
-    };
+    let proof = AckProof::from_secret(&secret);
     let ack = proof.to_bundle(
         DestTag::from_bytes(bytes("ack tag")),
         NOW,
