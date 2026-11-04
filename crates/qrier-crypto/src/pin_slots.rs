@@ -90,12 +90,17 @@ pub const SLOT_COUNT: usize = 8;
 /// Довжина одного запису: `nonce ‖ ciphertext ‖ tag`.
 pub const SLOT_LEN: usize = NONCE_LEN + SEALED_LEN;
 
-/// Найменша пам'ять Argon2id у файлі, КіБ. У модульних тестах межа нижча, щоб вони були швидкими.
-pub const MIN_MEM_KIB: u32 = if cfg!(test) { 8 } else { 16 * 1024 };
-/// Найбільша пам'ять Argon2id у файлі, КіБ: підроблений файл не може запросити більше.
-pub const MAX_MEM_KIB: u32 = 256 * 1024;
-/// Найбільша кількість проходів Argon2id у файлі.
-pub const MAX_ITERATIONS: u32 = 8;
+/// Найменша пам'ять Argon2id у файлі, КіБ. У тестах і фаззингу межа нижча заради швидкості.
+pub const MIN_MEM_KIB: u32 = if cfg!(any(test, fuzzing)) {
+    8
+} else {
+    16 * 1024
+};
+/// Найбільша пам'ять Argon2id у файлі, КіБ: підроблений файл не може запросити більше. Під час
+/// фаззингу межа нижча, щоб одна спроба не забирала весь час.
+pub const MAX_MEM_KIB: u32 = if cfg!(fuzzing) { 64 } else { 256 * 1024 };
+/// Найбільша кількість проходів Argon2id у файлі. Під час фаззингу межа нижча.
+pub const MAX_ITERATIONS: u32 = if cfg!(fuzzing) { 2 } else { 8 };
 /// Найбільша кількість ліній Argon2id у файлі.
 pub const MAX_PARALLELISM: u8 = 4;
 

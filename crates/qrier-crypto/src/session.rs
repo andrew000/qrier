@@ -596,6 +596,19 @@ impl Session {
         self.ratchet.skipped_count()
     }
 
+    /// Лише для фаззингу: шифрує довільний заголовок ключем отримання, як може зробити лише
+    /// співрозмовник. Перевірок не вимикає.
+    #[cfg(fuzzing)]
+    #[must_use]
+    pub fn fuzz_seal_header(
+        &self,
+        current_chain: bool,
+        header: &[u8],
+        nonce: &[u8; WRAP_NONCE_LEN],
+    ) -> Option<Vec<u8>> {
+        self.ratchet.fuzz_seal_header(current_chain, header, nonce)
+    }
+
     /// Видаляє ключі пропущених повідомлень, старші за
     /// [`crate::ratchet::SKIPPED_KEY_TTL_SECONDS`].
     pub fn expire_skipped(&mut self, now: u64) {

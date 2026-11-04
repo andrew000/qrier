@@ -612,6 +612,29 @@ impl Ratchet {
         self.skipped.len()
     }
 
+    /// Шифрує довільний заголовок ключем отримання, як це може зробити лише співрозмовник.
+    /// Дає фаззеру змогу перевірити поведінку проти зловмисного співрозмовника: перевірок не вимикає.
+    #[cfg(fuzzing)]
+    pub(crate) fn fuzz_seal_header(
+        &self,
+        current_chain: bool,
+        header: &[u8],
+        nonce: &[u8; NONCE_LEN],
+    ) -> Option<Vec<u8>> {
+        let key = if current_chain {
+            self.recv_header.as_ref()?
+        } else {
+            &self.next_recv_header
+        };
+        let sealed = aead::xseal(key, nonce, &self.ad, header).ok()?;
+        let length = u16::try_from(sealed.len()).ok()?;
+        let mut wire = Vec::with_capacity(2 + NONCE_LEN + sealed.len());
+        wire.extend_from_slice(&length.to_le_bytes());
+        wire.extend_from_slice(nonce);
+        wire.extend_from_slice(&sealed);
+        Some(wire)
+    }
+
     #[cfg(test)]
     pub(crate) const fn has_dh_secret(&self) -> bool {
         self.dh_secret.is_some()
