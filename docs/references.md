@@ -17,7 +17,7 @@
 - **[Ref 8]** A. Langley, M. Hamburg, S. Turner. *Elliptic Curves for Security.* RFC 7748, 2016. <https://www.rfc-editor.org/rfc/rfc7748>
 - **[Ref 9]** Y. Nir, A. Langley. *ChaCha20 and Poly1305 for IETF Protocols.* RFC 8439, 2018. <https://www.rfc-editor.org/rfc/rfc8439>
 - **[Ref 10]** A. Biryukov, D. Dinu, D. Khovratovich, S. Josefsson. *Argon2 Memory-Hard Function for Password Hashing and Proof-of-Work Applications.* RFC 9106, 2021. <https://www.rfc-editor.org/rfc/rfc9106>
-- **[Ref 11]** J. O'Connor, J.-P. Aumasson, S. Neves, Z. Wilcox-O'Hearn. *BLAKE3: One Function, Fast Everywhere.* Специфікація, 2020. <https://github.com/BLAKE3-team/BLAKE3-specs>
+- **[Ref 11]** J. O'Connor, J.-P. Aumasson, S. Neves, Z. Wilcox-O'Hearn. *BLAKE3: One Function, Fast Everywhere.* Специфікація, 2020. <https://github.com/BLAKE3-team/BLAKE3-specs> (`blake3.pdf`)
 - **[Ref 12]** R. C. Merkle. *A Digital Signature Based on a Conventional Encryption Function.* CRYPTO 1987.
 - **[Ref 13]** A. Back. *Hashcash: A Denial of Service Counter-Measure.* Технічний звіт, 2002. <http://www.hashcash.org/papers/hashcash.pdf>
 
