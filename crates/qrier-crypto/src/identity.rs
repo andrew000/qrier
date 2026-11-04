@@ -331,6 +331,37 @@ mod tests {
         );
     }
 
+    /// Химера: ключі й підписи Ed25519 від Аліни та ML-DSA від Боба, кожен компонент дійсний
+    /// сам по собі. Відхиляється лише завдяки прив'язці до Node ID (ADR-0003).
+    #[test]
+    fn valid_components_of_different_identities_do_not_combine() {
+        let (alice, mut rng) = identity(b"chimera alice");
+        let (bob, _) = identity(b"chimera bob");
+        let from_alice = alice
+            .sign(SigDomain::GroupOp, b"m", &mut rng)
+            .unwrap()
+            .to_bytes();
+        let from_bob = bob
+            .sign(SigDomain::GroupOp, b"m", &mut rng)
+            .unwrap()
+            .to_bytes();
+
+        let mut public = alice.public().to_bytes();
+        let bob_public = bob.public().to_bytes();
+        public[32..HybridVerifyingKey::LEN]
+            .copy_from_slice(&bob_public[32..HybridVerifyingKey::LEN]);
+        let chimera = IdentityPublic::from_bytes(&public).unwrap();
+
+        let mut signature = from_alice;
+        signature[ED_SIG..].copy_from_slice(&from_bob[ED_SIG..]);
+        let signature = HybridSignature::from_bytes(&signature).unwrap();
+
+        assert_eq!(
+            chimera.verify(SigDomain::GroupOp, b"m", &signature),
+            Err(CryptoError::Signature)
+        );
+    }
+
     /// Ідентичність із тим самим ключем Ed25519, але іншим ML-DSA, не приймає чужий підпис.
     #[test]
     fn replacing_one_public_component_breaks_verification() {
