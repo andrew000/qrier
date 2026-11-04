@@ -67,9 +67,11 @@ just clippy      # cargo clippy --workspace --all-targets -- -D warnings
 just test        # cargo test --workspace --locked
 just deny        # cargo deny check
 just doc         # cargo doc --workspace --no-deps, warnings = помилка
+just fuzz-build  # cargo +nightly fuzz build — усі цілі мають збиратися
 just fuzz <t>    # cargo fuzz run <target> -- -max_total_time=3600
+just mutation    # мутаційна перевірка за docs/research/mutation-testing.md
 just sim         # запуск симулятора з параметрами за замовчуванням
-just check       # fmt + clippy + test + deny + doc
+just check       # fmt + clippy + test + deny + doc + fuzz-build
 just build-repro # відтворювана release-збірка (див. §6) + sha256 артефактів
 just ci          # act -j check  (локальний прогін GitHub Actions)
 ```
