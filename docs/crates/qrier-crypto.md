@@ -4,7 +4,7 @@
 
 Криптографічне ядро: гібридні постквантові примітиви, з яких будуються сесії, групи й захист профілів. Специфікація конструкцій міститься в [protocol/crypto.md](../protocol/crypto.md), повний дизайн у [plan-crypto.md](../plan-crypto.md).
 
-**Стан:** реалізовано `kdf`, `aead`, `kem`, `sig`, `identity`, `prekey`, `session`, `ratchet`, `tags`, `sender_keys`. У роботі: `pow`, `pin_slots`, `noise`.
+**Стан:** реалізовано `kdf`, `aead`, `kem`, `sig`, `identity`, `prekey`, `session`, `ratchet`, `tags`, `sender_keys`, `pow`. У роботі: `pin_slots`, `noise`.
 
 ## Межі
 
@@ -24,6 +24,7 @@
 | `ratchet` | `SessionConfig`, `MAX_KEM_EVERY_K`, `SKIPPED_KEY_TTL_SECONDS` |
 | `sender_keys` | `SenderKeyChain`, `SenderKeyDistribution`, `SenderKeyReceiver`, `chain_id_of` |
 | `tags` | `TagKey`, `Epoch`, `DestTag`, `RouteHint`, `AckSecret`, `AckCommit` |
+| `pow` | `PowParams`, `pow_solve`, `pow_verify` |
 | `kdf` | `derive_key` |
 | `aead` | `seal`, `open`, `xseal`, `xopen` |
 | корінь | `CryptoError` і реекспорт основних типів |
@@ -57,6 +58,7 @@ docker compose run --rm dev just test
 | | `tests/kat_mldsa.rs` | ACVP ML-DSA-65 [Ref 39]: генерація, підпис, перевірка, режим pure (115 випадків) |
 | | `tests/kat_ed25519.rs`, `tests/kat_x25519.rs` | RFC 8032 §7.1 [Ref 7], RFC 7748 §5.2, §6.1 [Ref 8], точки малого порядку |
 | | `tests/kat_aead.rs`, `tests/kat_blake3.rs` | RFC 8439 [Ref 9], XChaCha [Ref 42], офіційні вектори BLAKE3 [Ref 41] |
+| | `tests/kat_argon2.rs` | RFC 9106 §5.3 [Ref 10] |
 | Власні KAT | `tests/kat_qrier.rs` | фіксація формату комбайнера, підпису, Node ID, картки, зобов'язання, початку сесії та перших кроків ratchet |
 | DTN-сценарії | `tests/scenarios.rs` | переставлення, дублікати, втрати перших повідомлень, довгі розриви, одночасне надсилання, ліміти, збереження стану, копія стану, модель на `proptest` для K = 1, 2, 4, 8 |
 | Модульні | `src/*.rs` | кругові тести, підміна кожного компонента, перенесення компонентів підпису між ключами, вплив кожного входу комбайнера, неявне відхилення до AEAD, розбір без паніки (`proptest`) |
