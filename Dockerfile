@@ -39,6 +39,7 @@ RUN set -eu; \
 
 # Nightly лише для cargo fuzz: на stable цей інструмент не працює (ADR-0004).
 # Збірка, тести й release-артефакти ніколи його не використовують.
-RUN rustup toolchain install nightly-2026-11-01 --profile minimal
+# llvm-tools-preview потрібен для `cargo fuzz coverage`.
+RUN rustup toolchain install nightly-2026-11-01 --profile minimal --component llvm-tools-preview
 
 WORKDIR /workspace

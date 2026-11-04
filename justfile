@@ -32,6 +32,18 @@ doc:
 fuzz t seconds="3600":
     cargo +nightly-2026-11-01 fuzz run {{ t }} -- -max_total_time={{ seconds }}
 
+# Збірка всіх fuzz-цілей: зміна API не повинна ламати їх непомітно
+fuzz-build:
+    cargo +nightly-2026-11-01 fuzz build
+
+# Мінімізація корпусу цілі t
+fuzz-cmin t:
+    cargo +nightly-2026-11-01 fuzz cmin {{ t }}
+
+# Покриття за рядками для всіх fuzz-цілей на корпусі з репозиторію
+fuzz-coverage:
+    bash docs/research/fuzz/coverage.sh
+
 # Мутаційна перевірка qrier-crypto в окремих target-каталозі й копії коду (AGENTS.md §8)
 mutation:
     bash docs/research/mutation/run.sh
@@ -41,7 +53,7 @@ sim:
     cargo run --release --locked -p qrier-sim
 
 # Повна перевірка перед злиттям
-check: fmt clippy test deny doc
+check: fmt clippy test deny doc fuzz-build
 
 # Локальний прогін GitHub Actions у тому самому образі: docker compose run --rm ci just ci
 ci:
