@@ -70,3 +70,7 @@
 
 - **[Ref 44]** R. A. DeMillo, R. J. Lipton, F. G. Sayward. *Hints on Test Data Selection: Help for the Practicing Programmer.* IEEE Computer 11(4), 1978.
 - **[Ref 45]** Y. Jia, M. Harman. *An Analysis and Survey of the Development of Mutation Testing.* IEEE Transactions on Software Engineering 37(5), 2011.
+
+## Формат пакета
+
+- **[Ref 46]** B. Laurie, A. Langley, E. Kasper. *Certificate Transparency.* RFC 6962, 2013. <https://www.rfc-editor.org/rfc/rfc6962>. Дерево Меркла з доменним розділенням, §2.1.
