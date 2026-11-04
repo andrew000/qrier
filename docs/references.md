@@ -65,3 +65,8 @@
 - **[Ref 41]** Репозиторій BLAKE3. *test_vectors/test_vectors.json.* <https://github.com/BLAKE3-team/BLAKE3/tree/master/test_vectors>
 - **[Ref 42]** S. Arciszewski. *XChaCha: eXtended-nonce ChaCha and AEAD_XChaCha20_Poly1305.* draft-irtf-cfrg-xchacha-03, 2020. <https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-xchacha-03>
 - **[Ref 43]** RustCrypto. Документація крейтів `ml-kem` 0.3.4 і `ml-dsa` 0.1.2. <https://docs.rs/ml-kem/0.3.4/ml_kem/>, <https://docs.rs/ml-dsa/0.1.2/ml_dsa/>
+
+## Методи перевірки
+
+- **[Ref 44]** R. A. DeMillo, R. J. Lipton, F. G. Sayward. *Hints on Test Data Selection: Help for the Practicing Programmer.* IEEE Computer 11(4), 1978.
+- **[Ref 45]** Y. Jia, M. Harman. *An Analysis and Survey of the Development of Mutation Testing.* IEEE Transactions on Software Engineering 37(5), 2011.

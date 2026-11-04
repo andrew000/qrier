@@ -1,0 +1,13 @@
+# qrier-crypto: прогони fuzz-цілей
+# commit=7d06bacdd06018c297426e6303e077dfda568caa rustc=1.101.0-nightly (f9ceb4a4d 2026-10-31)
+# запуск: паралельно в одному контейнері, 12 ядер, `just fuzz <ціль> <секунд>`; перед цим 60-секундний прогін кожної цілі, чий корпус продовжено
+# ціль|секунд|код виходу|виконань|файлів у корпусі|байтів у корпусі
+crypto_kem_parse|600|0|79731|53|4993
+crypto_identity_parse|600|0|83609|130|5691
+crypto_prekey_parse|600|0|57632|176|8315
+crypto_session_state|600|0|190027|194|27191
+crypto_ratchet_model|600|0|39663|566|15749
+crypto_sender_key|600|0|116542|475|55086
+crypto_noise_read|600|0|102813|78|14824
+crypto_slot_file|3600|0|6150905|99|15429
+crypto_ratchet_decrypt|3600|0|2050419|229|49983

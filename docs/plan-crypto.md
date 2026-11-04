@@ -1,6 +1,6 @@
 # План крейта `qrier-crypto`
 
-**Статус:** схвалено власником 2026-11-04 із рішеннями, наведеними в §1. Реалізація ведеться в гілці `crypto`, опис PR — у `docs/pr-qrier-crypto.md` (`AGENTS.md` §8).
+**Статус:** схвалено власником 2026-11-04 із рішеннями, наведеними в §1. Усі пункти §10 реалізовано в гілці `crypto`, відхилення від плану перелічено в [pr-qrier-crypto.md](pr-qrier-crypto.md) (`AGENTS.md` §8).
 
 Цитування `[Ref N]` ведуть до [references.md](references.md). Розміри примітивів, поведінку та сигнатури крейтів перевірено 2026-11-04 на закріплених версіях у тимчасовому спайку поза репозиторієм.
 
@@ -47,7 +47,7 @@ crates/qrier-crypto/
 │   ├── sig.rs           гібридний підпис Ed25519 + ML-DSA-65
 │   ├── kem.rs           гібридний KEM X25519 + ML-KEM-768, комбайнер
 │   ├── identity.rs      IdentityKeys, NodeId
-│   ├── prekey.rs        PreKeyBundle, ContactCard, зобов'язання для QR, last-resort ключі
+│   ├── prekey.rs        PreKeyBundle (контактна картка), зобов'язання для QR, last-resort ключі
 │   ├── session.rs       асинхронний початок сесії (аналог X3DH/PQXDH)
 │   ├── ratchet.rs       PQ Double Ratchet із шифруванням заголовків
 │   ├── sender_keys.rs   групові ланцюги
