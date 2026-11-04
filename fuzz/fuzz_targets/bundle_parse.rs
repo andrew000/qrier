@@ -25,27 +25,40 @@ fn fixtures() -> &'static [Vec<u8>] {
     static FIXTURES: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
     FIXTURES.get_or_init(|| {
         let mut rng = TestRng::new(b"bundle parse fixture");
-        [SizeClass::K1, SizeClass::K4, SizeClass::K16, SizeClass::K64]
-            .into_iter()
-            .map(|size_class| {
-                let prepared = BundleParams {
-                    kind: Kind::Direct,
-                    flags: Flags::NONE,
-                    dest_tag: DestTag::from_bytes([7; 16]),
-                    route_hint: None,
-                    ack_commit: Some(AckCommit::from_bytes([9; 16])),
-                    created_at: 1_800_000_000,
-                    ttl: 86_400,
-                    priority: 1,
-                    size_class,
-                }
-                .prepare(&mut rng)
-                .unwrap();
-                let mut payload = vec![0u8; prepared.payload_capacity()];
-                rng.fill_bytes(&mut payload);
-                prepared.seal(payload, &mut rng).unwrap().to_bytes()
-            })
-            .collect()
+        let mut fixtures: Vec<Vec<u8>> =
+            [SizeClass::K1, SizeClass::K4, SizeClass::K16, SizeClass::K64]
+                .into_iter()
+                .map(|size_class| {
+                    let prepared = BundleParams {
+                        kind: Kind::Direct,
+                        flags: Flags::NONE,
+                        dest_tag: DestTag::from_bytes([7; 16]),
+                        route_hint: None,
+                        ack_commit: Some(AckCommit::from_bytes([9; 16])),
+                        created_at: 1_800_000_000,
+                        ttl: 86_400,
+                        priority: 1,
+                        size_class,
+                    }
+                    .prepare(&mut rng)
+                    .unwrap();
+                    let mut payload = vec![0u8; prepared.payload_capacity()];
+                    rng.fill_bytes(&mut payload);
+                    prepared.seal(payload, &mut rng).unwrap().to_bytes()
+                })
+                .collect();
+        // Payload ACK релей читає без AEAD, тому цей шлях потребує власної чинної основи.
+        let ack = AckProof::from_bytes(&[0x42; AckProof::LEN])
+            .unwrap()
+            .to_bundle(
+                DestTag::from_bytes([7; 16]),
+                1_800_000_000,
+                86_400,
+                &mut rng,
+            )
+            .unwrap();
+        fixtures.push(ack.to_bytes());
+        fixtures
     })
 }
 
@@ -75,10 +88,30 @@ fn check(bytes: &[u8]) -> bool {
     assert_eq!(&expected_id(bytes), bundle.id());
     assert_eq!(bundle.payload(), &bytes[HEADER_LEN..]);
 
-    // Розбір доказу ACK не панікує на будь-якому прийнятому bundle.
-    if let Ok(proof) = AckProof::from_bundle(&bundle) {
-        assert_eq!(bundle.kind(), Kind::Ack);
+    // Доказ ACK читається лише з канонічного ACK, описаного в `protocol/bundle.md`.
+    let canonical_ack = bundle.kind() == Kind::Ack
+        && bytes.len() == 1024
+        && bytes[67..83].iter().all(|byte| *byte == 0)
+        && bytes[34] == 0
+        && bytes[96] == 0
+        && bytes[POW].iter().all(|byte| *byte == 0)
+        && bytes[HEADER_LEN + AckProof::LEN..]
+            .iter()
+            .all(|byte| *byte == 0);
+    let proof = AckProof::from_bundle(&bundle);
+    assert_eq!(proof.is_ok(), canonical_ack);
+    if let Ok(proof) = proof {
         assert_eq!(&proof.to_bytes()[..], &bytes[HEADER_LEN..HEADER_LEN + 32]);
+        // Однаковий вміст дає однаковий ідентифікатор: на цьому тримається дедуплікація.
+        let again = proof
+            .to_bundle(
+                bundle.dest_tag(),
+                bundle.created_at(),
+                bundle.ttl(),
+                &mut TestRng::new(bytes),
+            )
+            .unwrap();
+        assert_eq!(again.id(), bundle.id());
     }
 
     // Поля поза `bundle_id` кур'єр змінює без втрати чинності.
@@ -98,7 +131,7 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let fixtures = fixtures();
-    let base = &fixtures[usize::from(*selector & 3)];
+    let base = &fixtures[usize::from(*selector & 0x7f) % fixtures.len()];
     let mut bytes = patched(base, patch);
 
     // Без перерахунку ідентифікатора приймається лише зміна полів поза ним.
@@ -111,7 +144,7 @@ fuzz_target!(|data: &[u8]| {
 
     // Так діє кур'єр, який мінтить варіант: без перерахунку поля значень далі ідентифікатора не
     // дійшли б. Прийнятий варіант має ті самі властивості.
-    if *selector & 4 != 0 {
+    if *selector & 0x80 != 0 {
         let id = expected_id(&bytes);
         bytes[ID].copy_from_slice(&id);
         check(&bytes);

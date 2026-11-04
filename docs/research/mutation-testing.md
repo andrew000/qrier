@@ -109,7 +109,11 @@ docker compose run --rm dev just mutation
 
 ### `qrier-bundle`
 
-Прогін `MUTATION_ONLY='^bundle/'`, 129 мутацій ([дані](data/mutation-qrier-bundle.txt)), запис про commit у файлі.
+Прогін `MUTATION_ONLY='^bundle/'`, 137 мутацій ([дані](data/mutation-qrier-bundle.txt)), запис про commit у файлі. Результат потрапляє у файл за першим аргументом скрипта, а без аргументу скрипт перезаписує дані `qrier-crypto`:
+
+```bash
+docker compose run --rm -T -e MUTATION_ONLY='^bundle/' dev bash docs/research/mutation/run.sh docs/research/data/mutation-qrier-bundle.txt
+```
 
 | Модуль | Мутацій | `caught` | `kat-only` | `survived` |
 | --- | --- | --- | --- | --- |
@@ -121,8 +125,8 @@ docker compose run --rm dev just mutation
 | `ack` | 10 | 10 | 0 | 0 |
 | `merkle` | 14 | 11 | 3 | 0 |
 | `chunk` | 26 | 25 | 1 | 0 |
-| `frame` | 29 | 29 | 0 | 0 |
-| **Разом** | **129** | **123** | **6** | **0** |
+| `frame` | 37 | 37 | 0 | 0 |
+| **Разом** | **137** | **131** | **6** | **0** |
 
 Лише KAT ловить зміну контекстів `bundle_id`, `challenge`, листка, вузла й `cid`: як і в `qrier-crypto`, це константи домену. Те саме стосується перестановки дітей вузла: зміна однаково діє на всі хеші, тому це інший формат, а не порушення властивості. Мутація «контекст листка дорівнює контексту вузла» натомість виявляється поведінковими тестами другого прообразу.
 

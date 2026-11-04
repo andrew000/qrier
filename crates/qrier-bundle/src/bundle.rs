@@ -265,6 +265,10 @@ impl Bundle {
         out
     }
 
+    pub(crate) const fn pow(&self) -> &[u8; 8] {
+        &self.header.pow
+    }
+
     /// Ідентифікатор: `hops` і `route_hint` до нього не входять.
     #[must_use]
     pub const fn id(&self) -> &[u8; 32] {

@@ -100,7 +100,7 @@ fuzz_target!(|data: &[u8]| {
         let selector = input.byte();
         let (mut info, mut chunk) =
             file.chunks[usize::from(input.byte()) % file.chunks.len()].clone();
-        match selector % 12 {
+        match selector % 13 {
             // Справжній фрагмент у довільному порядку, зокрема дублікат.
             0..=3 => {}
             4 => info.file_len = file_len(&mut input, real_len),
@@ -142,11 +142,25 @@ fuzz_target!(|data: &[u8]| {
                 chunk = input.rest().to_vec();
             }
             // Скидання і новий `begin` із довільною довжиною.
-            _ => {
+            11 => {
                 assembler.reset(&file.cid);
                 assert_eq!(assembler.missing(&file.cid), None);
                 begun_len = file_len(&mut input, real_len);
                 let _ = assembler.begin(file.cid, begun_len);
+                continue;
+            }
+            // Повторний `begin`: збирання, що вже йде, він не змінює.
+            _ => {
+                let len = file_len(&mut input, real_len);
+                let before = snapshot(&assembler, &file.cid);
+                let in_progress = before.3.is_some();
+                let result = assembler.begin(file.cid, len);
+                if in_progress {
+                    assert_eq!(snapshot(&assembler, &file.cid), before);
+                    assert_eq!(result.is_ok(), len == begun_len);
+                } else if result.is_ok() {
+                    begun_len = len;
+                }
                 continue;
             }
         }

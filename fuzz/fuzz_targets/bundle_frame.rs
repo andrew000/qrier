@@ -58,6 +58,10 @@ fn check(
                     if u32::from(frame.seq) >= limits.window {
                         assert_eq!(error, BundleError::FrameOutOfWindow);
                     }
+                    if error == BundleError::TooLarge {
+                        let held = model.streams.get(&frame.stream_id).map_or(0, Stream::bytes);
+                        assert!(held + frame.data.len() > MAX_STREAM_LEN);
+                    }
                 }
                 BundleError::StreamLimit => {
                     assert!(!model.streams.contains_key(&frame.stream_id));
@@ -119,6 +123,8 @@ fn check(
 const STREAMS: u16 = 4;
 const MAX_STREAM_BYTES: usize = 512;
 const MAX_STEPS: usize = 2048;
+/// Кілька таких кадрів перевищують межу потоку, недосяжну типовою межею входу libFuzzer.
+static LARGE: [u8; 40_000] = [0x5a; 40_000];
 
 fuzz_target!(|data: &[u8]| {
     let mut input = Input(data);
@@ -154,7 +160,7 @@ fuzz_target!(|data: &[u8]| {
         if input.rest().is_empty() {
             break;
         }
-        match input.byte() % 8 {
+        match input.byte() % 9 {
             // Чинний кадр: порядок і повтори задає вхід.
             0..=4 => {
                 let frames = &streams[usize::from(input.byte()) % streams.len()];
@@ -174,6 +180,16 @@ fuzz_target!(|data: &[u8]| {
                 assert_eq!(&encoded[..], &bytes[..bytes.len() - rest.len()]);
                 check(&mut assembler, &mut model, limits, &frame);
                 input.0 = rest;
+            }
+            // Великий кадр: потік наближається до межі довжини.
+            7 => {
+                let frame = Frame {
+                    stream_id: STREAMS + u16::from(input.byte() & 1),
+                    seq: 1 + u16::from(input.byte() & 3),
+                    flags: 0,
+                    data: &LARGE,
+                };
+                check(&mut assembler, &mut model, limits, &frame);
             }
             // Скидання забуває потік і номер завершеного потоку.
             _ => {

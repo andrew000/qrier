@@ -115,13 +115,17 @@ impl AckProof {
     /// # Помилки
     ///
     /// [`BundleError::UnsupportedKind`], якщо це не ACK; [`BundleError::InvalidEncoding`], якщо
-    /// формат не той: клас, нульові `ack_commit` і доповнення.
+    /// формат не той: клас, нульові `ack_commit`, `flags`, `priority`, `pow` і доповнення. Інакше
+    /// кур'єр міг би зробити з одного ACK багато чинних варіантів і обійти дедуплікацію.
     pub fn from_bundle(bundle: &Bundle) -> Result<Self, BundleError> {
         if bundle.kind() != Kind::Ack {
             return Err(BundleError::UnsupportedKind);
         }
         if bundle.size_class() != SizeClass::K1
             || bundle.ack_commit() != AckCommit::from_bytes([0u8; 16])
+            || bundle.flags() != Flags::NONE
+            || bundle.priority() != 0
+            || bundle.pow() != &[0u8; 8]
         {
             return Err(BundleError::InvalidEncoding);
         }
@@ -274,6 +278,48 @@ mod tests {
             .to_bundle(dest_tag, NOW, 3600, &mut rng)
             .unwrap();
         assert_ne!(first.id(), other.id());
+    }
+
+    /// `from_bundle` приймає лише ті значення, які дає `to_bundle`: варіанти із зміненими фіксованими
+    /// полями мали б власний `bundle_id` і обходили б дедуплікацію.
+    #[test]
+    fn from_bundle_rejects_changed_fixed_fields() {
+        let secret = [0x42; AckProof::LEN];
+        let build = |flags: Flags, priority: u8, pow: [u8; 8]| {
+            let params = BundleParams {
+                kind: Kind::Ack,
+                flags,
+                dest_tag: DestTag::from_bytes([7; 16]),
+                route_hint: None,
+                ack_commit: None,
+                created_at: NOW,
+                ttl: 3600,
+                priority,
+                size_class: SizeClass::K1,
+            };
+            let mut payload = vec![0u8; SizeClass::K1.payload_capacity()];
+            payload[..AckProof::LEN].copy_from_slice(&secret);
+            PreparedBundle::new(&params, [0; 16], [0; 16])
+                .unwrap()
+                .finish(pow, payload)
+        };
+        assert_eq!(
+            AckProof::from_bundle(&build(Flags::NONE, 0, [0; 8]))
+                .unwrap()
+                .to_bytes(),
+            secret
+        );
+        for changed in [
+            build(Flags::NO_RELAY, 0, [0; 8]),
+            build(Flags::NONE, 1, [0; 8]),
+            build(Flags::NONE, 0, [1, 0, 0, 0, 0, 0, 0, 0]),
+        ] {
+            let parsed = Bundle::from_bytes(&changed.to_bytes()).unwrap();
+            assert_eq!(
+                AckProof::from_bundle(&parsed).unwrap_err(),
+                BundleError::InvalidEncoding
+            );
+        }
     }
 
     #[test]
