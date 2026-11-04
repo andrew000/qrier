@@ -42,7 +42,7 @@ crates/qrier-crypto/
 │   ├── lib.rs           реекспорт, правила крейта
 │   ├── error.rs         CryptoError
 │   ├── kdf.rs           контексти derive_key, KDF ланцюгів
-│   ├── rng.rs           DeterministicRng (фіча deterministic-rng), системний RNG
+│   ├── test_rng.rs      детермінований RNG лише для тестів (`cfg(test)`, `#[path]`)
 │   ├── aead.rs          ChaCha20-Poly1305, XChaCha20-Poly1305
 │   ├── sig.rs           гібридний підпис Ed25519 + ML-DSA-65
 │   ├── kem.rs           гібридний KEM X25519 + ML-KEM-768, комбайнер
@@ -72,7 +72,7 @@ fuzz/                    спільний для workspace, поза members
 | --- | --- | --- | --- |
 | `ml-kem` | 0.3.4 | `zeroize`; у dev також `hazmat` | ML-KEM-768 [Ref 5] |
 | `ml-dsa` | 0.1.2 | `zeroize`, `alloc`, `rand_core` | ML-DSA-65 [Ref 6] |
-| `ed25519-dalek` | 3.0.0 | `zeroize`, `rand_core` | Ed25519 [Ref 7] |
+| `ed25519-dalek` | 3.0.0 | `zeroize` | Ed25519 [Ref 7] |
 | `x25519-dalek` | 3.0.0 | `zeroize`, `static_secrets` | X25519 [Ref 8] |
 | `chacha20poly1305` | 0.11.0 | `zeroize` | AEAD [Ref 9] |
 | `blake3` | 1.8.7 | `zeroize` | KDF, PRF, Node ID [Ref 11] |
@@ -80,10 +80,10 @@ fuzz/                    спільний для workspace, поза members
 | `snow` | 0.10.0 | без `default`, `use-chacha20poly1305`, `use-blake2`, `use-curve25519`, `use-getrandom` | Noise [Ref 14] |
 | `zeroize` | 1.9.1 | `derive` | стирання секретів |
 | `subtle` | 2.6.1 | | сталий час |
-| `getrandom` | 0.4.3 | `sys_rng` | `SysRng` для застосунку |
+| `getrandom` | 0.4.3 | `sys_rng` | наразі лише dev: `SysRng` у доктестах; застосунок передає RNG через параметр |
 | `rand_core` | 0.10.1 | | трейт `CryptoRng` в API |
 
-Лише для тестів: `serde_json`, `hex`, `proptest`. Лише у `fuzz/`: `libfuzzer-sys`, `arbitrary`.
+Детермінованість симулятора забезпечує сам симулятор через свій RNG у параметрі `rng`; у крейті немає окремої фічі для цього. Лише для тестів: `serde_json`, `hex`, `proptest`. Лише у `fuzz/`: `libfuzzer-sys`, `arbitrary`.
 
 **Перевірка спайком.** `cargo deny` для цього набору: `advisories ok`, `bans ok`, `sources ok`, ліцензії проходять із `deny.toml` у репозиторії. Властивості, які вплинули на план:
 
@@ -168,7 +168,7 @@ impl HybridKemSecretKey {
     pub fn generate<R: CryptoRng + ?Sized>(rng: &mut R) -> Self;
     pub fn from_seed(seed: &[u8; 96]) -> Self;
     pub fn to_seed(&self) -> Zeroizing<[u8; 96]>;
-    pub fn public_key(&self) -> HybridKemPublicKey;
+    pub fn public_key(&self) -> &HybridKemPublicKey;
     pub fn decapsulate(&self, ct: &HybridCiphertext) -> Result<SharedSecret, CryptoError>;
 }
 
@@ -206,7 +206,7 @@ impl IdentityKeys {
     pub fn generate<R: CryptoRng + ?Sized>(rng: &mut R) -> Self;
     pub fn from_seed(seed: &[u8; 160]) -> Self; // підпис 64 + KEM 96
     pub fn to_seed(&self) -> Zeroizing<[u8; 160]>;
-    pub fn public(&self) -> IdentityPublic;
+    pub fn public(&self) -> &IdentityPublic;
     pub fn node_id(&self) -> NodeId;
     pub fn sign<R: CryptoRng + ?Sized>(
         &self, domain: SigDomain, msg: &[u8], rng: &mut R,
@@ -587,7 +587,7 @@ impl SlotFile {
 Кожен пункт є окремими комітами зі зміною документації. Перед PR: зелений `just check`, `just ci`, короткий прогін усіх fuzz-цілей.
 
 1. `nightly-2026-11-01` в образі, `just fuzz` через нього. Підключення крейта; видалення запобіжника порожнього workspace з `justfile`; видалення запису про порожнечу в `overview.md`.
-2. `error`, `kdf`, `rng`, `aead`, вектори RFC 8439, XChaCha, BLAKE3.
+2. `error`, `kdf`, `aead`, вектори RFC 8439, XChaCha, BLAKE3.
 3. `kem` із векторами ACVP і RFC 7748.
 4. `sig`, `identity` із векторами ACVP і RFC 8032.
 5. `prekey`, `session`.
