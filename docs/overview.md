@@ -44,7 +44,7 @@ Qrier не обіцяє анонімності від глобального с�
 | Складова етапу 0 | Стан |
 | --- | --- |
 | Образ, `docker compose`, `justfile`, CI | готово |
-| `qrier-crypto` | у роботі: KDF, AEAD, гібридні KEM і підпис, ідентичність, контактна картка, сесії, PQ Double Ratchet, теги, Sender Keys, PoW ([опис](crates/qrier-crypto.md)) |
+| `qrier-crypto` | у роботі: KDF, AEAD, гібридні KEM і підпис, ідентичність, контактна картка, сесії, PQ Double Ratchet, теги, Sender Keys, PoW, PIN-слоти ([опис](crates/qrier-crypto.md)) |
 | `qrier-bundle`, `qrier-store`, `qrier-sync`, `qrier-router`, `qrier-cli` | ще не написано |
 | Симулятор `tests/sim` | ще не написано |
 

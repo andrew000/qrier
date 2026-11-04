@@ -1,14 +1,15 @@
 //! Власні KAT конструкцій Qrier: комбайнер, гібридний підпис, Node ID, початок сесії, ratchet,
-//! теги, Sender Keys, PoW.
+//! теги, Sender Keys, PoW, PIN-слоти.
 //!
 //! Виявляють випадкову зміну формату, але не є незалежною перевіркою правильності:
 //! файли створює `examples/gen_qrier_kats.rs` із цього самого коду.
 
+use qrier_crypto::pin_slots::{MAX_MEM_KIB, MIN_MEM_KIB};
 use qrier_crypto::{
-    AckCommit, AckSecret, ContactCommitment, Epoch, FirstMessage, HybridCiphertext,
+    AckCommit, AckSecret, ContactCommitment, CryptoError, Epoch, FirstMessage, HybridCiphertext,
     HybridKemSecretKey, HybridSignature, IdentityKeys, IdentityPublic, PowParams, PreKeyBundle,
     PreKeyPool, SenderForm, SenderKeyChain, SenderKeyDistribution, SenderKeyReceiver, Session,
-    SessionConfig, SigDomain, TagKey, pow_solve, pow_verify,
+    SessionConfig, SigDomain, SlotFile, SlotKind, SlotParams, TagKey, pow_solve, pow_verify,
 };
 use serde_json::Value;
 
@@ -185,6 +186,84 @@ fn proof_of_work() {
             nonce
         );
     }
+}
+
+fn slot_kind(name: &str) -> SlotKind {
+    match name {
+        "Normal" => SlotKind::Normal,
+        "Duress" => SlotKind::Duress,
+        "Nuke" => SlotKind::Nuke,
+        other => panic!("невідомий вид {other}"),
+    }
+}
+
+#[test]
+fn pin_slots() {
+    for case in cases(include_str!("vectors/qrier-pin-slots-v1.json")) {
+        let pepper: [u8; 32] = bytes(&case, "pepper").try_into().unwrap();
+        let fixed = bytes(&case, "file");
+        assert_eq!(fixed.len(), SlotFile::LEN);
+        let records = case["records"].as_array().unwrap();
+
+        // Зафіксований файл відкривається кожним PIN.
+        let file = SlotFile::from_bytes(&fixed).unwrap();
+        for record in records {
+            let opened = file.unlock(&bytes(record, "pin"), &pepper).unwrap();
+            assert_eq!(opened.kind(), slot_kind(record["kind"].as_str().unwrap()));
+            assert_eq!(u64::from(opened.slot()), record["slot"].as_u64().unwrap());
+            assert_eq!(
+                &opened.profile_key().as_bytes()[..],
+                &bytes(record, "profile_key")[..]
+            );
+        }
+        assert_eq!(
+            file.unlock(b"not a pin", &pepper).unwrap_err(),
+            CryptoError::WrongPin
+        );
+
+        // Ті самі кроки з тією самою випадковістю відтворюють файл байт-у-байт.
+        let params = SlotParams {
+            mem_kib: u32::try_from(case["mem_kib"].as_u64().unwrap()).unwrap(),
+            iterations: u32::try_from(case["iterations"].as_u64().unwrap()).unwrap(),
+            parallelism: u8::try_from(case["parallelism"].as_u64().unwrap()).unwrap(),
+        };
+        let mut rng = TestRng::new(case["rng_seed"].as_str().unwrap().as_bytes());
+        let (mut rebuilt, session) =
+            SlotFile::create(&bytes(&records[0], "pin"), &pepper, params, &mut rng).unwrap();
+        for record in &records[1..] {
+            let kind = slot_kind(record["kind"].as_str().unwrap());
+            rebuilt
+                .add_slot(&session, &bytes(record, "pin"), &pepper, kind, &mut rng)
+                .unwrap();
+        }
+        assert_eq!(&rebuilt.to_bytes()[..], &fixed[..]);
+    }
+}
+
+/// Робочі межі пам'яті, які модульні тести не бачать: там нижня межа знижена заради швидкості.
+#[test]
+fn pin_slots_production_memory_limits() {
+    assert_eq!(MIN_MEM_KIB, 16 * 1024);
+    let case = &cases(include_str!("vectors/qrier-pin-slots-v1.json"))[0];
+    let fixed = bytes(case, "file");
+    for bad in [MIN_MEM_KIB - 1, MAX_MEM_KIB + 1] {
+        let mut patched = fixed.clone();
+        patched[1..5].copy_from_slice(&bad.to_le_bytes());
+        assert_eq!(
+            SlotFile::from_bytes(&patched).unwrap_err(),
+            CryptoError::InvalidEncoding
+        );
+    }
+    let params = SlotParams {
+        mem_kib: MIN_MEM_KIB - 1,
+        iterations: 1,
+        parallelism: 1,
+    };
+    let mut rng = TestRng::new(b"production limit");
+    assert_eq!(
+        SlotFile::create(b"123456", &[0u8; 32], params, &mut rng).unwrap_err(),
+        CryptoError::InvalidEncoding
+    );
 }
 
 /// Початок сесії і перший крок ratchet: стан відтворюється з зерен, а зафіксовані байти

@@ -32,6 +32,7 @@ mod error;
 pub mod identity;
 pub mod kdf;
 pub mod kem;
+pub mod pin_slots;
 pub mod pow;
 pub mod prekey;
 pub mod ratchet;
@@ -46,6 +47,7 @@ mod test_rng;
 pub use error::CryptoError;
 pub use identity::{IdentityKeys, IdentityPublic, NodeId};
 pub use kem::{HybridCiphertext, HybridKemPublicKey, HybridKemSecretKey, SharedSecret};
+pub use pin_slots::{ProfileKey, SlotFile, SlotKind, SlotParams, Unlocked};
 pub use pow::{PowParams, pow_solve, pow_verify};
 pub use prekey::{
     ContactCommitment, PreKeyBundle, PreKeyId, PreKeyKind, PreKeyPool, PreKeyPublic,

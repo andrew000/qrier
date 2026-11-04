@@ -466,7 +466,7 @@ impl NoiseHandshake {
 
 Вміст справжнього запису (64 байти): `kind` (`Normal`, `Duress`, `Nuke`), `occupied_mask`, 30 байтів резерву, `profile_key` (32 байти, ключ бази; у nuke-запису випадковий).
 
-**Параметри за замовчуванням:** `t = 3`, `m = 64 МіБ`, `p = 1`. Це другий рекомендований набір RFC 9106 §4 [Ref 10] зі зменшенням `p` з 4 до 1, бо паралельне виконання потребує додаткової залежності. Час на телефоні ще має бути виміряний, можлива зміна через ADR. `from_bytes` відхиляє параметри поза межами, щоб підроблений файл не міг запросити гігабайти пам'яті.
+**Параметри за замовчуванням:** `t = 3`, `m = 64 МіБ`, `p = 1`. Це другий рекомендований набір RFC 9106 §4 [Ref 10] зі зменшенням `p` з 4 до 1, бо паралельне виконання потребує додаткової залежності. Час на телефоні ще має бути виміряний, можлива зміна через ADR. `from_bytes` відхиляє параметри поза межами (`m` від 16 384 до 262 144 КіБ, `t` від 1 до 8, `p` від 1 до 4; ADR-0013), щоб підроблений файл не міг запросити гігабайти пам'яті.
 
 ### 8.3. Розблокування
 
@@ -511,10 +511,11 @@ flowchart TD
 ```rust
 pub enum SlotKind { Normal, Duress, Nuke }
 pub struct ProfileKey;   // 32 байти, ZeroizeOnDrop
-pub struct Unlocked { /* kind, slot, profile_key, occupied_mask */ }
+pub struct Unlocked { /* kind, slot, profile_key, ключ запису */ }
 
 impl Unlocked {
     pub fn kind(&self) -> SlotKind;
+    pub fn slot(&self) -> u8;
     pub fn profile_key(&self) -> &ProfileKey;
 }
 
@@ -528,11 +529,11 @@ impl SlotFile {
     pub fn unlock(&self, pin: &[u8], pepper: &[u8; 32]) -> Result<Unlocked, CryptoError>;
     /// Лише для сесії `Normal`; інакше повертає помилку.
     pub fn add_slot<R: CryptoRng + ?Sized>(
-        &mut self, session: &mut Unlocked, pin: &[u8], pepper: &[u8; 32],
+        &mut self, session: &Unlocked, pin: &[u8], pepper: &[u8; 32],
         kind: SlotKind, rng: &mut R,
     ) -> Result<ProfileKey, CryptoError>;
     pub fn change_pin<R: CryptoRng + ?Sized>(
-        &mut self, session: &Unlocked, new_pin: &[u8], pepper: &[u8; 32], rng: &mut R,
+        &mut self, session: &mut Unlocked, new_pin: &[u8], pepper: &[u8; 32], rng: &mut R,
     ) -> Result<(), CryptoError>;
 }
 ```

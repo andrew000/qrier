@@ -7,10 +7,11 @@
 use std::error::Error;
 use std::fs;
 
+use qrier_crypto::pin_slots::MIN_MEM_KIB;
 use qrier_crypto::{
     AckSecret, DestTag, Epoch, FirstMessage, HybridKemSecretKey, IdentityKeys, PowParams,
     PreKeyBundle, PreKeyPool, RouteHint, SenderForm, SenderKeyChain, Session, SessionConfig,
-    SigDomain, TagKey, pow_solve,
+    SigDomain, SlotFile, SlotKind, SlotParams, TagKey, pow_solve,
 };
 use serde_json::{Value, json};
 
@@ -175,8 +176,61 @@ fn pow_case(case: u32) -> Result<Value, Box<dyn Error>> {
     }))
 }
 
+fn pin_slots_case(case: u32) -> Result<Value, Box<dyn Error>> {
+    let pepper: [u8; 32] = seed(&format!("pin pepper {case}"));
+    let rng_seed = format!("pin rng {case}");
+    let params = SlotParams {
+        mem_kib: MIN_MEM_KIB,
+        iterations: 1,
+        parallelism: 1,
+    };
+    let extra: &[(&str, SlotKind)] = match case {
+        0 => &[],
+        1 => &[("duress pin 1", SlotKind::Duress)],
+        _ => &[
+            ("duress pin 2", SlotKind::Duress),
+            ("nuke pin 2", SlotKind::Nuke),
+        ],
+    };
+    let normal_pin = format!("normal pin {case}");
+
+    let mut rng = TestRng::new(rng_seed.as_bytes());
+    let (mut file, session) = SlotFile::create(normal_pin.as_bytes(), &pepper, params, &mut rng)?;
+    for (pin, kind) in extra {
+        file.add_slot(&session, pin.as_bytes(), &pepper, *kind, &mut rng)?;
+    }
+
+    let mut pins = vec![normal_pin.as_str()];
+    pins.extend(extra.iter().map(|(pin, _)| *pin));
+    let mut records = Vec::new();
+    for pin in pins {
+        let opened = file.unlock(pin.as_bytes(), &pepper)?;
+        records.push(json!({
+            "pin": hex::encode(pin),
+            "kind": format!("{:?}", opened.kind()),
+            "slot": opened.slot(),
+            "profile_key": hex::encode(opened.profile_key().as_bytes()),
+        }));
+    }
+    Ok(json!({
+        "rng_seed": rng_seed,
+        "pepper": hex::encode(pepper),
+        "mem_kib": params.mem_kib,
+        "iterations": params.iterations,
+        "parallelism": params.parallelism,
+        "records": records,
+        "file": hex::encode(file.to_bytes()),
+    }))
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
+
+    let pin_slots = (0..3).map(pin_slots_case).collect::<Result<Vec<_>, _>>()?;
+    fs::write(
+        format!("{directory}/qrier-pin-slots-v1.json"),
+        serde_json::to_string_pretty(&pin_slots)? + "\n",
+    )?;
 
     let tags = vec![
         tags_case(0, 1_800_000_000),

@@ -23,6 +23,9 @@ pub(crate) const CONTEXT_RATCHET_ROOT: &str = "qrier 2026-11-04 ratchet-root v1"
 /// Контекст ключа тіла повідомлення Sender Keys.
 pub(crate) const CONTEXT_SENDER_KEY_BODY: &str = "qrier 2026-11-04 sender-key-body v1";
 
+/// Контекст ключа запису у файлі PIN-слотів.
+pub(crate) const CONTEXT_PIN_SLOT: &str = "qrier 2026-11-04 pin-slot v1";
+
 /// Мітка кроку ланцюга ratchet.
 const CHAIN_NEXT: &[u8] = &[1];
 /// Мітка ключа повідомлення ratchet.

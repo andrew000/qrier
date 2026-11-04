@@ -22,4 +22,4 @@
 
 ## Власні
 
-`qrier-hybrid-kem-v1.json`, `qrier-hybrid-sig-v1.json`, `qrier-session-init-v1.json`, `qrier-ratchet-v1.json`, `qrier-tags-v1.json`, `qrier-sender-key-v1.json` і `qrier-pow-v1.json` створює [`examples/gen_qrier_kats.rs`](../../examples/gen_qrier_kats.rs). Вони фіксують формат власних конструкцій і **не є незалежною перевіркою правильності**, бо створені цим самим кодом. Правило змін (рішення власника): **до v0.1.0 KAT перегенеруються без зміни версії контексту; після цього лише з новою версією контексту KDF і записом в ADR.**
+`qrier-hybrid-kem-v1.json`, `qrier-hybrid-sig-v1.json`, `qrier-session-init-v1.json`, `qrier-ratchet-v1.json`, `qrier-tags-v1.json`, `qrier-sender-key-v1.json`, `qrier-pow-v1.json` і `qrier-pin-slots-v1.json` створює [`examples/gen_qrier_kats.rs`](../../examples/gen_qrier_kats.rs). Вони фіксують формат власних конструкцій і **не є незалежною перевіркою правильності**, бо створені цим самим кодом. Правило змін (рішення власника): **до v0.1.0 KAT перегенеруються без зміни версії контексту; після цього лише з новою версією контексту KDF і записом в ADR.**
