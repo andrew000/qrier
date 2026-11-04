@@ -29,11 +29,15 @@
 
 pub mod aead;
 mod error;
+pub mod identity;
 pub mod kdf;
 pub mod kem;
+pub mod sig;
 
 #[cfg(test)]
 mod test_rng;
 
 pub use error::CryptoError;
+pub use identity::{IdentityKeys, IdentityPublic, NodeId};
 pub use kem::{HybridCiphertext, HybridKemPublicKey, HybridKemSecretKey, SharedSecret};
+pub use sig::{HybridSignature, HybridVerifyingKey, SigDomain};
