@@ -16,10 +16,10 @@
 | `blake3-test-vectors.json` | репозиторій BLAKE3, тег 1.8.2 [Ref 41], без змін | 35 | `dcb91ea8accc77e6d6e632af7cdc1a99a9f3ae78cf648da595c7d064db32f624` |
 | `rfc8032-ed25519.json` | RFC 8032 §7.1 [Ref 7], перенесено у JSON | 5 | |
 
-Вектори RFC 8439 §2.8.2 [Ref 9], draft-irtf-cfrg-xchacha-03 A.3.1 [Ref 42] та RFC 7748 §5.2, §6.1 [Ref 8] вміщено безпосередньо в тести `kat_aead.rs` і `kat_x25519.rs`.
+Вектори RFC 8439 §2.8.2 [Ref 9], draft-irtf-cfrg-xchacha-03 A.3.1 [Ref 42], RFC 7748 §5.2, §6.1 [Ref 8] та RFC 9106 §5.3 [Ref 10] вміщено безпосередньо в тести `kat_aead.rs`, `kat_x25519.rs` і `kat_argon2.rs`.
 
 Ці вектори перевіряють залежності та захищають від регресій при їх оновленні.
 
 ## Власні
 
-`qrier-hybrid-kem-v1.json`, `qrier-hybrid-sig-v1.json`, `qrier-session-init-v1.json` і `qrier-ratchet-v1.json` створює [`examples/gen_qrier_kats.rs`](../../examples/gen_qrier_kats.rs). Вони фіксують формат власних конструкцій і **не є незалежною перевіркою правильності**, бо створені цим самим кодом. Зміна цих файлів можлива лише разом зі зміною версії контексту KDF і записом в ADR.
+`qrier-hybrid-kem-v1.json`, `qrier-hybrid-sig-v1.json`, `qrier-session-init-v1.json`, `qrier-ratchet-v1.json`, `qrier-tags-v1.json`, `qrier-sender-key-v1.json` і `qrier-pow-v1.json` створює [`examples/gen_qrier_kats.rs`](../../examples/gen_qrier_kats.rs). Вони фіксують формат власних конструкцій і **не є незалежною перевіркою правильності**, бо створені цим самим кодом. Зміна цих файлів можлива лише разом зі зміною версії контексту KDF і записом в ADR.

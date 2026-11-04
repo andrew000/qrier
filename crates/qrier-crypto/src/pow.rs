@@ -246,7 +246,11 @@ mod tests {
 
     #[test]
     fn counter_wraps_around() {
-        let challenge = [8u8; 32];
+        // Перша спроба не повинна бути розв'язком: інакше лічильник не дійде до переходу.
+        let challenge = (0u8..=255)
+            .map(|byte| [byte; 32])
+            .find(|c| leading_zero_bits(&hash_of(c, &u64::MAX.to_le_bytes(), params(3))) < 3)
+            .unwrap();
         let first = (0u64..)
             .map(|offset| u64::MAX.wrapping_add(offset))
             .find(|n| leading_zero_bits(&hash_of(&challenge, &n.to_le_bytes(), params(3))) >= 3)

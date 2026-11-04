@@ -306,6 +306,17 @@ ack_commit             = BLAKE3(ack_secret (32))[0..16]
 
 Адресат перевіряє вікно ±2 доби: `TagKey::window` повертає 5 тегів, `TagKey::route_hint_window` 5 підказок. Мітки `dest_tag` і `route_hint` різні, тому значення одного ключа в одній епосі не збігаються, і кур'єр не може зіставити `route_hint` із тегом першого повідомлення (ADR-0009). `AckSecret::verify` порівнює зобов'язання за сталий час і не потребує ключів.
 
+Випадок 0 у [`qrier-tags-v1.json`](../../crates/qrier-crypto/tests/vectors/qrier-tags-v1.json):
+
+```text
+key        = 6133da1a34b1c3cdfd9c52e676784028e190b8e615cee125d7eb78cad1eb6e79
+epoch      = 20833                                                                // unix_seconds = 1800000000
+dest_tag   = a4d43fc4f9de6f4772491da7cfc45cc4
+route_hint = 8570d4b2aff1a7783bc2422134afe5ee
+ack_secret = 36e2fb5adfcb29726bd8829fd154e6b33ee81ce4094c8049891899b167238649
+ack_commit = c8d0efe64179c09b8e9fdd8646f942e6
+```
+
 ## Sender Keys
 
 Кожен відправник групи має власний симетричний ланцюг [Ref 18] і власний ефемерний ключ Ed25519 [Ref 7], не прив'язаний до identity. Обидва передаються учасникам через 1:1-сесії.
@@ -333,6 +344,16 @@ wire       := chain_id ‖ counter (4, LE) ‖ ciphertext ‖ signature (64)    
 
 **Ліміти і властивості.** Найбільше 2000 ключів пропущених повідомлень, найстаріші витісняються; термін зберігання 30 діб. Новий учасник не читає повідомлень, надісланих до його розсилки. Forward secrecy діє всередині ланцюга, відновлення після компрометації дає лише новий ланцюг. Підпис не має постквантового компонента: чому це прийнятно, наведено в ADR-0010.
 
+Випадок 0 у [`qrier-sender-key-v1.json`](../../crates/qrier-crypto/tests/vectors/qrier-sender-key-v1.json), перше повідомлення (27 байтів відкритого тексту, `aad` = `group 0`):
+
+```text
+chain_id   = b371eeea5c8cbef4fde9ce9a6b30ee83
+counter    = 00000000
+ciphertext = e57c92144136c84b74c481bfee7d8131c965dc629c97ce96a965adebd43281772b2947e39c4e3cabfffd99     // 27 + тег 16
+signature  = 33456b3532a5ee3b573ce90859ff5c8dbd61c0548303a46781d372a17ac8796c
+             0477d2da5e016c4510ca70836c7f76dffe9063faac743baa22df105cd457bb0b
+```
+
 ## Доказ роботи
 
 ```text
@@ -341,3 +362,13 @@ hash := Argon2id(password = nonce (8), salt = challenge (32), m = mem_kib, t = i
 ```
 
 Нульові біти лічаться від старшого біта першого байта. Значення `mem_kib`, `iterations` і `difficulty_bits` не зафіксовано: їх оберуть вимірюванням на цільовому обладнанні (ADR-0011). Викликач бере їх із локальних сталих, а не з пакета. Перевірка коштує одне обчислення Argon2, тому в протоколі йде після квот на peer.
+
+Випадок 0 у [`qrier-pow-v1.json`](../../crates/qrier-crypto/tests/vectors/qrier-pow-v1.json). Параметри в цих векторах малі й фіксують лише формат:
+
+```text
+challenge = 2ef3587e98b33c44a6b7ec3c06c71d17096798229e2a0b20d10ab948585c2f8b
+m = 8 КіБ, t = 1, d = 4
+nonce     = 1200000000000000
+```
+
+Ці вектори фіксують формат і не є незалежною перевіркою правильності. Сам Argon2id перевірено вектором RFC 9106 §5.3 [Ref 10].

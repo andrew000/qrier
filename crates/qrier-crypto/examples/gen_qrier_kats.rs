@@ -8,8 +8,9 @@ use std::error::Error;
 use std::fs;
 
 use qrier_crypto::{
-    FirstMessage, HybridKemSecretKey, IdentityKeys, PreKeyBundle, PreKeyPool, SenderForm, Session,
-    SessionConfig, SigDomain, TagKey,
+    AckSecret, DestTag, Epoch, FirstMessage, HybridKemSecretKey, IdentityKeys, PowParams,
+    PreKeyBundle, PreKeyPool, RouteHint, SenderForm, SenderKeyChain, Session, SessionConfig,
+    SigDomain, TagKey, pow_solve,
 };
 use serde_json::{Value, json};
 
@@ -110,8 +111,94 @@ fn session_case(case: u32, k: u32, form: SenderForm) -> Result<(Value, Value), B
     Ok((init, ratchet))
 }
 
+fn hex_all<T: AsRef<[u8]>>(items: impl IntoIterator<Item = T>) -> Vec<String> {
+    items.into_iter().map(hex::encode).collect()
+}
+
+fn tags_case(case: u32, unix_seconds: u64) -> Value {
+    let key_bytes: [u8; TagKey::LEN] = seed(&format!("tags key {case}"));
+    let ack_bytes: [u8; AckSecret::LEN] = seed(&format!("tags ack {case}"));
+    let key = TagKey::from_bytes(&key_bytes);
+    let epoch = Epoch::from_unix(unix_seconds);
+    json!({
+        "key": hex::encode(key_bytes),
+        "unix_seconds": unix_seconds,
+        "epoch": epoch.index(),
+        "dest_tag": hex::encode(key.dest_tag(epoch).as_bytes()),
+        "route_hint": hex::encode(key.route_hint(epoch).as_bytes()),
+        "first_contact_tag": hex::encode(key.first_contact_tag(epoch).as_bytes()),
+        "window": hex_all(key.window(epoch).iter().map(DestTag::as_bytes)),
+        "route_hint_window": hex_all(key.route_hint_window(epoch).iter().map(RouteHint::as_bytes)),
+        "ack_secret": hex::encode(ack_bytes),
+        "ack_commit": hex::encode(AckSecret::from_bytes(&ack_bytes).commit().as_bytes()),
+    })
+}
+
+fn sender_key_case(case: u32) -> Result<Value, Box<dyn Error>> {
+    let rng_seed = format!("sender key {case}");
+    let aad = format!("group {case}");
+    let plaintexts = [
+        format!("перше групове {case}"),
+        format!("друге групове {case}"),
+    ];
+    let mut chain = SenderKeyChain::generate(&mut TestRng::new(rng_seed.as_bytes()));
+    let distribution = chain.distribution().to_bytes();
+    let wires = plaintexts
+        .iter()
+        .map(|plaintext| chain.encrypt(plaintext.as_bytes(), aad.as_bytes()))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(json!({
+        "rng_seed": rng_seed,
+        "aad": hex::encode(&aad),
+        "distribution": hex::encode(&distribution[..]),
+        "plaintexts": hex_all(&plaintexts),
+        "wires": hex_all(&wires),
+    }))
+}
+
+fn pow_case(case: u32) -> Result<Value, Box<dyn Error>> {
+    let challenge: [u8; 32] = seed(&format!("pow challenge {case}"));
+    let start = u64::from(case) * 1000;
+    let params = PowParams {
+        mem_kib: 8 + case * 8,
+        iterations: 1 + case,
+        difficulty_bits: 4,
+    };
+    let nonce = pow_solve(&challenge, params, start, 100_000)?;
+    Ok(json!({
+        "challenge": hex::encode(challenge),
+        "start": start,
+        "mem_kib": params.mem_kib,
+        "iterations": params.iterations,
+        "difficulty_bits": params.difficulty_bits,
+        "nonce": hex::encode(nonce),
+    }))
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
+
+    let tags = vec![
+        tags_case(0, 1_800_000_000),
+        tags_case(1, 0),
+        tags_case(2, 4_000_000_000),
+    ];
+    fs::write(
+        format!("{directory}/qrier-tags-v1.json"),
+        serde_json::to_string_pretty(&tags)? + "\n",
+    )?;
+
+    let sender_keys = (0..3).map(sender_key_case).collect::<Result<Vec<_>, _>>()?;
+    fs::write(
+        format!("{directory}/qrier-sender-key-v1.json"),
+        serde_json::to_string_pretty(&sender_keys)? + "\n",
+    )?;
+
+    let pow = (0..3).map(pow_case).collect::<Result<Vec<_>, _>>()?;
+    fs::write(
+        format!("{directory}/qrier-pow-v1.json"),
+        serde_json::to_string_pretty(&pow)? + "\n",
+    )?;
 
     let mut inits = Vec::new();
     let mut ratchets = Vec::new();

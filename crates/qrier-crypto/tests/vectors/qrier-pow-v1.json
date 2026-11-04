@@ -1,0 +1,26 @@
+[
+  {
+    "challenge": "2ef3587e98b33c44a6b7ec3c06c71d17096798229e2a0b20d10ab948585c2f8b",
+    "difficulty_bits": 4,
+    "iterations": 1,
+    "mem_kib": 8,
+    "nonce": "1200000000000000",
+    "start": 0
+  },
+  {
+    "challenge": "3854c9cdfb6d436704239dbc85a58c87f0d20d44509046644ca1e5bf34d88ec4",
+    "difficulty_bits": 4,
+    "iterations": 2,
+    "mem_kib": 16,
+    "nonce": "e803000000000000",
+    "start": 1000
+  },
+  {
+    "challenge": "32c02ee22af6296cfaa516010ffda2fd2ed06ee4b9a34647bf0c76118ffa99b1",
+    "difficulty_bits": 4,
+    "iterations": 3,
+    "mem_kib": 24,
+    "nonce": "d807000000000000",
+    "start": 2000
+  }
+]

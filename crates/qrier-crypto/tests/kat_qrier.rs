@@ -1,12 +1,14 @@
-//! Власні KAT конструкцій Qrier: комбайнер, гібридний підпис, Node ID, початок сесії, ratchet.
+//! Власні KAT конструкцій Qrier: комбайнер, гібридний підпис, Node ID, початок сесії, ratchet,
+//! теги, Sender Keys, PoW.
 //!
 //! Виявляють випадкову зміну формату, але не є незалежною перевіркою правильності:
 //! файли створює `examples/gen_qrier_kats.rs` із цього самого коду.
 
 use qrier_crypto::{
-    ContactCommitment, FirstMessage, HybridCiphertext, HybridKemSecretKey, HybridSignature,
-    IdentityKeys, IdentityPublic, PreKeyBundle, PreKeyPool, SenderForm, Session, SessionConfig,
-    SigDomain, TagKey,
+    AckCommit, AckSecret, ContactCommitment, Epoch, FirstMessage, HybridCiphertext,
+    HybridKemSecretKey, HybridSignature, IdentityKeys, IdentityPublic, PowParams, PreKeyBundle,
+    PreKeyPool, SenderForm, SenderKeyChain, SenderKeyDistribution, SenderKeyReceiver, Session,
+    SessionConfig, SigDomain, TagKey, pow_solve, pow_verify,
 };
 use serde_json::Value;
 
@@ -84,6 +86,104 @@ fn hybrid_signature() {
             .sign(domain, &message, &mut TestRng::new(rng_seed.as_bytes()))
             .unwrap();
         assert_eq!(fresh, signature);
+    }
+}
+
+fn list(case: &Value, name: &str) -> Vec<Vec<u8>> {
+    case[name]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| hex::decode(item.as_str().unwrap()).unwrap())
+        .collect()
+}
+
+#[test]
+fn tags_and_ack_commit() {
+    for case in cases(include_str!("vectors/qrier-tags-v1.json")) {
+        let key: [u8; TagKey::LEN] = bytes(&case, "key").try_into().unwrap();
+        let key = TagKey::from_bytes(&key);
+        let epoch = Epoch::from_unix(case["unix_seconds"].as_u64().unwrap());
+        assert_eq!(epoch.index(), case["epoch"].as_u64().unwrap());
+        assert_eq!(
+            &key.dest_tag(epoch).as_bytes()[..],
+            &bytes(&case, "dest_tag")[..]
+        );
+        assert_eq!(
+            &key.route_hint(epoch).as_bytes()[..],
+            &bytes(&case, "route_hint")[..]
+        );
+        assert_eq!(
+            &key.first_contact_tag(epoch).as_bytes()[..],
+            &bytes(&case, "first_contact_tag")[..]
+        );
+        let window: Vec<Vec<u8>> = key
+            .window(epoch)
+            .iter()
+            .map(|t| t.as_bytes().to_vec())
+            .collect();
+        assert_eq!(window, list(&case, "window"));
+        let hints: Vec<Vec<u8>> = key
+            .route_hint_window(epoch)
+            .iter()
+            .map(|t| t.as_bytes().to_vec())
+            .collect();
+        assert_eq!(hints, list(&case, "route_hint_window"));
+
+        let secret: [u8; AckSecret::LEN] = bytes(&case, "ack_secret").try_into().unwrap();
+        let commit: [u8; AckCommit::LEN] = bytes(&case, "ack_commit").try_into().unwrap();
+        assert!(AckSecret::verify(&secret, &AckCommit::from_bytes(commit)));
+        assert_eq!(AckSecret::from_bytes(&secret).commit().as_bytes(), &commit);
+    }
+}
+
+#[test]
+fn sender_keys() {
+    for case in cases(include_str!("vectors/qrier-sender-key-v1.json")) {
+        let aad = bytes(&case, "aad");
+        let plaintexts = list(&case, "plaintexts");
+        let wires = list(&case, "wires");
+
+        // Відправник відтворює зафіксовані байти: випадковість є лише у створенні ланцюга.
+        let rng_seed = case["rng_seed"].as_str().unwrap();
+        let mut chain = SenderKeyChain::generate(&mut TestRng::new(rng_seed.as_bytes()));
+        assert_eq!(
+            &chain.distribution().to_bytes()[..],
+            &bytes(&case, "distribution")[..]
+        );
+        for (plaintext, wire) in plaintexts.iter().zip(&wires) {
+            assert_eq!(&chain.encrypt(plaintext, &aad).unwrap(), wire);
+        }
+
+        // Отримувач приймає зафіксовані байти у зворотному порядку.
+        let distribution =
+            SenderKeyDistribution::from_bytes(&bytes(&case, "distribution")).unwrap();
+        let mut receiver = SenderKeyReceiver::from_distribution(&distribution);
+        for (plaintext, wire) in plaintexts.iter().zip(&wires).rev() {
+            assert_eq!(
+                &receiver.decrypt(wire, &aad, 1_800_000_000).unwrap()[..],
+                &plaintext[..]
+            );
+        }
+    }
+}
+
+#[test]
+fn proof_of_work() {
+    for case in cases(include_str!("vectors/qrier-pow-v1.json")) {
+        let challenge: [u8; 32] = bytes(&case, "challenge").try_into().unwrap();
+        let nonce: [u8; 8] = bytes(&case, "nonce").try_into().unwrap();
+        let params = PowParams {
+            mem_kib: u32::try_from(case["mem_kib"].as_u64().unwrap()).unwrap(),
+            iterations: u32::try_from(case["iterations"].as_u64().unwrap()).unwrap(),
+            difficulty_bits: u8::try_from(case["difficulty_bits"].as_u64().unwrap()).unwrap(),
+        };
+        pow_verify(&challenge, &nonce, params).unwrap();
+        let start = case["start"].as_u64().unwrap();
+        assert_eq!(
+            pow_solve(&challenge, params, start, 100_000).unwrap(),
+            nonce
+        );
     }
 }
 

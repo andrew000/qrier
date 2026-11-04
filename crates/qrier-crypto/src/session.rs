@@ -1221,6 +1221,89 @@ mod tests {
         }
     }
 
+    /// Кожен вхід впливає на `SK`. Між чесними сторонами це не спостерігається ззовні, бо обидві
+    /// обчислюють ті самі значення, тому перевірка йде на рівні функції
+    /// (`docs/crates/qrier-crypto.md`).
+    #[test]
+    fn every_input_changes_the_session_keys() {
+        let (x, y) = ([1u8; 32], [2u8; 32]);
+        let (id_1, id_2) = (NodeId::from_bytes([3u8; 32]), NodeId::from_bytes([4u8; 32]));
+        let (pk_1, pk_2) = (PreKeyId([5u8; 8]), PreKeyId([6u8; 8]));
+        let ct_1 = HybridCiphertext::from_bytes(&[7u8; HybridCiphertext::LEN]).unwrap();
+        let ct_2 = HybridCiphertext::from_bytes(&[8u8; HybridCiphertext::LEN]).unwrap();
+
+        let base = session_keys(&x, &x, &x, &id_1, &id_1, &pk_1, 4, &ct_1, &ct_1);
+        let variants = [
+            (
+                "ss_1",
+                session_keys(&y, &x, &x, &id_1, &id_1, &pk_1, 4, &ct_1, &ct_1),
+            ),
+            (
+                "ss_2",
+                session_keys(&x, &y, &x, &id_1, &id_1, &pk_1, 4, &ct_1, &ct_1),
+            ),
+            (
+                "dh",
+                session_keys(&x, &x, &y, &id_1, &id_1, &pk_1, 4, &ct_1, &ct_1),
+            ),
+            (
+                "initiator",
+                session_keys(&x, &x, &x, &id_2, &id_1, &pk_1, 4, &ct_1, &ct_1),
+            ),
+            (
+                "responder",
+                session_keys(&x, &x, &x, &id_1, &id_2, &pk_1, 4, &ct_1, &ct_1),
+            ),
+            (
+                "prekey_id",
+                session_keys(&x, &x, &x, &id_1, &id_1, &pk_2, 4, &ct_1, &ct_1),
+            ),
+            (
+                "k",
+                session_keys(&x, &x, &x, &id_1, &id_1, &pk_1, 8, &ct_1, &ct_1),
+            ),
+            (
+                "ct_1",
+                session_keys(&x, &x, &x, &id_1, &id_1, &pk_1, 4, &ct_2, &ct_1),
+            ),
+            (
+                "ct_2",
+                session_keys(&x, &x, &x, &id_1, &id_1, &pk_1, 4, &ct_1, &ct_2),
+            ),
+        ];
+        for (name, keys) in &variants {
+            assert_ne!(*keys.root, *base.root, "{name}");
+        }
+    }
+
+    /// Те саме для ключа запису про відправника.
+    #[test]
+    fn every_input_changes_the_sender_box_key() {
+        let (x, y) = ([1u8; 32], [2u8; 32]);
+        let (id_1, id_2) = (NodeId::from_bytes([3u8; 32]), NodeId::from_bytes([4u8; 32]));
+        let (pk_1, pk_2) = (PreKeyId([5u8; 8]), PreKeyId([6u8; 8]));
+        let ct_1 = HybridCiphertext::from_bytes(&[7u8; HybridCiphertext::LEN]).unwrap();
+        let ct_2 = HybridCiphertext::from_bytes(&[8u8; HybridCiphertext::LEN]).unwrap();
+
+        let base = sender_box_key(&x, &x, &id_1, &pk_1, &ct_1, &ct_1);
+        for (name, key) in [
+            ("ss_1", sender_box_key(&y, &x, &id_1, &pk_1, &ct_1, &ct_1)),
+            ("ss_2", sender_box_key(&x, &y, &id_1, &pk_1, &ct_1, &ct_1)),
+            (
+                "responder",
+                sender_box_key(&x, &x, &id_2, &pk_1, &ct_1, &ct_1),
+            ),
+            (
+                "prekey_id",
+                sender_box_key(&x, &x, &id_1, &pk_2, &ct_1, &ct_1),
+            ),
+            ("ct_1", sender_box_key(&x, &x, &id_1, &pk_1, &ct_2, &ct_1)),
+            ("ct_2", sender_box_key(&x, &x, &id_1, &pk_1, &ct_1, &ct_2)),
+        ] {
+            assert_ne!(*key, *base, "{name}");
+        }
+    }
+
     #[test]
     fn invalid_k_is_rejected() {
         let mut w = world(b"bad k", PreKeyKind::OneTime);
