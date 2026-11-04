@@ -45,7 +45,8 @@ Qrier не обіцяє анонімності від глобального с�
 | --- | --- |
 | Образ, `docker compose`, `justfile`, CI | готово |
 | `qrier-crypto` | у роботі: KDF, AEAD, гібридні KEM і підпис, ідентичність, контактна картка, сесії, PQ Double Ratchet, теги, Sender Keys, PoW, PIN-слоти, Noise ([опис](crates/qrier-crypto.md)) |
-| `qrier-bundle`, `qrier-store`, `qrier-sync`, `qrier-router`, `qrier-cli` | ще не написано |
+| `qrier-bundle` | у роботі: заголовок, класи розміру, padding, конверт, ACK ([опис](crates/qrier-bundle.md), [формат](protocol/bundle.md)) |
+| `qrier-store`, `qrier-sync`, `qrier-router`, `qrier-cli` | ще не написано |
 | Симулятор `tests/sim` | ще не написано |
 
 Транспорти (LAN, BLE тощо), групи, інтерфейс користувача й Android належать до наступних етапів. Наразі можна зібрати проєкт і запустити тести; застосунку ще немає.
@@ -62,7 +63,7 @@ qrier/
 ├── justfile             усі команди проєкту
 ├── deny.toml            правила перевірки залежностей
 ├── .github/workflows/   CI: job check
-├── crates/              код: поки лише qrier-crypto
+├── crates/              код: qrier-crypto, qrier-bundle
 ├── fuzz/                цілі фаззингу, окремо від workspace
 └── docs/
     ├── overview.md      цей документ

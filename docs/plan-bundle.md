@@ -207,15 +207,16 @@ flags: біт 0 = перший кадр потоку, біт 1 = останні�
 
 `FrameAssembler` збирає потік із кадрів будь-якого порядку. Межі: потік до 65 536 байтів, кількість одночасних потоків задає викликач, кадр за межами вікна потоку відхиляється. Повторна передача належить вищому рівню: незавершений потік викликач скидає через `reset`.
 
-**Вимога до `qrier-sync`.** Повідомлення Noise обмежено 65 535 байтами [Ref 14], а bundle 64 KiB займає 65 536. Тому один bundle не вміщується в одне повідомлення Noise, і `qrier-sync` має ділити передачу незалежно від транспорту. Записано в `plan-sync.md` після ОК.
+**Вимога до `qrier-sync`.** Повідомлення Noise обмежено 65 535 байтами [Ref 14], а bundle 64 KiB займає 65 536. Тому один bundle не вміщується в одне повідомлення Noise, і `qrier-sync` має ділити передачу незалежно від транспорту. Записано в `plan-sync.md`.
 
 ## 10. API
 
 ```rust
 pub enum SizeClass { K1, K4, K16, K64 }
 impl SizeClass {
-    pub const fn len(self) -> usize;
+    pub const fn bytes(self) -> usize;
     pub const fn payload_capacity(self) -> usize;
+    pub const fn plaintext_capacity(self, overhead: usize) -> Result<usize, BundleError>;
     /// Найменший клас, у який вміщується plaintext за цих накладних витрат.
     pub fn smallest_for(plaintext_len: usize, overhead: usize) -> Result<Self, BundleError>;
 }
@@ -265,9 +266,9 @@ impl Bundle {
     pub const fn id(&self) -> &[u8; 32];
     pub const fn kind(&self) -> Kind;
     pub const fn flags(&self) -> Flags;
-    pub const fn dest_tag(&self) -> &DestTag;
-    pub const fn route_hint(&self) -> &RouteHint;
-    pub const fn ack_commit(&self) -> &AckCommit;
+    pub const fn dest_tag(&self) -> DestTag;
+    pub const fn route_hint(&self) -> RouteHint;
+    pub const fn ack_commit(&self) -> AckCommit;
     pub const fn created_at(&self) -> u64;
     pub const fn ttl(&self) -> u32;
     pub const fn hops(&self) -> u8;
@@ -287,8 +288,10 @@ pub fn pad(data: &[u8], capacity: usize) -> Result<Zeroizing<Vec<u8>>, BundleErr
 pub fn unpad(plaintext: &[u8]) -> Result<&[u8], BundleError>;
 
 pub struct Envelope { pub ack_secret: AckSecret, pub body: Body }
-pub enum Body { Opaque(Vec<u8>), Chunk(ChunkInfo, Vec<u8>) }
+pub enum Body { Opaque(Zeroizing<Vec<u8>>), Chunk(ChunkInfo, Zeroizing<Vec<u8>>) }
 impl Envelope {
+    pub const MAX_OVERHEAD: usize;
+    pub fn opaque(ack_secret: AckSecret, body: &[u8]) -> Self;
     pub fn to_bytes(&self) -> Result<Zeroizing<Vec<u8>>, BundleError>;
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, BundleError>;
 }
@@ -296,6 +299,7 @@ impl Envelope {
 pub struct AckProof { pub bundle_id: [u8; 32], pub secret: [u8; 32] }
 impl AckProof {
     pub const LEN: usize = 64;
+    pub fn new(bundle: &Bundle, secret: &AckSecret) -> Self;
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, BundleError>;
     pub fn to_bytes(&self) -> [u8; Self::LEN];
     /// Для релея: чи підтверджує цей доказ саме цей bundle.
@@ -360,7 +364,7 @@ impl FrameAssembler {
 | Модуль | Перевірки |
 | --- | --- |
 | `header`, `bundle` | заголовок завжди 106 байтів, зміщення полів точні; круговий тест; кожне поле змінює `bundle_id`, крім `hops` і `route_hint`; кожне поле AAD змінює AAD, крім `pow`, `hops`, `route_hint` і `bundle_id`; підміна кожного байта виявляється, крім цих двох полів; кожна причина відмови `from_bytes`; неканонічних кодувань не існує |
-| `bundle` | `route_hint = None` дає випадкові, різні значення; `pow` без потреби випадковий; `created_at` округлено; зміна `hops` і `route_hint` не змінює `bundle_id` і довжини; `hops` не переповнюється |
+| `bundle` | `route_hint = None` дає випадкові, різні значення; `pow` без потреби випадковий; `created_at` округлено; `increment_hops` і `strip_route_hint` не змінюють `bundle_id` і довжини; `hops` не переповнюється; варіант зі зміненим полем і перерахованим `bundle_id` проходить розбір, але не проходить AEAD адресата |
 | PoW | `challenge` залежить від `dest_tag` і payload; змінений nonce не проходить |
 | `padding` | довжина завжди дорівнює ємності; `unpad` після `pad`; порожні дані; `len` поза межами; завеликі дані |
 | `class` | `smallest_for` на кожній межі; понад 64 KiB дає помилку |

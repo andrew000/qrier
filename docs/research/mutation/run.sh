@@ -18,8 +18,7 @@ COMMIT="$(git -c safe.directory='*' rev-parse HEAD 2>/dev/null || echo unknown)"
 DIRTY="$(git -c safe.directory='*' status --porcelain -- crates 2>/dev/null | wc -l)"
 ROOT="$(pwd)"
 mkdir -p "$(dirname "$OUT")"
-KAT_TESTS='^(session_init_and_first_ratchet_step|hybrid_kem|hybrid_signature|tags_and_ack_commit|sender_keys|proof_of_work|pin_slots)$'
-C=crates/qrier-crypto/src
+KAT_TESTS='^(session_init_and_first_ratchet_step|hybrid_kem|hybrid_signature|tags_and_ack_commit|sender_keys|proof_of_work|pin_slots|direct_bundle|group_bundle_without_hint_or_commit|channel_bundle_with_proof_of_work|ack_bundle_and_proof|envelope_and_padding)$'
 
 # Кожен робочий процес обробляє свою частину списку.
 mut() {
@@ -30,7 +29,15 @@ mut() {
     if [ -n "${MUTATION_ONLY:-}" ] && ! [[ "$module|$name" =~ $MUTATION_ONLY ]]; then
         return 0
     fi
-    local file="$C/$module.rs"
+    # Модуль `bundle/x` належить крейту qrier-bundle, решта qrier-crypto.
+    local crate=qrier-crypto stem="$module"
+    case "$module" in
+        bundle/*)
+            crate=qrier-bundle
+            stem="${module#bundle/}"
+            ;;
+    esac
+    local file="crates/$crate/src/$stem.rs"
     cp "$file" "$WORK/orig.rs"
     perl -0pi -e "$expr" "$file"
     if cmp -s "$file" "$WORK/orig.rs"; then
@@ -38,7 +45,7 @@ mut() {
         return 0
     fi
     local out status=0
-    out="$(timeout 900 cargo test -p qrier-crypto --locked --no-fail-fast --lib --tests 2>&1)" || status=$?
+    out="$(timeout 900 cargo test -p "$crate" --locked --no-fail-fast --lib --tests 2>&1)" || status=$?
     cp "$WORK/orig.rs" "$file"
     if echo "$out" | grep -q "could not compile"; then
         echo "$INDEX|$module|nocompile|$name|0|$(echo "$out" | grep -m1 -E '^error')"
@@ -77,6 +84,66 @@ mutations() {
     mut kem "інкапсуляція приймає нульовий X25519" 's/let result = if contributory \{\n(\s+let shared = combine)/let result = if contributory || true {\n$1/'
     mut kem "декапсуляція приймає нульовий X25519" 's/let result = if contributory \{\n(\s+Ok\(combine)/let result = if contributory || true {\n$1/'
     mut kdf "контекст комбайнера змінено" 's/"qrier 2026-11-04 hybrid-kem v1"/"qrier 2026-11-04 hybrid-kem v2"/'
+
+    # qrier-bundle: bundle_id, AAD, перевірки розбору, padding, конверт, ACK.
+    mut bundle/bundle "pow не входить до bundle_id" 's/&\[&header\.aad\(\), &header\.pow, payload\]/\&[\&header.aad(), payload]/'
+    mut bundle/bundle "payload не входить до bundle_id" 's/\*derive_key\(CONTEXT_ID, &\[&header\.aad\(\), &header\.pow, payload\]\)/{ let _ = payload; *derive_key(CONTEXT_ID, \&[\&header.aad(), \&header.pow]) }/'
+    mut bundle/bundle "незмінні поля не входять до bundle_id" 's/&\[&header\.aad\(\), &header\.pow, payload\]/\&[\&header.pow, payload]/'
+    mut bundle/bundle "payload не входить до challenge" 's/derive_key\(CONTEXT_POW, &\[&header\.aad\(\), payload\]\)/{ let _ = payload; derive_key(CONTEXT_POW, \&[\&header.aad()]) }/'
+    mut bundle/bundle "незмінні поля не входять до challenge" 's/derive_key\(CONTEXT_POW, &\[&header\.aad\(\), payload\]\)/{ let _ = header; derive_key(CONTEXT_POW, \&[payload]) }/'
+    mut bundle/bundle "контекст bundle_id змінено" 's/CONTEXT_ID: &str = "qrier 2026-11-04 bundle-id v1"/CONTEXT_ID: \&str = "qrier 2026-11-04 bundle-id v2"/'
+    mut bundle/bundle "контекст challenge змінено" 's/CONTEXT_POW: &str = "qrier 2026-11-04 bundle-pow v1"/CONTEXT_POW: \&str = "qrier 2026-11-04 bundle-pow v2"/'
+    mut bundle/bundle "bundle_id не перевіряється під час розбору" 's/if id_of\(&header, payload\) != header\.bundle_id \{\n\s+return Err\(BundleError::IdMismatch\);\n\s+\}//'
+    mut bundle/bundle "значення полів не перевіряються під час розбору" 's/\n\s+header\.validate\(\)\?;//'
+    mut bundle/bundle "size_class не звіряється з довжиною" 's/if header\.size_class\(\) != Some\(class\) \{\n\s+return Err\(BundleError::ClassMismatch\);\n\s+\}/let _ = class;/'
+    mut bundle/bundle "created_at не округлюється" 's/let created_at = params\.created_at - params\.created_at % CREATED_AT_PRECISION;/let created_at = params.created_at; let _ = CREATED_AT_PRECISION;/'
+    mut bundle/bundle "prepare приймає ACK" 's/if self\.kind == Kind::Ack \{\n\s+return Err\(BundleError::UnsupportedKind\);\n\s+\}//'
+    mut bundle/bundle "відсутній route_hint нульовий" 's/Some\(hint\) => \*hint\.as_bytes\(\),\n\s+None => random\(rng\),/Some(hint) => *hint.as_bytes(),\n            None => [0u8; 16],/'
+    mut bundle/bundle "відсутній ack_commit нульовий" 's/Some\(commit\) => \*commit\.as_bytes\(\),\n\s+None => random\(rng\),/Some(commit) => *commit.as_bytes(),\n            None => [0u8; 16],/'
+    mut bundle/bundle "pow без PoW нульовий" 's/Ok\(self\.finish\(random\(rng\), payload\)\)/{ let _ = \&rng; Ok(self.finish([0u8; 8], payload)) }/'
+    mut bundle/bundle "довжина payload не перевіряється" 's/if payload\.len\(\) == self\.payload_capacity\(\) \{/if payload.len() != usize::MAX {/'
+    mut bundle/bundle "priority не перевіряється в prepare" 's/\n\s+validate_priority\(params\.priority\)\?;//'
+    mut bundle/bundle "ttl не перевіряється в prepare" 's/\n\s+validate_ttl\(params\.ttl\)\?;//'
+    mut bundle/bundle "hops переповнюється" 's/self\.header\.hops\.saturating_add\(1\)/self.header.hops.wrapping_add(1)/'
+    mut bundle/bundle "strip_route_hint нічого не змінює" 's/self\.header\.route_hint = random\(rng\);/let _: [u8; 16] = random(rng);/'
+    mut bundle/bundle "strip_route_hint пише нулі" 's/self\.header\.route_hint = random\(rng\);/let _ = \&rng; self.header.route_hint = [0u8; 16];/'
+    mut bundle/header "version не входить до AAD" 's/&\[self\.version\]\[\.\.\],/\&[0u8][..],/'
+    mut bundle/header "kind не входить до AAD" 's/\n\s+&\[self\.kind\],//'
+    mut bundle/header "flags не входить до AAD" 's/\n\s+&\[self\.flags\],//'
+    mut bundle/header "dest_tag не входить до AAD" 's/\n\s+&self\.dest_tag,//'
+    mut bundle/header "ack_commit не входить до AAD" 's/\n\s+&self\.ack_commit,//'
+    mut bundle/header "created_at не входить до AAD" 's/\n\s+&self\.created_at,//'
+    mut bundle/header "ttl не входить до AAD" 's/\n\s+&self\.ttl,//'
+    mut bundle/header "priority не входить до AAD" 's/\n\s+&\[self\.priority\],//'
+    mut bundle/header "size_class не входить до AAD" 's/\n\s+&\[self\.size_class\],//'
+    mut bundle/header "версія не перевіряється" 's/if self\.version != VERSION \{\n\s+return Err\(BundleError::UnsupportedVersion\);\n\s+\}//'
+    mut bundle/header "вид не перевіряється" 's/\n\s+self\.kind\(\)\?;//'
+    mut bundle/header "прапорці не перевіряються" 's/\n\s+Flags::from_byte\(self\.flags\)\.ok_or\(BundleError::UnknownFlags\)\?;//'
+    mut bundle/header "priority не перевіряється під час розбору" 's/\n\s+validate_priority\(self\.priority\)\?;//'
+    mut bundle/header "ttl не перевіряється під час розбору" 's/\n\s+validate_ttl\(self\.ttl\(\)\)\?;//'
+    mut bundle/header "created_at не перевіряється під час розбору" 's/if !self\.created_at\(\)\.is_multiple_of\(CREATED_AT_PRECISION\) \{\n\s+return Err\(BundleError::InvalidCreatedAt\);\n\s+\}//'
+    mut bundle/header "межа priority" 's/if priority > MAX_PRIORITY/if priority >= MAX_PRIORITY/'
+    mut bundle/header "межа ttl" 's/ttl > MAX_TTL_SECONDS/ttl >= MAX_TTL_SECONDS/'
+    mut bundle/header "нульовий ttl приймається" 's/if ttl == 0 \|\| ttl > MAX_TTL_SECONDS/if ttl > MAX_TTL_SECONDS/'
+    mut bundle/class "smallest_for ігнорує накладні витрати" 's/\.plaintext_capacity\(overhead\)\n\s+\.is_ok_and/.plaintext_capacity(0)\n                    .is_ok_and/'
+    mut bundle/class "межа класу зсунута" 's/\.is_ok_and\(\|capacity\| plaintext_len <= capacity\)/.is_ok_and(|capacity| plaintext_len < capacity)/'
+    mut bundle/class "ємність без заголовка" 's/self\.bytes\(\) - HEADER_LEN/self.bytes()/'
+    mut bundle/padding "ненульове доповнення приймається" 's/if padding\.iter\(\)\.any\(\|byte\| \*byte != 0\) \{\n\s+return Err\(BundleError::InvalidEncoding\);\n\s+\}/let _ = padding;/'
+    mut bundle/padding "ємність не враховує префікс" 's/data\.len\(\) > capacity\.saturating_sub\(PADDING_OVERHEAD\)/data.len() > capacity/'
+    mut bundle/padding "префікс довжини не записується" 's/out\[\.\.PADDING_OVERHEAD\]\.copy_from_slice\(&length\.to_le_bytes\(\)\);/let _ = length;/'
+    mut bundle/envelope "зайві байти приймаються" 's/if !rest\.is_empty\(\) \{\n\s+return Err\(BundleError::InvalidEncoding\);\n\s+\}/let _ = rest;/'
+    mut bundle/envelope "межа вхідної довжини не перевіряється" 's/if bytes\.len\(\) > Bundle::MAX_LEN \{\n\s+return Err\(BundleError::TooLarge\);\n\s+\}//'
+    mut bundle/envelope "межа довжини під час кодування не перевіряється" 's/if data\.len\(\) \+ Self::MAX_OVERHEAD > Bundle::MAX_LEN \{\n\s+return Err\(BundleError::TooLarge\);\n\s+\}//'
+    mut bundle/ack "matches не звіряє bundle_id" 's/self\.bundle_id == \*bundle\.id\(\) && AckSecret::verify/AckSecret::verify/'
+    mut bundle/ack "matches не звіряє секрет" 's/self\.bundle_id == \*bundle\.id\(\) && AckSecret::verify\(&self\.secret, &bundle\.ack_commit\(\)\)/self.bundle_id == *bundle.id()/'
+    mut bundle/ack "from_bundle не звіряє вид" 's/if bundle\.kind\(\) != Kind::Ack \{\n\s+return Err\(BundleError::UnsupportedKind\);\n\s+\}//'
+    mut bundle/ack "from_bundle не звіряє клас" 's/if bundle\.size_class\(\) != SizeClass::K1\n\s+\|\| bundle\.ack_commit/if bundle.ack_commit/'
+    mut bundle/ack "from_bundle не звіряє ack_commit" 's/if bundle\.size_class\(\) != SizeClass::K1\n\s+\|\| bundle\.ack_commit\(\) != AckCommit::from_bytes\(\[0u8; 16\]\)/if bundle.size_class() != SizeClass::K1/'
+    mut bundle/ack "from_bundle приймає ненульове доповнення" 's/if padding\.iter\(\)\.any\(\|byte\| \*byte != 0\) \{\n\s+return Err\(BundleError::InvalidEncoding\);\n\s+\}/let _ = padding;/'
+    mut bundle/ack "ACK не є відтворюваним: випадковий pow" 's/Ok\(prepared\.finish\(\[0u8; 8\], payload\)\)/{ let mut pow = [0u8; 8]; rng.fill_bytes(\&mut pow); Ok(prepared.finish(pow, payload)) }/'
+    mut bundle/ack "ACK із випадковим ack_commit" 's/PreparedBundle::new\(&params, route_hint, \[0u8; 16\]\)\?/PreparedBundle::new(\&params, route_hint, route_hint)?/'
+    mut bundle/ack "route_hint ACK нульовий" 's/rng\.fill_bytes\(&mut route_hint\);/let _ = \&rng;/'
+    mut bundle/ack "доказ записано не на початок payload" 's/payload\[\.\.Self::LEN\]\.copy_from_slice\(&self\.to_bytes\(\)\);/payload[1..=Self::LEN].copy_from_slice(\&self.to_bytes());/'
 
     # Маска довжини і next_overhead (ADR-0016).
     mut kdf "маска не залежить від ключа" 's/derive_key\(CONTEXT_LENGTH_MASK, &\[key, nonce\]\)/{ let _ = key; derive_key(CONTEXT_LENGTH_MASK, \&[nonce]) }/'
@@ -266,7 +333,7 @@ worker() {
     INDEX=0
     if [ "$WORKER" -eq 0 ]; then
         local control
-        control="$(cargo test -p qrier-crypto --locked --no-fail-fast --lib --tests 2>&1)"
+        control="$(cargo test --workspace --locked --no-fail-fast --lib --tests 2>&1)"
         if echo "$control" | grep -qE '^test .* FAILED$|could not compile'; then
             echo "control failed" >&2
             echo "$control" | tail -20 >&2
