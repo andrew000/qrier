@@ -186,10 +186,7 @@ fn assembler_reset_returns_the_memory_of_the_chunks() {
 /// Обов'язковий тест власника: `reset` звільняє пам'ять, а не лише обнуляє лічильник.
 #[test]
 fn frame_reset_returns_the_memory_of_the_stream() {
-    let mut assembler = FrameAssembler::new(FrameLimits {
-        max_streams: 1,
-        window: 65_536,
-    });
+    let mut assembler = FrameAssembler::new(FrameLimits::new(1, 65_536));
     let data = vec![1u8; 1024];
     let before = live();
     for seq in 1..=60u16 {

@@ -5,9 +5,10 @@
 //! flags: біт 0 — перший кадр потоку, біт 1 — останній; решта нулі
 //! ```
 //!
-//! Кадри несуть уже зашифровані дані вищого рівня, тому автентичність перевіряє він. Повторна
-//! передача теж належить йому: незавершений потік викликач скидає через
-//! [`FrameAssembler::reset`].
+//! Кадр лежить нижче Noise, тому не автентифікований: перевірки формату виявляють лише порушення
+//! правил кадру і суперечності, а не зловмисника. Контрольної суми немає: пошкоджені дані виявляє
+//! автентифікація вищого рівня. Повторна передача теж належить йому: незавершений потік викликач
+//! скидає через [`FrameAssembler::reset`].
 //!
 //! # Приклад
 //!
@@ -15,7 +16,7 @@
 //! use qrier_bundle::{Frame, FrameAssembler, FrameLimits, split_frames};
 //!
 //! let frames = split_frames(b"hello frames", 7, 10)?;
-//! let mut assembler = FrameAssembler::new(FrameLimits { max_streams: 1, window: 16 });
+//! let mut assembler = FrameAssembler::new(FrameLimits::new(1, 16));
 //! let mut done = None;
 //! for bytes in frames.iter().rev() {
 //!     let (frame, rest) = Frame::decode(bytes)?;
@@ -26,7 +27,7 @@
 //! # Ok::<(), qrier_bundle::BundleError>(())
 //! ```
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use crate::BundleError;
 
@@ -158,6 +159,24 @@ pub struct FrameLimits {
     /// Вікно потоку: кадр із `seq`, не меншим за це значення, відхиляється. Обмежує кількість
     /// кадрів у пам'яті; для лінку з MTU `m` достатньо `65 536 / (m − 7)` з округленням угору.
     pub window: u32,
+    /// Скільки номерів нещодавно завершених потоків пам'ятати, щоб ігнорувати їхні пізні дублікати.
+    /// Нуль вимикає цю пам'ять. Зайнято до 2 байтів на номер, пошук лінійний.
+    pub recent_streams: usize,
+}
+
+impl FrameLimits {
+    /// Типова довжина списку нещодавно завершених потоків.
+    pub const DEFAULT_RECENT_STREAMS: usize = 16;
+
+    /// Межі з типовою довжиною списку нещодавно завершених потоків.
+    #[must_use]
+    pub const fn new(max_streams: usize, window: u32) -> Self {
+        Self {
+            max_streams,
+            window,
+            recent_streams: Self::DEFAULT_RECENT_STREAMS,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -168,10 +187,12 @@ struct PartialStream {
 }
 
 /// Збирає потоки з кадрів будь-якого порядку. Найбільша пам'ять: `max_streams` × 65 536 байтів
-/// даних і `window` записів на потік.
+/// даних, `window` записів на потік і `recent_streams` номерів завершених потоків.
 pub struct FrameAssembler {
     limits: FrameLimits,
     streams: BTreeMap<u16, PartialStream>,
+    /// Кільцевий буфер: номер не лежить тут і в `streams` одночасно й не повторюється.
+    recent: VecDeque<u16>,
 }
 
 impl FrameAssembler {
@@ -181,14 +202,19 @@ impl FrameAssembler {
         Self {
             limits,
             streams: BTreeMap::new(),
+            recent: VecDeque::new(),
         }
     }
 
     /// Додає кадр. Повертає зібрані байти, коли надійшов увесь потік; ідентичний дублікат нічого
     /// не змінює. Помилка не змінює стану.
     ///
-    /// Після завершення потоку його стан зникає, тому пізній дублікат почне новий потік: викликач
-    /// скидає такі потоки через [`reset`](Self::reset), а номери потоків не використовує повторно.
+    /// Номер завершеного потоку лишається в кільцевому буфері на
+    /// [`FrameLimits::recent_streams`] завершень, і будь-який чинний кадр із цим номером ігнорується.
+    /// Даних завершеного потоку немає, тому дублікат не відрізнити від нового потоку з тим самим
+    /// номером: відправник не використовує номер повторно, доки той лишається в буфері, а щоб
+    /// прийняти потік із цим номером знову, викликач спершу викликає [`reset`](Self::reset). Після
+    /// витіснення номера з буфера пізній дублікат почне новий потік.
     ///
     /// # Помилки
     ///
@@ -201,6 +227,9 @@ impl FrameAssembler {
         if u32::from(frame.seq) >= self.limits.window {
             return Err(BundleError::FrameOutOfWindow);
         }
+        if self.recent.contains(&frame.stream_id) {
+            return Ok(None);
+        }
         if !self.streams.contains_key(&frame.stream_id)
             && self.streams.len() >= self.limits.max_streams
         {
@@ -211,15 +240,29 @@ impl FrameAssembler {
         if !stream.accept(frame)? {
             return Ok(None);
         }
+        self.remember(frame.stream_id);
         Ok(self
             .streams
             .remove(&frame.stream_id)
             .map(PartialStream::assemble))
     }
 
-    /// Скидає потік і звільняє його пам'ять.
+    /// Запам'ятовує завершений потік, витісняючи найстаріший номер.
+    fn remember(&mut self, stream_id: u16) {
+        if self.limits.recent_streams == 0 {
+            return;
+        }
+        if self.recent.len() >= self.limits.recent_streams {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(stream_id);
+    }
+
+    /// Забуває потік: звільняє його пам'ять і прибирає номер зі списку нещодавно завершених, тому
+    /// наступний кадр із цим номером почне новий потік.
     pub fn reset(&mut self, stream_id: u16) {
         self.streams.remove(&stream_id);
+        self.recent.retain(|recent| *recent != stream_id);
     }
 
     /// Кількість незавершених потоків.
@@ -299,10 +342,7 @@ mod tests {
     use crate::test_rng::TestRng;
     use proptest::prelude::*;
 
-    const LIMITS: FrameLimits = FrameLimits {
-        max_streams: 4,
-        window: 65_536,
-    };
+    const LIMITS: FrameLimits = FrameLimits::new(4, 65_536);
 
     fn frame(stream_id: u16, seq: u16, flags: u8, data: &[u8]) -> Frame<'_> {
         Frame {
@@ -476,10 +516,7 @@ mod tests {
     /// Обов'язковий тест власника; вимір виділеної пам'яті є в `tests/alloc.rs`.
     #[test]
     fn reset_frees_the_stream() {
-        let mut assembler = FrameAssembler::new(FrameLimits {
-            max_streams: 1,
-            window: 16,
-        });
+        let mut assembler = FrameAssembler::new(FrameLimits::new(1, 16));
         assembler.push(&frame(1, 0, Frame::FIRST, b"abc")).unwrap();
         assert_eq!(assembler.buffered_bytes(), 3);
         assert_eq!(
@@ -507,10 +544,7 @@ mod tests {
     /// Обов'язковий тест власника: кадр поза вікном відхиляється і стану не змінює.
     #[test]
     fn frame_outside_the_window_is_rejected() {
-        let mut assembler = FrameAssembler::new(FrameLimits {
-            max_streams: 2,
-            window: 4,
-        });
+        let mut assembler = FrameAssembler::new(FrameLimits::new(2, 4));
         // Поза вікном за номером: місце для нового потоку не зайнято.
         assert_eq!(
             assembler.push(&frame(1, 4, 0, b"x")),
@@ -575,6 +609,114 @@ mod tests {
         assert_eq!(assembler.buffered_bytes(), 1);
     }
 
+    /// Завершує потік із одного кадру.
+    fn finish(assembler: &mut FrameAssembler, stream_id: u16) {
+        let done = assembler
+            .push(&frame(stream_id, 0, Frame::FIRST | Frame::LAST, b"x"))
+            .unwrap();
+        assert_eq!(done.as_deref(), Some(&b"x"[..]));
+    }
+
+    /// Рішення власника: пізній дублікат не відкриває потоку і не займає слота.
+    #[test]
+    fn late_duplicate_of_a_finished_stream_is_ignored() {
+        let data = [9u8; 25];
+        let frames = split_frames(&data, 7, 17).unwrap();
+        assert_eq!(frames.len(), 3);
+        let mut assembler = FrameAssembler::new(FrameLimits::new(1, 16));
+        let mut done = None;
+        for bytes in &frames {
+            let (decoded, _) = Frame::decode(bytes).unwrap();
+            done = assembler.push(&decoded).unwrap();
+        }
+        assert_eq!(done.unwrap(), data);
+
+        for bytes in &frames {
+            let (decoded, _) = Frame::decode(bytes).unwrap();
+            assert_eq!(assembler.push(&decoded).unwrap(), None);
+            assert_eq!(assembler.stream_count(), 0);
+            assert_eq!(assembler.buffered_bytes(), 0);
+        }
+
+        // Слот лишився вільним навіть за межі в один потік.
+        assembler.push(&frame(8, 1, 0, b"y")).unwrap();
+        assert_eq!(assembler.stream_count(), 1);
+        // І далі дублікат не дає `StreamLimit`, бо не потребує слота.
+        let (decoded, _) = Frame::decode(&frames[1]).unwrap();
+        assert_eq!(assembler.push(&decoded).unwrap(), None);
+    }
+
+    #[test]
+    fn list_of_finished_streams_forgets_the_oldest() {
+        let mut limits = FrameLimits::new(2, 16);
+        limits.recent_streams = 2;
+        let mut assembler = FrameAssembler::new(limits);
+        for stream_id in 1..=3 {
+            finish(&mut assembler, stream_id);
+        }
+        // Номери 2 і 3 ще в буфері.
+        for stream_id in [2, 3] {
+            assert_eq!(assembler.push(&frame(stream_id, 1, 0, b"y")).unwrap(), None);
+            assert_eq!(assembler.stream_count(), 0);
+        }
+        // Номер 1 витіснено, тому кадр знову відкриває потік.
+        assert_eq!(assembler.push(&frame(1, 1, 0, b"y")).unwrap(), None);
+        assert_eq!(assembler.stream_count(), 1);
+    }
+
+    #[test]
+    fn default_list_remembers_16_finished_streams() {
+        assert_eq!(FrameLimits::new(1, 1).recent_streams, 16);
+        let mut assembler = FrameAssembler::new(FrameLimits::new(1, 16));
+        for stream_id in 0..17 {
+            finish(&mut assembler, stream_id);
+        }
+        assert_eq!(assembler.push(&frame(1, 1, 0, b"y")).unwrap(), None);
+        assert_eq!(assembler.stream_count(), 0);
+        assert_eq!(assembler.push(&frame(0, 1, 0, b"y")).unwrap(), None);
+        assert_eq!(assembler.stream_count(), 1);
+    }
+
+    #[test]
+    fn empty_list_keeps_no_finished_streams() {
+        let mut limits = FrameLimits::new(1, 16);
+        limits.recent_streams = 0;
+        let mut assembler = FrameAssembler::new(limits);
+        finish(&mut assembler, 1);
+        assert_eq!(assembler.push(&frame(1, 1, 0, b"y")).unwrap(), None);
+        assert_eq!(assembler.stream_count(), 1);
+    }
+
+    /// Потік, який підробив сторонній передавач, можна прийняти заново лише після `reset`.
+    #[test]
+    fn reset_forgets_a_finished_stream() {
+        let real = frame(1, 0, Frame::FIRST | Frame::LAST, b"real");
+        let mut assembler = FrameAssembler::new(LIMITS);
+        finish(&mut assembler, 1);
+        finish(&mut assembler, 2);
+        assert_eq!(assembler.push(&real).unwrap(), None);
+
+        assembler.reset(1);
+        assert_eq!(assembler.push(&real).unwrap(), Some(b"real".to_vec()));
+        // Інший номер скидання не зачепило.
+        assert_eq!(assembler.push(&frame(2, 1, 0, b"y")).unwrap(), None);
+        assert_eq!(assembler.stream_count(), 0);
+    }
+
+    #[test]
+    fn frame_of_a_finished_stream_is_still_checked() {
+        let mut assembler = FrameAssembler::new(FrameLimits::new(1, 4));
+        finish(&mut assembler, 1);
+        assert_eq!(
+            assembler.push(&frame(1, 1, 0b100, b"y")),
+            Err(BundleError::InvalidFrame)
+        );
+        assert_eq!(
+            assembler.push(&frame(1, 4, 0, b"y")),
+            Err(BundleError::FrameOutOfWindow)
+        );
+    }
+
     #[test]
     fn stream_longer_than_the_limit_is_rejected() {
         let mut assembler = FrameAssembler::new(LIMITS);
@@ -593,10 +735,7 @@ mod tests {
 
     #[test]
     fn stream_limit_applies_to_new_streams_only() {
-        let mut assembler = FrameAssembler::new(FrameLimits {
-            max_streams: 2,
-            window: 16,
-        });
+        let mut assembler = FrameAssembler::new(FrameLimits::new(2, 16));
         assembler.push(&frame(1, 1, 0, b"a")).unwrap();
         assembler.push(&frame(2, 1, 0, b"a")).unwrap();
         assert_eq!(
