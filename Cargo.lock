@@ -561,6 +561,7 @@ dependencies = [
  "proptest",
  "rand_core",
  "serde_json",
+ "subtle",
  "x25519-dalek",
  "zeroize",
 ]
