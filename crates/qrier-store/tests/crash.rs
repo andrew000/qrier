@@ -1,0 +1,278 @@
+//! Падіння в кожній точці кожної операції.
+//!
+//! `abort` і `kill -9` не моделюють втрати живлення: записане в кеш ОС лишається (`plan-store.md`
+//! §12). Модельний тест падає у випадкових місцях послідовності, а цей проходить усі точки поспіль.
+
+mod common;
+
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use common::{KEY_A, NOW, Spec, TempDir, TestRng, ack_bundle, bundle, label, proof};
+use qrier_bundle::Bundle;
+use qrier_store::{Accepted, FAILPOINTS, Incoming, Limits, ProfileDir, Snapshot};
+
+const FILE_LEN: u64 = 2 * 1024 * 1024;
+const LIMITS: Limits = Limits {
+    foreign_percent: 1,
+    peer_divisor: 1,
+    seen_rows: 100_000,
+    acked_rows: 100_000,
+};
+
+fn item(seed: u64) -> Bundle {
+    bundle(Spec::new(seed, seed))
+}
+
+fn open(path: &Path) -> (ProfileDir, qrier_store::Store) {
+    let dir = ProfileDir::open(path, &mut TestRng::new(b"open")).unwrap();
+    let store = dir.open_store_raw(&KEY_A, LIMITS, NOW).unwrap();
+    (dir, store)
+}
+
+/// Заповнює квоту майже повністю, щоб наступний прийом витісняв, і додає власні та прострочені.
+fn prepare(path: &Path) -> Snapshot {
+    ProfileDir::create_raw(path, &KEY_A, FILE_LEN, &mut TestRng::new(b"create")).unwrap();
+    let (_, mut store) = open(path);
+    for seed in 1..=20 {
+        let bundle = item(seed);
+        let outcome = store
+            .accept(
+                &Incoming {
+                    bundle: &bundle,
+                    priority: 3,
+                    copies: 1,
+                    source: label(1),
+                },
+                NOW,
+            )
+            .unwrap();
+        assert_eq!(outcome, Accepted::Stored { evicted: 0 });
+    }
+    assert!(store.queue_own(&item(100), 2, NOW).unwrap());
+    let snapshot = store.snapshot().unwrap();
+    store.close(NOW).unwrap();
+    snapshot
+}
+
+/// Дочірній процес: виконує всі операції поспіль, поки не впаде в заданій точці.
+#[test]
+fn child_operations() {
+    let Ok(path) = std::env::var("QRIER_TEST_PATH") else {
+        return;
+    };
+    let operation = std::env::var("QRIER_TEST_OPERATION").unwrap();
+    let (_, mut store) = open(Path::new(&path));
+    match operation.as_str() {
+        "accept" => {
+            let bundle = item(50);
+            store
+                .accept(
+                    &Incoming {
+                        bundle: &bundle,
+                        priority: 0,
+                        copies: 16,
+                        source: label(2),
+                    },
+                    NOW,
+                )
+                .unwrap();
+        }
+        "accept_ack" => {
+            let ack = ack_bundle(1, NOW);
+            store
+                .accept(
+                    &Incoming {
+                        bundle: &ack,
+                        priority: 0,
+                        copies: 1,
+                        source: label(2),
+                    },
+                    NOW,
+                )
+                .unwrap();
+        }
+        "batch" => {
+            let (first, second) = (item(60), item(61));
+            let items = [
+                Incoming {
+                    bundle: &first,
+                    priority: 0,
+                    copies: 16,
+                    source: label(2),
+                },
+                Incoming {
+                    bundle: &second,
+                    priority: 0,
+                    copies: 16,
+                    source: label(2),
+                },
+            ];
+            store.accept_batch(&items, NOW).unwrap();
+        }
+        "ack" => {
+            store.apply_ack(&proof(1), NOW).unwrap();
+        }
+        "own" => {
+            store.queue_own(&item(70), 2, NOW).unwrap();
+        }
+        "sweep" => {
+            store.sweep(NOW + 365 * 86_400, 1_000).unwrap();
+        }
+        other => panic!("невідома операція {other}"),
+    }
+    std::process::exit(0);
+}
+
+fn spawn_child(path: &Path, operation: &str, failpoint: &str) -> std::process::ExitStatus {
+    Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "child_operations", "--nocapture"])
+        .env("QRIER_TEST_PATH", path)
+        .env("QRIER_TEST_OPERATION", operation)
+        .env("QRIER_STORE_FAILPOINT", failpoint)
+        .output()
+        .unwrap()
+        .status
+}
+
+/// Операція, точка, чи стан має змінитися.
+const CASES: &[(&str, &str, bool)] = &[
+    ("accept", "accept:after_peer", false),
+    ("accept", "accept:after_evict", false),
+    ("accept", "accept:after_insert", false),
+    ("accept", "accept:before_commit", false),
+    ("accept", "accept:after_commit", true),
+    ("accept_ack", "ack:after_delete", false),
+    ("accept_ack", "accept:before_commit", false),
+    ("batch", "batch:between_items", false),
+    ("batch", "accept:before_commit", false),
+    ("batch", "accept:after_commit", true),
+    ("ack", "ack:after_delete", false),
+    ("ack", "ack:before_commit", false),
+    ("ack", "ack:after_commit", true),
+    ("own", "own:before_commit", false),
+    ("own", "own:after_commit", true),
+    ("sweep", "sweep:before_commit", false),
+    ("sweep", "sweep:after_commit", true),
+];
+
+#[test]
+fn every_point_keeps_the_transaction_atomic() {
+    for (operation, failpoint, changes) in CASES {
+        let temp = TempDir::new("point");
+        let path = temp.path().join("profile");
+        let before = prepare(&path);
+
+        let status = spawn_child(&path, operation, failpoint);
+        assert_eq!(status.code(), None, "{operation}/{failpoint}: мав упасти");
+
+        let (_, store) = open(&path);
+        assert_eq!(
+            store.check_invariants().unwrap(),
+            None,
+            "{operation}/{failpoint}"
+        );
+        let after = store.snapshot().unwrap();
+        if *changes {
+            assert_ne!(after, before, "{operation}/{failpoint}: коміт утрачено");
+        } else {
+            assert_eq!(
+                after, before,
+                "{operation}/{failpoint}: часткова транзакція"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_failpoint_is_exercised_by_some_test() {
+    // Міграції перевіряє migrate.rs, а файл другого профілю deniable.rs.
+    let elsewhere = [
+        "migrate:before_commit",
+        "duress:after_head",
+        "duress:after_rename",
+    ];
+    for point in FAILPOINTS {
+        let covered = elsewhere.contains(point) || CASES.iter().any(|case| case.1 == *point);
+        assert!(covered, "точку {point} не перевіряє жоден тест");
+    }
+}
+
+/// Дочірній процес другого режиму: повідомляє номер після кожного коміту.
+#[test]
+fn child_endless_writer() {
+    let Ok(path) = std::env::var("QRIER_TEST_WRITER_PATH") else {
+        return;
+    };
+    let start: u64 = std::env::var("QRIER_TEST_WRITER_START")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let (_, mut store) = open(Path::new(&path));
+    let mut seed = start;
+    loop {
+        let bundle = bundle(Spec::new(seed, seed));
+        store.queue_own(&bundle, 1, NOW).unwrap();
+        println!("committed {seed}");
+        seed += 1;
+    }
+}
+
+fn run_writer(path: &PathBuf, start: u64, kill_after: u32) -> Vec<u64> {
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "child_endless_writer", "--nocapture"])
+        .env("QRIER_TEST_WRITER_PATH", path)
+        .env("QRIER_TEST_WRITER_START", start.to_string())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+    let mut committed = Vec::new();
+    let mut line = String::new();
+    while committed.len() < kill_after as usize {
+        line.clear();
+        if reader.read_line(&mut line).unwrap() == 0 {
+            break;
+        }
+        if let Some(seed) = line.trim().strip_prefix("committed ") {
+            committed.push(seed.parse().unwrap());
+        }
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    committed
+}
+
+#[test]
+fn kill_at_random_moments_loses_no_acknowledged_commit() {
+    let temp = TempDir::new("kill");
+    let path = temp.path().join("profile");
+    ProfileDir::create_raw(&path, &KEY_A, 16 * 1024 * 1024, &mut TestRng::new(b"kill")).unwrap();
+
+    let mut seed_state = 0x2545_f491_4f6c_dd1du64;
+    let mut next_seed = 1_000u64;
+    let mut acknowledged = Vec::new();
+    for _ in 0..200 {
+        seed_state ^= seed_state << 13;
+        seed_state ^= seed_state >> 7;
+        seed_state ^= seed_state << 17;
+        let kill_after = u32::try_from(seed_state % 5).unwrap() + 1;
+        let committed = run_writer(&path, next_seed, kill_after);
+        next_seed += 64;
+        acknowledged.extend(committed);
+    }
+
+    let (_, store) = open(&path);
+    assert_eq!(store.check_invariants().unwrap(), None);
+    for seed in acknowledged {
+        let expected = bundle(Spec::new(seed, seed));
+        let read = store.bundle(expected.id()).unwrap();
+        assert_eq!(
+            read.map(|bundle| bundle.to_bytes()),
+            Some(expected.to_bytes()),
+            "коміт {seed} утрачено"
+        );
+    }
+}

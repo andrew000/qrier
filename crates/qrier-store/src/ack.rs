@@ -1,0 +1,136 @@
+//! Застосування `AckProof`.
+//!
+//! Записи про підтверджене зберігаються за `ack_commit`, бо релей, який отримав ACK раніше за
+//! bundle, не знає його `bundle_id` (ADR-0021). Сам секрет потрібен фазі обміну ACK: він уже
+//! опублікований і нічого більше не захищає.
+
+use qrier_bundle::{AckProof, MAX_TTL_SECONDS};
+use qrier_crypto::AckSecret;
+use qrier_crypto::tags::AckCommit;
+use rusqlite::{Connection, TransactionBehavior, params};
+
+use crate::store::{Resolved, SEEN_RETENTION_SECONDS, to_i64};
+use crate::{Store, StoreError, failpoint};
+
+/// Скільки зберігається запис `acked`. Bundle із цим зобов'язанням не може надійти після стелі
+/// `created_at + ttl + 30 діб`, тому ця тривалість закриває повторний прийом.
+pub const ACK_RETENTION_SECONDS: u64 = MAX_TTL_SECONDS as u64 + SEEN_RETENTION_SECONDS;
+
+/// Значення `kind` для ACK у стовпці `bundles.kind`.
+const KIND_ACK: i64 = 3;
+
+/// Результат застосування `AckProof`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AckResult {
+    /// `bundle_id` підтверджених власних bundle: відправник дізнався про доставку.
+    pub own_acked: Vec<[u8; 32]>,
+    /// Скільки bundle видалено загалом, разом із власними й варіантами.
+    pub removed: u32,
+}
+
+/// Застосовує доказ усередині відкритої транзакції.
+pub(crate) fn apply_in(
+    conn: &Connection,
+    limits: &Resolved,
+    proof: &AckProof,
+    now: i64,
+) -> Result<AckResult, StoreError> {
+    let commit = proof.commit();
+    let secret = proof.to_bytes();
+    let mut result = AckResult::default();
+
+    let mut select = conn.prepare(
+        "SELECT rid, id, origin, ack_commit FROM bundles WHERE ack_commit = ?1 AND kind != ?2",
+    )?;
+    let rows = select.query_map(params![&commit.as_bytes()[..], KIND_ACK], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, Vec<u8>>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, Vec<u8>>(3)?,
+        ))
+    })?;
+    let mut matched = Vec::new();
+    for row in rows {
+        matched.push(row?);
+    }
+    drop(select);
+
+    for (rid, id, origin, stored) in matched {
+        let stored: [u8; 16] = stored.try_into().map_err(|_| StoreError::Corrupt)?;
+        // Індекс знайшов рядок, а звірка йде за сталий час над значенням із рядка (ADR-0021).
+        if !AckSecret::verify(&secret, &AckCommit::from_bytes(stored)) {
+            continue;
+        }
+        conn.execute("DELETE FROM bundles WHERE rid = ?1", [rid])?;
+        result.removed += 1;
+        if origin == 1 {
+            result
+                .own_acked
+                .push(id.try_into().map_err(|_| StoreError::Corrupt)?);
+        }
+    }
+    failpoint::hit("ack:after_delete");
+
+    let until = now.saturating_add(to_i64(ACK_RETENTION_SECONDS, "retention")?);
+    conn.execute(
+        "INSERT INTO acked (ack_commit, ack_secret, until) VALUES (?1, ?2, ?3) \
+         ON CONFLICT (ack_commit) DO UPDATE SET until = max(until, excluded.until)",
+        params![&commit.as_bytes()[..], &secret[..], until],
+    )?;
+    trim_acked(conn, limits)?;
+    result.own_acked.sort_unstable();
+    Ok(result)
+}
+
+/// Видаляє найстаріші записи понад межу.
+fn trim_acked(conn: &Connection, limits: &Resolved) -> Result<(), StoreError> {
+    let rows: i64 = conn.query_row("SELECT rows FROM tombstones WHERE id = 1", [], |r| r.get(0))?;
+    if rows > limits.acked_rows {
+        conn.execute(
+            "DELETE FROM acked WHERE ack_commit IN \
+             (SELECT ack_commit FROM acked ORDER BY until, ack_commit LIMIT ?1)",
+            [rows - limits.acked_rows],
+        )?;
+    }
+    Ok(())
+}
+
+impl Store {
+    /// Застосовує доказ доставки: видаляє всі bundle з цим `ack_commit`, зокрема варіанти, і
+    /// записує підтвердження. Bundle зі своїм зобов'язанням не зачіпаються.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::InvalidArgument`] за `now` поза межами `i64`, [`StoreError::Sql`],
+    /// [`StoreError::Full`].
+    pub fn apply_ack(&mut self, proof: &AckProof, now: u64) -> Result<AckResult, StoreError> {
+        let now = to_i64(now, "now")?;
+        let limits = self.limits;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let result = apply_in(&tx, &limits, proof, now)?;
+        failpoint::hit("ack:before_commit");
+        tx.commit()?;
+        failpoint::hit("ack:after_commit");
+        Ok(result)
+    }
+
+    /// Докази для фази обміну ACK, найновіші першими.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`], [`StoreError::Corrupt`].
+    pub fn acked_proofs(&self, limit: u32) -> Result<Vec<AckProof>, StoreError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT ack_secret FROM acked ORDER BY until DESC, ack_commit LIMIT ?1")?;
+        let rows = statement.query_map([limit], |row| row.get::<_, Vec<u8>>(0))?;
+        let mut proofs = Vec::new();
+        for row in rows {
+            proofs.push(AckProof::from_bytes(&row?).map_err(|_| StoreError::Corrupt)?);
+        }
+        Ok(proofs)
+    }
+}

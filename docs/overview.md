@@ -46,7 +46,8 @@ Qrier не обіцяє анонімності від глобального с�
 | Образ, `docker compose`, `justfile`, CI | готово |
 | `qrier-crypto` | у роботі: KDF, AEAD, гібридні KEM і підпис, ідентичність, контактна картка, сесії, PQ Double Ratchet, теги, Sender Keys, PoW, PIN-слоти, Noise ([опис](crates/qrier-crypto.md)) |
 | `qrier-bundle` | очікує фінального рев'ю: заголовок, класи розміру, padding, конверт, ACK, фрагменти файлів із деревом Меркла, транспортний кадр ([опис](crates/qrier-bundle.md), [формат](protocol/bundle.md)) |
-| `qrier-store`, `qrier-sync`, `qrier-router`, `qrier-cli` | ще не написано |
+| `qrier-store` | у роботі: файли профілів, схема, прийом, витіснення, ACK; [опис](crates/qrier-store.md) |
+| `qrier-sync`, `qrier-router`, `qrier-cli` | ще не написано |
 | Симулятор `tests/sim` | ще не написано |
 
 Транспорти (LAN, BLE тощо), групи, інтерфейс користувача й Android належать до наступних етапів. Наразі можна зібрати проєкт і запустити тести; застосунку ще немає.

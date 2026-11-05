@@ -1,0 +1,220 @@
+//! Читання для `qrier-sync`: звіряння сховищ, пошук за тегами, тіла, лічильник копій.
+
+use core::ops::ControlFlow;
+
+use qrier_bundle::Bundle;
+use qrier_crypto::tags::DestTag;
+use rusqlite::{OptionalExtension, params};
+
+use crate::accept::MAX_COPIES;
+use crate::{Store, StoreError};
+
+/// Зведення для `store_summary` у hello.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoreSummary {
+    /// Усі bundle, чужі й власні.
+    pub count: u64,
+    /// Найстаріший `created_at` серед тих, що беруть участь у звірянні.
+    pub oldest_created_at: Option<u64>,
+    /// Найновіший `created_at` серед тих, що беруть участь у звірянні.
+    pub newest_created_at: Option<u64>,
+}
+
+/// Запис для звіряння сховищ: упорядковано за `(created_at, id)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RelayEntry {
+    /// `created_at` із заголовка: він незмінний і однаковий на всіх вузлах.
+    pub created_at: u64,
+    /// `bundle_id`.
+    pub id: [u8; 32],
+}
+
+/// Запис для пошуку за тегом адресата: упорядковано за локальним пріоритетом.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TagEntry {
+    /// Внутрішній номер для [`Store::bundle_by_rid`].
+    pub rid: i64,
+    /// Локальний пріоритет.
+    pub priority: u8,
+    /// Тег адресата.
+    pub dest_tag: DestTag,
+    /// Байтів класу.
+    pub size: u32,
+}
+
+fn to_u64(value: i64) -> Result<u64, StoreError> {
+    u64::try_from(value).map_err(|_| StoreError::Corrupt)
+}
+
+impl Store {
+    /// Зведення сховища.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`], [`StoreError::Corrupt`].
+    pub fn summary(&self) -> Result<StoreSummary, StoreError> {
+        let count: i64 = self
+            .conn
+            .query_row("SELECT sum(count) FROM usage", [], |row| row.get(0))?;
+        let oldest: Option<i64> = self.conn.query_row(
+            "SELECT min(created_at) FROM bundles WHERE no_relay = 0",
+            [],
+            |row| row.get(0),
+        )?;
+        let newest: Option<i64> = self.conn.query_row(
+            "SELECT max(created_at) FROM bundles WHERE no_relay = 0",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(StoreSummary {
+            count: to_u64(count)?,
+            oldest_created_at: oldest.map(to_u64).transpose()?,
+            newest_created_at: newest.map(to_u64).transpose()?,
+        })
+    }
+
+    /// Обходить bundle для звіряння у порядку `(created_at, id)` без файлів `no_relay`. Викликач
+    /// сам вирішує, що тримати в пам'яті.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`], [`StoreError::Corrupt`].
+    pub fn for_each_relay(
+        &self,
+        mut visit: impl FnMut(RelayEntry) -> ControlFlow<()>,
+    ) -> Result<(), StoreError> {
+        let mut statement = self.conn.prepare(
+            "SELECT created_at, id FROM bundles WHERE no_relay = 0 ORDER BY created_at, id",
+        )?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let created_at = to_u64(row.get(0)?)?;
+            let id = row
+                .get_ref(1)?
+                .as_blob()
+                .map_err(|_| StoreError::Corrupt)?
+                .try_into()
+                .map_err(|_| StoreError::Corrupt)?;
+            if visit(RelayEntry { created_at, id }).is_break() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Обходить теги в порядку локального пріоритету: кур'єр звіряє їх із фільтром адресата і
+    /// віддає збіги, спершу найцінніші.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`], [`StoreError::Corrupt`].
+    pub fn for_each_tag(
+        &self,
+        mut visit: impl FnMut(TagEntry) -> ControlFlow<()>,
+    ) -> Result<(), StoreError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT priority, dest_tag, size, rid FROM bundles ORDER BY priority")?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let tag: [u8; 16] = row
+                .get_ref(1)?
+                .as_blob()
+                .map_err(|_| StoreError::Corrupt)?
+                .try_into()
+                .map_err(|_| StoreError::Corrupt)?;
+            let entry = TagEntry {
+                rid: row.get(3)?,
+                priority: u8::try_from(row.get::<_, i64>(0)?).map_err(|_| StoreError::Corrupt)?,
+                dest_tag: DestTag::from_bytes(tag),
+                size: u32::try_from(row.get::<_, i64>(2)?).map_err(|_| StoreError::Corrupt)?,
+            };
+            if visit(entry).is_break() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Тіло bundle за `bundle_id`. Байти завжди проходять [`Bundle::from_bytes`].
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`], [`StoreError::Corrupt`].
+    pub fn bundle(&self, id: &[u8; 32]) -> Result<Option<Bundle>, StoreError> {
+        let bytes: Option<Vec<u8>> = self
+            .conn
+            .query_row(
+                "SELECT d.bytes FROM bundles b JOIN bundle_bodies d ON d.rid = b.rid WHERE b.id = ?1",
+                [&id[..]],
+                |row| row.get(0),
+            )
+            .optional()?;
+        bytes
+            .map(|bytes| Bundle::from_bytes(&bytes).map_err(|_| StoreError::Corrupt))
+            .transpose()
+    }
+
+    /// Тіло bundle за внутрішнім номером із [`TagEntry`].
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`], [`StoreError::Corrupt`].
+    pub fn bundle_by_rid(&self, rid: i64) -> Result<Option<Bundle>, StoreError> {
+        let bytes: Option<Vec<u8>> = self
+            .conn
+            .query_row(
+                "SELECT bytes FROM bundle_bodies WHERE rid = ?1",
+                [rid],
+                |row| row.get(0),
+            )
+            .optional()?;
+        bytes
+            .map(|bytes| Bundle::from_bytes(&bytes).map_err(|_| StoreError::Corrupt))
+            .transpose()
+    }
+
+    /// Чи бачив вузол цей `bundle_id`.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`].
+    pub fn has_seen(&self, id: &[u8; 32]) -> Result<bool, StoreError> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM seen WHERE id = ?1)",
+            [&id[..]],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Скільки копій лишилося.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`], [`StoreError::Corrupt`].
+    pub fn copies_left(&self, id: &[u8; 32]) -> Result<Option<u8>, StoreError> {
+        self.conn
+            .query_row(
+                "SELECT copies_left FROM bundles WHERE id = ?1",
+                [&id[..]],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?
+            .map(|copies| u8::try_from(copies).map_err(|_| StoreError::Corrupt))
+            .transpose()
+    }
+
+    /// Записує кількість копій після передачі кур'єру. Обмежується від 1 до [`MAX_COPIES`].
+    /// Падіння до запису лише лишає копій більше, а дані не страждають.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`].
+    pub fn set_copies(&mut self, id: &[u8; 32], copies: u8) -> Result<(), StoreError> {
+        self.conn.execute(
+            "UPDATE bundles SET copies_left = ?1 WHERE id = ?2",
+            params![copies.clamp(1, MAX_COPIES), &id[..]],
+        )?;
+        Ok(())
+    }
+}

@@ -1,4 +1,43 @@
-//! Сховище Qrier поверх SQLCipher.
+//! Сховище Qrier поверх SQLCipher: bundle, квоти, витіснення, `seen`, `acked`, таблиця PRoPHET.
+//!
+//! API синхронний і не залежить від tokio (`AGENTS.md` §2). Час передає викликач як `now`, а
+//! випадковість як `rng`. [`Store`] є `Send`, але не `Sync`: одне з'єднання, а доступ серіалізує
+//! викликач.
+//!
+//! Каталог профілів ([`ProfileDir`]) завжди містить рівно два файли однакової сталої довжини `S`:
+//! база займає початок файлу, а решта є випадковими байтами. Файл другого профілю існує навіть
+//! тоді, коли duress-PIN немає. Ім'я файлу виводиться з ключа, тому чужий файл ніколи не
+//! відкривається: спроба чужим ключем на файлі після падіння змінила б його (ADR-0026).
+//!
+//! Повний опис наведено в `docs/plan-store.md` і `docs/crates/qrier-store.md`.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
+
+mod accept;
+mod ack;
+mod conn;
+mod error;
+mod failpoint;
+mod peers;
+mod profile;
+mod relay;
+mod schema;
+mod store;
+mod sweep;
+
+pub use accept::{Accepted, Incoming, MAX_COPIES, TTL_CEILING_SECONDS};
+pub use ack::{ACK_RETENTION_SECONDS, AckResult};
+pub use conn::PAGE_LEN;
+pub use error::StoreError;
+#[cfg(feature = "test-support")]
+pub use failpoint::FAILPOINTS;
+pub use peers::{PEER_RETENTION_SECONDS, PeerLabel};
+pub use profile::{ProfileDir, ProfileSize};
+pub use relay::{RelayEntry, StoreSummary, TagEntry};
+#[cfg(feature = "test-support")]
+pub use schema::{MIGRATIONS, Migration};
+#[cfg(feature = "test-support")]
+pub use store::{BundleRow, PeerRow, Snapshot};
+pub use store::{Limits, SEEN_RETENTION_SECONDS, Store};
+pub use sweep::SweepResult;

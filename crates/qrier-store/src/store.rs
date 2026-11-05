@@ -1,0 +1,403 @@
+//! Сховище одного профілю: межі, відкриття, закриття, спільні допоміжні функції.
+
+use std::fs::{self, File, FileTimes};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use rusqlite::Connection;
+
+use crate::schema::{MIGRATIONS, Migration, migrate};
+use crate::{StoreError, conn};
+
+const DAY: u64 = 86_400;
+
+/// Скільки рядок `seen` переживає TTL bundle.
+pub const SEEN_RETENTION_SECONDS: u64 = 30 * DAY;
+
+/// Межі сховища. Обсяги виводяться з довжини файлу `S` під час відкриття.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// Частка `S` для чужих пакетів, відсотки від 1 до 75.
+    pub foreign_percent: u8,
+    /// Частина квоти чужих пакетів, яку може тримати один peer: `квота / peer_divisor`.
+    pub peer_divisor: u32,
+    /// Найбільша кількість рядків `seen`.
+    pub seen_rows: u64,
+    /// Найбільша кількість рядків `acked`.
+    pub acked_rows: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            foreign_percent: 50,
+            peer_divisor: 8,
+            seen_rows: 500_000,
+            acked_rows: 100_000,
+        }
+    }
+}
+
+/// Межі в байтах для конкретного файлу.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Resolved {
+    pub(crate) foreign_bytes: i64,
+    pub(crate) peer_bytes: i64,
+    pub(crate) seen_rows: i64,
+    pub(crate) acked_rows: i64,
+}
+
+impl Limits {
+    fn resolve(self, file_len: u64) -> Result<Resolved, StoreError> {
+        if !(1..=75).contains(&self.foreign_percent) {
+            return Err(StoreError::InvalidArgument("foreign_percent"));
+        }
+        if self.peer_divisor == 0 {
+            return Err(StoreError::InvalidArgument("peer_divisor"));
+        }
+        let foreign = file_len / 100 * u64::from(self.foreign_percent);
+        let peer = foreign / u64::from(self.peer_divisor);
+        Ok(Resolved {
+            foreign_bytes: to_i64(foreign, "foreign_bytes")?,
+            peer_bytes: to_i64(peer, "peer_bytes")?,
+            seen_rows: to_i64(self.seen_rows, "seen_rows")?,
+            acked_rows: to_i64(self.acked_rows, "acked_rows")?,
+        })
+    }
+}
+
+/// Перетворення для стовпців `INTEGER`.
+pub(crate) fn to_i64(value: u64, name: &'static str) -> Result<i64, StoreError> {
+    i64::try_from(value).map_err(|_| StoreError::InvalidArgument(name))
+}
+
+/// Сховище одного профілю. `Send`, але не `Sync`: доступ серіалізує викликач.
+#[derive(Debug)]
+pub struct Store {
+    pub(crate) conn: Connection,
+    pub(crate) limits: Resolved,
+    path: PathBuf,
+    other: Option<PathBuf>,
+    file_len: u64,
+}
+
+impl Store {
+    pub(crate) fn open_at(
+        path: &Path,
+        other: Option<&Path>,
+        key: &[u8; 32],
+        limits: Limits,
+        steps: &[Migration],
+        now: u64,
+    ) -> Result<Self, StoreError> {
+        let file_len = fs::metadata(path)?.len();
+        let limits = limits.resolve(file_len)?;
+        let mut conn = conn::open_keyed(path, key, false)?;
+        migrate(&mut conn, steps)?;
+        conn::set_max_pages(&conn, file_len)?;
+        align_times(path, other, now)?;
+        Ok(Self {
+            conn,
+            limits,
+            path: path.to_path_buf(),
+            other: other.map(Path::to_path_buf),
+            file_len,
+        })
+    }
+
+    /// Довжина файлу `S`.
+    #[must_use]
+    pub const fn file_len(&self) -> u64 {
+        self.file_len
+    }
+
+    /// Квота чужих пакетів у байтах.
+    #[must_use]
+    #[allow(clippy::cast_sign_loss)] // Значення походить із u64 і не від'ємне.
+    pub const fn foreign_quota(&self) -> u64 {
+        self.limits.foreign_bytes as u64
+    }
+
+    /// Квота одного peer у байтах.
+    #[must_use]
+    #[allow(clippy::cast_sign_loss)] // Значення походить із u64 і не від'ємне.
+    pub const fn peer_quota(&self) -> u64 {
+        self.limits.peer_bytes as u64
+    }
+
+    /// Закриває базу: контрольна точка, вилучення `-wal` і вирівнювання часу зміни.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`] або [`StoreError::Io`]; дані в такому разі лишаються цілими, а журнал
+    /// буде застосовано під час наступного відкриття.
+    pub fn close(self, now: u64) -> Result<(), StoreError> {
+        let Self {
+            conn,
+            path,
+            other,
+            file_len,
+            ..
+        } = self;
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        conn.close().map_err(|(_, error)| StoreError::from(error))?;
+        if fs::metadata(&path)?.len() != file_len {
+            return Err(StoreError::Corrupt);
+        }
+        align_times(&path, other.as_deref(), now)
+    }
+}
+
+/// Встановлює обом файлам однаковий час зміни (`plan-store.md` §7.4).
+fn align_times(path: &Path, other: Option<&Path>, now: u64) -> Result<(), StoreError> {
+    let time = SystemTime::UNIX_EPOCH + Duration::from_secs(now);
+    let times = FileTimes::new().set_modified(time).set_accessed(time);
+    File::options().write(true).open(path)?.set_times(times)?;
+    if let Some(other) = other {
+        File::options().write(true).open(other)?.set_times(times)?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "test-support")]
+pub use support::{BundleRow, PeerRow, Snapshot};
+
+#[cfg(feature = "test-support")]
+mod support {
+    use std::path::Path;
+
+    use super::{Limits, MIGRATIONS, Migration, Store, StoreError};
+
+    /// Рядок `bundles` у знімку стану.
+    #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    pub struct BundleRow {
+        /// `bundle_id`.
+        pub id: Vec<u8>,
+        /// 0 чужий, 1 власний.
+        pub origin: i64,
+        /// Локальний пріоритет.
+        pub priority: i64,
+        /// Лишилося копій.
+        pub copies_left: i64,
+        /// Байтів класу.
+        pub size: i64,
+        /// Перше бачення, вниз до години.
+        pub first_seen: i64,
+        /// Кінець TTL.
+        pub expires_at: i64,
+        /// Мітка peer; `None` для анонімного кошика.
+        pub source: Option<Vec<u8>>,
+        /// Зобов'язання ACK.
+        pub ack_commit: Vec<u8>,
+    }
+
+    /// Рядок `peers` у знімку стану.
+    #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    pub struct PeerRow {
+        /// Внутрішній номер.
+        pub pid: i64,
+        /// Мітка; `None` для анонімного кошика.
+        pub label: Option<Vec<u8>>,
+        /// Остання зустріч.
+        pub last_seen: i64,
+        /// Байтів чужих пакетів від цього peer.
+        pub held_bytes: i64,
+    }
+
+    /// Повний логічний стан таблиць bundle: для порівняння з моделлю в тестах.
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct Snapshot {
+        /// Bundle, відсортовані за `id`.
+        pub bundles: Vec<BundleRow>,
+        /// `seen`: `(id, until)`, відсортовано.
+        pub seen: Vec<(Vec<u8>, i64)>,
+        /// `acked`: `(ack_commit, ack_secret, until)`, відсортовано.
+        pub acked: Vec<(Vec<u8>, Vec<u8>, i64)>,
+        /// Peer, відсортовані за `pid`.
+        pub peers: Vec<PeerRow>,
+    }
+
+    impl Store {
+        /// Відкриває файл сирим ключем. Лише для тестів і симулятора.
+        ///
+        /// # Помилки
+        ///
+        /// Як [`crate::ProfileDir::open_store`].
+        pub fn open_file(
+            path: &Path,
+            other: Option<&Path>,
+            key: &[u8; 32],
+            limits: Limits,
+            now: u64,
+        ) -> Result<Self, StoreError> {
+            Self::open_at(path, other, key, limits, MIGRATIONS, now)
+        }
+
+        /// Те саме із заданим списком міграцій.
+        ///
+        /// # Помилки
+        ///
+        /// Як [`crate::ProfileDir::open_store`].
+        pub fn open_file_with(
+            path: &Path,
+            key: &[u8; 32],
+            limits: Limits,
+            steps: &[Migration],
+            now: u64,
+        ) -> Result<Self, StoreError> {
+            Self::open_at(path, None, key, limits, steps, now)
+        }
+
+        /// Кількість сторінок бази, а не файлу.
+        ///
+        /// # Помилки
+        ///
+        /// [`StoreError::Sql`].
+        pub fn page_count(&self) -> Result<u64, StoreError> {
+            let pages: i64 = self
+                .conn
+                .query_row("PRAGMA page_count", [], |row| row.get(0))?;
+            u64::try_from(pages).map_err(|_| StoreError::Corrupt)
+        }
+
+        /// Значення довільного запиту з одним рядком. Лише для тестів.
+        ///
+        /// # Помилки
+        ///
+        /// [`StoreError::Sql`].
+        pub fn query_text(&self, sql: &str) -> Result<String, StoreError> {
+            Ok(self.conn.query_row(sql, [], |row| row.get(0))?)
+        }
+
+        /// Текст усіх об'єктів схеми в порядку створення.
+        ///
+        /// # Помилки
+        ///
+        /// [`StoreError::Sql`].
+        pub fn schema_text(&self) -> Result<Vec<String>, StoreError> {
+            let mut statement = self
+                .conn
+                .prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY rowid")?;
+            let rows = statement.query_map([], |row| row.get(0))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        }
+
+        /// Повний логічний стан.
+        ///
+        /// # Помилки
+        ///
+        /// [`StoreError::Sql`].
+        pub fn snapshot(&self) -> Result<Snapshot, StoreError> {
+            let mut bundles = self.conn.prepare(
+                "SELECT b.id, b.origin, b.priority, b.copies_left, b.size, b.first_seen, \
+                        b.expires_at, p.ephemeral_id, b.ack_commit \
+                 FROM bundles b JOIN peers p ON p.pid = b.source ORDER BY b.id",
+            )?;
+            let bundles = bundles
+                .query_map([], |row| {
+                    Ok(BundleRow {
+                        id: row.get(0)?,
+                        origin: row.get(1)?,
+                        priority: row.get(2)?,
+                        copies_left: row.get(3)?,
+                        size: row.get(4)?,
+                        first_seen: row.get(5)?,
+                        expires_at: row.get(6)?,
+                        source: row.get(7)?,
+                        ack_commit: row.get(8)?,
+                    })
+                })?
+                .collect::<Result<_, _>>()?;
+            let mut seen = self
+                .conn
+                .prepare("SELECT id, until FROM seen ORDER BY id")?;
+            let seen = seen
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<Result<_, _>>()?;
+            let mut acked = self
+                .conn
+                .prepare("SELECT ack_commit, ack_secret, until FROM acked ORDER BY ack_commit")?;
+            let acked = acked
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                .collect::<Result<_, _>>()?;
+            let mut peers = self.conn.prepare(
+                "SELECT pid, ephemeral_id, last_seen, held_bytes FROM peers ORDER BY pid",
+            )?;
+            let peers = peers
+                .query_map([], |row| {
+                    Ok(PeerRow {
+                        pid: row.get(0)?,
+                        label: row.get(1)?,
+                        last_seen: row.get(2)?,
+                        held_bytes: row.get(3)?,
+                    })
+                })?
+                .collect::<Result<_, _>>()?;
+            Ok(Snapshot {
+                bundles,
+                seen,
+                acked,
+                peers,
+            })
+        }
+
+        /// Перевіряє узгодженість таблиць. Повертає опис першого порушення.
+        ///
+        /// # Помилки
+        ///
+        /// [`StoreError::Sql`].
+        pub fn check_invariants(&self) -> Result<Option<String>, StoreError> {
+            let text = |sql: &str| -> Result<String, StoreError> { self.query_text(sql) };
+            let integer = |sql: &str| -> Result<i64, StoreError> {
+                Ok(self.conn.query_row(sql, [], |row| row.get(0))?)
+            };
+            let integrity = text("PRAGMA integrity_check")?;
+            if integrity != "ok" {
+                return Ok(Some(format!("integrity_check: {integrity}")));
+            }
+            let checks = [
+                (
+                    "usage чужих не дорівнює SUM",
+                    "SELECT (SELECT bytes FROM usage WHERE origin = 0) != \
+                     (SELECT coalesce(sum(size), 0) FROM bundles WHERE origin = 0)",
+                ),
+                (
+                    "usage власних не дорівнює SUM",
+                    "SELECT (SELECT bytes FROM usage WHERE origin = 1) != \
+                     (SELECT coalesce(sum(size), 0) FROM bundles WHERE origin = 1)",
+                ),
+                (
+                    "count не дорівнює кількості рядків",
+                    "SELECT (SELECT sum(count) FROM usage) != (SELECT count(*) FROM bundles)",
+                ),
+                (
+                    "held_bytes не дорівнює SUM",
+                    "SELECT count(*) FROM peers p WHERE p.held_bytes != (SELECT coalesce(sum(size), 0) \
+                     FROM bundles b WHERE b.source = p.pid AND b.origin = 0)",
+                ),
+                (
+                    "кількість тіл не дорівнює кількості bundle",
+                    "SELECT (SELECT count(*) FROM bundle_bodies) != (SELECT count(*) FROM bundles)",
+                ),
+                (
+                    "лічильник seen не дорівнює кількості рядків",
+                    "SELECT (SELECT rows FROM tombstones WHERE id = 0) != (SELECT count(*) FROM seen)",
+                ),
+                (
+                    "лічильник acked не дорівнює кількості рядків",
+                    "SELECT (SELECT rows FROM tombstones WHERE id = 1) != (SELECT count(*) FROM acked)",
+                ),
+                (
+                    "порушено зовнішній ключ",
+                    "SELECT count(*) FROM pragma_foreign_key_check",
+                ),
+            ];
+            for (message, sql) in checks {
+                if integer(sql)? != 0 {
+                    return Ok(Some(message.to_string()));
+                }
+            }
+            Ok(None)
+        }
+    }
+}

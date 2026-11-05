@@ -1,0 +1,627 @@
+//! Заперечуваність файлів: сталий розмір, вигляд файлів, мовчання в лог, недоторканність іншого файлу.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use common::{KEY_A, KEY_B, NOW, Spec, TempDir, TestRng, bundle, label, proof};
+use qrier_bundle::SizeClass;
+use qrier_crypto::pin_slots::MIN_MEM_KIB;
+use qrier_crypto::{SlotFile, SlotKind, SlotParams};
+use qrier_store::{Accepted, Incoming, Limits, ProfileDir, ProfileSize, Store, StoreError};
+use rand_core::{Infallible, TryCryptoRng, TryRng};
+
+const FILE_LEN: u64 = 2 * 1024 * 1024;
+
+fn create(label_text: &str) -> (TempDir, PathBuf, ProfileDir) {
+    let temp = TempDir::new(label_text);
+    let path = temp.path().join("profile");
+    let dir = ProfileDir::create_raw(
+        &path,
+        &KEY_A,
+        FILE_LEN,
+        &mut TestRng::new(label_text.as_bytes()),
+    )
+    .unwrap();
+    (temp, path, dir)
+}
+
+fn other_of(dir: &ProfileDir, key: &[u8; 32]) -> PathBuf {
+    let active = dir.path_of(key);
+    dir.files()
+        .iter()
+        .find(|file| **file != active)
+        .unwrap()
+        .clone()
+}
+
+fn side(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+fn exercise(store: &mut Store, base: u64) {
+    for seed in base..base + 30 {
+        let item = bundle(Spec {
+            class: if seed % 3 == 0 {
+                SizeClass::K4
+            } else {
+                SizeClass::K1
+            },
+            ..Spec::new(seed, seed)
+        });
+        store
+            .accept(
+                &Incoming {
+                    bundle: &item,
+                    priority: 3,
+                    copies: 2,
+                    source: label(u8::try_from(seed % 5).unwrap()),
+                },
+                NOW,
+            )
+            .unwrap();
+    }
+    store.apply_ack(&proof(base), NOW).unwrap();
+    store.sweep(NOW + 40 * 86_400, 10).unwrap();
+}
+
+#[test]
+fn both_files_exist_with_the_same_length_from_the_start() {
+    let (_temp, _path, dir) = create("start");
+    let [first, second] = dir.files();
+    assert_eq!(std::fs::metadata(first).unwrap().len(), FILE_LEN);
+    assert_eq!(std::fs::metadata(second).unwrap().len(), FILE_LEN);
+    assert_eq!(dir.file_len().unwrap(), FILE_LEN);
+}
+
+#[test]
+fn length_never_changes_and_the_other_file_is_not_touched() {
+    let (_temp, _path, dir) = create("length");
+    let other = other_of(&dir, &KEY_A);
+    let other_before = std::fs::read(&other).unwrap();
+    let active = dir.path_of(&KEY_A);
+
+    let mut store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+    for round in 0..3 {
+        exercise(&mut store, 1_000 * (round + 1));
+        assert_eq!(std::fs::metadata(&active).unwrap().len(), FILE_LEN);
+    }
+    store.close(NOW + 5).unwrap();
+
+    assert_eq!(std::fs::metadata(&active).unwrap().len(), FILE_LEN);
+    assert_eq!(std::fs::read(&other).unwrap(), other_before);
+    assert!(
+        !side(&active, "-wal").exists(),
+        "після закриття журнал лишився"
+    );
+    assert!(!side(&active, "-shm").exists());
+    assert!(!side(&active, "-journal").exists());
+}
+
+#[test]
+fn close_gives_both_files_the_same_modification_time() {
+    let (_temp, _path, dir) = create("times");
+    let store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+    store.close(NOW + 7).unwrap();
+    let [first, second] = dir.files();
+    let first = std::fs::metadata(first).unwrap().modified().unwrap();
+    let second = std::fs::metadata(second).unwrap().modified().unwrap();
+    assert_eq!(first, second);
+    assert_eq!(
+        first,
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs(NOW + 7)
+    );
+}
+
+#[test]
+fn no_shared_memory_file_also_after_reopening() {
+    let (_temp, _path, dir) = create("shm");
+    let active = dir.path_of(&KEY_A);
+    let mut store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+    exercise(&mut store, 1_000);
+    assert!(side(&active, "-wal").exists());
+    assert!(!side(&active, "-shm").exists());
+    store.close(NOW).unwrap();
+
+    let mut store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+    exercise(&mut store, 2_000);
+    assert!(side(&active, "-wal").exists());
+    assert!(
+        !side(&active, "-shm").exists(),
+        "повторне відкриття створило спільну пам'ять"
+    );
+}
+
+#[test]
+fn opening_needs_exactly_the_key_of_the_file() {
+    let (_temp, _path, dir) = create("names");
+    assert!(matches!(
+        dir.open_store_raw(&KEY_B, Limits::default(), NOW),
+        Err(StoreError::NoProfile)
+    ));
+    assert!(dir.open_store_raw(&KEY_A, Limits::default(), NOW).is_ok());
+}
+
+/// Дочірній процес: падає одразу після коміту, лишаючи непорожній `-wal`.
+#[test]
+fn crash_in_profile_child() {
+    let Ok(path) = std::env::var("QRIER_TEST_CRASH_PROFILE") else {
+        return;
+    };
+    let dir = ProfileDir::open(Path::new(&path), &mut TestRng::new(b"child")).unwrap();
+    let mut store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+    let item = bundle(Spec::new(5, 5));
+    store
+        .accept(
+            &Incoming {
+                bundle: &item,
+                priority: 3,
+                copies: 2,
+                source: label(1),
+            },
+            NOW,
+        )
+        .unwrap();
+    panic!("точка падіння не спрацювала");
+}
+
+#[test]
+fn opening_one_profile_does_not_touch_the_crashed_file_of_the_other() {
+    let (_temp, path, mut dir) = create("crashOther");
+    let mut rng = TestRng::new(b"duress");
+    dir.prepare_duress_raw(&KEY_A, &KEY_B, &mut rng).unwrap();
+    {
+        let mut store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+        exercise(&mut store, 1_000);
+        store.close(NOW).unwrap();
+    }
+
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "crash_in_profile_child", "--nocapture"])
+        .env("QRIER_TEST_CRASH_PROFILE", &path)
+        .env("QRIER_STORE_FAILPOINT", "accept:after_commit")
+        .output()
+        .unwrap()
+        .status;
+    assert_eq!(status.code(), None, "мав упасти через abort");
+
+    let active = dir.path_of(&KEY_A);
+    let main_before = std::fs::read(&active).unwrap();
+    let wal_before = std::fs::read(side(&active, "-wal")).unwrap();
+    assert!(!wal_before.is_empty(), "падіння мало лишити журнал");
+
+    // Сценарій примусу: відкривається інший профіль.
+    let dir = ProfileDir::open(&path, &mut TestRng::new(b"after")).unwrap();
+    let mut duress = dir.open_store_raw(&KEY_B, Limits::default(), NOW).unwrap();
+    exercise(&mut duress, 2_000);
+    duress.close(NOW).unwrap();
+
+    assert_eq!(std::fs::read(&active).unwrap(), main_before, "файл змінено");
+    assert_eq!(
+        std::fs::read(side(&active, "-wal")).unwrap(),
+        wal_before,
+        "журнал іншого профілю змінено"
+    );
+
+    let store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+    assert_eq!(store.check_invariants().unwrap(), None);
+}
+
+/// Дочірній процес: відкриває файл чужим ключем.
+#[test]
+fn wrong_key_child() {
+    let Ok(path) = std::env::var("QRIER_TEST_WRONG_KEY") else {
+        return;
+    };
+    let result = Store::open_file(Path::new(&path), None, &KEY_B, Limits::default(), NOW);
+    assert!(matches!(result, Err(StoreError::Corrupt)));
+    println!("wrong-key-result-ok");
+}
+
+#[test]
+fn a_failed_key_check_writes_nothing_to_the_log() {
+    let (_temp, _path, dir) = create("silent");
+    let active = dir.path_of(&KEY_A);
+    let before = std::fs::read(&active).unwrap();
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "wrong_key_child", "--nocapture"])
+        .env("QRIER_TEST_WRONG_KEY", &active)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stdout.contains("wrong-key-result-ok"), "{stdout}");
+    for text in [&stdout, &stderr] {
+        assert!(!text.contains("hmac"), "вивід: {text}");
+        assert!(!text.contains("ERROR CORE"), "вивід: {text}");
+        assert!(!text.contains("sqlcipher"), "вивід: {text}");
+    }
+    assert_eq!(std::fs::read(&active).unwrap(), before);
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle)
+}
+
+#[test]
+fn stored_values_do_not_appear_in_the_file_or_the_journal() {
+    let (_temp, _path, dir) = create("plain");
+    let active = dir.path_of(&KEY_A);
+    let marker = b"PLAINTEXT-MARKER-0123456789";
+    let mut store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+    store.touch_peer(&label(1), NOW).unwrap();
+    store.set_peer_cursor(&label(1), marker).unwrap();
+    let item = bundle(Spec::new(1, 1));
+    store
+        .accept(
+            &Incoming {
+                bundle: &item,
+                priority: 3,
+                copies: 1,
+                source: label(1),
+            },
+            NOW,
+        )
+        .unwrap();
+
+    let main = std::fs::read(&active).unwrap();
+    let wal = std::fs::read(side(&active, "-wal")).unwrap();
+    for bytes in [&main, &wal] {
+        assert!(!contains(bytes, marker), "значення у відкритому вигляді");
+        assert!(!contains(bytes, b"SQLite format 3"));
+        assert!(!contains(bytes, b"CREATE TABLE"));
+        assert!(
+            !contains(bytes, &item.id()[..]),
+            "bundle_id у відкритому вигляді"
+        );
+    }
+    store.close(NOW).unwrap();
+    let main = std::fs::read(&active).unwrap();
+    assert!(!contains(&main, marker));
+    assert!(!contains(&main, b"SQLite format 3"));
+}
+
+/// χ² для рівномірних байтів: 255 степенів вільності.
+fn chi2(bytes: &[u8]) -> f64 {
+    let mut counts = [0u64; 256];
+    for byte in bytes {
+        counts[usize::from(*byte)] += 1;
+    }
+    let expected = bytes.len() as f64 / 256.0;
+    counts
+        .iter()
+        .map(|count| {
+            let difference = *count as f64 - expected;
+            difference * difference / expected
+        })
+        .sum()
+}
+
+#[test]
+fn file_bytes_look_uniform_as_a_whole_and_by_page_position() {
+    let temp = TempDir::new("uniform");
+    let path = temp.path().join("profile");
+    let dir = ProfileDir::create_raw(
+        &path,
+        &KEY_A,
+        16 * 1024 * 1024,
+        &mut TestRng::new(b"uniform"),
+    )
+    .unwrap();
+    let active = dir.path_of(&KEY_A);
+    let mut store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+    // Заповнює близько 8 МіБ, з них частина звільняється і йде у вільний список.
+    for seed in 0..600 {
+        let item = bundle(Spec {
+            class: SizeClass::K16,
+            ..Spec::new(seed, seed)
+        });
+        store.queue_own(&item, 1, NOW).unwrap();
+    }
+    for seed in (0..600).step_by(3) {
+        store.apply_ack(&proof(seed), NOW).unwrap();
+    }
+    let pages = usize::try_from(store.page_count().unwrap()).unwrap();
+    store.close(NOW).unwrap();
+    let bytes = std::fs::read(&active).unwrap();
+    let database = &bytes[..pages * 4096];
+    let tail = &bytes[pages * 4096..];
+
+    // Межі для ймовірності хибної тривоги близько 10⁻⁹ (наближення Вільсона–Гілферті):
+    // z = 6: (1 − 2/(9k) ± z·√(2/(9k)))³·k за k = 255.
+    for (name, part) in [("база", database), ("хвіст", tail), ("файл", &bytes[..])] {
+        let value = chi2(part);
+        assert!((141.0..=416.0).contains(&value), "{name}: χ² = {value}");
+    }
+
+    // За позиціями в сторінці: поправка Бонферроні на 4096 перевірок, z = 7,2.
+    assert!(pages >= 1024, "сторінок {pages}: замало для перевірки");
+    let mut column = vec![0u8; pages];
+    for offset in 0..4096 {
+        for (page, value) in column.iter_mut().enumerate() {
+            *value = database[page * 4096 + offset];
+        }
+        let value = chi2(&column);
+        assert!(value <= 460.0, "позиція {offset}: χ² = {value}");
+    }
+}
+
+#[test]
+fn tail_survives_growth_rollback_and_a_full_file() {
+    let (_temp, _path, dir) = create("tail");
+    let active = dir.path_of(&KEY_A);
+    let mut store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+    let mut queued = Vec::new();
+    let mut full = false;
+    for seed in 0..1_000 {
+        let item = bundle(Spec {
+            class: SizeClass::K16,
+            ..Spec::new(seed, seed)
+        });
+        match store.queue_own(&item, 1, NOW) {
+            Ok(_) => queued.push(seed),
+            Err(StoreError::Full) => {
+                full = true;
+                break;
+            }
+            Err(error) => panic!("{error}"),
+        }
+        assert_eq!(std::fs::metadata(&active).unwrap().len(), FILE_LEN);
+    }
+    assert!(full, "файл на 2 МіБ мав заповнитися");
+    assert_eq!(store.check_invariants().unwrap(), None);
+
+    // Чужому bundle за повного файлу просто немає місця, і власні від цього не страждають.
+    let foreign = bundle(Spec {
+        class: SizeClass::K16,
+        ..Spec::new(6_000, 6_000)
+    });
+    let outcome = store
+        .accept(
+            &Incoming {
+                bundle: &foreign,
+                priority: 3,
+                copies: 1,
+                source: label(1),
+            },
+            NOW,
+        )
+        .unwrap();
+    assert_eq!(outcome, Accepted::NoRoom);
+    assert_eq!(store.check_invariants().unwrap(), None);
+    assert!(store.bundle(foreign.id()).unwrap().is_none());
+
+    // Видалення за повного файлу працює, а звільнене місце використовується знову.
+    let removed = queued.pop().unwrap();
+    store.apply_ack(&proof(removed), NOW).unwrap();
+    let again = bundle(Spec {
+        class: SizeClass::K16,
+        ..Spec::new(5_000, 5_000)
+    });
+    assert!(store.queue_own(&again, 1, NOW).unwrap());
+    store.close(NOW).unwrap();
+    assert_eq!(std::fs::metadata(&active).unwrap().len(), FILE_LEN);
+
+    let store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+    assert_eq!(store.check_invariants().unwrap(), None);
+    assert!(store.bundle(again.id()).unwrap().is_some());
+}
+
+#[test]
+fn opening_the_directory_repairs_a_short_file() {
+    let (_temp, path, dir) = create("repair");
+    let other = other_of(&dir, &KEY_A);
+    let file = std::fs::File::options().write(true).open(&other).unwrap();
+    file.set_len(FILE_LEN / 2).unwrap();
+    drop(file);
+    let dir = ProfileDir::open(&path, &mut TestRng::new(b"repair")).unwrap();
+    assert_eq!(std::fs::metadata(&other).unwrap().len(), FILE_LEN);
+    let store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+    assert_eq!(store.check_invariants().unwrap(), None);
+}
+
+#[test]
+fn directory_contents_are_checked() {
+    // Немає каталогу, немає файлу слотів, зайвий файл.
+    let temp = TempDir::new("contents");
+    let missing = temp.path().join("missing");
+    assert!(ProfileDir::open(&missing, &mut TestRng::new(b"x")).is_err());
+
+    let (_temp, path, dir) = create("contentsSlots");
+    drop(dir);
+    assert!(ProfileDir::create_raw(&path, &KEY_A, FILE_LEN, &mut TestRng::new(b"again")).is_err());
+
+    let extra = path.join("00000000000000000000000000000000.qdb");
+    std::fs::write(&extra, vec![0u8; usize::try_from(FILE_LEN).unwrap()]).unwrap();
+    assert!(matches!(
+        ProfileDir::open(&path, &mut TestRng::new(b"x")),
+        Err(StoreError::BadDirectory)
+    ));
+    std::fs::remove_file(&extra).unwrap();
+    ProfileDir::open(&path, &mut TestRng::new(b"x")).unwrap();
+
+    std::fs::remove_file(path.join("slots.bin")).unwrap();
+    assert!(matches!(
+        ProfileDir::open(&path, &mut TestRng::new(b"x")),
+        Err(StoreError::BadDirectory)
+    ));
+    // Без файлу слотів створення не завершилося: повторне прибирає залишки.
+    ProfileDir::create_raw(&path, &KEY_A, FILE_LEN, &mut TestRng::new(b"redo")).unwrap();
+    assert_eq!(
+        ProfileDir::open(&path, &mut TestRng::new(b"x"))
+            .unwrap()
+            .files()
+            .len(),
+        2
+    );
+}
+
+/// Дочірній процес: падає під час форматування другого файлу.
+#[test]
+fn prepare_duress_child() {
+    let Ok(path) = std::env::var("QRIER_TEST_DURESS") else {
+        return;
+    };
+    let mut dir = ProfileDir::open(Path::new(&path), &mut TestRng::new(b"child")).unwrap();
+    dir.prepare_duress_raw(&KEY_A, &KEY_B, &mut TestRng::new(b"format"))
+        .unwrap();
+    panic!("точка падіння не спрацювала");
+}
+
+#[test]
+fn crash_while_preparing_the_second_file_is_safe_and_repeatable() {
+    for point in ["duress:after_head", "duress:after_rename"] {
+        let (_temp, path, dir) = create(point);
+        {
+            let mut store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+            exercise(&mut store, 1_000);
+            store.close(NOW).unwrap();
+        }
+        let active = dir.path_of(&KEY_A);
+        let main_before = std::fs::read(&active).unwrap();
+
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "prepare_duress_child", "--nocapture"])
+            .env("QRIER_TEST_DURESS", &path)
+            .env("QRIER_STORE_FAILPOINT", point)
+            .output()
+            .unwrap()
+            .status;
+        assert_eq!(status.code(), None, "{point}: мав упасти");
+
+        assert_eq!(std::fs::read(&active).unwrap(), main_before, "{point}");
+        let mut dir = ProfileDir::open(&path, &mut TestRng::new(b"after")).unwrap();
+        assert_eq!(dir.file_len().unwrap(), FILE_LEN);
+
+        dir.prepare_duress_raw(&KEY_A, &KEY_B, &mut TestRng::new(b"redo"))
+            .unwrap();
+        let store = dir.open_store_raw(&KEY_B, Limits::default(), NOW).unwrap();
+        assert_eq!(store.check_invariants().unwrap(), None);
+        store.close(NOW).unwrap();
+        let store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+        assert_eq!(store.check_invariants().unwrap(), None);
+        assert_eq!(
+            std::fs::metadata(dir.path_of(&KEY_B)).unwrap().len(),
+            FILE_LEN
+        );
+    }
+}
+
+#[test]
+fn prepare_duress_needs_a_real_active_profile() {
+    let (_temp, _path, mut dir) = create("activeKey");
+    let result = dir.prepare_duress_raw(&[9u8; 32], &KEY_B, &mut TestRng::new(b"x"));
+    assert!(matches!(result, Err(StoreError::NoProfile)));
+}
+
+#[test]
+fn wipe_removes_everything() {
+    let (_temp, path, dir) = create("wipe");
+    {
+        let mut store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+        exercise(&mut store, 1_000);
+        store.close(NOW).unwrap();
+    }
+    dir.wipe().unwrap();
+    assert_eq!(std::fs::read_dir(&path).unwrap().count(), 0);
+}
+
+/// Швидкий детермінований потік: перевіряється розмір файлу, а не його вигляд.
+struct FastRng(u64);
+
+impl TryRng for FastRng {
+    type Error = Infallible;
+
+    fn try_next_u32(&mut self) -> Result<u32, Infallible> {
+        self.0 = self.0.wrapping_add(1);
+        Ok(u32::try_from(self.0 & 0xffff_ffff).unwrap())
+    }
+
+    fn try_next_u64(&mut self) -> Result<u64, Infallible> {
+        self.0 = self.0.wrapping_add(1);
+        Ok(self.0)
+    }
+
+    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Infallible> {
+        self.0 = self.0.wrapping_add(1);
+        dst.fill(u8::try_from(self.0 & 0xff).unwrap());
+        Ok(())
+    }
+}
+
+impl TryCryptoRng for FastRng {}
+
+#[test]
+fn full_path_with_pin_slots_and_a_real_size() {
+    let params = SlotParams {
+        mem_kib: MIN_MEM_KIB,
+        iterations: 1,
+        parallelism: 1,
+    };
+    let pepper = [7u8; 32];
+    let mut rng = TestRng::new(b"slots");
+    let (mut slots, session) = SlotFile::create(b"123456", &pepper, params, &mut rng).unwrap();
+
+    let temp = TempDir::new("fullPath");
+    let path = temp.path().join("profile");
+    let mut fast = FastRng(0);
+    let mut dir = ProfileDir::create(
+        &path,
+        session.profile_key(),
+        ProfileSize::PHONE,
+        &slots,
+        &mut fast,
+    )
+    .unwrap();
+    assert_eq!(dir.file_len().unwrap(), 256 * 1024 * 1024);
+
+    let store = dir
+        .open_store(session.profile_key(), Limits::default(), NOW)
+        .unwrap();
+    assert_eq!(store.foreign_quota(), 256 * 1024 * 1024 / 100 * 50);
+    store.close(NOW).unwrap();
+
+    // Порядок із документації: спершу другий файл, потім файл слотів.
+    let duress = slots
+        .add_slot(&session, b"654321", &pepper, SlotKind::Duress, &mut rng)
+        .unwrap();
+    dir.prepare_duress(session.profile_key(), &duress, &mut fast)
+        .unwrap();
+    dir.write_slots(&slots, &mut rng).unwrap();
+    let nuke = slots
+        .add_slot(&session, b"000000", &pepper, SlotKind::Nuke, &mut rng)
+        .unwrap();
+    dir.write_slots(&slots, &mut rng).unwrap();
+
+    let dir = ProfileDir::open(&path, &mut fast).unwrap();
+    let slots = dir.read_slots().unwrap();
+    let opened = slots.unlock(b"654321", &pepper).unwrap();
+    assert_eq!(opened.kind(), SlotKind::Duress);
+    let store = dir
+        .open_store(opened.profile_key(), Limits::default(), NOW)
+        .unwrap();
+    store.close(NOW).unwrap();
+
+    let opened = slots.unlock(b"123456", &pepper).unwrap();
+    assert_eq!(opened.kind(), SlotKind::Normal);
+    dir.open_store(opened.profile_key(), Limits::default(), NOW)
+        .unwrap()
+        .close(NOW)
+        .unwrap();
+
+    // Ключ `Nuke` не відкриває жодного файлу, а виконання дії належить викликачу.
+    assert!(matches!(
+        dir.open_store(&nuke, Limits::default(), NOW),
+        Err(StoreError::NoProfile)
+    ));
+    let [first, second] = dir.files();
+    assert_eq!(std::fs::metadata(first).unwrap().len(), 256 * 1024 * 1024);
+    assert_eq!(std::fs::metadata(second).unwrap().len(), 256 * 1024 * 1024);
+    dir.wipe().unwrap();
+}
