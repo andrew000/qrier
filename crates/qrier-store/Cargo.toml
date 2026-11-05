@@ -1,0 +1,26 @@
+[package]
+name = "qrier-store"
+description = "Сховище Qrier: SQLCipher, квоти, витіснення, seen і acked, таблиця PRoPHET"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Малі файли, сирі ключі, точки падіння і знімок стану: лише для тестів і симулятора.
+test-support = []
+
+[dependencies]
+# Закріплює версію, що несе SQLCipher у самому крейті; від 0.39.0 це вже не так (ADR-0024).
+libsqlite3-sys = { version = "=0.38.2", default-features = false }
+qrier-bundle = { path = "../qrier-bundle" }
+qrier-crypto = { path = "../qrier-crypto" }
+rand_core = "=0.10.1"
+rusqlite = { version = "=0.40.2", default-features = false, features = ["bundled-sqlcipher-vendored-openssl"] }
+zeroize = "=1.9.1"
+
+[dev-dependencies]
+blake3 = { version = "=1.8.7", features = ["zeroize"] }
+proptest = "=1.12.0"
+qrier-store = { path = ".", features = ["test-support"] }
