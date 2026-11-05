@@ -267,7 +267,7 @@ pub(crate) fn remember_seen(
         "INSERT INTO seen (id, until) VALUES (?1, ?2) ON CONFLICT (id) DO NOTHING",
         params![&bundle.id()[..], seen_until(expires_at)?],
     )?;
-    trim_seen(conn, limits)
+    trim_tombstones(conn, limits)
 }
 
 /// Власний bundle всередині відкритої транзакції. `false`, якщо `bundle_id` уже відомий або
@@ -298,18 +298,37 @@ pub(crate) fn queue_own_in(
             created_at,
         },
     )?;
-    trim_seen(conn, limits)?;
+    trim_tombstones(conn, limits)?;
     Ok(true)
 }
 
-/// Видаляє найстаріші рядки `seen` понад межу.
-fn trim_seen(conn: &Connection, limits: &Resolved) -> Result<(), StoreError> {
-    let rows: i64 = conn.query_row("SELECT rows FROM tombstones WHERE id = 0", [], |r| r.get(0))?;
-    if rows > limits.seen_rows {
-        conn.execute(
-            "DELETE FROM seen WHERE id IN (SELECT id FROM seen ORDER BY until, id LIMIT ?1)",
-            [rows - limits.seen_rows],
-        )?;
+/// Видаляє рядки `seen` і `acked` понад спільну межу, найближчий `until` першим (ADR-0033). Голови
+/// таблиць читаються за індексами: сортування обох таблиць на кожен прийом коштувало б їхнього
+/// обходу. Перевищення зазвичай становить кілька рядків.
+pub(crate) fn trim_tombstones(conn: &Connection, limits: &Resolved) -> Result<(), StoreError> {
+    let rows: i64 = conn.query_row("SELECT sum(rows) FROM tombstones", [], |r| r.get(0))?;
+    for _ in 0..rows.saturating_sub(limits.tombstone_rows) {
+        let head = |table: &str, key: &str| -> Result<Option<(i64, Vec<u8>)>, StoreError> {
+            Ok(conn
+                .query_row(
+                    &format!("SELECT until, {key} FROM {table} ORDER BY until, {key} LIMIT 1"),
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?)
+        };
+        match (head("seen", "id")?, head("acked", "ack_commit")?) {
+            (Some(seen), Some(acked)) if acked.0 < seen.0 => {
+                conn.execute("DELETE FROM acked WHERE ack_commit = ?1", [acked.1])?;
+            }
+            (Some(seen), _) => {
+                conn.execute("DELETE FROM seen WHERE id = ?1", [seen.1])?;
+            }
+            (None, Some(acked)) => {
+                conn.execute("DELETE FROM acked WHERE ack_commit = ?1", [acked.1])?;
+            }
+            (None, None) => break,
+        }
     }
     Ok(())
 }
@@ -409,7 +428,7 @@ fn accept_one(
     let outcome = match room {
         Room::Evicted(evicted) => {
             insert(conn, bundle, row)?;
-            trim_seen(conn, limits)?;
+            trim_tombstones(conn, limits)?;
             conn.execute_batch("RELEASE item;")?;
             failpoint::hit("accept:after_insert");
             Accepted::Stored { evicted }

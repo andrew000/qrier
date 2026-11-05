@@ -9,6 +9,7 @@ use qrier_crypto::AckSecret;
 use qrier_crypto::tags::AckCommit;
 use rusqlite::{Connection, TransactionBehavior, params};
 
+use crate::accept::trim_tombstones;
 use crate::store::{Resolved, SEEN_RETENTION_SECONDS, to_i64};
 use crate::{Store, StoreError, failpoint};
 
@@ -76,22 +77,9 @@ pub(crate) fn apply_in(
          ON CONFLICT (ack_commit) DO UPDATE SET until = max(until, excluded.until)",
         params![&commit.as_bytes()[..], &secret[..], until],
     )?;
-    trim_acked(conn, limits)?;
+    trim_tombstones(conn, limits)?;
     result.own_acked.sort_unstable();
     Ok(result)
-}
-
-/// Видаляє найстаріші записи понад межу.
-fn trim_acked(conn: &Connection, limits: &Resolved) -> Result<(), StoreError> {
-    let rows: i64 = conn.query_row("SELECT rows FROM tombstones WHERE id = 1", [], |r| r.get(0))?;
-    if rows > limits.acked_rows {
-        conn.execute(
-            "DELETE FROM acked WHERE ack_commit IN \
-             (SELECT ack_commit FROM acked ORDER BY until, ack_commit LIMIT ?1)",
-            [rows - limits.acked_rows],
-        )?;
-    }
-    Ok(())
 }
 
 impl Store {

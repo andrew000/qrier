@@ -7,7 +7,10 @@ use core::ops::ControlFlow;
 
 use common::{KEY_A, NOW, Spec, TempDir, TestRng, ack_bundle, bundle, label, proof};
 use qrier_bundle::{Bundle, SizeClass};
-use qrier_store::{Accepted, Incoming, Limits, ProfileDir, Store, StoreError};
+use qrier_store::{
+    Accepted, Incoming, Limits, ProfileDir, Store, StoreError, TOMBSTONE_PERCENT,
+    TOMBSTONE_ROW_BYTES,
+};
 
 const K1: u64 = 1024;
 /// Кожен відсоток файлу становить рівно 8 КіБ, тому квоти рахуються в цілих bundle.
@@ -606,8 +609,7 @@ fn proofs_are_available_for_the_ack_exchange() {
 #[test]
 fn row_limits_drop_the_oldest() {
     let limits = Limits {
-        seen_rows: 3,
-        acked_rows: 2,
+        tombstone_rows: Some(3),
         ..Limits::default()
     };
     let (_temp, mut store) = store_with(limits, "rows");
@@ -615,26 +617,150 @@ fn row_limits_drop_the_oldest() {
         store.apply_ack(&proof(seed), NOW + seed).unwrap();
     }
     let snapshot = store.snapshot().unwrap();
-    assert_eq!(snapshot.acked.len(), 2);
-    let mut commits: Vec<_> = [proof(4), proof(5)]
+    assert_eq!(snapshot.acked.len(), 3);
+    let mut commits: Vec<_> = [proof(3), proof(4), proof(5)]
         .iter()
         .map(|p| p.commit().as_bytes().to_vec())
         .collect();
     commits.sort();
     let kept: Vec<_> = snapshot.acked.iter().map(|row| row.0.clone()).collect();
     assert_eq!(kept, commits);
+}
 
-    let items: Vec<Bundle> = (10..15).map(item).collect();
+#[test]
+fn seen_and_acked_share_one_limit_and_the_nearest_until_goes_first() {
+    let limits = Limits {
+        tombstone_rows: Some(4),
+        ..Limits::default()
+    };
+    let (_temp, mut store) = store_with(limits, "shared");
+    let items: Vec<Bundle> = (10..14).map(item).collect();
     for (offset, bundle) in items.iter().enumerate() {
         push(&mut store, bundle, 1, 3, 1, NOW + offset as u64 * 86_400);
     }
-    assert_eq!(store.snapshot().unwrap().seen.len(), 3);
+    assert_eq!(store.snapshot().unwrap().seen.len(), 4);
+
+    // ACK живе довше за рядок `seen` того самого часу, тому поступається найстаріший `seen`.
+    store.apply_ack(&proof(1), NOW + 4 * 86_400).unwrap();
+    let snapshot = store.snapshot().unwrap();
+    assert_eq!(snapshot.seen.len(), 3);
+    assert_eq!(snapshot.acked.len(), 1);
+    assert!(!store.has_seen(items[0].id()).unwrap());
+    assert!(store.has_seen(items[1].id()).unwrap());
     assert_eq!(store.check_invariants().unwrap(), None);
     // Рядок витіснено, але bundle лежить: це все одно дублікат.
     assert_eq!(
         push(&mut store, &items[0], 1, 3, 1, NOW),
         Accepted::Duplicate
     );
+}
+
+fn long_lived(seed: u64) -> Bundle {
+    bundle(Spec {
+        ttl: 30 * 86_400,
+        ..Spec::new(seed, seed)
+    })
+}
+
+#[test]
+fn acked_row_with_the_nearest_until_goes_before_seen() {
+    let limits = Limits {
+        tombstone_rows: Some(2),
+        ..Limits::default()
+    };
+    let (_temp, mut store) = store_with(limits, "ackfirst");
+    store.apply_ack(&proof(1), NOW).unwrap();
+    // Рядки `seen` пізнішого часу живуть довше за запис ACK.
+    push(&mut store, &long_lived(20), 1, 3, 1, NOW + 86_400);
+    push(&mut store, &long_lived(21), 1, 3, 1, NOW + 86_400);
+    let snapshot = store.snapshot().unwrap();
+    assert_eq!(snapshot.acked.len(), 0);
+    assert_eq!(snapshot.seen.len(), 2);
+}
+
+#[test]
+fn equal_until_gives_way_to_seen_first() {
+    let limits = Limits {
+        tombstone_rows: Some(2),
+        ..Limits::default()
+    };
+    let (_temp, mut store) = store_with(limits, "tie");
+    // Час кратний годині, тому `seen.until` точно дорівнює `acked.until`: 30 + 30 діб.
+    let hour = NOW - NOW % 3_600;
+    store.apply_ack(&proof(1), hour).unwrap();
+    let first = long_lived(30);
+    push(&mut store, &first, 1, 3, 1, hour);
+    push(&mut store, &long_lived(31), 1, 3, 1, hour + 3_600);
+    let snapshot = store.snapshot().unwrap();
+    assert_eq!(snapshot.acked.len(), 1);
+    assert_eq!(snapshot.seen.len(), 1);
+    assert!(!store.has_seen(first.id()).unwrap());
+}
+
+#[test]
+fn default_row_limit_is_a_tenth_of_the_file_and_cannot_be_raised() {
+    let (_temp, store) = store_with(Limits::default(), "tenth");
+    let ceiling = FILE_LEN / 100 * TOMBSTONE_PERCENT / TOMBSTONE_ROW_BYTES;
+    assert_eq!(TOMBSTONE_PERCENT, 10);
+    assert_eq!(store.tombstone_rows(), ceiling);
+    drop(store);
+
+    let temp = TempDir::new("over");
+    let path = temp.path().join("profile");
+    let dir = ProfileDir::create_raw(&path, &KEY_A, FILE_LEN, &mut TestRng::new(b"over")).unwrap();
+    let with_rows = |rows| Limits {
+        tombstone_rows: Some(rows),
+        ..Limits::default()
+    };
+    for rows in [0, ceiling + 1] {
+        assert!(matches!(
+            dir.open_store_raw(&KEY_A, with_rows(rows), NOW),
+            Err(StoreError::InvalidArgument("tombstone_rows"))
+        ));
+    }
+    let store = dir.open_store_raw(&KEY_A, with_rows(ceiling), NOW).unwrap();
+    assert_eq!(store.tombstone_rows(), ceiling);
+    store.close(NOW).unwrap();
+}
+
+/// Межа рядків існує заради місця: рядки на межі разом із витісненням не виходять за 10 % файлу.
+#[test]
+fn rows_at_the_limit_stay_within_a_tenth_of_the_file() {
+    const LEN: u64 = 16 * 1024 * 1024;
+    let temp = TempDir::new("space");
+    let path = temp.path().join("profile");
+    let dir = ProfileDir::create_raw(&path, &KEY_A, LEN, &mut TestRng::new(b"space")).unwrap();
+    let mut store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+    let limit = store.tombstone_rows();
+    let empty = store.page_count().unwrap();
+    let half = limit / 2;
+    let fill = |until: u64, rows: u64| {
+        format!(
+            "INSERT INTO seen (id, until) WITH RECURSIVE n(i) AS \
+             (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows}) \
+             SELECT randomblob(32), {until} + i FROM n; \
+             INSERT INTO acked (ack_commit, ack_secret, until) WITH RECURSIVE n(i) AS \
+             (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows}) \
+             SELECT randomblob(16), randomblob(32), {until} + i FROM n;"
+        )
+    };
+    store.execute_raw(&fill(1_000_000, half)).unwrap();
+    // Кілька обертів: кожен додає рядки, а справжній ACK витісняє найстаріші понад межу.
+    for turn in 1..=20u64 {
+        store
+            .execute_raw(&fill(2_000_000 + turn * limit, limit / 20))
+            .unwrap();
+        store.apply_ack(&proof(turn), NOW).unwrap();
+        let snapshot = store.snapshot().unwrap();
+        assert!((snapshot.seen.len() + snapshot.acked.len()) as u64 <= limit);
+    }
+    let used = (store.page_count().unwrap() - empty) * qrier_store::PAGE_LEN;
+    assert!(
+        used <= LEN / 100 * TOMBSTONE_PERCENT,
+        "рядки зайняли {used} байтів із {LEN}"
+    );
+    assert_eq!(store.check_invariants().unwrap(), None);
+    store.close(NOW).unwrap();
 }
 
 #[test]

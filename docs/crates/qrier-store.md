@@ -19,7 +19,7 @@
 | --- | --- |
 | `ProfileDir` | каталог профілів: `create`, `open`, `read_slots`, `write_slots`, `prepare_duress`, `open_store`, `wipe` |
 | `ProfileSize` | допустимі значення `S`: 256 МіБ, 512 МіБ, 1 ГіБ, 2 ГіБ, 4 ГіБ |
-| `Limits` | частка `S` для чужих, частина квоти на peer, межі рядків |
+| `Limits` | частка `S` для чужих, частина квоти на peer, спільна межа рядків `seen` і `acked`: типово 10 % `S` (ADR-0033) |
 | `Store`, ретрансляція | `accept`, `accept_batch`, `queue_own`, `apply_ack`, `acked_proofs`, `summary`, `for_each_relay`, `for_each_tag`, `bundle`, `bundle_by_rid`, `has_seen`, `copies_left`, `set_copies`, `touch_peer`, `peer_cursor`, `set_peer_cursor`, `peer_has_room`, `sweep`, `close` |
 | `Store`, сесії | `deliver`, `deliver_first`, `send`, `create_session`, `session_by_init_id`, `sessions_with`, `prekey_pool`, `set_prekey_pool`, `update_prekeys`, `identity`, `set_identity`, `contacts`, `add_contact` |
 | `Store`, `inbox` | `inbox`, `conversation`, `take_inbox` |
@@ -53,6 +53,7 @@ add_slot(Duress)  prepare_duress: заголовок на початок дру�
 - Значення `PRAGMA` читаються назад, а розбіжність дає помилку; порядок наведено в `src/conn.rs`.
 - `usage`, `held_bytes`, `tombstones` оновлюють лише тригери, тому вони завжди дорівнюють `SUM` і `count`.
 - Квота чужих і квота peer ніколи не перевищені.
+- Рядки `seen` і `acked` разом не перевищують 10 % `S`.
 - Власні bundle зникають лише за ACK або TTL.
 - Після запису `acked` тіла bundle із цим зобов'язанням немає.
 - Тіло завжди читається через `Bundle::from_bytes`.
@@ -95,6 +96,7 @@ docker compose run --rm dev just test
 - Значення `lamport` і час задає співрозмовник: він може показати фальшиву дірку або зупинити надсилання лише у власній розмові (ADR-0031).
 - Викликач відповідає за те, що список для `prophet_shared` справді є спільними контактами (ADR-0032).
 - Windows і Android не збиралися.
+- За потоку понад 8 134 рядків на добу на `S` = 256 МіБ вікно дедуплікації коротше за 30 діб; потік вигаданих ACK витісняє рядки `seen` (ADR-0033).
 - Числа часу настільні, на телефоні нічого не вимірювалося ([store-reconcile.md](../research/store-reconcile.md)).
 - `sweep` із бюджетом 1 000 тримає транзакцію близько секунди на 50 000 bundle, тому викликачу варто обирати менший бюджет ([store-reconcile.md](../research/store-reconcile.md)).
 - Правило `length_allowed` за фічі `test-support` приймає будь-яку довжину, тому відмову за недопустимої довжини перевіряє лише модульний тест `ProfileSize::from_file_len`.

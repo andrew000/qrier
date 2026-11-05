@@ -14,6 +14,13 @@ const DAY: u64 = 86_400;
 /// Скільки рядок `seen` переживає TTL bundle.
 pub const SEEN_RETENTION_SECONDS: u64 = 30 * DAY;
 
+/// Частка `S`, яку можуть займати рядки `seen` і `acked` разом, відсотки (ADR-0033).
+pub const TOMBSTONE_PERCENT: u64 = 10;
+
+/// Місце на один рядок `seen` або `acked` для перерахунку частки `S` у рядки. Виміряно 96–98 байтів
+/// після вставки й до 104 після п'яти обертів таблиці (`docs/research/store-reconcile.md`).
+pub const TOMBSTONE_ROW_BYTES: u64 = 110;
+
 /// Межі сховища. Обсяги виводяться з довжини файлу `S` під час відкриття.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
@@ -21,10 +28,9 @@ pub struct Limits {
     pub foreign_percent: u8,
     /// Частина квоти чужих пакетів, яку може тримати один peer: `квота / peer_divisor`.
     pub peer_divisor: u32,
-    /// Найбільша кількість рядків `seen`.
-    pub seen_rows: u64,
-    /// Найбільша кількість рядків `acked`.
-    pub acked_rows: u64,
+    /// Найбільша кількість рядків `seen` і `acked` разом. `None` означає [`TOMBSTONE_PERCENT`] від `S`;
+    /// явне значення може бути лише меншим за цю межу.
+    pub tombstone_rows: Option<u64>,
 }
 
 impl Default for Limits {
@@ -32,8 +38,7 @@ impl Default for Limits {
         Self {
             foreign_percent: 50,
             peer_divisor: 8,
-            seen_rows: 500_000,
-            acked_rows: 100_000,
+            tombstone_rows: None,
         }
     }
 }
@@ -43,8 +48,7 @@ impl Default for Limits {
 pub(crate) struct Resolved {
     pub(crate) foreign_bytes: i64,
     pub(crate) peer_bytes: i64,
-    pub(crate) seen_rows: i64,
-    pub(crate) acked_rows: i64,
+    pub(crate) tombstone_rows: i64,
 }
 
 impl Limits {
@@ -57,11 +61,16 @@ impl Limits {
         }
         let foreign = file_len / 100 * u64::from(self.foreign_percent);
         let peer = foreign / u64::from(self.peer_divisor);
+        let ceiling = file_len / 100 * TOMBSTONE_PERCENT / TOMBSTONE_ROW_BYTES;
+        let tombstones = match self.tombstone_rows {
+            None => ceiling,
+            Some(rows) if (1..=ceiling).contains(&rows) => rows,
+            Some(_) => return Err(StoreError::InvalidArgument("tombstone_rows")),
+        };
         Ok(Resolved {
             foreign_bytes: to_i64(foreign, "foreign_bytes")?,
             peer_bytes: to_i64(peer, "peer_bytes")?,
-            seen_rows: to_i64(self.seen_rows, "seen_rows")?,
-            acked_rows: to_i64(self.acked_rows, "acked_rows")?,
+            tombstone_rows: to_i64(tombstones, "tombstone_rows")?,
         })
     }
 }
@@ -109,6 +118,12 @@ impl Store {
     #[must_use]
     pub const fn file_len(&self) -> u64 {
         self.file_len
+    }
+
+    /// Найбільша кількість рядків `seen` і `acked` разом.
+    #[must_use]
+    pub const fn tombstone_rows(&self) -> u64 {
+        self.limits.tombstone_rows.cast_unsigned()
     }
 
     /// Квота чужих пакетів у байтах.

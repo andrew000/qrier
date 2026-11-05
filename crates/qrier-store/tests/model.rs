@@ -21,21 +21,20 @@ use qrier_crypto::{CryptoError, IdentityKeys, NodeId, Session, TagKey};
 use qrier_store::{
     ACK_RETENTION_SECONDS, Accepted, AckResult, BundleRow, GapRow, InboxItem, InboxRow, Incoming,
     Limits, Outgoing, PEER_RETENTION_SECONDS, PROPHET_GAMMA_PER_HOUR, PeerRow, ProfileDir,
-    SEEN_RETENTION_SECONDS, Snapshot, Store, StoreError, TTL_CEILING_SECONDS,
+    SEEN_RETENTION_SECONDS, Snapshot, Store, StoreError, TOMBSTONE_PERCENT, TOMBSTONE_ROW_BYTES,
+    TTL_CEILING_SECONDS,
 };
 
 const FILE_LEN: u64 = 1024 * 1024;
 const WIDE: Limits = Limits {
     foreign_percent: 3,
     peer_divisor: 2,
-    seen_rows: 100_000,
-    acked_rows: 100_000,
+    tombstone_rows: None,
 };
 const TIGHT: Limits = Limits {
     foreign_percent: 3,
     peer_divisor: 2,
-    seen_rows: 12,
-    acked_rows: 4,
+    tombstone_rows: Some(12),
 };
 const TTLS: [u32; 4] = [3_600, 86_400, 7 * 86_400, 30 * 86_400];
 const HOUR: i64 = 3_600;
@@ -207,7 +206,7 @@ impl Model {
         self.seen.entry(message.bundle.id().to_vec()).or_insert(
             first_seen + i64::from(message.bundle.ttl()) + SEEN_RETENTION_SECONDS.cast_signed(),
         );
-        self.trim_seen();
+        self.trim_rows();
         Some(result.own_acked)
     }
 
@@ -284,19 +283,7 @@ impl Model {
         let previous = self.acked.get(&commit).map_or(i64::MIN, |entry| entry.1);
         self.acked
             .insert(commit, (proof.to_bytes().to_vec(), previous.max(until)));
-        let excess = self
-            .acked
-            .len()
-            .saturating_sub(self.limits.acked_rows as usize);
-        let mut order: Vec<(i64, Vec<u8>)> = self
-            .acked
-            .iter()
-            .map(|(commit, entry)| (entry.1, commit.clone()))
-            .collect();
-        order.sort();
-        for (_, commit) in order.into_iter().take(excess) {
-            self.acked.remove(&commit);
-        }
+        self.trim_rows();
         result
     }
 
@@ -321,22 +308,39 @@ impl Model {
             item.id().to_vec(),
             expires_at + SEEN_RETENTION_SECONDS.cast_signed(),
         );
-        self.trim_seen();
+        self.trim_rows();
     }
 
-    fn trim_seen(&mut self) {
-        let excess = self
-            .seen
-            .len()
-            .saturating_sub(self.limits.seen_rows as usize);
-        let mut order: Vec<(i64, Vec<u8>)> = self
-            .seen
-            .iter()
-            .map(|(id, until)| (*until, id.clone()))
-            .collect();
-        order.sort();
-        for (_, id) in order.into_iter().take(excess) {
-            self.seen.remove(&id);
+    /// Спільна межа: найближчий `until` першим, за рівності `seen`.
+    fn trim_rows(&mut self) {
+        let limit = self
+            .limits
+            .tombstone_rows
+            .unwrap_or(FILE_LEN / 100 * TOMBSTONE_PERCENT / TOMBSTONE_ROW_BYTES)
+            as usize;
+        while self.seen.len() + self.acked.len() > limit {
+            let seen = self
+                .seen
+                .iter()
+                .map(|(id, until)| (*until, id.clone()))
+                .min();
+            let acked = self
+                .acked
+                .iter()
+                .map(|(commit, entry)| (entry.1, commit.clone()))
+                .min();
+            match (seen, acked) {
+                (Some(seen), Some(acked)) if acked.0 < seen.0 => {
+                    self.acked.remove(&acked.1);
+                }
+                (Some(seen), _) => {
+                    self.seen.remove(&seen.1);
+                }
+                (None, Some(acked)) => {
+                    self.acked.remove(&acked.1);
+                }
+                (None, None) => break,
+            }
         }
     }
 
@@ -1520,7 +1524,7 @@ fn run(limits: Limits, check_seen: bool, ops: &[Op]) {
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 32,
-        failure_persistence: None,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0x51_5249_4552),
         ..ProptestConfig::default()
     })]
 

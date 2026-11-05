@@ -70,5 +70,5 @@ pub use schema::{MIGRATIONS, Migration};
 pub use session::{Delivered, Delivery, Outgoing, OwnAck, Sent};
 #[cfg(feature = "test-support")]
 pub use store::{BundleRow, GapRow, InboxRow, PeerRow, SecretSnapshot, Snapshot};
-pub use store::{Limits, SEEN_RETENTION_SECONDS, Store};
+pub use store::{Limits, SEEN_RETENTION_SECONDS, Store, TOMBSTONE_PERCENT, TOMBSTONE_ROW_BYTES};
 pub use sweep::SweepResult;

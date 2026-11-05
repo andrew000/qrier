@@ -20,8 +20,7 @@ const FILE_LEN: u64 = 2 * 1024 * 1024;
 const LIMITS: Limits = Limits {
     foreign_percent: 1,
     peer_divisor: 1,
-    seen_rows: 100_000,
-    acked_rows: 100_000,
+    tombstone_rows: None,
 };
 
 fn item(seed: u64) -> Bundle {
