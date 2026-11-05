@@ -1,0 +1,181 @@
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+=== build: vendored OpenSSL, no clang
+   Compiling store-spike v0.0.0 (/spike-target/src-copy)
+    Finished `release` profile [optimized] target(s) in 1.07s
+=== deny
+error[rejected]: failed to satisfy license requirements
+   ┌─ /usr/local/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/foldhash-0.2.0/Cargo.toml:40:12
+40 │ license = "Zlib"
+   ├ Zlib - zlib License:
+   ├   - OSI approved
+   ├   - FSF Free/Libre
+   ├ foldhash v0.2.0
+     └── hashbrown v0.17.1
+         └── hashlink v0.12.2
+             └── rusqlite v0.41.1
+                 └── store-spike v0.0.0
+
+error[rejected]: failed to satisfy license requirements
+   ┌─ /usr/local/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sqlcipher-src-419.0.6+sqlcipher-4.19.0-sqlite-3.53.4-libtomcrypt-1.18.2/Cargo.toml:43:37
+43 │ license = "MIT AND BSD-3-Clause AND blessing AND WTFPL"
+   ├ blessing - SQLite Blessing:
+   ├   - No additional metadata available for license
+   ├ WTFPL - Do What The F*ck You Want To Public License:
+   ├   - FSF Free/Libre
+   ├ sqlcipher-src v419.0.6+sqlcipher-4.19.0-sqlite-3.53.4-libtomcrypt-1.18.2
+     └── (build) libsqlite3-sys v0.39.1
+         └── rusqlite v0.41.1
+             └── store-spike v0.0.0
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ /spike-target/src-copy/deny.toml:21:6
+21 │     "Apache-2.0 WITH LLVM-exception",
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ /spike-target/src-copy/deny.toml:23:6
+23 │     "CC0-1.0",
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ /spike-target/src-copy/deny.toml:25:6
+25 │     "Unicode-3.0",
+
+advisories ok, bans ok, licenses FAILED, sources ok
+-rwxr-xr-x 2 root root 7912720 Nov  5 06:30 /spike-target/target/release/store-spike
+	linux-vdso.so.1 (0x00007cd9f1994000)
+	libgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x00007cd9f1966000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007cd9f1120000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007cd9f0f3e000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007cd9f1996000)
+=== info
+# info at SystemTime { tv_sec: 1793860202, tv_nsec: 21033650 }
+PRAGMA cipher_version = 4.19.0 community
+PRAGMA cipher_provider = openssl
+PRAGMA cipher_provider_version = OpenSSL 3.6.3 9 Jun 2026
+SELECT sqlite_version() = 3.53.4
+PRAGMA secure_delete = 1
+PRAGMA cipher_memory_security = 0
+PRAGMA cipher_page_size = 4096
+PRAGMA page_size = 4096
+PRAGMA kdf_iter = 256000
+PRAGMA cipher_hmac_algorithm = HMAC_SHA512
+PRAGMA cipher_kdf_algorithm = PBKDF2_HMAC_SHA512
+PRAGMA cipher_use_hmac = 1
+PRAGMA cipher_plaintext_header_size = 0
+PRAGMA journal_mode = delete
+PRAGMA synchronous = 2
+PRAGMA auto_vacuum = 0
+PRAGMA temp_store = 2
+compile_options = ATOMIC_INTRINSICS=1 COMPILER=gcc-12.2.0 DEFAULT_AUTOVACUUM DEFAULT_CACHE_SIZE=-2000 DEFAULT_FILE_FORMAT=4 DEFAULT_FOREIGN_KEYS DEFAULT_JOURNAL_SIZE_LIMIT=-1 DEFAULT_MMAP_SIZE=0 DEFAULT_PAGE_SIZE=4096 DEFAULT_PCACHE_INITSZ=20 DEFAULT_RECURSIVE_TRIGGERS DEFAULT_SECTOR_SIZE=4096 DEFAULT_SYNCHRONOUS=2 DEFAULT_WAL_AUTOCHECKPOINT=1000 DEFAULT_WAL_SYNCHRONOUS=2 DEFAULT_WORKER_THREADS=0 DIRECT_OVERFLOW_READ ENABLE_API_ARMOR ENABLE_COLUMN_METADATA ENABLE_DBSTAT_VTAB ENABLE_FTS3 ENABLE_FTS3_PARENTHESIS ENABLE_FTS5 ENABLE_LOAD_EXTENSION ENABLE_RTREE ENABLE_STAT4 EXTRA_INIT=sqlcipher_extra_init EXTRA_SHUTDOWN=sqlcipher_extra_shutdown HAS_CODEC HAVE_ISNAN MALLOC_SOFT_LIMIT=1024 MAX_ATTACHED=10 MAX_COLUMN=2000 MAX_COMPOUND_SELECT=500 MAX_DEFAULT_PAGE_SIZE=8192 MAX_EXPR_DEPTH=1000 MAX_FUNCTION_ARG=1000 MAX_LENGTH=1000000000 MAX_LIKE_PATTERN_LENGTH=50000 MAX_MMAP_SIZE=0x7fff0000 MAX_PAGE_COUNT=0xfffffffe MAX_PAGE_SIZE=65536 MAX_SQL_LENGTH=1000000000 MAX_TRIGGER_DEPTH=1000 MAX_VARIABLE_NUMBER=32766 MAX_VDBE_OP=250000000 MAX_WORKER_THREADS=8 MUTEX_PTHREADS SOUNDEX SYSTEM_MALLOC TEMP_STORE=2 THREADSAFE=1 USE_URI
+file 8192 bytes, head [db, ee, a3, 1e, 5f, 00, 57, 91, bd, 89, 62, 6c, 00, c2, 7f, 57, b1, e1, c0, 22, e3, 9b, 21, 17], 'SQLite format' present: false
+2026-11-05 06:30:02.068: ERROR CORE sqlcipher_page_cipher: hmac check failed for pgno=1
+2026-11-05 06:30:02.068: ERROR CORE sqlite3Codec: error decrypting page 1 data: 1
+2026-11-05 06:30:02.068: ERROR CORE sqlcipher_codec_ctx_set_error: 1 lock=0
+wrong key: Err("file is not a database") in 336.664µs
+wrong key left file unchanged: true, mtime unchanged: true, side files: false
+2026-11-05 06:30:02.072: ERROR CORE sqlcipher_page_cipher: hmac check failed for pgno=1
+2026-11-05 06:30:02.072: ERROR CORE sqlite3Codec: error decrypting page 1 data: 1
+2026-11-05 06:30:02.072: ERROR CORE sqlcipher_codec_ctx_set_error: 1 lock=0
+random file + key: Err("file is not a database"); unchanged: true
+journal during tx: 9728 bytes, head [d9, d5, 05, f9, 20, a1, 63, d7, 00, 00, 00, 02]
+=== prealloc
+# prealloc at SystemTime { tv_sec: 1793860202, tv_nsec: 141607342 }
+freelist prealloc secure_delete=ON: 256 MiB in 3.534483586s; file 268857344 pages 65639 freelist 65638
+freelist prealloc secure_delete=OFF: 256 MiB in 1.953803164s; file 268857344 pages 65639 freelist 65638
+filled 3977 rows of 64 KiB; error: database or disk is full; file 268857344
+delete in a full file: Ok(100); insert after: Ok(1); file 268857344; integrity ok
+raw 256 MiB write + fsync: 466.563479ms
+=== tail
+# tail at SystemTime { tv_sec: 1793860264, tv_nsec: 146502179 }
+--- DELETE: created 8192
+open with tail: pages 2 integrity ok
+after grow+commit: file 33554432 (tail kept: true) pages 999 integrity ok
+after delete: file 33554432 (tail kept: true)
+after large ROLLBACK: file 33554432 (tail kept: true) integrity ok
+after close: file 33554432 (tail kept: true) side: []
+# crash at SystemTime { tv_sec: 1793860264, tv_nsec: 483376033 }
+child crashed: None; on disk: file 33554432 side [("-journal", 4109088)]
+hot journal head [d9, d5, 05, f9, 20, a1, 63, d7, 00, 00, 00, 01]
+reopen: integrity ok rows 1 file 33554432 side []
+after recovery close: file 33554432 (tail kept: true) side []
+re-padded: integrity ok
+over the tail: file 44929024 integrity ok
+--- TRUNCATE: created 8192
+open with tail: pages 2 integrity ok
+after grow+commit: file 33554432 (tail kept: true) pages 999 integrity ok
+after delete: file 33554432 (tail kept: true)
+after large ROLLBACK: file 33554432 (tail kept: true) integrity ok
+after close: file 33554432 (tail kept: true) side: []
+# crash at SystemTime { tv_sec: 1793860265, tv_nsec: 907738696 }
+child crashed: None; on disk: file 33554432 side [("-journal", 4109088)]
+hot journal head [d9, d5, 05, f9, 20, a1, 63, d7, 00, 00, 00, 01]
+reopen: integrity ok rows 1 file 33554432 side []
+after recovery close: file 33554432 (tail kept: true) side []
+re-padded: integrity ok
+over the tail: file 44929024 integrity ok
+--- WAL: created 8192
+open with tail: pages 2 integrity ok
+after grow+commit: file 33554432 (tail kept: true) pages 999 integrity ok
+after delete: file 33554432 (tail kept: true)
+after large ROLLBACK: file 33554432 (tail kept: true) integrity ok
+after close: file 33554432 (tail kept: true) side: []
+# crash at SystemTime { tv_sec: 1793860267, tv_nsec: 42023016 }
+child crashed: None; on disk: file 33554432 side [("-wal", 14012152), ("-shm", 32768)]
+reopen: integrity ok rows 1 file 33554432 side [("-wal", 14012152), ("-shm", 32768)]
+after recovery close: file 33554432 (tail kept: true) side []
+re-padded: integrity ok
+over the tail: file 44929024 integrity ok
+=== speed
+# speed at SystemTime { tv_sec: 1793860267, tv_nsec: 788535887 }
+DELETE/FULL mem_security=OFF: 48 tx/s (1 KiB, 2 rows, 500 tx)
+DELETE/EXTRA mem_security=OFF: 48 tx/s (1 KiB, 2 rows, 500 tx)
+TRUNCATE/FULL mem_security=OFF: 50 tx/s (1 KiB, 2 rows, 500 tx)
+PERSIST/FULL mem_security=OFF: 49 tx/s (1 KiB, 2 rows, 500 tx)
+WAL/FULL mem_security=OFF: 203 tx/s (1 KiB, 2 rows, 500 tx)
+WAL/NORMAL mem_security=OFF: 4769 tx/s (1 KiB, 2 rows, 500 tx)
+DELETE/FULL mem_security=ON: 49 tx/s (1 KiB, 2 rows, 500 tx)
+delete 64 KiB secure_delete=ON: 15.47 ms each
+delete 64 KiB secure_delete=OFF: 12.55 ms each
+delete 64 KiB secure_delete=FAST: 14.15 ms each
+plain default secure_delete = 0
+=== recon
+# recon at SystemTime { tv_sec: 1793860331, tv_nsec: 310120060 }
+--- inline_body=true: insert 10000 in one tx 975.67289ms, file 44 MiB
+sorted (created_at,id) scan: cold(open incl. key) 1.9 ms, warm 0.7 ms; plain dest_tag scan 77.6 ms (median of 7)
+plans: SCAN b USING COVERING INDEX i_recon | SCAN b USING COVERING INDEX i_tag | SCAN b USING COVERING INDEX i_evict
+eviction pick: 0.013 ms each
+update copies_left, size 1024, FULL sync: 14.24 ms each (100 rows)
+update copies_left, size 65536, FULL sync: 15.28 ms each (100 rows)
+ack_commit lookup miss: 0.024 ms each
+--- inline_body=false: insert 10000 in one tx 690.649362ms, file 45 MiB
+sorted (created_at,id) scan: cold(open incl. key) 1.9 ms, warm 0.7 ms; plain dest_tag scan 7.7 ms (median of 7)
+plans: SCAN b USING COVERING INDEX i_recon | SCAN b USING COVERING INDEX i_tag | SCAN b USING COVERING INDEX i_evict
+eviction pick: 0.012 ms each
+update copies_left, size 1024, FULL sync: 14.31 ms each (100 rows)
+update copies_left, size 65536, FULL sync: 14.63 ms each (100 rows)
+ack_commit lookup miss: 0.021 ms each
+=== build: system OpenSSL (dynamic)
+    Finished `release` profile [optimized] target(s) in 0.95s
+
+real	0m0.964s
+user	0m1.373s
+sys	0m0.140s
+	linux-vdso.so.1 (0x000077e778698000)
+	libcrypto.so.3 => /lib/x86_64-linux-gnu/libcrypto.so.3 (0x000077e777f76000)
+	libgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x000077e777f56000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x000077e777e76000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000077e777c94000)
+	/lib64/ld-linux-x86-64.so.2 (0x000077e77869a000)
+
+thread 'main' (184) panicked at /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/std/src/io/stdio.rs:1168:9:
+failed printing to stdout: Broken pipe (os error 32)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+# info at SystemTime { tv_sec: 1793860340, tv_nsec: 760911762 }
+PRAGMA cipher_version = 4.19.0 community
+PRAGMA cipher_provider = openssl
+PRAGMA cipher_provider_version = OpenSSL 3.0.22 25 Aug 2026
+=== vendored clean build time
+    Finished `release` profile [optimized] target(s) in 1m 17s
+
+real	1m17.696s
+user	4m57.110s
+sys	0m53.987s

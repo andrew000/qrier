@@ -74,3 +74,11 @@
 ## Формат пакета
 
 - **[Ref 46]** B. Laurie, A. Langley, E. Kasper. *Certificate Transparency.* RFC 6962, 2013. <https://www.rfc-editor.org/rfc/rfc6962>. Дерево Меркла з доменним розділенням, §2.1.
+
+## Сховище
+
+- **[Ref 47]** SQLite. *Database File Format.* Документація. <https://www.sqlite.org/fileformat2.html>. Зокрема кількість сторінок у заголовку.
+- **[Ref 48]** SQLite. *Atomic Commit In SQLite.* Документація. <https://www.sqlite.org/atomiccommit.html>
+- **[Ref 49]** SQLite. *Write-Ahead Logging.* Документація. <https://www.sqlite.org/wal.html>
+- **[Ref 50]** SQLite. *PRAGMA Statements.* Документація. <https://www.sqlite.org/pragma.html>. Зокрема `secure_delete`, `synchronous`, `locking_mode`, `max_page_count`.
+- **[Ref 51]** Zetetic LLC. *SQLCipher API.* Документація. <https://www.zetetic.net/sqlcipher/sqlcipher-api/>. Зокрема сирий ключ, `cipher_memory_security`, `cipher_log_level`, `cipher_log`.

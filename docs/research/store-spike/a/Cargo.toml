@@ -1,0 +1,16 @@
+[package]
+name = "store-spike"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[features]
+default = ["vendored"]
+system = ["rusqlite/bundled-sqlcipher"]
+vendored = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
+
+[dependencies]
+rusqlite = { version = "=0.41.1", default-features = false, features = ["cache"] }
+
+[workspace]
