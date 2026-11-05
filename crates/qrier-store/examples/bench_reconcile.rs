@@ -3,7 +3,7 @@
 //!
 //! Запуск: `just bench-store`. Методику наведено в `docs/research/store-reconcile.md`. Сам фільтр
 //! належить майбутньому `qrier-sync`, тому тут є мінімальна копія за описом архітектури: 2 КіБ,
-//! 7 хеш-функцій, випадкова сіль, випадкові біти до 50 % одиниць. Вивід: рядки `#` з умовами і TSV.
+//! 10 хеш-функцій (ADR-0034), випадкова сіль, випадкові біти до 50 % одиниць. Вивід: рядки `#` з умовами і TSV.
 
 use core::ops::ControlFlow;
 use std::path::Path;
@@ -23,10 +23,12 @@ const KEY: [u8; 32] = [0x42; 32];
 const NOW: u64 = 1_800_000_000;
 const TTL: u32 = 7 * 86_400;
 const PEERS: u8 = 50;
-const CONTACTS: usize = 300;
+/// Найбільша кількість контактів класу 2 КіБ за 10 хеш-функцій (ADR-0034).
+const CONTACTS: usize = 226;
 const TAGS_PER_CONTACT: usize = 5;
+const FIRST_CONTACT_TAGS: usize = 5;
 const FILTER_BYTES: usize = 2_048;
-const FILTER_HASHES: usize = 7;
+const FILTER_HASHES: usize = 10;
 /// Частка bundle, адресованих цьому вузлу, у тисячних.
 const ADDRESSED_PER_MILLE: u64 = 10;
 const SIZES: [u64; 3] = [1_000, 10_000, 50_000];
@@ -47,8 +49,11 @@ impl Bloom {
     }
 
     fn positions(&self, item: &[u8]) -> [usize; FILTER_HASHES] {
-        let hash = blake3::keyed_hash(&self.salt, item);
-        let bytes = hash.as_bytes();
+        let mut bytes = [0u8; FILTER_HASHES * 4];
+        blake3::Hasher::new_keyed(&self.salt)
+            .update(item)
+            .finalize_xof()
+            .fill(&mut bytes);
         let total = self.bits.len() * 8;
         core::array::from_fn(|index| {
             let word = u32::from_le_bytes([
@@ -234,8 +239,9 @@ fn run_size(root: &Path, bundles: u64, seed: u64) {
     let created = micros(start);
     report(bundles, "create_files_with_random_tail", &mut [created]);
 
-    let mut tags = Vec::with_capacity(CONTACTS * TAGS_PER_CONTACT);
-    for _ in 0..CONTACTS * TAGS_PER_CONTACT {
+    let tag_count = CONTACTS * TAGS_PER_CONTACT + FIRST_CONTACT_TAGS;
+    let mut tags = Vec::with_capacity(tag_count);
+    for _ in 0..tag_count {
         tags.push(random_tag(&mut rng));
     }
     let mut store = dir.open_store_raw(&KEY, limits(), NOW).expect("відкриття");
@@ -399,6 +405,8 @@ fn run_size(root: &Path, bundles: u64, seed: u64) {
 /// Байти на рядок `seen` і `acked` для межі С10.
 fn row_bytes(root: &Path, seed: u64) {
     const ROWS: u64 = 100_000;
+    const CHURN_BATCH: u64 = 1_000;
+    const CHURN_TURNS: u64 = 5;
     let mut rng = TestRng::new(&seed.to_le_bytes());
     let path = root.join("rows");
     let dir = ProfileDir::create_raw(&path, &KEY, 256 * MIB, &mut rng).expect("створення");
@@ -429,6 +437,33 @@ fn row_bytes(root: &Path, seed: u64) {
             (after - before) * qrier_store::PAGE_LEN / ROWS
         );
     }
+    // Витіснення звільняє сторінки частково: рядки йдуть за `until`, а ключі випадкові, тому після
+    // кількох обертів сторінки заповнені гірше, ніж після вставки. Файл не стискається, отже місце
+    // визначає найбільша кількість сторінок.
+    for batch in 1..=CHURN_TURNS * ROWS / CHURN_BATCH {
+        let until = 1_900_000_000 + batch * CHURN_BATCH;
+        store
+            .execute_raw(&format!(
+                "INSERT INTO seen (id, until) WITH RECURSIVE n(i) AS \
+                 (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {CHURN_BATCH}) \
+                 SELECT randomblob(32), {until} + i FROM n; \
+                 INSERT INTO acked (ack_commit, ack_secret, until) WITH RECURSIVE n(i) AS \
+                 (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {CHURN_BATCH}) \
+                 SELECT randomblob(16), randomblob(32), {until} + i FROM n; \
+                 DELETE FROM seen WHERE id IN (SELECT id FROM seen ORDER BY until LIMIT {CHURN_BATCH}); \
+                 DELETE FROM acked WHERE ack_commit IN \
+                 (SELECT ack_commit FROM acked ORDER BY until LIMIT {CHURN_BATCH});"
+            ))
+            .expect("покоління");
+        if batch % (ROWS / CHURN_BATCH) == 0 {
+            let pages = store.page_count().expect("сторінки");
+            println!(
+                "# bytes_per_row after_turn={} any={}",
+                batch / (ROWS / CHURN_BATCH),
+                pages * qrier_store::PAGE_LEN / (2 * ROWS)
+            );
+        }
+    }
     store.close(NOW).expect("закриття");
     let _ = std::fs::remove_dir_all(&path);
 }
@@ -445,8 +480,11 @@ fn main() {
         std::env::var("QRIER_TREE").unwrap_or_else(|_| "unknown".to_string()),
     );
     println!("# bundles\tmeasurement\tmedian_us\tp95_us\tsamples");
-    for bundles in SIZES {
-        run_size(&root, bundles, seed);
+    // Другий аргумент `rows` лишає тільки вимір байтів на рядок.
+    if std::env::args().nth(2).as_deref() != Some("rows") {
+        for bundles in SIZES {
+            run_size(&root, bundles, seed);
+        }
     }
     row_bytes(&root, seed);
     let _ = std::fs::remove_dir_all(&root);
