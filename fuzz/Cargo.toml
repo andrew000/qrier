@@ -15,8 +15,37 @@ cargo-fuzz = true
 blake3 = "=1.8.7"
 ed25519-dalek = "=3.0.0"
 libfuzzer-sys = "=0.4.13"
+qrier-bundle = { path = "../crates/qrier-bundle" }
 qrier-crypto = { path = "../crates/qrier-crypto" }
 rand_core = "=0.10.1"
+
+[[bin]]
+name = "bundle_parse"
+path = "fuzz_targets/bundle_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bundle_envelope"
+path = "fuzz_targets/bundle_envelope.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bundle_chunk"
+path = "fuzz_targets/bundle_chunk.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bundle_frame"
+path = "fuzz_targets/bundle_frame.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
 name = "crypto_kem_parse"

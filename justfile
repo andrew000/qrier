@@ -40,11 +40,11 @@ fuzz-build:
 fuzz-cmin t:
     cargo +nightly-2026-11-01 fuzz cmin {{ t }}
 
-# Покриття за рядками для всіх fuzz-цілей на корпусі з репозиторію
-fuzz-coverage:
-    bash docs/research/fuzz/coverage.sh
+# Покриття за рядками для fuzz-цілей крейта на корпусі з репозиторію
+fuzz-coverage crate="crypto":
+    bash docs/research/fuzz/coverage.sh {{ crate }}
 
-# Мутаційна перевірка qrier-crypto в окремих target-каталозі й копії коду (AGENTS.md §8)
+# Мутаційна перевірка qrier-crypto і qrier-bundle в окремих target-каталозі й копії коду (AGENTS.md §8)
 mutation:
     bash docs/research/mutation/run.sh
 

@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Прогін усіх crypto-цілей, результати якого наведено в docs/pr-qrier-crypto.md.
+# Прогін fuzz-цілей крейта, результати якого наведено в docs/pr-qrier-<крейт>.md.
 # Запуск у контейнері з кореня репозиторію:
-#   docker compose run --rm -T dev bash docs/research/fuzz/run.sh > docs/research/data/fuzz-qrier-crypto.txt
+#   docker compose run --rm -T dev bash docs/research/fuzz/run.sh crypto > docs/research/data/fuzz-qrier-crypto.txt
+#   docker compose run --rm -T dev bash docs/research/fuzz/run.sh bundle > docs/research/data/fuzz-qrier-bundle.txt
 #
 # Цілі виконуються паралельно й продовжують корпус із fuzz/corpus. Мінімізована версія корпусу
 # зберігається в репозиторії (just fuzz-cmin <ціль>).
 set -u
 
+crate="${1:?крейт: crypto або bundle}"
 logs="$(mktemp -d)"
 
 run() {
@@ -25,11 +27,25 @@ run() {
 echo "# commit=$(git -c safe.directory='*' rev-parse HEAD) rustc=$(rustc +nightly-2026-11-01 --version)"
 echo "# ціль|секунд|код виходу|виконань|файлів у корпусі|байтів у корпусі"
 
-for target in crypto_kem_parse crypto_identity_parse crypto_prekey_parse crypto_session_state \
-    crypto_ratchet_model crypto_sender_key crypto_noise_read; do
-    run "$target" 600 &
-done
-for target in crypto_slot_file crypto_ratchet_decrypt; do
-    run "$target" 3600 &
-done
+case "$crate" in
+crypto)
+    for target in crypto_kem_parse crypto_identity_parse crypto_prekey_parse crypto_session_state \
+        crypto_ratchet_model crypto_sender_key crypto_noise_read; do
+        run "$target" 600 &
+    done
+    for target in crypto_slot_file crypto_ratchet_decrypt; do
+        run "$target" 3600 &
+    done
+    ;;
+bundle)
+    # Година для bundle_parse є критерієм здачі етапу 0; решта цілей іде поруч той самий час.
+    for target in bundle_parse bundle_envelope bundle_chunk bundle_frame; do
+        run "$target" 3600 &
+    done
+    ;;
+*)
+    echo "невідомий крейт: $crate" >&2
+    exit 2
+    ;;
+esac
 wait

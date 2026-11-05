@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Мутаційна перевірка qrier-crypto. Методику описано в docs/research/mutation-testing.md.
+# Мутаційна перевірка qrier-crypto і qrier-bundle. Методику описано в docs/research/mutation-testing.md.
 # Запуск у контейнері: docker compose run --rm dev just mutation
 #
 # Кожна мутація застосовується до окремої копії коду в /tmp і збирається в окремому target-каталозі
@@ -18,8 +18,7 @@ COMMIT="$(git -c safe.directory='*' rev-parse HEAD 2>/dev/null || echo unknown)"
 DIRTY="$(git -c safe.directory='*' status --porcelain -- crates 2>/dev/null | wc -l)"
 ROOT="$(pwd)"
 mkdir -p "$(dirname "$OUT")"
-KAT_TESTS='^(session_init_and_first_ratchet_step|hybrid_kem|hybrid_signature|tags_and_ack_commit|sender_keys|proof_of_work|pin_slots)$'
-C=crates/qrier-crypto/src
+KAT_TESTS='^(session_init_and_first_ratchet_step|hybrid_kem|hybrid_signature|tags_and_ack_commit|sender_keys|proof_of_work|pin_slots|direct_bundle|group_bundle_without_hint_or_commit|channel_bundle_with_proof_of_work|ack_bundle_and_proof|envelope_and_padding|frame_encoding|merkle_tree_vectors|file_cid_and_chunk_envelope)$'
 
 # Кожен робочий процес обробляє свою частину списку.
 mut() {
@@ -30,7 +29,15 @@ mut() {
     if [ -n "${MUTATION_ONLY:-}" ] && ! [[ "$module|$name" =~ $MUTATION_ONLY ]]; then
         return 0
     fi
-    local file="$C/$module.rs"
+    # Модуль `bundle/x` належить крейту qrier-bundle, решта qrier-crypto.
+    local crate=qrier-crypto stem="$module"
+    case "$module" in
+        bundle/*)
+            crate=qrier-bundle
+            stem="${module#bundle/}"
+            ;;
+    esac
+    local file="crates/$crate/src/$stem.rs"
     cp "$file" "$WORK/orig.rs"
     perl -0pi -e "$expr" "$file"
     if cmp -s "$file" "$WORK/orig.rs"; then
@@ -38,7 +45,7 @@ mut() {
         return 0
     fi
     local out status=0
-    out="$(timeout 900 cargo test -p qrier-crypto --locked --no-fail-fast --lib --tests 2>&1)" || status=$?
+    out="$(timeout 900 cargo test -p "$crate" --locked --no-fail-fast --lib --tests 2>&1)" || status=$?
     cp "$WORK/orig.rs" "$file"
     if echo "$out" | grep -q "could not compile"; then
         echo "$INDEX|$module|nocompile|$name|0|$(echo "$out" | grep -m1 -E '^error')"
@@ -77,6 +84,156 @@ mutations() {
     mut kem "інкапсуляція приймає нульовий X25519" 's/let result = if contributory \{\n(\s+let shared = combine)/let result = if contributory || true {\n$1/'
     mut kem "декапсуляція приймає нульовий X25519" 's/let result = if contributory \{\n(\s+Ok\(combine)/let result = if contributory || true {\n$1/'
     mut kdf "контекст комбайнера змінено" 's/"qrier 2026-11-04 hybrid-kem v1"/"qrier 2026-11-04 hybrid-kem v2"/'
+
+    # qrier-bundle: bundle_id, AAD, перевірки розбору, padding, конверт, ACK.
+    mut bundle/bundle "pow не входить до bundle_id" 's/&\[&header\.aad\(\), &header\.pow, payload\]/\&[\&header.aad(), payload]/'
+    mut bundle/bundle "payload не входить до bundle_id" 's/\*derive_key\(CONTEXT_ID, &\[&header\.aad\(\), &header\.pow, payload\]\)/{ let _ = payload; *derive_key(CONTEXT_ID, \&[\&header.aad(), \&header.pow]) }/'
+    mut bundle/bundle "незмінні поля не входять до bundle_id" 's/&\[&header\.aad\(\), &header\.pow, payload\]/\&[\&header.pow, payload]/'
+    mut bundle/bundle "payload не входить до challenge" 's/derive_key\(CONTEXT_POW, &\[&header\.aad\(\), payload\]\)/{ let _ = payload; derive_key(CONTEXT_POW, \&[\&header.aad()]) }/'
+    mut bundle/bundle "незмінні поля не входять до challenge" 's/derive_key\(CONTEXT_POW, &\[&header\.aad\(\), payload\]\)/{ let _ = header; derive_key(CONTEXT_POW, \&[payload]) }/'
+    mut bundle/bundle "контекст bundle_id змінено" 's/CONTEXT_ID: &str = "qrier 2026-11-04 bundle-id v1"/CONTEXT_ID: \&str = "qrier 2026-11-04 bundle-id v2"/'
+    mut bundle/bundle "контекст challenge змінено" 's/CONTEXT_POW: &str = "qrier 2026-11-04 bundle-pow v1"/CONTEXT_POW: \&str = "qrier 2026-11-04 bundle-pow v2"/'
+    mut bundle/bundle "bundle_id не перевіряється під час розбору" 's/if id_of\(&header, payload\) != header\.bundle_id \{\n\s+return Err\(BundleError::IdMismatch\);\n\s+\}//'
+    mut bundle/bundle "значення полів не перевіряються під час розбору" 's/\n\s+header\.validate\(\)\?;//'
+    mut bundle/bundle "size_class не звіряється з довжиною" 's/if header\.size_class\(\) != Some\(class\) \{\n\s+return Err\(BundleError::ClassMismatch\);\n\s+\}/let _ = class;/'
+    mut bundle/bundle "created_at не округлюється" 's/let created_at = params\.created_at - params\.created_at % CREATED_AT_PRECISION;/let created_at = params.created_at; let _ = CREATED_AT_PRECISION;/'
+    mut bundle/bundle "prepare приймає ACK" 's/if self\.kind == Kind::Ack \{\n\s+return Err\(BundleError::UnsupportedKind\);\n\s+\}//'
+    mut bundle/bundle "відсутній route_hint нульовий" 's/Some\(hint\) => \*hint\.as_bytes\(\),\n\s+None => random\(rng\),/Some(hint) => *hint.as_bytes(),\n            None => [0u8; 16],/'
+    mut bundle/bundle "відсутній ack_commit нульовий" 's/Some\(commit\) => \*commit\.as_bytes\(\),\n\s+None => random\(rng\),/Some(commit) => *commit.as_bytes(),\n            None => [0u8; 16],/'
+    mut bundle/bundle "pow без PoW нульовий" 's/Ok\(self\.finish\(random\(rng\), payload\)\)/{ let _ = \&rng; Ok(self.finish([0u8; 8], payload)) }/'
+    mut bundle/bundle "довжина payload не перевіряється" 's/if payload\.len\(\) == self\.payload_capacity\(\) \{/if payload.len() != usize::MAX {/'
+    mut bundle/bundle "priority не перевіряється в prepare" 's/\n\s+validate_priority\(params\.priority\)\?;//'
+    mut bundle/bundle "ttl не перевіряється в prepare" 's/\n\s+validate_ttl\(params\.ttl\)\?;//'
+    mut bundle/bundle "hops переповнюється" 's/self\.header\.hops\.saturating_add\(1\)/self.header.hops.wrapping_add(1)/'
+    mut bundle/bundle "strip_route_hint нічого не змінює" 's/self\.header\.route_hint = random\(rng\);/let _: [u8; 16] = random(rng);/'
+    mut bundle/bundle "strip_route_hint пише нулі" 's/self\.header\.route_hint = random\(rng\);/let _ = \&rng; self.header.route_hint = [0u8; 16];/'
+    mut bundle/header "version не входить до AAD" 's/&\[self\.version\]\[\.\.\],/\&[0u8][..],/'
+    mut bundle/header "kind не входить до AAD" 's/\n\s+&\[self\.kind\],//'
+    mut bundle/header "flags не входить до AAD" 's/\n\s+&\[self\.flags\],//'
+    mut bundle/header "dest_tag не входить до AAD" 's/\n\s+&self\.dest_tag,//'
+    mut bundle/header "ack_commit не входить до AAD" 's/\n\s+&self\.ack_commit,//'
+    mut bundle/header "created_at не входить до AAD" 's/\n\s+&self\.created_at,//'
+    mut bundle/header "ttl не входить до AAD" 's/\n\s+&self\.ttl,//'
+    mut bundle/header "priority не входить до AAD" 's/\n\s+&\[self\.priority\],//'
+    mut bundle/header "size_class не входить до AAD" 's/\n\s+&\[self\.size_class\],//'
+    mut bundle/header "версія не перевіряється" 's/if self\.version != VERSION \{\n\s+return Err\(BundleError::UnsupportedVersion\);\n\s+\}//'
+    mut bundle/header "вид не перевіряється" 's/\n\s+self\.kind\(\)\?;//'
+    mut bundle/header "прапорці не перевіряються" 's/\n\s+Flags::from_byte\(self\.flags\)\.ok_or\(BundleError::UnknownFlags\)\?;//'
+    mut bundle/header "priority не перевіряється під час розбору" 's/\n\s+validate_priority\(self\.priority\)\?;//'
+    mut bundle/header "ttl не перевіряється під час розбору" 's/\n\s+validate_ttl\(self\.ttl\(\)\)\?;//'
+    mut bundle/header "created_at не перевіряється під час розбору" 's/if !self\.created_at\(\)\.is_multiple_of\(CREATED_AT_PRECISION\) \{\n\s+return Err\(BundleError::InvalidCreatedAt\);\n\s+\}//'
+    mut bundle/header "межа priority" 's/if priority > MAX_PRIORITY/if priority >= MAX_PRIORITY/'
+    mut bundle/header "межа ttl" 's/ttl > MAX_TTL_SECONDS/ttl >= MAX_TTL_SECONDS/'
+    mut bundle/header "нульовий ttl приймається" 's/if ttl == 0 \|\| ttl > MAX_TTL_SECONDS/if ttl > MAX_TTL_SECONDS/'
+    mut bundle/class "smallest_for ігнорує накладні витрати" 's/\.plaintext_capacity\(overhead\)\n\s+\.is_ok_and/.plaintext_capacity(0)\n                    .is_ok_and/'
+    mut bundle/class "межа класу зсунута" 's/\.is_ok_and\(\|capacity\| plaintext_len <= capacity\)/.is_ok_and(|capacity| plaintext_len < capacity)/'
+    mut bundle/class "ємність без заголовка" 's/self\.bytes\(\) - HEADER_LEN/self.bytes()/'
+    mut bundle/padding "ненульове доповнення приймається" 's/if padding\.iter\(\)\.any\(\|byte\| \*byte != 0\) \{\n\s+return Err\(BundleError::InvalidEncoding\);\n\s+\}/let _ = padding;/'
+    mut bundle/padding "ємність не враховує префікс" 's/data\.len\(\) > capacity\.saturating_sub\(PADDING_OVERHEAD\)/data.len() > capacity/'
+    mut bundle/padding "префікс довжини не записується" 's/out\[\.\.PADDING_OVERHEAD\]\.copy_from_slice\(&length\.to_le_bytes\(\)\);/let _ = length;/'
+    mut bundle/envelope "зайві байти приймаються" 's/if !rest\.is_empty\(\) \{\n\s+return Err\(BundleError::InvalidEncoding\);\n\s+\}/let _ = rest;/'
+    mut bundle/envelope "межа вхідної довжини не перевіряється" 's/if bytes\.len\(\) > Bundle::MAX_LEN \{\n\s+return Err\(BundleError::TooLarge\);\n\s+\}//'
+    mut bundle/envelope "межа довжини під час кодування не перевіряється" 's/if capacity > Bundle::MAX_LEN \{\n\s+return Err\(BundleError::TooLarge\);\n\s+\}//'
+    mut bundle/ack "matches не звіряє секрет" 's/AckSecret::verify\(&self\.secret, &bundle\.ack_commit\(\)\)/{ let _ = bundle; true }/'
+    mut bundle/ack "commit не від секрету" 's/AckSecret::from_bytes\(&self\.secret\)\.commit\(\)/AckCommit::from_bytes([0u8; 16])/'
+    mut bundle/ack "from_bundle не звіряє вид" 's/if bundle\.kind\(\) != Kind::Ack \{\n\s+return Err\(BundleError::UnsupportedKind\);\n\s+\}//'
+    mut bundle/ack "from_bundle не звіряє клас" 's/if bundle\.size_class\(\) != SizeClass::K1\n\s+\|\| bundle\.ack_commit/if bundle.ack_commit/'
+    mut bundle/ack "from_bundle не звіряє ack_commit" 's/if bundle\.size_class\(\) != SizeClass::K1\n\s+\|\| bundle\.ack_commit\(\) != AckCommit::from_bytes\(\[0u8; 16\]\)/if bundle.size_class() != SizeClass::K1/'
+    mut bundle/ack "from_bundle не звіряє flags" 's/\n\s+\|\| bundle\.flags\(\) != Flags::NONE//'
+    mut bundle/ack "from_bundle не звіряє priority" 's/\n\s+\|\| bundle\.priority\(\) != 0//'
+    mut bundle/ack "from_bundle не звіряє pow" 's/\n\s+\|\| bundle\.pow\(\) != &\[0u8; 8\]//'
+    mut bundle/ack "from_bundle приймає ненульове доповнення" 's/if padding\.iter\(\)\.any\(\|byte\| \*byte != 0\) \{\n\s+return Err\(BundleError::InvalidEncoding\);\n\s+\}/let _ = padding;/'
+    mut bundle/ack "ACK не є відтворюваним: випадковий pow" 's/Ok\(prepared\.finish\(\[0u8; 8\], payload\)\)/{ let mut pow = [0u8; 8]; rng.fill_bytes(\&mut pow); Ok(prepared.finish(pow, payload)) }/'
+    mut bundle/ack "ACK із випадковим ack_commit" 's/PreparedBundle::new\(&params, route_hint, \[0u8; 16\]\)\?/PreparedBundle::new(\&params, route_hint, route_hint)?/'
+    mut bundle/ack "route_hint ACK нульовий" 's/rng\.fill_bytes\(&mut route_hint\);/let _ = \&rng;/'
+    mut bundle/ack "доказ записано не на початок payload" 's/payload\[\.\.Self::LEN\]\.copy_from_slice\(&self\.to_bytes\(\)\);/payload[1..=Self::LEN].copy_from_slice(\&self.to_bytes());/'
+
+    # qrier-bundle: дерево Меркла.
+    mut bundle/merkle "контекст листка дорівнює контексту вузла" 's/CONTEXT_LEAF: &str = "qrier 2026-11-04 merkle-leaf v1"/CONTEXT_LEAF: \&str = "qrier 2026-11-04 merkle-node v1"/'
+    mut bundle/merkle "контекст листка змінено" 's/CONTEXT_LEAF: &str = "qrier 2026-11-04 merkle-leaf v1"/CONTEXT_LEAF: \&str = "qrier 2026-11-04 merkle-leaf v2"/'
+    mut bundle/merkle "контекст вузла змінено" 's/CONTEXT_NODE: &str = "qrier 2026-11-04 merkle-node v1"/CONTEXT_NODE: \&str = "qrier 2026-11-04 merkle-node v2"/'
+    mut bundle/merkle "вузол не залежить від лівого" 's/derive_key\(CONTEXT_NODE, &\[left, right\]\)/{ let _ = left; derive_key(CONTEXT_NODE, \&[right]) }/'
+    mut bundle/merkle "вузол не залежить від правого" 's/derive_key\(CONTEXT_NODE, &\[left, right\]\)/{ let _ = right; derive_key(CONTEXT_NODE, \&[left]) }/'
+    mut bundle/merkle "діти вузла переставлені" 's/derive_key\(CONTEXT_NODE, &\[left, right\]\)/derive_key(CONTEXT_NODE, \&[right, left])/'
+    mut bundle/merkle "поділ навпіл замість степеня двійки" 's/1 << \(count - 1\)\.ilog2\(\)/count.div_ceil(2)/'
+    mut bundle/merkle "proof_len не перевіряє індекс" 's/if index >= count \{\n\s+return None;\n\s+\}//'
+    mut bundle/merkle "довжина доказу не перевіряється" 's/if proof_len\(index, count\)\? != proof\.len\(\) \{\n\s+return None;\n\s+\}//'
+    mut bundle/merkle "сусід зліва в лівій гілці" 's/node_hash\(&walk\(leaf, index, k, rest\), sibling\)/node_hash(sibling, \&walk(leaf, index, k, rest))/'
+    mut bundle/merkle "сусід справа в правій гілці" 's/node_hash\(sibling, &walk\(leaf, index - k, count - k, rest\)\)/node_hash(\&walk(leaf, index - k, count - k, rest), sibling)/'
+    mut bundle/merkle "доказ лівої гілки бере лівого сусіда" 's/out\.push\(root\(right\)\?\);/out.push(root(left)?);/'
+    mut bundle/merkle "доказ правої гілки бере правого сусіда" 's/out\.push\(root\(left\)\?\);/out.push(root(right)?);/'
+    mut bundle/merkle "індекс у правій гілці не зміщується" 's/collect_proof\(right, index - left\.len\(\), out\)\?;/collect_proof(right, index, out)?;/'
+
+    # qrier-bundle: файли.
+    mut bundle/chunk "cid не залежить від довжини" 's/derive_key\(CONTEXT_CID, &\[root, &file_len\.to_le_bytes\(\)\]\)/{ let _ = file_len; derive_key(CONTEXT_CID, \&[root]) }/'
+    mut bundle/chunk "cid не залежить від кореня" 's/derive_key\(CONTEXT_CID, &\[root, &file_len\.to_le_bytes\(\)\]\)/{ let _ = root; derive_key(CONTEXT_CID, \&[\&file_len.to_le_bytes()]) }/'
+    mut bundle/chunk "контекст cid змінено" 's/CONTEXT_CID: &str = "qrier 2026-11-04 cid v1"/CONTEXT_CID: \&str = "qrier 2026-11-04 cid v2"/'
+    mut bundle/chunk "verify не звіряє cid" 's/if cid_of\(&root, self\.file_len\) != self\.cid \{\n\s+return Err\(BundleError::InvalidChunk\);\n\s+\}/let _ = root;/'
+    mut bundle/chunk "форма не звіряє довжину доказу" 's/if merkle::proof_len\(index, count\) != Some\(proof_hashes\)\n\s+\|\| data_len/let _ = proof_hashes;\n        if data_len/'
+    mut bundle/chunk "форма не звіряє довжину даних" 's/ != Some\(proof_hashes\)\n\s+\|\| data_len != chunk_len\(file_len, index, count\)\n/ != Some(proof_hashes)\n/'
+    mut bundle/chunk "межа файлу меша" 's/file_len <= MAX_MESH_FILE/file_len < MAX_MESH_FILE/'
+    mut bundle/chunk "межа файлу прямого лінку" 's/file_len <= MAX_DIRECT_FILE/file_len < MAX_DIRECT_FILE/'
+    mut bundle/chunk "порожній файл дозволено" 's/if file_len == 0 \{\n\s+Err\(BundleError::EmptyFile\)\n\s+\} else if file_len <= MAX_MESH_FILE/if file_len <= MAX_MESH_FILE/'
+    mut bundle/chunk "великий файл без no_relay" 's/Self::DirectOnly => Flags::NO_RELAY/Self::DirectOnly => Flags::NONE/'
+    mut bundle/chunk "кратний файл із порожнім останнім фрагментом" 's/if rest == 0 \{/if false {/'
+    mut bundle/chunk "кількість фрагментів без межі файлу" 's/FilePolicy::for_len\(file_len\)\?;\n\s+usize::try_from\(file_len\.div_ceil/usize::try_from(file_len.div_ceil/'
+    mut bundle/chunk "дерево будується без межі файлу" 's/FilePolicy::for_len\(file_len\)\?;\n\s+let leaves/let leaves/'
+    mut bundle/chunk "begin ігнорує межу кількості файлів" 's/if self\.files\.len\(\) >= self\.limits\.max_files \|\| reserved/if reserved/'
+    mut bundle/chunk "begin ігнорує межу байтів" 's/self\.files\.len\(\) >= self\.limits\.max_files \|\| reserved > self\.limits\.max_buffered_bytes/{ let _ = reserved; self.files.len() >= self.limits.max_files }/'
+    mut bundle/chunk "межа кількості файлів зсунута" 's/self\.files\.len\(\) >= self\.limits\.max_files/self.files.len() > self.limits.max_files/'
+    mut bundle/chunk "межа байтів зсунута" 's/reserved > self\.limits\.max_buffered_bytes/reserved >= self.limits.max_buffered_bytes/'
+    mut bundle/chunk "резервування не враховує новий файл" 's/self\.reserved_bytes\(\)\.saturating_add\(file_len\)/self.reserved_bytes()/'
+    mut bundle/chunk "begin приймає іншу довжину" 's/existing\.file_len == file_len/existing.file_len != 0/'
+    mut bundle/chunk "push не звіряє file_len із begin" 's/if info\.file_len != file\.file_len \{\n\s+return Err\(BundleError::InvalidChunk\);\n\s+\}//'
+    mut bundle/chunk "push не перевіряє фрагмент" 's/\n\s+info\.verify\(data\)\?;//'
+    mut bundle/chunk "дублікат записується знову" 's/if file\.chunks\.contains_key\(&info\.index\) \{\n\s+return Ok\(None\);\n\s+\}//'
+    mut bundle/chunk "файл завершується передчасно" 's/if file\.chunks\.len\(\) < file\.count \{/if file.chunks.len() + 1 < file.count {/'
+    mut bundle/chunk "отримані байти не рахуються" 's/\n\s+file\.received \+= data\.len\(\) as u64;//'
+    mut bundle/chunk "reset нічого не робить" 's/pub fn reset\(&mut self, cid: &Cid\) \{\n\s+self\.files\.remove\(cid\);/pub fn reset(\&mut self, cid: \&Cid) {\n        let _ = cid;/'
+    mut bundle/chunk "накладні витрати занижено" 's/const MAX_PROOF_BYTES: usize = 10 \* 32;/const MAX_PROOF_BYTES: usize = 9 * 32;/'
+
+    # qrier-bundle: конверт із фрагментом.
+    mut bundle/envelope "форма фрагмента не перевіряється під час розбору" 's/\n\s+ChunkInfo::check_shape\(index, file_len, hashes\.len\(\), data\.len\(\)\)\?;//'
+    mut bundle/envelope "неціла кількість хешів приймається" 's/if !remainder\.is_empty\(\) \{\n\s+return Err\(BundleError::InvalidChunk\);\n\s+\}/let _ = remainder;/'
+
+    # qrier-bundle: кадри.
+    mut bundle/frame "невідомі прапорці приймаються" 's/if self\.flags & !\(Self::FIRST \| Self::LAST\) != 0\n\s+\|\| self\.data\.is_empty\(\)/if self.data.is_empty()/'
+    mut bundle/frame "порожні дані приймаються" 's/\n\s+\|\| self\.data\.is_empty\(\)//'
+    mut bundle/frame "завеликі дані приймаються" 's/\n\s+\|\| u16::try_from\(self\.data\.len\(\)\)\.is_err\(\)//'
+    mut bundle/frame "прапорець першого кадру не звіряється" 's/\n\s+\|\| \(self\.flags & Self::FIRST != 0\) != \(self\.seq == 0\)//'
+    mut bundle/frame "decode не перевіряє кадр" 's/frame\.validate\(\)\?;\n\s+Ok\(\(frame, rest\)\)/Ok((frame, rest))/'
+    mut bundle/frame "encode не перевіряє кадр" 's/pub fn encode\(&self, out: &mut Vec<u8>\) -> Result<\(\), BundleError> \{\n\s+self\.validate\(\)\?;/pub fn encode(\&self, out: \&mut Vec<u8>) -> Result<(), BundleError> {/'
+    mut bundle/frame "decode не звіряє len із вхідними байтами" 's/if body\.len\(\) < len \{\n\s+return Err\(BundleError::InvalidFrame\);\n\s+\}//'
+    mut bundle/frame "кадр довший за MTU" 's/\(mtu - Frame::HEADER_LEN\)\.min/mtu.min/'
+    mut bundle/frame "межа MTU зсунута" 's/mtu <= Frame::HEADER_LEN/mtu < Frame::HEADER_LEN/'
+    mut bundle/frame "split не обмежує потік" 's/if bytes\.len\(\) > MAX_STREAM_LEN \{\n\s+return Err\(BundleError::TooLarge\);\n\s+\}//'
+    mut bundle/frame "split перевищує поле len" 's/\.min\(usize::from\(u16::MAX\)\)//'
+    mut bundle/frame "split без останнього кадру" 's/if position \+ 1 == count \{/if position == count {/'
+    mut bundle/frame "split без першого кадру" 's/if position == 0 \{\n\s+flags \|= Frame::FIRST;\n\s+\}//'
+    mut bundle/frame "вікно не перевіряється" 's/if u32::from\(frame\.seq\) >= self\.limits\.window \{\n\s+return Err\(BundleError::FrameOutOfWindow\);\n\s+\}//'
+    mut bundle/frame "межа вікна зсунута" 's/u32::from\(frame\.seq\) >= self\.limits\.window/u32::from(frame.seq) > self.limits.window/'
+    mut bundle/frame "завершені потоки не ігноруються" 's/if self\.recent\.contains\(&frame\.stream_id\) \{\n\s+return Ok\(None\);\n\s+\}//'
+    mut bundle/frame "завершений потік не запам.ятовується" 's/self\.remember\(frame\.stream_id\);//'
+    mut bundle/frame "дублікат завершеного потоку дає помилку" 's/if self\.recent\.contains\(&frame\.stream_id\) \{\n\s+return Ok\(None\);/if self.recent.contains(\&frame.stream_id) {\n            return Err(BundleError::StreamLimit);/'
+    mut bundle/frame "список завершених не витісняє найстаріший" 's/if self\.recent\.len\(\) >= self\.limits\.recent_streams \{\n\s+self\.recent\.pop_front\(\);\n\s+\}//'
+    mut bundle/frame "межа списку завершених зсунута" 's/self\.recent\.len\(\) >= self\.limits\.recent_streams/self.recent.len() > self.limits.recent_streams/'
+    mut bundle/frame "нульовий список завершених не вимикає його" 's/if self\.limits\.recent_streams == 0 \{\n\s+return;\n\s+\}//'
+    mut bundle/frame "типова довжина списку завершених інша" 's/DEFAULT_RECENT_STREAMS: usize = 16/DEFAULT_RECENT_STREAMS: usize = 15/'
+    mut bundle/frame "reset лишає номер у списку завершених" 's/\n\s+self\.recent\.retain\(\|recent\| \*recent != stream_id\);//'
+    mut bundle/frame "межа потоків не перевіряється" 's/if !self\.streams\.contains_key\(&frame\.stream_id\)\n\s+&& self\.streams\.len\(\) >= self\.limits\.max_streams\n\s+\{\n\s+return Err\(BundleError::StreamLimit\);\n\s+\}//'
+    mut bundle/frame "межа діє і на наявні потоки" 's/if !self\.streams\.contains_key\(&frame\.stream_id\)\n\s+&& self\.streams\.len\(\)/if self.streams.len()/'
+    mut bundle/frame "межа потоків зсунута" 's/self\.streams\.len\(\) >= self\.limits\.max_streams/self.streams.len() > self.limits.max_streams/'
+    mut bundle/frame "reset нічого не робить" 's/pub fn reset\(&mut self, stream_id: u16\) \{\n\s+self\.streams\.remove\(&stream_id\);/pub fn reset(\&mut self, stream_id: u16) {\n        let _ = stream_id;/'
+    mut bundle/frame "кадр після останнього приймається" 's/if self\.last\.is_some_and\(\|last\| frame\.seq > last\) \{\n\s+return Err\(BundleError::FrameOutOfWindow\);\n\s+\}//'
+    mut bundle/frame "дублікат із іншими даними приймається" 's/existing == frame\.data && same_end/same_end/'
+    mut bundle/frame "дублікат з іншою роллю приймається" 's/existing == frame\.data && same_end/{ let _ = same_end; existing == frame.data }/'
+    mut bundle/frame "другий останній кадр приймається" 's/if self\.last\.is_some\(\) \{\n\s+return Err\(BundleError::InvalidFrame\);\n\s+\}//'
+    mut bundle/frame "останній кадр раніше за отриманий" 's/if self\n\s+\.frames\n\s+\.last_key_value\(\)\n\s+\.is_some_and\(\|\(highest, _\)\| \*highest > frame\.seq\)\n\s+\{\n\s+return Err\(BundleError::FrameOutOfWindow\);\n\s+\}//'
+    mut bundle/frame "межа довжини потоку зсунута" 's/if bytes > MAX_STREAM_LEN/if bytes >= MAX_STREAM_LEN/'
+    mut bundle/frame "межа довжини потоку не перевіряється" 's/if bytes > MAX_STREAM_LEN \{\n\s+return Err\(BundleError::TooLarge\);\n\s+\}//'
+    mut bundle/frame "потік завершується без усіх кадрів" 's/\.is_some_and\(\|last\| self\.frames\.len\(\) == usize::from\(last\) \+ 1\)/.is_some()/'
+    mut bundle/frame "байти потоку не рахуються" 's/\n\s+self\.bytes = bytes;//'
+    mut bundle/frame "останній кадр не запам.ятовується" 's/if frame\.is_last\(\) \{\n\s+self\.last = Some\(frame\.seq\);\n\s+\}//'
 
     # Маска довжини і next_overhead (ADR-0016).
     mut kdf "маска не залежить від ключа" 's/derive_key\(CONTEXT_LENGTH_MASK, &\[key, nonce\]\)/{ let _ = key; derive_key(CONTEXT_LENGTH_MASK, \&[nonce]) }/'
@@ -266,7 +423,7 @@ worker() {
     INDEX=0
     if [ "$WORKER" -eq 0 ]; then
         local control
-        control="$(cargo test -p qrier-crypto --locked --no-fail-fast --lib --tests 2>&1)"
+        control="$(cargo test --workspace --locked --no-fail-fast --lib --tests 2>&1)"
         if echo "$control" | grep -qE '^test .* FAILED$|could not compile'; then
             echo "control failed" >&2
             echo "$control" | tail -20 >&2
@@ -277,7 +434,7 @@ worker() {
 }
 
 {
-    echo "# qrier-crypto: мутаційна перевірка"
+    echo "# мутаційна перевірка"
     echo "# commit=$COMMIT змінених файлів у crates=$DIRTY rustc=$(rustc --version)"
     echo "# індекс|модуль|стан|мутація|кількість тестів|тести"
     for id in $(seq 0 $((WORKERS - 1))); do

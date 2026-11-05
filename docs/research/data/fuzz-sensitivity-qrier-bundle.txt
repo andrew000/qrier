@@ -1,0 +1,13 @@
+# commit=cb65f19030e1be1fcd0400639d36df71b0ac29f9 rustc=rustc 1.101.0-nightly (f9ceb4a4d 2026-10-31)
+# межа 300 с, час містить збірку копії; ціль|вада|секунд|результат
+bundle_parse|bundle_id не перевіряється|29|виявлено: thread '<unnamed>' (1346) panicked at fuzz_targets/bundle_parse.rs:88:5:
+bundle_parse|hops входить до bundle_id|10|виявлено: thread '<unnamed>' (1468) panicked at fuzz_targets/bundle_parse.rs:88:5:
+bundle_envelope|доповнення не перевіряється|9|виявлено: thread '<unnamed>' (1590) panicked at fuzz_targets/bundle_envelope.rs:106:9:
+bundle_envelope|форма фрагмента не перевіряється|8|виявлено: thread '<unnamed>' (1712) panicked at fuzz_targets/bundle_envelope.rs:81:9:
+bundle_chunk|push не звіряє file_len із begin (72de5bd)|9|виявлено: thread '<unnamed>' (1834) panicked at fuzz_targets/bundle_chunk.rs:175:17:
+bundle_chunk|push не перевіряє фрагмент|9|виявлено: thread '<unnamed>' (1956) panicked at fuzz_targets/bundle_chunk.rs:182:17:
+bundle_frame|завершений потік не запам'ятовується|10|виявлено: thread '<unnamed>' (2078) panicked at fuzz_targets/bundle_frame.rs:78:17:
+bundle_frame|потік завершується без усіх кадрів|10|виявлено: thread '<unnamed>' (2200) panicked at fuzz_targets/bundle_frame.rs:89:17:
+bundle_parse|from_bundle приймає ненульовий pow|10|виявлено: thread '<unnamed>' (2322) panicked at fuzz_targets/bundle_parse.rs:102:5:
+bundle_chunk|повторний begin приймає іншу довжину|9|виявлено: thread '<unnamed>' (2444) panicked at fuzz_targets/bundle_chunk.rs:160:21:
+bundle_frame|межа довжини потоку не перевіряється|13|виявлено: thread '<unnamed>' (2566) panicked at fuzz_targets/bundle_frame.rs:119:5:

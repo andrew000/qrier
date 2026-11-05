@@ -20,7 +20,7 @@
 | **Б8** | **Нова знахідка:** поля довжини в `qrier-crypto` відкриті | Перші 2 байти payload показують кур'єру `header_len` або `sealed_len`, тобто чи є в ланцюгу `ek`/`ct` і чи це перше повідомлення сесії. **Клас розміру вже видає частину цього:** ланцюг без PQ-полів вміщується в 1 KiB, а `ek` чи `ct` потребують 4 KiB. Поле додає те, чого клас не показує: відрізняє `ek` від `ct`, а перше повідомлення від звичайного довгого тексту в тому самому класі. **(а)** маскувати довжину PRF від ключа заголовка і nonce. **(б)** прийняти витік і записати в security | **(а), окремою зміною в `qrier-crypto` до заморожування формату,** але виграш обмежений: фазу PQ-кроку частково видно за класом і далі. Головне, що зникає, це явна позначка першого повідомлення сесії. Отримувач і так перебирає ключі заголовка, тож маска додає одне обчислення на ключ. KAT перегенеруються за правилом до v0.1.0. Формату `bundle` це не змінює |
 | **Б9** | Одиниці лімітів | МБ = 10⁶ чи 2²⁰ байтів | **2²⁰:** 2 МіБ і 50 МіБ, узгоджено з `chunk 60 KiB` і класами KiB. Це 35 і 854 фрагменти |
 | **Б10** | Merkle-доказ | **(а)** у кожному фрагменті, до 320 байтів. **(б)** окремий маніфест зі всіма листками, до 27 КіБ | **(а):** кур'єри переносять фрагменти незалежно, тому кожен має перевірятись одразу, а не після приходу маніфесту, який теж може загубитися |
-| **Б11** | ACK | Архітектура: `msg_id`, але релей має перевірити секрет без ключів | **Payload ACK відкритий: `bundle_id (32) ‖ ack_secret (32) ‖ нулі`; `ack_commit` і `pow` теж нульові.** Вміст однаковий, тож повторні ACK у межах години мають той самий `bundle_id` і дедуплікуються; приховувати тут нічого, бо `bundle_id` і так відкритий. Релей бачить, який bundle підтверджено, що неминуче за задумом. Для груп і каналів ACK немає: кілька адресатів, а один не повинен стирати копію для решти; `ack_commit` там випадковий |
+| **Б11** | ACK | Архітектура: `msg_id`, але релей має перевірити секрет без ключів | **Payload ACK відкритий: `ack_secret (32) ‖ нулі`; `ack_commit` і `pow` теж нульові.** Перша редакція мала ще відкритий `bundle_id`; власник прибрав його (ADR-0021): релей обчислює `ack_commit` і шукає bundle за індексом. Вміст однаковий, тож повторні ACK у межах години мають той самий `bundle_id` і дедуплікуються. Для груп і каналів ACK немає: кілька адресатів, а один не повинен стирати копію для решти; `ack_commit` там випадковий |
 | **Б12** | Де живе `Message` | Архітектура описує `Message { msg_id, thread, ts, body… }` | **У `qrier-core`, пізніше.** Тут лише `Envelope { ack_secret, body }`, де тіло є або непрозорими байтами, або фрагментом файлу. Інакше в `qrier-bundle` потрапили б групи й реакції |
 | **Б13** | Spray-лічильник `copies` | Архітектура: половина копій передається кур'єру, але в заголовку поля немає | **Поза bundle:** це метадані передачі в `qrier-sync` і стовпець `copies_left` у `qrier-store`. Вміст у `bundle_id` не змінюється, а лічильник лишається дорадчим |
 | **Б14** | **Нова знахідка:** `chain_id` і `counter` у Sender Keys відкриті | Кур'єр за `chain_id` зв'яже всі повідомлення одного відправника в групі між добами й побачить їхню кількість, тобто те, чого заголовки ratchet не дозволяють (ADR-0008). **(а)** шифрувати їх ключем групи. **(б)** прийняти до появи `qrier-group` | **(б), записати як відоме обмеження.** Ключ групи належить `qrier-group`, що поза етапом 0, а `dest_tag` групи й так видає належність до групи. Виправити разом із `qrier-group` до заморожування формату |
@@ -43,7 +43,7 @@ IF DENIED: власне кодування заголовка (Б1, варіан
 
 **Інваріанти крейта:**
 
-- `#![forbid(unsafe_code)]`, `#![deny(missing_docs)]`; залежить лише від `qrier-crypto`, `blake3`, `postcard`, `serde`, без tokio і сховища (`AGENTS.md` §2).
+- `#![forbid(unsafe_code)]`, `#![deny(missing_docs)]`; залежить лише від `qrier-crypto`, `postcard`, `serde`, без tokio і сховища (`AGENTS.md` §2).
 - Чисті функції: час передається як `now`, випадковість як `rng`.
 - Довжини перевіряються до виділення пам'яті: `from_bytes` приймає лише точні розміри класів.
 - `bundle_id` завжди перевіряється під час розбору. Об'єкта `Bundle` із неправильним ідентифікатором не існує.
@@ -67,6 +67,7 @@ crates/qrier-bundle/
 └── tests/
     ├── vectors/      qrier-bundle-v1.json, qrier-merkle-v1.json
     ├── kat_bundle.rs
+    ├── alloc.rs      межі пам'яті: лічильник на глобальному алокаторі
     └── flow.rs       наскрізно: сесія + bundle + padding + ACK, файл через сесію
 fuzz/fuzz_targets/    bundle_parse, bundle_envelope, bundle_chunk, bundle_frame
 ```
@@ -101,7 +102,7 @@ Bundle є `Header ‖ payload` без префікса довжини: довж�
 - для `direct` без PoW це **безкоштовно**: потрібне лише одне хешування;
 - кожен варіант займає місце в сховищах і бюджет контактів, а дедуплікація не допомагає, бо ідентифікатори різні;
 - адресат варіант відкине, бо не зійдеться AAD, але лише після того, як варіант до нього дійшов;
-- підміна `ack_commit` дозволяє підтвердити лише власний варіант: оригінал не зачеплено, бо ACK прив'язаний до пари `bundle_id` і секрету.
+- підміна `ack_commit` дозволяє підтвердити лише власний варіант: оригінал не зачеплено, бо його зобов'язання інше. Варіант зі збереженим `ack_commit` зникає разом з оригіналом після справжнього ACK.
 
 **Єдиний захист на цьому рівні відсутній:** підпису заголовка немає за рішенням власника, бо він зламав би deniability. Атаку обмежують лише квоти на peer у `qrier-store` і `qrier-sync`; це обов'язкова вимога до їхніх планів.
 
@@ -159,10 +160,10 @@ capacity(class, overhead) = class.payload_capacity() − overhead
 ## 7. ACK (Б11)
 
 ```text
-AckProof := bundle_id (32) ‖ ack_secret (32)        // 64 байти
+AckProof := ack_secret (32)
 ```
 
-`kind = ack`, payload = `AckProof ‖ нулі` до класу 1 KiB, без AEAD; `ack_commit` і `pow` нульові, тому повторні ACK дедуплікуються. Релей перевіряє `AckSecret::verify(secret, commit)` за `ack_commit` збереженого bundle, ключі не потрібні. Той самий `AckProof` використовує фаза обміну ACK у `qrier-sync`: список лише `bundle_id` без секретів можна було б підробити.
+`kind = ack`, payload = `AckProof ‖ нулі` до класу 1 KiB, без AEAD; `ack_commit` і `pow` нульові, тому повторні ACK дедуплікуються. Релей обчислює `BLAKE3(ack_secret)[0..16]`, шукає bundle за індексом `ack_commit` (`plan-store.md`) і перевіряє `AckSecret::verify(secret, commit)`; ключі не потрібні. Посилання на bundle в ACK немає: вузол без bundle не дізнається нічого, а вузол із bundle зв'язує теги напрямків, бо йому треба видалити копію (ADR-0021). Той самий `AckProof` використовує фаза обміну ACK у `qrier-sync`: список лише `bundle_id` без секретів можна було б підробити.
 
 **Куди йде ACK.** ACK не повертається шляхом оригіналу: у DTN такого шляху немає. Це новий самостійний bundle, який доставляється як звичайний. Його `dest_tag` є pairwise-тегом напрямку від адресата до оригінального відправника: `session.send_tag_key().dest_tag(epoch)` на сесії адресата. Оригінальний відправник упізнає його у вікні `session.recv_tag_key()`. Кур'єри дізнаються про доставку й без адресата: їм достатньо побачити ACK під час зустрічі.
 
@@ -190,11 +191,13 @@ cid     := BLAKE3-derive_key("qrier 2026-11-04 cid v1", root ‖ file_len (8, LE
 ChunkInfo := { cid: [u8; 32], index: u32, file_len: u64, proof: Vec<[u8; 32]> }
 ```
 
-Кількість фрагментів і глибина доказу виводяться з `file_len`; `proof` неправильної довжини відхиляється до виділення пам'яті. За 50 МіБ це 854 фрагменти і глибина до 10, тобто 320 байтів.
+Кількість фрагментів виводиться з `file_len`, а довжина доказу з `file_len` та індексу: у незбалансованому дереві вона різна для різних листків. `proof` неправильної довжини відхиляється до виділення пам'яті, бо на дроті це запозичений плоский масив. За 50 МіБ це 854 фрагменти і до 10 хешів, тобто 320 байтів.
 
-**Чи вміщується фрагмент.** Ємність 64 KiB становить 65 430 байтів, із них фрагмент із метаданими займає близько 61 860. Лишається близько 3 570 байтів, чого вистачає на 2 442 байти першого повідомлення `NodeIdOnly`, але не на 5 610 `FullIdentity`. Тому фрагмент файлу не можна надсилати першим повідомленням форми `FullIdentity`: помилка `TooLarge`.
+**Чи вміщується фрагмент.** Ємність 64 KiB становить 65 430 байтів, із них фрагмент із метаданими і префіксом padding займає не більше 61 840. Лишається 3 590 байтів, чого вистачає на 2 442 байти першого повідомлення `NodeIdOnly`, але не на 5 610 `FullIdentity`. Тому фрагмент файлу не можна надсилати першим повідомленням форми `FullIdentity`: помилка `TooLarge`.
 
 Кожен фрагмент добирає найменший клас, у який вміщується; усі, крім останнього, займають 64 KiB.
+
+**Стан збирання.** За рішенням власника межі пам'яті задає викликач (`max_files`, `max_buffered_bytes`), тому стан тримає перевірені фрагменти, а не лише облік, як передбачав початковий план. Збирання починає явний `begin(cid, file_len)`, який резервує довжину файлу, але не виділяє на неї пам'яті (ADR-0022).
 
 ## 9. Frame
 
@@ -205,17 +208,18 @@ Frame := stream_id (2, LE) ‖ seq (2, LE) ‖ flags (1) ‖ len (2, LE) ‖ dat
 flags: біт 0 = перший кадр потоку, біт 1 = останній; решта нулі
 ```
 
-`FrameAssembler` збирає потік із кадрів будь-якого порядку. Межі: потік до 65 536 байтів, кількість одночасних потоків задає викликач, кадр за межами вікна потоку відхиляється. Повторна передача належить вищому рівню: незавершений потік викликач скидає через `reset`.
+`FrameAssembler` збирає потік із кадрів будь-якого порядку. Межі: потік до 65 536 байтів; кількість одночасних потоків, вікно і довжину списку завершених потоків задає викликач (`FrameLimits`); кадр поза вікном відхиляється, а чинний кадр завершеного потоку ігнорується (ADR-0023). Повторна передача належить вищому рівню: незавершений потік викликач скидає через `reset`.
 
-**Вимога до `qrier-sync`.** Повідомлення Noise обмежено 65 535 байтами [Ref 14], а bundle 64 KiB займає 65 536. Тому один bundle не вміщується в одне повідомлення Noise, і `qrier-sync` має ділити передачу незалежно від транспорту. Записано в `plan-sync.md` після ОК.
+**Вимога до `qrier-sync`.** Повідомлення Noise обмежено 65 535 байтами [Ref 14], а bundle 64 KiB займає 65 536. Тому один bundle не вміщується в одне повідомлення Noise, і `qrier-sync` має ділити передачу незалежно від транспорту. Записано в `plan-sync.md`.
 
 ## 10. API
 
 ```rust
 pub enum SizeClass { K1, K4, K16, K64 }
 impl SizeClass {
-    pub const fn len(self) -> usize;
+    pub const fn bytes(self) -> usize;
     pub const fn payload_capacity(self) -> usize;
+    pub const fn plaintext_capacity(self, overhead: usize) -> Result<usize, BundleError>;
     /// Найменший клас, у який вміщується plaintext за цих накладних витрат.
     pub fn smallest_for(plaintext_len: usize, overhead: usize) -> Result<Self, BundleError>;
 }
@@ -265,9 +269,9 @@ impl Bundle {
     pub const fn id(&self) -> &[u8; 32];
     pub const fn kind(&self) -> Kind;
     pub const fn flags(&self) -> Flags;
-    pub const fn dest_tag(&self) -> &DestTag;
-    pub const fn route_hint(&self) -> &RouteHint;
-    pub const fn ack_commit(&self) -> &AckCommit;
+    pub const fn dest_tag(&self) -> DestTag;
+    pub const fn route_hint(&self) -> RouteHint;
+    pub const fn ack_commit(&self) -> AckCommit;
     pub const fn created_at(&self) -> u64;
     pub const fn ttl(&self) -> u32;
     pub const fn hops(&self) -> u8;
@@ -287,18 +291,25 @@ pub fn pad(data: &[u8], capacity: usize) -> Result<Zeroizing<Vec<u8>>, BundleErr
 pub fn unpad(plaintext: &[u8]) -> Result<&[u8], BundleError>;
 
 pub struct Envelope { pub ack_secret: AckSecret, pub body: Body }
-pub enum Body { Opaque(Vec<u8>), Chunk(ChunkInfo, Vec<u8>) }
+pub enum Body { Opaque(Zeroizing<Vec<u8>>), Chunk(ChunkInfo, Zeroizing<Vec<u8>>) }
 impl Envelope {
+    pub const MAX_OVERHEAD: usize;
+    pub const MAX_CHUNK_OVERHEAD: usize;
+    pub fn opaque(ack_secret: AckSecret, body: &[u8]) -> Self;
+    pub fn chunk(ack_secret: AckSecret, info: ChunkInfo, data: &[u8]) -> Self;
     pub fn to_bytes(&self) -> Result<Zeroizing<Vec<u8>>, BundleError>;
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, BundleError>;
 }
 
-pub struct AckProof { pub bundle_id: [u8; 32], pub secret: [u8; 32] }
+pub struct AckProof;
 impl AckProof {
-    pub const LEN: usize = 64;
+    pub const LEN: usize = 32;
+    pub fn from_secret(secret: &AckSecret) -> Self;
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, BundleError>;
     pub fn to_bytes(&self) -> [u8; Self::LEN];
-    /// Для релея: чи підтверджує цей доказ саме цей bundle.
+    /// Зобов'язання для пошуку за індексом `ack_commit`.
+    pub fn commit(&self) -> AckCommit;
+    /// Чи підтверджує цей доказ цей bundle.
     pub fn matches(&self, bundle: &Bundle) -> bool;
     /// `dest_tag` є pairwise-тегом напрямку до оригінального відправника (§7).
     pub fn to_bundle<R: CryptoRng + ?Sized>(
@@ -311,7 +322,11 @@ pub const CHUNK_LEN: usize = 61_440;
 pub const MAX_MESH_FILE: u64 = 2 * 1024 * 1024;
 pub const MAX_DIRECT_FILE: u64 = 50 * 1024 * 1024;
 pub enum FilePolicy { Mesh, DirectOnly }
-impl FilePolicy { pub fn for_len(file_len: u64) -> Result<Self, BundleError>; }
+impl FilePolicy {
+    pub const fn for_len(file_len: u64) -> Result<Self, BundleError>;
+    pub const fn flags(self) -> Flags;
+}
+pub const FILE_PRIORITY: u8 = 3;
 
 pub struct Cid(pub [u8; 32]);
 pub struct ChunkInfo { pub cid: Cid, pub index: u32, pub file_len: u64, pub proof: Vec<[u8; 32]> }
@@ -320,36 +335,67 @@ impl ChunkInfo {
     pub fn verify(&self, data: &[u8]) -> Result<(), BundleError>;
 }
 /// Дерево файлу в пам'яті; файл не більший за `MAX_DIRECT_FILE`.
-pub struct FileTree;
-impl FileTree {
-    pub fn new(file: &[u8]) -> Result<Self, BundleError>;
+pub struct FileTree<'a>;
+impl<'a> FileTree<'a> {
+    pub fn new(file: &'a [u8]) -> Result<Self, BundleError>;
     pub const fn cid(&self) -> &Cid;
+    pub const fn file_len(&self) -> u64;
     pub fn chunk_count(&self) -> u32;
-    pub fn chunk(&self, file: &[u8], index: u32) -> Result<(ChunkInfo, &[u8]), BundleError>;
+    pub fn chunk(&self, index: u32) -> Result<(ChunkInfo, &'a [u8]), BundleError>;
 }
-/// Лише облік отриманого: самі фрагменти зберігає викликач.
-pub struct ChunkTracker;
-impl ChunkTracker {
-    pub fn new(cid: Cid, file_len: u64) -> Result<Self, BundleError>;
-    pub fn mark(&mut self, info: &ChunkInfo) -> Result<bool, BundleError>;
-    pub fn is_complete(&self) -> bool;
-    pub fn missing(&self) -> impl Iterator<Item = u32> + '_;
+/// Межі задає викликач.
+pub struct AssemblyLimits { pub max_files: usize, pub max_buffered_bytes: u64 }
+pub struct FileAssembler;
+impl FileAssembler {
+    pub const fn new(limits: AssemblyLimits) -> Self;
+    /// Резервує довжину файлу в межі, пам'ять не виділяє.
+    pub fn begin(&mut self, cid: Cid, file_len: u64) -> Result<(), BundleError>;
+    /// Перевіряє фрагмент; повертає файл, коли прийнято всі. Помилка не змінює стану.
+    pub fn push(&mut self, info: &ChunkInfo, data: &[u8]) -> Result<Option<AssembledFile>, BundleError>;
+    pub fn reset(&mut self, cid: &Cid);
+    pub fn missing(&self, cid: &Cid) -> Option<Vec<u32>>;
+    pub fn file_count(&self) -> usize;
+    pub fn buffered_bytes(&self) -> u64;
+    pub fn reserved_bytes(&self) -> u64;
 }
+pub struct AssembledFile;
+impl AssembledFile {
+    pub const fn cid(&self) -> &Cid;
+    pub const fn file_len(&self) -> u64;
+    pub fn chunks(&self) -> impl Iterator<Item = &[u8]>;
+    pub fn to_bytes(&self) -> Zeroizing<Vec<u8>>;
+}
+
+/// Публічний модуль `merkle`.
+pub type Hash = [u8; 32];
+pub fn leaf_hash(data: &[u8]) -> Hash;
+pub fn node_hash(left: &Hash, right: &Hash) -> Hash;
+pub fn root(leaves: &[Hash]) -> Option<Hash>;
+pub fn proof_len(index: usize, count: usize) -> Option<usize>;
+pub fn proof(leaves: &[Hash], index: usize) -> Option<Vec<Hash>>;
+pub fn root_from_proof(leaf: &Hash, index: usize, count: usize, proof: &[Hash]) -> Option<Hash>;
 
 pub struct Frame<'a> { pub stream_id: u16, pub seq: u16, pub flags: u8, pub data: &'a [u8] }
 impl<'a> Frame<'a> {
     pub const HEADER_LEN: usize = 7;
     /// Повертає кадр і решту вхідних байтів.
     pub fn decode(bytes: &'a [u8]) -> Result<(Self, &'a [u8]), BundleError>;
-    pub fn encode(&self, out: &mut Vec<u8>);
+    pub fn encode(&self, out: &mut Vec<u8>) -> Result<(), BundleError>;
 }
 pub fn split_frames(bytes: &[u8], stream_id: u16, mtu: usize) -> Result<Vec<Vec<u8>>, BundleError>;
+pub struct FrameLimits { pub max_streams: usize, pub window: u32, pub recent_streams: usize }
+impl FrameLimits {
+    pub const DEFAULT_RECENT_STREAMS: usize = 16;
+    pub const fn new(max_streams: usize, window: u32) -> Self;
+}
 pub struct FrameAssembler;
 impl FrameAssembler {
-    pub fn new(max_streams: usize) -> Self;
+    pub const fn new(limits: FrameLimits) -> Self;
     /// Повертає зібрані байти, коли надійшов увесь потік.
     pub fn push(&mut self, frame: &Frame<'_>) -> Result<Option<Vec<u8>>, BundleError>;
     pub fn reset(&mut self, stream_id: u16);
+    pub fn stream_count(&self) -> usize;
+    pub fn buffered_bytes(&self) -> usize;
 }
 ```
 
@@ -360,14 +406,14 @@ impl FrameAssembler {
 | Модуль | Перевірки |
 | --- | --- |
 | `header`, `bundle` | заголовок завжди 106 байтів, зміщення полів точні; круговий тест; кожне поле змінює `bundle_id`, крім `hops` і `route_hint`; кожне поле AAD змінює AAD, крім `pow`, `hops`, `route_hint` і `bundle_id`; підміна кожного байта виявляється, крім цих двох полів; кожна причина відмови `from_bytes`; неканонічних кодувань не існує |
-| `bundle` | `route_hint = None` дає випадкові, різні значення; `pow` без потреби випадковий; `created_at` округлено; зміна `hops` і `route_hint` не змінює `bundle_id` і довжини; `hops` не переповнюється |
+| `bundle` | `route_hint = None` дає випадкові, різні значення; `pow` без потреби випадковий; `created_at` округлено; `increment_hops` і `strip_route_hint` не змінюють `bundle_id` і довжини; `hops` не переповнюється; варіант зі зміненим полем і перерахованим `bundle_id` проходить розбір, але не проходить AEAD адресата |
 | PoW | `challenge` залежить від `dest_tag` і payload; змінений nonce не проходить |
 | `padding` | довжина завжди дорівнює ємності; `unpad` після `pad`; порожні дані; `len` поза межами; завеликі дані |
 | `class` | `smallest_for` на кожній межі; понад 64 KiB дає помилку |
 | `envelope` | круговий тест; довжини перевіряються до виділення пам'яті |
-| `ack` | доказ збігається лише зі своїм bundle; чужий секрет не проходить; bundle ACK займає 1 KiB; для групи доказ не проходить, бо `ack_commit` випадковий |
-| `merkle`, `chunk` | вектор RFC 6962-подібної форми для 1, 2, 3, 4, 5, 7, 8 листків; переставлені фрагменти, чужий доказ, інший `file_len`, префікс файлу дають помилку; лист не можна видати за вузол; межі 2 МіБ, 50 МіБ, 0; `FileTree` і `ChunkTracker` для всіх розмірів навколо межі фрагмента |
-| `frame` | круговий тест; будь-який порядок кадрів; дублікати; кадр за межами потоку; понад 65 536 байтів; перевищення кількості потоків; MTU від найменшого допустимого |
+| `ack` | доказ збігається лише з bundle свого зобов'язання, зокрема з варіантом; чужий секрет не проходить; bundle ACK займає 1 KiB і не містить посилання на оригінал; для групи доказ не проходить, бо `ack_commit` випадковий |
+| `merkle`, `chunk` | вектор RFC 6962-подібної форми для 1, 2, 3, 4, 5, 7, 8 листків; переставлені фрагменти, чужий доказ, інший `file_len`, префікс файлу дають помилку; лист, що виглядає як вузол, відхиляється; доказ неправильної глибини відхиляється до виділення пам'яті; межі 2 МіБ, 50 МіБ, 0; 50 МіБ + 1 байт без виділення на файл; збирання в довільному порядку з дублікатами; чужий `cid` не потрапляє у стан; межі викликача; усі розміри навколо межі фрагмента |
+| `frame` | круговий тест; будь-який порядок кадрів; дублікати; без середнього кадру потік не завершується; `reset` звільняє пам'ять; кадр поза вікном відхиляється; понад 65 536 байтів; перевищення кількості потоків; MTU від найменшого допустимого; пізній дублікат завершеного потоку ігнорується, найстаріший номер витісняється, `reset` забуває номер |
 | `flow.rs` | сесія 1:1 і Sender Keys наскрізно через bundle: padding, AAD, підміна будь-якого поля дає `Aead`; `next_overhead` дає точний клас для K = 1, 2, 4, 8 і всіх фаз; файл на 35 фрагментів через сесію в довільному порядку; фрагмент у формі `FullIdentity` дає `TooLarge` |
 
 Модель на `proptest`: випадкові поля заголовка і payload, круговий тест, випадкове розбиття й перестановка кадрів. Мутаційна перевірка розширює `docs/research/mutation/run.sh` новим крейтом.
@@ -380,8 +426,8 @@ impl FrameAssembler {
 | --- | --- | --- |
 | `bundle_parse` | довільні байти і латки до чинного bundle всіх класів | без паніки; прийнято лише чинний `bundle_id`; `to_bytes` повертає вхід |
 | `bundle_envelope` | `Envelope::from_bytes`, `unpad`, `AckProof` | без паніки, без виділення за довжиною з даних |
-| `bundle_chunk` | довільний `ChunkInfo` і дані проти фіксованого дерева | без паніки; прийнято лише чинні фрагменти |
-| `bundle_frame` | послідовність кадрів у `FrameAssembler` | без паніки, межі пам'яті, зібране збігається з поданим |
+| `bundle_chunk` | `push` із довільними `ChunkInfo` і даними проти заданого `begin`, зокрема з неправильним `file_len` | без паніки; прийнято лише чинні фрагменти; зібраний файл дорівнює початковому; помилка не змінює стану |
+| `bundle_frame` | послідовність кадрів у довільному порядку з дублікатами проти `FrameLimits` | без паніки, межі пам'яті, зібране збігається з поданим |
 
 ## 12. Порядок реалізації
 
@@ -401,7 +447,7 @@ impl FrameAssembler {
 
 ## 13. ADR, що виникнуть
 
-Кодування заголовка і фіксована довжина (Б1); `route_hint` без `Option` (Б2); `pow` у `bundle_id` і окремий `challenge` (Б3); `flags` і `no_relay` (Б4); padding усередині AEAD (Б7); маска довжин (Б8); Merkle-дерево, доказ у кожному фрагменті, `cid` із довжиною (Б10); ACK без AEAD (Б11).
+ADR-0016…ADR-0021: заголовок, `bundle_id`, варіанти, padding, маска довжин, ACK. ADR-0022: дерево Меркла, доказ у кожному фрагменті, `cid` із довжиною, стан збирання (Б10). ADR-0023: транспортний кадр.
 
 ## 14. Відомі обмеження після завершення
 
@@ -409,5 +455,5 @@ impl FrameAssembler {
 - `kind`, `flags`, `priority`, `ttl`, `size_class` видно кур'єру. Це потрібно для маршрутизації, але є метаданими. `no_relay` показує, що йдеться про файл, а клас 64 KiB натякає на фрагмент.
 - Без Б8 перші байти payload видають фазу ratchet і перше повідомлення.
 - Sender Keys до появи `qrier-group` показують кур'єру `chain_id` і `counter` (Б14).
-- ACK показує релею зв'язок між підтвердженням і bundle.
+- Вузол, який тримає bundle або пам'ятає його `ack_commit`, за ACK зв'язує теги двох напрямків пари (ADR-0021).
 - `FileTree` тримає файл у пам'яті: файл до 50 МіБ це дозволяє, а потокове читання належить пізнішому етапу.
