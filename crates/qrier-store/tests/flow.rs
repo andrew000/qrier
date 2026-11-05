@@ -955,3 +955,150 @@ fn prophet_survives_reopening() {
         .unwrap();
     assert!(store.prophet(&node(1), 1.0, NOW).unwrap().is_some());
 }
+
+// -----------------------------------------------------------------------------------------------
+// Шляхи, які знайшла мутаційна перевірка
+// -----------------------------------------------------------------------------------------------
+
+#[test]
+fn send_refuses_a_bundle_that_is_already_known() {
+    let mut w = world("knownBundle");
+    let mut alice = peer(b"alice", &w.keys.last_resort_card);
+    let message = alice.write(1, 1, b"x");
+    let sid = deliver_first_text(&mut w.store, &message, &w.keys.tag_key, NOW)
+        .unwrap()
+        .sid;
+    let before = (
+        w.store.snapshot().unwrap(),
+        w.store.secret_snapshot().unwrap(),
+    );
+    // Той самий `bundle_id` міг би лишити сесію просунутою без нового bundle.
+    let error = w
+        .store
+        .send(sid, NOW, |session, lamport| {
+            let mut rng = TestRng::new(b"known");
+            drop(own_outgoing(session, lamport, NOW, 70, &mut rng));
+            Ok::<_, StoreError>(qrier_store::Outgoing {
+                bundle: message.clone(),
+                copies: 1,
+            })
+        })
+        .unwrap_err();
+    assert!(matches!(error, StoreError::InvalidArgument("bundle")));
+    assert_eq!(
+        (
+            w.store.snapshot().unwrap(),
+            w.store.secret_snapshot().unwrap()
+        ),
+        before
+    );
+}
+
+#[test]
+fn send_also_expires_old_skipped_keys() {
+    let mut w = world("sendExpires");
+    let mut alice = peer(b"alice", &w.keys.last_resort_card);
+    let _lost = alice.write(1, 1, b"x");
+    let second = alice.write(2, 2, b"x");
+    let sid = deliver_first_text(&mut w.store, &second, &w.keys.tag_key, NOW)
+        .unwrap()
+        .sid;
+    let keys = |store: &Store| {
+        store.sessions_with(&alice.node()).unwrap()[0]
+            .1
+            .skipped_keys()
+    };
+    assert_eq!(keys(&w.store), 1);
+    let later = NOW + qrier_crypto::ratchet::SKIPPED_KEY_TTL_SECONDS;
+    w.store
+        .send(sid, later, |session, lamport| {
+            let mut rng = TestRng::new(b"late");
+            Ok::<_, StoreError>(own_outgoing(session, lamport, later, 71, &mut rng))
+        })
+        .unwrap();
+    assert_eq!(keys(&w.store), 0, "надсилання лишило прострочений ключ");
+}
+
+#[test]
+fn repeated_counter_above_a_hole_leaves_the_hole_alone() {
+    let mut w = world("aboveHole");
+    let mut alice = peer(b"alice", &w.keys.last_resort_card);
+    let node = alice.node();
+    for (lamport, secret) in [(2, 1), (3, 2), (3, 3)] {
+        let message = alice.write(lamport, secret, b"x");
+        deliver_first_text(&mut w.store, &message, &w.keys.tag_key, NOW).unwrap();
+    }
+    assert_eq!(messages(&w.store, &node), ["?1-1", "2", "3", "3"]);
+    assert_eq!(w.store.check_invariants().unwrap(), None);
+}
+
+#[test]
+fn conversation_orders_by_counter_and_time_before_applying_the_limit() {
+    let mut w = world("conversationOrder");
+    let mut alice = peer(b"alice", &w.keys.last_resort_card);
+    let node = alice.node();
+    let texts = [
+        (2, NOW + 50, 1, &b"third"[..]),
+        (1, NOW + 90, 2, b"first"),
+        (2, NOW + 10, 3, b"second"),
+    ];
+    for (lamport, sent_at, secret, body) in texts {
+        let text = Text {
+            lamport,
+            sent_at,
+            secret,
+            body,
+        };
+        let message = seal_text(&mut alice.session, text, NOW, &mut alice.rng);
+        deliver_first_text(&mut w.store, &message, &w.keys.tag_key, NOW).unwrap();
+    }
+    let bodies = |store: &Store, limit| -> Vec<Vec<u8>> {
+        store
+            .conversation(&node, limit)
+            .unwrap()
+            .into_iter()
+            .map(|item| match item {
+                InboxItem::Message(entry) => entry.body.to_vec(),
+                InboxItem::Waiting { .. } => panic!("дірки тут немає"),
+            })
+            .collect()
+    };
+    assert_eq!(
+        bodies(&w.store, 10),
+        [b"first".to_vec(), b"second".to_vec(), b"third".to_vec()]
+    );
+    // Старіше прийшло пізніше, але саме воно має потрапити в обмежену вибірку.
+    assert_eq!(bodies(&w.store, 2), [b"first".to_vec(), b"second".to_vec()]);
+}
+
+#[test]
+fn sweep_reports_a_hole_left_over_by_its_budget() {
+    let mut w = world("holeBudget");
+    let mut alice = peer(b"alice", &w.keys.last_resort_card);
+    let node = alice.node();
+    let message = alice.write(3, 1, b"x");
+    deliver_first_text(&mut w.store, &message, &w.keys.tag_key, NOW).unwrap();
+
+    // Сесія оновлена пізно, тому наприкінці лишається лише дірка.
+    let ttl = qrier_crypto::ratchet::SKIPPED_KEY_TTL_SECONDS;
+    w.store.sweep(NOW + ttl + 86_400, 1_000).unwrap();
+    let end = NOW + ACK_RETENTION_SECONDS;
+    // Цикл обмежено: очищення, яке ніколи не закінчується, має дати падіння, а не зависання.
+    let mut finished = false;
+    for _ in 0..16 {
+        let result = w.store.sweep(end, 1).unwrap();
+        let hole_left = messages(&w.store, &node)
+            .iter()
+            .any(|item| item.starts_with('?'));
+        assert!(
+            !hole_left || result.more,
+            "дірка лишилась, а more каже, що все"
+        );
+        if !result.more {
+            finished = true;
+            break;
+        }
+    }
+    assert!(finished, "more лишається true: очищення не закінчується");
+    assert_eq!(messages(&w.store, &node), ["3"]);
+}
