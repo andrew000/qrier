@@ -45,7 +45,7 @@ fuzz-coverage crate="crypto":
     bash docs/research/fuzz/coverage.sh {{ crate }}
 
 # Мутаційна перевірка в окремих target-томі й копії коду (AGENTS.md §8). Кожен тест має таймаут
-# MUTATION_TEST_TIMEOUT (типово 60 с), стан прогону пишеться в dist/mutation-progress.txt
+# MUTATION_TEST_TIMEOUT (типово 120 с), стан прогону пишеться в dist/mutation-progress.txt
 mutation *args:
     bash docs/research/mutation/run.sh {{ args }}
 

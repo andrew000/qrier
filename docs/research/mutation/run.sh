@@ -17,7 +17,7 @@ set -u
 
 WORKERS="${MUTATION_WORKERS:-4}"
 JOBS="${MUTATION_JOBS:-3}"
-export TEST_TIMEOUT="${MUTATION_TEST_TIMEOUT:-60}"
+export TEST_TIMEOUT="${MUTATION_TEST_TIMEOUT:-120}"
 BUILD_TIMEOUT="${MUTATION_BUILD_TIMEOUT:-1800}"
 TARGET_ROOT="${MUTATION_TARGET:-/mutation-target}"
 OUT="${1:-docs/research/data/mutation-qrier-crypto.txt}"
