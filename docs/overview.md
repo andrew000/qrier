@@ -44,9 +44,9 @@ Qrier не обіцяє анонімності від глобального с�
 | Складова етапу 0 | Стан |
 | --- | --- |
 | Образ, `docker compose`, `justfile`, CI | готово |
-| `qrier-crypto` | у роботі: KDF, AEAD, гібридні KEM і підпис, ідентичність, контактна картка, сесії, PQ Double Ratchet, теги, Sender Keys, PoW, PIN-слоти, Noise ([опис](crates/qrier-crypto.md)) |
-| `qrier-bundle` | очікує фінального рев'ю: заголовок, класи розміру, padding, конверт, ACK, фрагменти файлів із деревом Меркла, транспортний кадр ([опис](crates/qrier-bundle.md), [формат](protocol/bundle.md)) |
-| `qrier-store` | у роботі: файли профілів, схема, прийом, витіснення, ACK; [опис](crates/qrier-store.md) |
+| `qrier-crypto` | готово: KDF, AEAD, гібридні KEM і підпис, ідентичність, контактна картка, сесії, PQ Double Ratchet, теги, Sender Keys, PoW, PIN-слоти, Noise ([опис](crates/qrier-crypto.md)) |
+| `qrier-bundle` | готово: заголовок, класи розміру, padding, конверт, ACK, фрагменти файлів із деревом Меркла, транспортний кадр ([опис](crates/qrier-bundle.md), [формат](protocol/bundle.md)) |
+| `qrier-store` | очікує рев'ю: файли профілів однакового розміру, шифрована база SQLCipher, квоти, витіснення, ACK, сесії, pre-key, `inbox`, оцінки PRoPHET, доставка, надсилання ([опис](crates/qrier-store.md)) |
 | `qrier-sync`, `qrier-router`, `qrier-cli` | ще не написано |
 | Симулятор `tests/sim` | ще не написано |
 
@@ -64,7 +64,7 @@ qrier/
 ├── justfile             усі команди проєкту
 ├── deny.toml            правила перевірки залежностей
 ├── .github/workflows/   CI: job check
-├── crates/              код: qrier-crypto, qrier-bundle
+├── crates/              код: qrier-crypto, qrier-bundle, qrier-store
 ├── fuzz/                цілі фаззингу, окремо від workspace
 └── docs/
     ├── overview.md      цей документ
@@ -77,16 +77,21 @@ qrier/
     └── references.md    список літератури
 ```
 
-З'являться в ході етапу 0: `crates/qrier-*/` для решти крейтів, `tests/sim/` (симулятор).
+З'являться в ході етапу 0: `crates/qrier-*/` для `qrier-sync`, `qrier-router`, `qrier-cli`, а також `tests/sim/` (симулятор).
 
-Залежності спрямовані зверху вниз, що показано на [схемі шарів](ARCHITECTURE.md#загальна-схема-шарів). `qrier-crypto` і `qrier-bundle` не залежать від асинхронного рантайму та сховища, тому їх можна тестувати і фаззити окремо. Ядро нічого не знає про радіо.
+Залежності спрямовані зверху вниз, що показано на [схемі шарів](ARCHITECTURE.md#загальна-схема-шарів). `qrier-crypto` і `qrier-bundle` не залежать від асинхронного рантайму та сховища, тому їх можна тестувати і фаззити окремо. `qrier-store` також синхронний і не містить годинника: час передає викликач. Ядро нічого не знає про радіо.
 
 ## З чого почати читання
 
 1. Цей документ і [глосарій](glossary.md).
 2. [ARCHITECTURE.md](ARCHITECTURE.md): спершу «Цілі, загрози, нецілі» та «Загальна схема шарів», далі «Формат пакета», «Протокол зустрічі вузлів» і «Маршрутизація DTN і сховище». У тексті цього документа префікс `mm-` слід читати як `qrier-`.
 3. [AGENTS.md](../AGENTS.md), якщо плануєте змінювати код: етапи, жорсткі правила, процес роботи.
-4. [protocol/crypto.md](protocol/crypto.md) — специфікація криптографії. `protocol/bundle.md` і `protocol/sync.md` з'являться разом із відповідними крейтами.
+4. [protocol/crypto.md](protocol/crypto.md) і [protocol/bundle.md](protocol/bundle.md) — специфікації криптографії та формату bundle, байт-у-байт. `protocol/sync.md` з'явиться разом із `qrier-sync`.
+5. [crates/qrier-store.md](crates/qrier-store.md) і [plan-store.md](plan-store.md) — сховище: що воно гарантує і чому. Рішення з обґрунтуванням лежать у [decisions/](decisions/).
+
+## Як прочитати формат bundle
+
+Bundle є конвертом сталого розміру 1, 4, 16 або 64 KiB із відкритим заголовком 106 байтів: його читає кур'єр, не знаючи ні відправника, ні адресата. [protocol/bundle.md](protocol/bundle.md) наводить кожне поле зі зміщенням і приклади hex; ті самі приклади перевіряються тестами KAT у `crates/qrier-bundle/tests`.
 
 ## Збірка і запуск
 
@@ -129,11 +134,14 @@ docker compose run --rm dev bash
 | `docker compose run --rm ci just ci` | локальний прогін GitHub Actions через `act` | працює |
 | `just build-repro` | дві чисті збірки і порівняння sha256, результат у `dist/` | працює, запускається на хості |
 | `docker compose run --rm dev just fuzz <ціль>` | фаззинг на окремому nightly-компіляторі; цілі лежать у `fuzz/fuzz_targets` | працює |
+| `docker compose run --rm dev just mutation` | мутаційна перевірка всіх крейтів; стан у `dist/mutation-progress.txt`, [методика](research/mutation-testing.md) | працює, близько години й довше |
+| `just mutation-clean` | видаляє том мутаційних збірок; `just mutation-clean all` ще й кеш компілятора | працює, запускається на хості |
+| `docker compose run --rm dev just bench-store` | бенчмарк звіряння сховища, дані в `docs/research/data`, [результати](research/store-reconcile.md) | працює |
 | `docker compose run --rm dev just sim` | симулятор | недоступно: `tests/sim` ще немає |
 
 Сервіс `ci` отримує доступ до сокета Docker, оскільки `act` запускає job у сусідньому контейнері. Сервіс `dev` такого доступу не має.
 
-`just build-repro` сам керує контейнерами, тому єдиний із рецептів запускається на хості й потребує встановленого `just`. Без нього можна виконати ті самі кроки вручну:
+`just build-repro` і `just mutation-clean` самі керують Docker, тому запускаються на хості й потребують встановленого `just`. Кроки `build-repro` можна виконати й вручну:
 
 ```bash
 docker compose run --rm repro just _repro-clean
@@ -156,4 +164,4 @@ docker compose run --rm repro just _repro-compare
 - **`Cannot connect to the Docker daemon`**: Docker не запущено.
 - **Помилки через символи кінця рядка на Windows**: файл `.gitattributes` задає LF для всіх текстових файлів; якщо репозиторій клоновано до його появи, виконайте `git add --renormalize .`.
 - **Після зміни `Dockerfile` або `rust-toolchain.toml`** образ слід зібрати повторно: `docker compose build dev`.
-- **Очищення кешів Cargo** (томи `cargo-registry`, `cargo-git`, `cargo-target`): `docker compose down -v`.
+- **Очищення кешів Cargo** (томи `cargo-registry`, `cargo-git`, `cargo-target`, `mutation-target`, `sccache`): `docker compose down -v`.

@@ -610,8 +610,9 @@ mutations() {
     mut store/store "нульова межа рядків приймається" 's/Some\(rows\) if \(1\.\.=ceiling\)\.contains\(&rows\) => rows,/Some(rows) if rows <= ceiling => rows,/'
 }
 
-# Окрема копія коду і окремий target на кожен робочий процес. Час змін зберігається, тому незмінений
-# код не перезбирається між прогонами.
+# Окрема копія коду і окремий target на кожен робочий процес. Час файлів крейтів оновлюється: tar
+# відновлює старий час, і cargo вважав би свіжим бінарний файл останньої мутації з постійного тому.
+# Залежності лишаються в томі й не перезбираються.
 prepare_tree() {
     WORKER="$1"
     WORK="/tmp/mutation-$WORKER"
@@ -619,6 +620,7 @@ prepare_tree() {
     mkdir -p "$WORK/tree"
     (cd "$ROOT" && tar --exclude=./target --exclude=./.git --exclude=./fuzz --exclude=./dist -cf - .) | (cd "$WORK/tree" && tar xf -)
     cd "$WORK/tree" || exit 1
+    find crates -type f -exec touch {} +
     export CARGO_TARGET_DIR="$TARGET_ROOT/$WORKER"
     INDEX=0
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Вимірює користь sccache для мутаційної перевірки: одна мутація, один робочий процес, п'ять сценаріїв.
+# Вимірює користь sccache для мутаційної перевірки. Одна мутація в один процес і чотири мутації в чотири.
 # Запуск у контейнері: docker compose run --rm -T dev bash docs/research/mutation/sccache-bench.sh
 # УВАГА: очищує томи mutation-target і sccache. Результат: docs/research/data/mutation-sccache.txt
 set -u
@@ -7,46 +7,50 @@ set -u
 OUT="${1:-docs/research/data/mutation-sccache.txt}"
 PROGRESS=dist/sccache-progress.txt
 RESULT=/tmp/sccache-mutation.txt
-export MUTATION_WORKERS=1
 export MUTATION_PROGRESS="$PROGRESS"
-export MUTATION_ONLY='^store/inbox\|дірка не створюється$'
+ONE='^store/inbox\|дірка не створюється$'
+FOUR='^store/sweep\|(дірки не очищаються|сесії без руху не обробляються|more не бачить дірок|more не бачить сесій)$'
 
 scenario() {
-    local name="$1" wrapper="$2" clean_target="$3" clean_cache="$4" start
+    local name="$1" workers="$2" only="$3" wrapper="$4" clean_target="$5" clean_cache="$6" start
     [ "$clean_target" = yes ] && rm -rf /mutation-target/*
     if [ "$clean_cache" = yes ]; then
         sccache --stop-server > /dev/null 2>&1
         rm -rf /sccache/*
     fi
+    rm -f "$RESULT"
     start=$SECONDS
     if [ "$wrapper" = yes ]; then
         sccache --zero-stats > /dev/null
-        bash docs/research/mutation/run.sh "$RESULT" > /dev/null
+        MUTATION_WORKERS="$workers" MUTATION_ONLY="$only" bash docs/research/mutation/run.sh "$RESULT" > /dev/null 2>&1
     else
-        env -u RUSTC_WRAPPER bash docs/research/mutation/run.sh "$RESULT" > /dev/null
+        env -u RUSTC_WRAPPER MUTATION_WORKERS="$workers" MUTATION_ONLY="$only" bash docs/research/mutation/run.sh "$RESULT" > /dev/null 2>&1
     fi
-    local total=$((SECONDS - start)) control mutant state hits misses
+    local total=$((SECONDS - start)) control builds states hits=- misses=-
     control="$(sed -n 's/.*control qrier-store збірка=\([0-9]*\)s.*/\1/p' "$PROGRESS")"
-    mutant="$(sed -n 's/.*збірка \([0-9]*\)s, найдовший.*/\1/p' "$PROGRESS")"
-    state="$(grep -v '^#' "$RESULT" | cut -d'|' -f3)"
-    hits=-
-    misses=-
+    builds="$(sed -n 's/.*збірка \([0-9]*\)s, найдовший.*/\1/p' "$PROGRESS" | tr '\n' ' ' | sed 's/ $//')"
+    states="контрольний прогін не пройшов"
+    if [ -f "$RESULT" ]; then
+        states="$(grep -v '^#' "$RESULT" | cut -d'|' -f3 | sort | uniq -c | awk '{ print $2 "=" $1 }' | tr '\n' ' ' | sed 's/ $//')"
+    fi
     if [ "$wrapper" = yes ]; then
         hits="$(sccache --show-stats | sed -n 's/^Cache hits  *\([0-9]*\)$/\1/p' | head -1)"
         misses="$(sccache --show-stats | sed -n 's/^Cache misses  *\([0-9]*\)$/\1/p' | head -1)"
     fi
-    echo "$name|$control|$mutant|$total|$hits|$misses|$state"
+    echo "$name|$control|$builds|$total|$hits|$misses|$states"
 }
 
 {
-    echo "# sccache і мутаційна перевірка: одна мутація ($MUTATION_ONLY), MUTATION_WORKERS=1"
+    echo "# sccache і мутаційна перевірка, MUTATION_JOBS=3"
     echo "# commit=$(git -c safe.directory='*' rev-parse HEAD) rustc=$(rustc --version) $(sccache --version)"
-    echo "# сценарій|збірка контрольного прогону, с|збірка мутації, с|усього, с|влучання|промахи|стан"
-    scenario "без sccache, порожній target" no yes no
-    scenario "без sccache, наповнений target" no no no
-    scenario "sccache порожній, порожній target" yes yes yes
-    scenario "sccache наповнений, порожній target" yes yes no
-    scenario "sccache наповнений, наповнений target" yes no no
+    echo "# сценарій|збірка контрольного прогону, с|збірка кожної мутації, с|усього, с|влучання|промахи|стан"
+    scenario "1 процес, без sccache, порожній target" 1 "$ONE" no yes no
+    scenario "1 процес, без sccache, наповнений target" 1 "$ONE" no no no
+    scenario "1 процес, sccache порожній, порожній target" 1 "$ONE" yes yes yes
+    scenario "1 процес, sccache наповнений, порожній target" 1 "$ONE" yes yes no
+    scenario "1 процес, sccache наповнений, наповнений target" 1 "$ONE" yes no no
+    scenario "4 процеси, без sccache, порожній target" 4 "$FOUR" no yes no
+    scenario "4 процеси, sccache наповнений, порожній target" 4 "$FOUR" yes yes no
     du -sh /sccache /mutation-target | sed 's/^/# розмір /'
 } > "$OUT"
 cat "$OUT"
