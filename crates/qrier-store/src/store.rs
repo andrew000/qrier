@@ -160,11 +160,13 @@ fn align_times(path: &Path, other: Option<&Path>, now: u64) -> Result<(), StoreE
 }
 
 #[cfg(feature = "test-support")]
-pub use support::{BundleRow, PeerRow, Snapshot};
+pub use support::{BundleRow, GapRow, InboxRow, PeerRow, SecretSnapshot, Snapshot};
 
 #[cfg(feature = "test-support")]
 mod support {
     use std::path::Path;
+
+    use rusqlite::OptionalExtension;
 
     use super::{Limits, MIGRATIONS, Migration, Store, StoreError};
 
@@ -215,6 +217,53 @@ mod support {
         pub acked: Vec<(Vec<u8>, Vec<u8>, i64)>,
         /// Peer, відсортовані за `pid`.
         pub peers: Vec<PeerRow>,
+        /// `inbox` у порядку показу, без номера запису.
+        pub inbox: Vec<InboxRow>,
+        /// Дірки, відсортовані за співрозмовником і значенням.
+        pub gaps: Vec<GapRow>,
+        /// Лічильники розмов: `(peer, clock)`.
+        pub clocks: Vec<(Vec<u8>, i64)>,
+        /// `prophet`: `(контакт, біти p, час)`.
+        pub prophet: Vec<(Vec<u8>, u64, i64)>,
+        /// Час запису сесій, відсортовано за `init_id`: `(init_id, peer, updated_at)`.
+        pub sessions: Vec<(Vec<u8>, Vec<u8>, i64)>,
+    }
+
+    /// Рядок `inbox` у знімку стану.
+    #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    pub struct InboxRow {
+        /// Співрозмовник.
+        pub peer: Vec<u8>,
+        /// Лічильник.
+        pub lamport: i64,
+        /// Час із повідомлення.
+        pub sent_at: i64,
+        /// Час отримання.
+        pub received_at: i64,
+        /// Тіло.
+        pub body: Vec<u8>,
+    }
+
+    /// Рядок `inbox_gaps` у знімку стану.
+    #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    pub struct GapRow {
+        /// Співрозмовник.
+        pub peer: Vec<u8>,
+        /// Перше значення.
+        pub first: i64,
+        /// Останнє значення.
+        pub last: i64,
+        /// Коли дірка зникне.
+        pub until: i64,
+    }
+
+    /// Секретний стан: він не передбачається моделлю, але падіння не має його змінювати.
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct SecretSnapshot {
+        /// Стан сесій за `init_id`.
+        pub sessions: Vec<(Vec<u8>, Vec<u8>)>,
+        /// Пул pre-key.
+        pub pool: Option<Vec<u8>>,
     }
 
     impl Store {
@@ -350,12 +399,94 @@ mod support {
                     })
                 })?
                 .collect::<Result<_, _>>()?;
+            let mut inbox = self.conn.prepare(
+                "SELECT peer, lamport, sent_at, received_at, body FROM inbox \
+                 ORDER BY peer, lamport, sent_at, mid",
+            )?;
+            let inbox = inbox
+                .query_map([], |row| {
+                    Ok(InboxRow {
+                        peer: row.get(0)?,
+                        lamport: row.get(1)?,
+                        sent_at: row.get(2)?,
+                        received_at: row.get(3)?,
+                        body: row.get(4)?,
+                    })
+                })?
+                .collect::<Result<_, _>>()?;
+            let mut gaps = self.conn.prepare(
+                "SELECT peer, first_lamport, last_lamport, until FROM inbox_gaps \
+                 ORDER BY peer, first_lamport",
+            )?;
+            let gaps = gaps
+                .query_map([], |row| {
+                    Ok(GapRow {
+                        peer: row.get(0)?,
+                        first: row.get(1)?,
+                        last: row.get(2)?,
+                        until: row.get(3)?,
+                    })
+                })?
+                .collect::<Result<_, _>>()?;
+            let mut clocks = self
+                .conn
+                .prepare("SELECT peer, clock FROM conversations ORDER BY peer")?;
+            let clocks = clocks
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<Result<_, _>>()?;
+            let mut prophet = self.conn.prepare(
+                "SELECT contact_node_id, p, updated_at FROM prophet ORDER BY contact_node_id",
+            )?;
+            let prophet = prophet
+                .query_map([], |row| {
+                    Ok((row.get(0)?, row.get::<_, f64>(1)?.to_bits(), row.get(2)?))
+                })?
+                .collect::<Result<_, _>>()?;
+            let mut sessions = self
+                .conn
+                .prepare("SELECT init_id, peer, updated_at FROM sessions ORDER BY init_id")?;
+            let sessions = sessions
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                .collect::<Result<_, _>>()?;
             Ok(Snapshot {
                 bundles,
                 seen,
                 acked,
                 peers,
+                inbox,
+                gaps,
+                clocks,
+                prophet,
+                sessions,
             })
+        }
+
+        /// Стан сесій і пул pre-key.
+        ///
+        /// # Помилки
+        ///
+        /// [`StoreError::Sql`].
+        pub fn secret_snapshot(&self) -> Result<SecretSnapshot, StoreError> {
+            let mut sessions = self
+                .conn
+                .prepare("SELECT init_id, state FROM sessions ORDER BY init_id")?;
+            let sessions = sessions
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<Result<_, _>>()?;
+            let pool = self
+                .conn
+                .query_row("SELECT state FROM prekey_pool", [], |row| row.get(0))
+                .optional()?;
+            Ok(SecretSnapshot { sessions, pool })
+        }
+
+        /// Виконує довільний текст SQL. Лише для бенчмарка: наповнення `seen` і `acked`.
+        ///
+        /// # Помилки
+        ///
+        /// [`StoreError::Sql`].
+        pub fn execute_raw(&self, sql: &str) -> Result<(), StoreError> {
+            Ok(self.conn.execute_batch(sql)?)
         }
 
         /// Перевіряє узгодженість таблиць. Повертає опис першого порушення.
@@ -407,6 +538,22 @@ mod support {
                 (
                     "порушено зовнішній ключ",
                     "SELECT count(*) FROM pragma_foreign_key_check",
+                ),
+                (
+                    "значення в inbox більше за лічильник розмови",
+                    "SELECT count(*) FROM inbox i WHERE i.lamport > \
+                     coalesce((SELECT clock FROM conversations c WHERE c.peer = i.peer), 0)",
+                ),
+                (
+                    "дірка не лежить нижче за лічильник розмови",
+                    "SELECT count(*) FROM inbox_gaps g WHERE g.last_lamport >= \
+                     coalesce((SELECT clock FROM conversations c WHERE c.peer = g.peer), 0)",
+                ),
+                (
+                    "дірки перетинаються або стикаються",
+                    "SELECT count(*) FROM (SELECT first_lamport, lag(last_lamport) OVER \
+                     (PARTITION BY peer ORDER BY first_lamport) AS previous FROM inbox_gaps) \
+                     WHERE first_lamport <= previous + 1",
                 ),
             ];
             for (message, sql) in checks {

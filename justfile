@@ -48,6 +48,20 @@ fuzz-coverage crate="crypto":
 mutation:
     bash docs/research/mutation/run.sh
 
+# Бенчмарк звіряння qrier-store: дані в docs/research/data із комітом і seed (docs/research/store-reconcile.md)
+bench-store seed="1":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    commit=$(git -c safe.directory=/workspace rev-parse --short HEAD)
+    tree=clean
+    if [ -n "$(git -c safe.directory=/workspace status --porcelain)" ]; then tree=dirty; fi
+    cargo build --release --locked -p qrier-store --example bench_reconcile
+    out="docs/research/data/store-reconcile-$commit-seed{{ seed }}.tsv"
+    {
+        echo "# rustc=$(rustc --version) cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)"
+        QRIER_COMMIT="$commit" QRIER_TREE="$tree" "${CARGO_TARGET_DIR:-target}/release/examples/bench_reconcile" {{ seed }}
+    } | tee "$out"
+
 # Симулятор із параметрами за замовчуванням (крейт tests/sim, поки відсутній)
 sim:
     cargo run --release --locked -p qrier-sim
@@ -81,7 +95,12 @@ _repro-once slot:
     mkdir -p "/out/{{ slot }}"
     cargo vendor --locked --versioned-dirs /tmp/vendor > /tmp/vendor.toml
     cargo build --release --locked --offline --workspace --config /tmp/vendor.toml
+    # Workspace поки має лише бібліотеки: порівнюються їхні rlib і один зібраний бінарний файл, що
+    # лінкує SQLCipher і OpenSSL (ADR-0024).
+    cargo build --release --locked --offline -p qrier-store --example bench_reconcile --config /tmp/vendor.toml
     find "$CARGO_TARGET_DIR/release" -maxdepth 1 -type f -executable -exec cp -t "/out/{{ slot }}" {} +
+    cp "$CARGO_TARGET_DIR/release/examples/bench_reconcile" "/out/{{ slot }}/"
+    find "$CARGO_TARGET_DIR/release/deps" -maxdepth 1 -name 'libqrier_*.rlib' -exec cp -t "/out/{{ slot }}" {} +
 
 # Розбіжність будь-якого артефакту є помилкою
 [private]
@@ -91,6 +110,8 @@ _repro-compare:
     cd /out
     (cd a && find . -type f | LC_ALL=C sort | xargs -r sha256sum) > /tmp/a.sums
     (cd b && find . -type f | LC_ALL=C sort | xargs -r sha256sum) > /tmp/b.sums
+    # Порожнє порівняння нічого не доводить.
+    test -s /tmp/a.sums
     diff -u /tmp/a.sums /tmp/b.sums
     cp /tmp/a.sums SHA256SUMS
     echo "Збірки ідентичні, артефактів: $(wc -l < SHA256SUMS)"

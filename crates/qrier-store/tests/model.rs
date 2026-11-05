@@ -10,13 +10,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use common::{KEY_A, KEY_B, NOW, Spec, TempDir, TestRng, ack_bundle, bundle, label, proof};
+use common::{
+    KEY_A, KEY_B, NOW, Spec, TempDir, TestRng, Text, ack_bundle, bundle, deliver_first_text,
+    initiate, label, node_keys, own_outgoing, proof, seal_text,
+};
 use proptest::prelude::*;
 use qrier_bundle::{Bundle, Kind, SizeClass};
+use qrier_crypto::ratchet::SKIPPED_KEY_TTL_SECONDS;
+use qrier_crypto::{CryptoError, IdentityKeys, NodeId, Session, TagKey};
 use qrier_store::{
-    ACK_RETENTION_SECONDS, Accepted, AckResult, BundleRow, Incoming, Limits,
-    PEER_RETENTION_SECONDS, PeerRow, ProfileDir, SEEN_RETENTION_SECONDS, Snapshot, Store,
-    TTL_CEILING_SECONDS,
+    ACK_RETENTION_SECONDS, Accepted, AckResult, BundleRow, GapRow, InboxItem, InboxRow, Incoming,
+    Limits, Outgoing, PEER_RETENTION_SECONDS, PROPHET_GAMMA_PER_HOUR, PeerRow, ProfileDir,
+    SEEN_RETENTION_SECONDS, Snapshot, Store, StoreError, TTL_CEILING_SECONDS,
 };
 
 const FILE_LEN: u64 = 1024 * 1024;
@@ -76,6 +81,20 @@ struct Model {
     foreign_quota: i64,
     peer_quota: i64,
     limits: Limits,
+    /// Отримане в порядку надходження: порядок показу виводиться окремо.
+    inbox: Vec<InboxRow>,
+    /// Найбільше відоме значення лічильника.
+    clocks: BTreeMap<Vec<u8>, i64>,
+    /// Дірки по одному значенню: значення → коли зникне.
+    holes: BTreeMap<Vec<u8>, BTreeMap<i64, i64>>,
+    /// Оцінки: контакт → `(p, час вниз до години)`.
+    prophet: BTreeMap<Vec<u8>, (f64, i64)>,
+    /// Сесія співрозмовника: `(init_id, peer, updated_at)`, якщо вже є.
+    session: Option<(Vec<u8>, Vec<u8>, i64)>,
+    /// Номери доставлених повідомлень співрозмовника.
+    delivered: BTreeSet<usize>,
+    /// Коли сесія запам'ятала ключ пропущеного повідомлення.
+    skipped: BTreeMap<usize, i64>,
 }
 
 impl Model {
@@ -97,7 +116,128 @@ impl Model {
             foreign_quota: foreign,
             peer_quota: foreign / i64::from(limits.peer_divisor),
             limits,
+            inbox: Vec::new(),
+            clocks: BTreeMap::new(),
+            holes: BTreeMap::new(),
+            prophet: BTreeMap::new(),
+            session: None,
+            delivered: BTreeSet::new(),
+            skipped: BTreeMap::new(),
         }
+    }
+
+    fn next_lamport(&self, peer: &[u8]) -> i64 {
+        self.clocks.get(peer).copied().unwrap_or(0) + 1
+    }
+
+    /// Правило `docs/plan-store.md`: дірка є там, де значення ще ніхто не надіслав і не отримав.
+    fn received(&mut self, peer: &[u8], lamport: i64, now: i64) {
+        let clock = self.clocks.get(peer).copied().unwrap_or(0);
+        let holes = self.holes.entry(peer.to_vec()).or_default();
+        for value in clock + 1..lamport {
+            holes.insert(value, now + ACK_RETENTION_SECONDS.cast_signed());
+        }
+        holes.remove(&lamport);
+        self.clocks.insert(peer.to_vec(), clock.max(lamport));
+    }
+
+    /// Дірки проміжками. Сусідні значення завжди мають той самий час: між дірками різного
+    /// походження лежить отримане значення.
+    fn ranges(&self) -> Vec<GapRow> {
+        let mut out: Vec<GapRow> = Vec::new();
+        for (peer, holes) in &self.holes {
+            for (value, until) in holes {
+                match out.last_mut() {
+                    Some(last) if last.peer == *peer && last.last + 1 == *value => {
+                        assert_eq!(last.until, *until, "сусідні дірки мають різний час");
+                        last.last = *value;
+                    }
+                    _ => out.push(GapRow {
+                        peer: peer.clone(),
+                        first: *value,
+                        last: *value,
+                        until: *until,
+                    }),
+                }
+            }
+        }
+        out
+    }
+
+    /// Доставка: `None`, якщо розшифрування має відмовити, і тоді стан не змінюється. Інакше
+    /// повертає власні bundle, які підтвердив цей самий секрет.
+    fn deliver(
+        &mut self,
+        index: usize,
+        message: &Pending,
+        peer: &[u8],
+        now: i64,
+    ) -> Option<Vec<[u8; 32]>> {
+        if self.delivered.contains(&index) {
+            return None;
+        }
+        if let Some(stored) = self.skipped.get(&index)
+            && now - stored >= SKIPPED_KEY_TTL_SECONDS.cast_signed()
+        {
+            return None;
+        }
+        for earlier in 0..index {
+            if !self.delivered.contains(&earlier) {
+                self.skipped.entry(earlier).or_insert(now);
+            }
+        }
+        self.delivered.insert(index);
+        self.skipped.remove(&index);
+        self.session = Some((message.init_id.clone(), peer.to_vec(), now));
+
+        self.received(peer, message.lamport.cast_signed(), now);
+        self.inbox.push(InboxRow {
+            peer: peer.to_vec(),
+            lamport: message.lamport.cast_signed(),
+            sent_at: message.sent_at.cast_signed(),
+            received_at: now,
+            body: message.body.clone(),
+        });
+
+        let result = self.apply_ack(&proof(message.secret), now);
+        self.queue_own(&ack_bundle(message.secret, now.cast_unsigned()), 1, now);
+
+        self.bundles.retain(|b| b.id != message.bundle.id()[..]);
+        let first_seen = now - now.rem_euclid(HOUR);
+        self.seen.entry(message.bundle.id().to_vec()).or_insert(
+            first_seen + i64::from(message.bundle.ttl()) + SEEN_RETENTION_SECONDS.cast_signed(),
+        );
+        self.trim_seen();
+        Some(result.own_acked)
+    }
+
+    fn send(&mut self, sent: &Bundle, lamport: i64, peer: &[u8], now: i64) {
+        assert!(self.queue_own(sent, 4, now));
+        self.clocks.insert(peer.to_vec(), lamport);
+        if let Some(session) = &mut self.session {
+            session.2 = now;
+        }
+    }
+
+    fn take(&mut self, position: usize) -> bool {
+        let order = self.inbox_order();
+        match order.get(position) {
+            Some(index) => {
+                self.inbox.remove(*index);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Номери рядків у порядку показу: стійке сортування зберігає порядок надходження.
+    fn inbox_order(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.inbox.len()).collect();
+        order.sort_by_key(|index| {
+            let row = &self.inbox[*index];
+            (row.peer.clone(), row.lamport, row.sent_at)
+        });
+        order
     }
 
     fn held(&self, pid: i64) -> i64 {
@@ -181,6 +321,10 @@ impl Model {
             item.id().to_vec(),
             expires_at + SEEN_RETENTION_SECONDS.cast_signed(),
         );
+        self.trim_seen();
+    }
+
+    fn trim_seen(&mut self) {
         let excess = self
             .seen
             .len()
@@ -384,19 +528,36 @@ impl Model {
             }
             left -= 1;
         }
+        let mut gaps = self.ranges();
+        gaps.retain(|gap| gap.until <= now);
+        gaps.sort_by_key(|gap| (gap.until, gap.peer.clone(), gap.first));
+        for gap in gaps.into_iter().take(usize::try_from(left).unwrap()) {
+            let holes = self.holes.get_mut(&gap.peer).unwrap();
+            for value in gap.first..=gap.last {
+                holes.remove(&value);
+            }
+            left -= 1;
+        }
+        let removed = u32::try_from(i64::from(budget) - left).unwrap();
+        // Сесія без руху отримує оновлений стан, але рядків не видаляє.
+        let idle_limit = now - SKIPPED_KEY_TTL_SECONDS.cast_signed();
+        if left > 0
+            && let Some(session) = &mut self.session
+            && session.2 <= idle_limit
+        {
+            session.2 = now;
+        }
         let more = self.bundles.iter().any(|b| b.expires_at <= now)
             || self.seen.values().any(|until| *until <= now)
             || self.acked.values().any(|entry| entry.1 <= now)
             || self
                 .peers
                 .iter()
-                .any(|(pid, row)| *pid != 0 && row.last_seen < limit);
+                .any(|(pid, row)| *pid != 0 && row.last_seen < limit)
+            || self.ranges().iter().any(|gap| gap.until <= now)
+            || self.session.as_ref().is_some_and(|s| s.2 <= idle_limit);
         own_expired.sort_unstable();
-        (
-            own_expired,
-            u32::try_from(i64::from(budget) - left).unwrap(),
-            more,
-        )
+        (own_expired, removed, more)
     }
 
     fn snapshot(&self) -> Snapshot {
@@ -438,8 +599,36 @@ impl Model {
                     held_bytes: self.held(*pid),
                 })
                 .collect(),
+            inbox: self
+                .inbox_order()
+                .into_iter()
+                .map(|index| self.inbox[index].clone())
+                .collect(),
+            gaps: self.ranges(),
+            clocks: self
+                .clocks
+                .iter()
+                .map(|(peer, clock)| (peer.clone(), *clock))
+                .collect(),
+            prophet: self
+                .prophet
+                .iter()
+                .map(|(contact, (p, at))| (contact.clone(), p.to_bits(), *at))
+                .collect(),
+            sessions: self.session.iter().cloned().collect(),
         }
     }
+}
+
+/// Повідомлення співрозмовника, ще не обов'язково доставлене.
+#[derive(Clone, Debug)]
+struct Pending {
+    bundle: Bundle,
+    init_id: Vec<u8>,
+    lamport: u64,
+    sent_at: u64,
+    secret: u64,
+    body: Vec<u8>,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -472,6 +661,18 @@ enum Step {
     Sweep { budget: u16 },
     /// Закриття і повторне відкриття.
     Reopen,
+    /// Співрозмовник пише наступне повідомлення. Спільний номер секрету робить чужі bundle варіантами.
+    Write { secret: u8 },
+    /// Кур'єр приносить повідомлення як звичайний bundle, ще до доставки.
+    Carry { index: u16, peer: u8 },
+    /// Доставка повідомлення за номером: у довільному порядку, зокрема повторна.
+    Deliver { index: u16 },
+    /// Власне повідомлення через сесію.
+    Send,
+    /// Вищий рівень забирає повідомлення.
+    Take { position: u8 },
+    /// Запис оцінки PRoPHET.
+    Prophet { contact: u8, percent: u8 },
 }
 
 #[derive(Clone, Debug)]
@@ -496,6 +697,12 @@ fn step() -> impl Strategy<Value = Step> {
             .prop_map(|hours| Step::Advance { hours }),
         1 => prop_oneof![Just(1u16), Just(3u16), Just(10_000u16)].prop_map(|budget| Step::Sweep { budget }),
         1 => Just(Step::Reopen),
+        3 => (0u8..30).prop_map(|secret| Step::Write { secret }),
+        2 => (any::<u16>(), 0u8..4).prop_map(|(index, peer)| Step::Carry { index, peer }),
+        4 => any::<u16>().prop_map(|index| Step::Deliver { index }),
+        1 => Just(Step::Send),
+        1 => (0u8..4).prop_map(|position| Step::Take { position }),
+        1 => (0u8..4, 0u8..=100).prop_map(|(contact, percent)| Step::Prophet { contact, percent }),
     ]
 }
 
@@ -531,6 +738,17 @@ struct Run {
     /// Коли кожен `bundle_id` має бути забутий, якщо межа рядків не діє.
     seen_until: BTreeMap<Vec<u8>, i64>,
     check_seen: bool,
+    /// Співрозмовник поза сховищем.
+    peer_me: IdentityKeys,
+    peer_session: Session,
+    peer_rng: TestRng,
+    peer_clock: u64,
+    tag_key: TagKey,
+    pending: Vec<Pending>,
+    /// Доставлені повідомлення: зобов'язання → `(bundle_id, до коли має лежати запис acked)`.
+    delivered_commits: BTreeMap<Vec<u8>, (Vec<u8>, i64)>,
+    sends: u64,
+    checks: u64,
 }
 
 impl Run {
@@ -539,6 +757,10 @@ impl Run {
         let path = temp.path().join("profile");
         let mut rng = TestRng::new(b"model");
         let dir = ProfileDir::create_raw(&path, &KEY_A, FILE_LEN, &mut rng).unwrap();
+        let keys = node_keys(b"model node");
+        let mut peer_rng = TestRng::new(b"model peer");
+        let peer_me = IdentityKeys::generate(&mut peer_rng);
+        let peer_session = initiate(&peer_me, &keys.last_resort_card, &mut peer_rng);
         let other = dir
             .files()
             .iter()
@@ -546,8 +768,19 @@ impl Run {
             .unwrap()
             .clone();
         let other_before = std::fs::read(&other).unwrap();
-        let store = dir.open_store_raw(&KEY_A, limits, NOW).unwrap();
+        let mut store = dir.open_store_raw(&KEY_A, limits, NOW).unwrap();
+        store.set_identity(&keys.me).unwrap();
+        store.set_prekey_pool(&keys.pool).unwrap();
         Self {
+            peer_me,
+            peer_session,
+            peer_rng,
+            peer_clock: 0,
+            tag_key: keys.tag_key,
+            pending: Vec::new(),
+            delivered_commits: BTreeMap::new(),
+            sends: 0,
+            checks: 0,
             temp,
             dir,
             store: Some(store),
@@ -625,12 +858,101 @@ impl Run {
             }
             Step::Sweep { budget } => Resolved::Sweep(u32::from(*budget)),
             Step::Reopen => Resolved::Reopen,
+            Step::Write { secret } => {
+                self.write(u64::from(*secret));
+                Resolved::Nothing
+            }
+            Step::Carry { index, peer } => {
+                if self.pending.is_empty() {
+                    return Resolved::Nothing;
+                }
+                let item = self.pending[usize::from(*index) % self.pending.len()]
+                    .bundle
+                    .clone();
+                Resolved::Accept(item, *peer, 3, 2)
+            }
+            Step::Deliver { index } => {
+                if self.pending.is_empty() {
+                    return Resolved::Nothing;
+                }
+                Resolved::Deliver(usize::from(*index) % self.pending.len())
+            }
+            Step::Send => {
+                if self.model.session.is_some() {
+                    self.sends += 1;
+                    Resolved::Send(self.sends)
+                } else {
+                    Resolved::Nothing
+                }
+            }
+            Step::Take { position } => Resolved::Take(usize::from(*position)),
+            Step::Prophet { contact, percent } => {
+                Resolved::Prophet(*contact, f64::from(*percent) / 100.0)
+            }
         }
+    }
+
+    /// Співрозмовник пише наступне повідомлення. Значення лічильника йдуть підряд, тому пропуски в
+    /// отриманому завжди відповідають справжнім повідомленням.
+    fn write(&mut self, secret: u64) {
+        self.peer_clock += 1;
+        let lamport = self.peer_clock;
+        let body = format!("message {lamport}").into_bytes();
+        let sent_at = self.now;
+        let item = seal_text(
+            &mut self.peer_session,
+            Text {
+                lamport,
+                sent_at,
+                secret,
+                body: &body,
+            },
+            self.now,
+            &mut self.peer_rng,
+        );
+        self.created.push(item.clone());
+        self.pending.push(Pending {
+            bundle: item,
+            init_id: self.peer_session.init_id().to_vec(),
+            lamport,
+            sent_at,
+            secret,
+            body,
+        });
+    }
+
+    fn peer_node(&self) -> Vec<u8> {
+        self.peer_me.node_id().as_bytes().to_vec()
     }
 
     fn apply_model(&mut self, resolved: &Resolved) -> ModelOutcome {
         let now = self.now.cast_signed();
         match resolved {
+            Resolved::Deliver(index) => {
+                let message = self.pending[*index].clone();
+                let peer = self.peer_node();
+                let own_acked = self.model.deliver(*index, &message, &peer, now);
+                if let Some(ids) = &own_acked {
+                    for id in ids {
+                        self.own_live.remove(&id[..]);
+                    }
+                    self.delivered_commits.insert(
+                        message.bundle.ack_commit().as_bytes().to_vec(),
+                        (
+                            message.bundle.id().to_vec(),
+                            now + ACK_RETENTION_SECONDS.cast_signed(),
+                        ),
+                    );
+                }
+                ModelOutcome::Deliver(own_acked.is_some())
+            }
+            Resolved::Take(position) => ModelOutcome::Take(self.model.take(*position)),
+            Resolved::Prophet(contact, p) => {
+                let at = now - now.rem_euclid(HOUR);
+                self.model.prophet.insert(contact_id(*contact), (*p, at));
+                ModelOutcome::Nothing
+            }
+            Resolved::Send(_) => ModelOutcome::Nothing,
             Resolved::Accept(item, peer, priority, copies) => {
                 ModelOutcome::Accept(self.model.accept(item, *peer, *priority, *copies, now))
             }
@@ -676,9 +998,71 @@ impl Run {
 
     fn run_plain(&mut self, step: &Step) {
         let resolved = self.resolve(step);
-        let expected = self.apply_model(&resolved);
+        self.run_resolved(&resolved);
+    }
+
+    /// Надсилання: значення лічильника передбачає модель, а шифрування виконує сесія сховища.
+    fn run_send(&mut self, number: u64) {
         let now = self.now;
-        match &resolved {
+        let peer = self.peer_node();
+        let expected = self.model.next_lamport(&peer);
+        let sid = self.session_id();
+        let mut sealed = None;
+        let sent = self
+            .store()
+            .send(sid, now, |session, lamport| {
+                let out = seal_own(session, lamport, now, number);
+                sealed = Some(out.bundle.clone());
+                Ok::<_, StoreError>(out)
+            })
+            .unwrap();
+        assert_eq!(sent.lamport.cast_signed(), expected, "значення лічильника");
+        let item = sealed.unwrap();
+        assert_eq!(sent.bundle_id, *item.id());
+        self.model.send(&item, expected, &peer, now.cast_signed());
+        self.own_live.insert(item.id().to_vec());
+        self.created.push(item);
+    }
+
+    fn session_id(&mut self) -> i64 {
+        let node = self.peer_me.node_id();
+        self.store().sessions_with(&node).unwrap()[0].0
+    }
+
+    fn run_resolved(&mut self, resolved: &Resolved) {
+        if let Resolved::Send(number) = resolved {
+            self.run_send(*number);
+            return;
+        }
+        let expected = self.apply_model(resolved);
+        let now = self.now;
+        match resolved {
+            Resolved::Deliver(index) => {
+                let item = self.pending[*index].bundle.clone();
+                let tag_key = TagKey::from_bytes(self.tag_key.as_bytes());
+                let got = deliver_first_text(self.store(), &item, &tag_key, now);
+                match (&got, &expected) {
+                    (Ok(_), ModelOutcome::Deliver(true)) => {}
+                    (
+                        Err(StoreError::Crypto(CryptoError::Replay)),
+                        ModelOutcome::Deliver(false),
+                    ) => {}
+                    _ => panic!("доставка {index}: {got:?}, модель {expected:?}"),
+                }
+            }
+            Resolved::Take(position) => {
+                let entries = self.store().inbox(1_000).unwrap();
+                let got = match entries.get(*position) {
+                    Some(entry) => self.store().take_inbox(entry.mid).unwrap(),
+                    None => false,
+                };
+                assert_eq!(ModelOutcome::Take(got), expected, "забирання");
+            }
+            Resolved::Prophet(contact, p) => {
+                let node = NodeId::from_bytes(contact_id(*contact).try_into().unwrap());
+                self.store().set_prophet(&node, *p, now).unwrap();
+            }
+            Resolved::Send(_) => unreachable!(),
             Resolved::Accept(item, peer, priority, copies) => {
                 let got = self
                     .store()
@@ -713,7 +1097,7 @@ impl Run {
             Resolved::Reopen => self.reopen(),
             Resolved::Nothing => {}
         }
-        self.track(&expected, &resolved);
+        self.track(&expected, resolved);
     }
 
     fn reopen(&mut self) {
@@ -738,14 +1122,20 @@ impl Run {
             return;
         }
         let points = resolved.points();
+        if points.is_empty() {
+            // Одна операція без точок падіння.
+            self.run_resolved(&resolved);
+            return;
+        }
         let failpoint = points[usize::from(point) % points.len()];
         let before = self.store().snapshot().unwrap();
+        let secrets_before = self.store().secret_snapshot().unwrap();
         let now = self.now;
         self.store.take().unwrap().close(now).unwrap();
 
         let op_dir = TempDir::new("op");
         let bundle_path = op_dir.path().join("bundle");
-        let description = resolved.write(&bundle_path, now);
+        let description = resolved.write(self, &bundle_path, now);
         let status = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "crash_child", "--nocapture"])
             .env("QRIER_TEST_OP", description)
@@ -758,14 +1148,26 @@ impl Run {
             .status;
         self.reopen_after_close();
         let after = self.store().snapshot().unwrap();
+        let secrets_after = self.store().secret_snapshot().unwrap();
 
         let aborted = status.code().is_none();
         if !aborted {
             assert!(status.success(), "дочірній процес завершився помилкою");
         }
         if aborted && !failpoint.ends_with("after_commit") {
-            // Головний інваріант: стан після abort дорівнює стану до транзакції.
+            // Головний інваріант: стан після abort дорівнює стану до транзакції, зокрема секретний.
             assert_eq!(after, before, "падіння в {failpoint} змінило стан");
+            assert_eq!(
+                secrets_after, secrets_before,
+                "падіння в {failpoint} змінило стан сесії або пул"
+            );
+        } else if let Resolved::Send(_) = resolved {
+            let peer = self.peer_node();
+            let lamport = self.model.next_lamport(&peer);
+            let item = Bundle::from_bytes(&std::fs::read(&bundle_path).unwrap()).unwrap();
+            self.model.send(&item, lamport, &peer, now.cast_signed());
+            self.own_live.insert(item.id().to_vec());
+            self.created.push(item);
         } else {
             let expected = self.apply_model(&resolved);
             self.track(&expected, &resolved);
@@ -804,7 +1206,7 @@ impl Run {
         }
 
         // Після acked тіла немає.
-        let commits: BTreeSet<&Vec<u8>> = snapshot.acked.iter().map(|a| &a.0).collect();
+        let commits: BTreeSet<Vec<u8>> = snapshot.acked.iter().map(|a| a.0.clone()).collect();
         let zero = vec![0u8; 16];
         for row in &snapshot.bundles {
             if row.ack_commit != zero {
@@ -814,6 +1216,33 @@ impl Run {
                 );
             }
         }
+
+        // Після доставки тіла немає, а запис за `ack_commit` є, поки він не сплив і не витиснутий
+        // межею рядків. Сам bundle міг знову прийти лише тоді, коли записи вже зникли.
+        if self.check_seen {
+            let now = self.now.cast_signed();
+            let delivered: Vec<(Vec<u8>, Vec<u8>, i64)> = self
+                .delivered_commits
+                .iter()
+                .map(|(commit, entry)| (commit.clone(), entry.0.clone(), entry.1))
+                .collect();
+            for (commit, id, until) in delivered {
+                let present = commits.contains(&commit);
+                assert!(
+                    present || until <= now,
+                    "після доставки немає запису за ack_commit"
+                );
+                if present {
+                    let array: [u8; 32] = id.try_into().unwrap();
+                    assert!(
+                        self.store().bundle(&array).unwrap().is_none(),
+                        "після доставки лишилося тіло"
+                    );
+                }
+            }
+        }
+        self.check_conversation(&snapshot);
+        self.check_prophet();
 
         // `seen` не забуває в межах 30 діб після TTL.
         if self.check_seen {
@@ -834,6 +1263,70 @@ impl Run {
         let active = self.dir.path_of(&KEY_A);
         assert_eq!(std::fs::metadata(&active).unwrap().len(), FILE_LEN);
         assert_eq!(std::fs::metadata(&self.other).unwrap().len(), FILE_LEN);
+    }
+
+    /// Порядок показу й дірки звіряються із запитом, який бачить вищий рівень.
+    fn check_conversation(&mut self, snapshot: &Snapshot) {
+        let node = self.peer_me.node_id();
+        let shown = self.store().conversation(&node, 10_000).unwrap();
+        let mut expected: Vec<(i64, Option<i64>)> = snapshot
+            .inbox
+            .iter()
+            .map(|row| (row.lamport, None))
+            .chain(snapshot.gaps.iter().map(|gap| (gap.first, Some(gap.last))))
+            .collect();
+        expected.sort_by_key(|item| item.0);
+        let got: Vec<(i64, Option<i64>)> = shown
+            .iter()
+            .map(|item| match item {
+                InboxItem::Message(entry) => (entry.lamport.cast_signed(), None),
+                InboxItem::Waiting { first, last } => {
+                    (first.cast_signed(), Some(last.cast_signed()))
+                }
+            })
+            .collect();
+        assert_eq!(got, expected, "порядок розмови");
+        let mut previous = i64::MIN;
+        for (value, last) in &got {
+            assert!(*value >= previous, "порядок за lamport порушено");
+            previous = last.unwrap_or(*value);
+        }
+    }
+
+    /// Обмін віддає лише передані контакти, зі згасанням за `now`.
+    fn check_prophet(&mut self) {
+        self.checks += 1;
+        let now = self.now;
+        // Щоразу інша підмножина: номер 7 у таблиці не буває ніколи.
+        let chosen: Vec<u8> = (0..4u8)
+            .filter(|bit| self.checks >> bit & 1 == 1)
+            .chain([7])
+            .collect();
+        let common: Vec<NodeId> = chosen
+            .iter()
+            .map(|byte| NodeId::from_bytes(contact_id(*byte).try_into().unwrap()))
+            .collect();
+        let got = self
+            .store()
+            .prophet_shared(&common, PROPHET_GAMMA_PER_HOUR, now)
+            .unwrap();
+        let expected: Vec<(Vec<u8>, f64)> = chosen
+            .iter()
+            .filter_map(|byte| {
+                self.model.prophet.get(&contact_id(*byte)).map(|(p, at)| {
+                    let hours = (now.cast_signed() - at).max(0) as f64 / HOUR as f64;
+                    (contact_id(*byte), p * 0.98f64.powf(hours))
+                })
+            })
+            .collect();
+        assert_eq!(got.len(), expected.len(), "обмін віддав зайві контакти");
+        for ((node, value), (id, modelled)) in got.iter().zip(&expected) {
+            assert_eq!(&node.as_bytes()[..], &id[..]);
+            assert!(
+                (value - modelled).abs() < 1e-12,
+                "згасання: {value} {modelled}"
+            );
+        }
     }
 
     fn finish(mut self) {
@@ -858,6 +1351,12 @@ enum Resolved {
     Sweep(u32),
     Reopen,
     Nothing,
+    /// Номер повідомлення в `Run::pending`.
+    Deliver(usize),
+    /// Номер надсилання, з якого виводиться випадковість.
+    Send(u64),
+    Take(usize),
+    Prophet(u8, f64),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -866,7 +1365,20 @@ enum ModelOutcome {
     Own(bool),
     Ack(AckResult),
     Sweep(Vec<[u8; 32]>, u32, bool),
+    Deliver(bool),
+    Take(bool),
     Nothing,
+}
+
+/// Ідентифікатор контакта для оцінок PRoPHET.
+fn contact_id(number: u8) -> Vec<u8> {
+    vec![number + 1; 32]
+}
+
+/// Власне повідомлення: детерміноване за номером, щоб дочірній процес зробив те саме.
+fn seal_own(session: &mut Session, lamport: u64, now: u64, number: u64) -> Outgoing {
+    let mut rng = TestRng::new(&number.to_le_bytes());
+    own_outgoing(session, lamport, now, 2_000 + number, &mut rng)
 }
 
 impl Resolved {
@@ -883,13 +1395,31 @@ impl Resolved {
             Self::Own(_) => &["own:before_commit", "own:after_commit"],
             Self::Ack(_) => &["ack:after_delete", "ack:before_commit", "ack:after_commit"],
             Self::Sweep(_) => &["sweep:before_commit", "sweep:after_commit"],
-            Self::Reopen | Self::Nothing => &[],
+            Self::Deliver(_) => &[
+                "deliver:after_session",
+                "deliver:after_pool",
+                "deliver:after_inbox",
+                "deliver:after_ack",
+                "deliver:before_commit",
+                "deliver:after_commit",
+            ],
+            Self::Send(_) => &[
+                "send:after_session",
+                "send:before_commit",
+                "send:after_commit",
+            ],
+            Self::Reopen | Self::Nothing | Self::Take(_) | Self::Prophet(..) => &[],
         }
     }
 
     /// Опис для дочірнього процесу.
-    fn write(&self, bundle_path: &Path, now: u64) -> String {
+    fn write(&self, run: &Run, bundle_path: &Path, now: u64) -> String {
         match self {
+            Self::Deliver(index) => {
+                std::fs::write(bundle_path, run.pending[*index].bundle.to_bytes()).unwrap();
+                format!("deliver:{now}")
+            }
+            Self::Send(number) => format!("send:{now}:{number}"),
             Self::Accept(item, peer, priority, copies) => {
                 std::fs::write(bundle_path, item.to_bytes()).unwrap();
                 format!("accept:{now}:{peer}:{priority}:{copies}")
@@ -900,7 +1430,7 @@ impl Resolved {
             }
             Self::Ack(secret) => format!("ack:{now}:{secret}"),
             Self::Sweep(budget) => format!("sweep:{now}:{budget}"),
-            Self::Reopen | Self::Nothing => unreachable!(),
+            Self::Reopen | Self::Nothing | Self::Take(_) | Self::Prophet(..) => unreachable!(),
         }
     }
 }
@@ -950,6 +1480,25 @@ fn crash_child() {
         }
         "sweep" => {
             store.sweep(now, fields[2].parse().unwrap()).unwrap();
+        }
+        "deliver" => {
+            // Повтор дає помилку без змін: цей випадок передбачає модель.
+            let tag_key = node_keys(b"model node").tag_key;
+            let _ = deliver_first_text(&mut store, &read_bundle(), &tag_key, now);
+        }
+        "send" => {
+            let peer_me = IdentityKeys::generate(&mut TestRng::new(b"model peer"));
+            let sid = store.sessions_with(&peer_me.node_id()).unwrap()[0].0;
+            let number: u64 = fields[2].parse().unwrap();
+            let path = std::env::var("QRIER_TEST_BUNDLE").unwrap();
+            store
+                .send(sid, now, |session, lamport| {
+                    let out = seal_own(session, lamport, now, number);
+                    // До коміту: батько читає файл, лише якщо коміт відбувся.
+                    std::fs::write(&path, out.bundle.to_bytes()).unwrap();
+                    Ok::<_, StoreError>(out)
+                })
+                .unwrap();
         }
         other => panic!("невідома операція {other}"),
     }
@@ -1016,6 +1565,52 @@ fn model_covers_own_bundle_while_the_anonymous_bucket_pays() {
     for secret in 10..13 {
         ops.push(accept(2, secret));
     }
+    run(WIDE, true, &ops);
+}
+
+/// Випадкові послідовності рідко проходять повний шлях, тому він виконується явно: прийом, доставка
+/// не за порядком, ACK, видалення тіла, повтор, падіння посеред доставки, забирання, очищення.
+#[test]
+fn model_covers_the_whole_way_from_acceptance_to_acknowledgement() {
+    let write = |secret| Op::Plain(Step::Write { secret });
+    let carry = |index| Op::Plain(Step::Carry { index, peer: 0 });
+    let deliver = |index| Op::Plain(Step::Deliver { index });
+    let mut ops = vec![write(1), write(2), write(3), write(4)];
+    ops.extend([carry(3), carry(1), carry(0)]);
+    // Варіант зі спільним секретом: ACK має видалити і його.
+    ops.push(Op::Plain(Step::Accept {
+        peer: 1,
+        class: 0,
+        priority: 0,
+        copies: 4,
+        ttl: 2,
+        secret: 4,
+        old: false,
+    }));
+    ops.extend([deliver(3), deliver(1), Op::Plain(Step::Send), deliver(1)]);
+    for point in 0..6 {
+        ops.push(Op::Crash(Step::Deliver { index: 0 }, point));
+    }
+    for point in 0..3 {
+        ops.push(Op::Crash(Step::Send, point));
+    }
+    ops.extend([
+        Op::Plain(Step::Take { position: 0 }),
+        Op::Plain(Step::Reopen),
+        carry(1),
+        deliver(2),
+        Op::Plain(Step::Prophet {
+            contact: 1,
+            percent: 50,
+        }),
+        Op::Plain(Step::Advance { hours: 800 }),
+        Op::Plain(Step::Sweep { budget: 1 }),
+        Op::Plain(Step::Sweep { budget: 10_000 }),
+        Op::Plain(Step::Advance { hours: 800 }),
+        Op::Plain(Step::Sweep { budget: 10_000 }),
+        write(9),
+        deliver(4),
+    ]);
     run(WIDE, true, &ops);
 }
 

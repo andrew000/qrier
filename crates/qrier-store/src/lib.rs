@@ -44,10 +44,13 @@ mod ack;
 mod conn;
 mod error;
 mod failpoint;
+mod inbox;
 mod peers;
 mod profile;
+mod prophet;
 mod relay;
 mod schema;
+mod session;
 mod store;
 mod sweep;
 
@@ -57,12 +60,15 @@ pub use conn::PAGE_LEN;
 pub use error::StoreError;
 #[cfg(feature = "test-support")]
 pub use failpoint::FAILPOINTS;
+pub use inbox::{InboxEntry, InboxItem, MAX_LAMPORT};
 pub use peers::{PEER_RETENTION_SECONDS, PeerLabel};
 pub use profile::{ProfileDir, ProfileSize};
+pub use prophet::PROPHET_GAMMA_PER_HOUR;
 pub use relay::{RelayEntry, StoreSummary, TagEntry};
 #[cfg(feature = "test-support")]
 pub use schema::{MIGRATIONS, Migration};
+pub use session::{Delivered, Delivery, Outgoing, OwnAck, Sent};
 #[cfg(feature = "test-support")]
-pub use store::{BundleRow, PeerRow, Snapshot};
+pub use store::{BundleRow, GapRow, InboxRow, PeerRow, SecretSnapshot, Snapshot};
 pub use store::{Limits, SEEN_RETENTION_SECONDS, Store};
 pub use sweep::SweepResult;

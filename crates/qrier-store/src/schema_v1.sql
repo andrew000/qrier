@@ -136,10 +136,31 @@ CREATE TABLE contacts (
     added_at INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;
 
--- Отримане й ще не забране вищим рівнем.
+-- Отримане й ще не забране вищим рівнем. Порядок читання: lamport, потім час у повідомленні.
 CREATE TABLE inbox (
     mid         INTEGER PRIMARY KEY,
-    sid         INTEGER NOT NULL REFERENCES sessions (sid),
+    peer        BLOB    NOT NULL CHECK (length(peer) = 32),
+    lamport     INTEGER NOT NULL CHECK (lamport >= 1),
+    sent_at     INTEGER NOT NULL,                                    -- із відкритого тексту
     received_at INTEGER NOT NULL,
-    body        BLOB NOT NULL
+    body        BLOB    NOT NULL
 ) STRICT;
+CREATE INDEX inbox_order ON inbox (peer, lamport, sent_at, mid);
+
+-- Лічильник Лемпорта розмови: найбільше значення серед надісланих і отриманих. Спільний для сесій пари.
+CREATE TABLE conversations (
+    peer  BLOB PRIMARY KEY CHECK (length(peer) = 32),
+    clock INTEGER NOT NULL CHECK (clock >= 1)
+) STRICT, WITHOUT ROWID;
+
+-- Дірки: проміжки lamport, які використав співрозмовник і які ще не отримано («очікуємо»).
+-- Проміжками, а не рядком на значення: стрибок лічильника коштує один рядок, а отримане ділить проміжок.
+CREATE TABLE inbox_gaps (
+    peer          BLOB    NOT NULL CHECK (length(peer) = 32),
+    first_lamport INTEGER NOT NULL CHECK (first_lamport >= 1),
+    last_lamport  INTEGER NOT NULL,
+    until         INTEGER NOT NULL,                                  -- далі bundle прийти вже не може
+    PRIMARY KEY (peer, first_lamport),
+    CHECK (first_lamport <= last_lamport)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX inbox_gaps_until ON inbox_gaps (until);

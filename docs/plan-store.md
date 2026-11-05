@@ -23,6 +23,11 @@
 | **С12** | Apt-пакети `sqlcipher` | **Прибрати з образу.** Крейт їх не використовує |
 | | `cipher_log_level = NONE` | **Вимога безпеки** (§5) |
 | | Fuzz-цілі | **Не потрібні.** Замість них обов'язковий модельний тест §12 |
+| | `wipe` | **Файл слотів і перший 1 МіБ кожного файлу.** Основне — знищення ключа (ADR-0025) |
+| | `tombstones`, запас 32 сторінки, перевірка місця наперед | **Прийнято** на зупинці 1 (ADR-0030) |
+| | Порядок `inbox` | **За `lamport`, потім за часом;** дірки показуються як «очікуємо» (ADR-0031) |
+| | Сесія і pre-key | **В одній транзакції, спершу пошук за `init_id`** (ADR-0031) |
+| | PRoPHET | **Згасання за `now` у сховищі; обмін лише за переданим списком спільних контактів** (ADR-0032) |
 
 ### Рішення автора
 
@@ -70,7 +75,7 @@ libsqlite3-sys = { version = "=0.38.2", default-features = false }
 
 **Входить:** файли профілів, схема й міграції, прийом, квоти, витіснення, `seen`, `acked`, таблиця PRoPHET, збереження сесій і пула pre-key, власні вихідні, доставка, очищення за часом.
 
-**Не входить:** формула PRoPHET (`qrier-router`), вибір кур'єра і spray, протокол зустрічі, Bloom і negentropy (`qrier-sync`), PoW, обмеження `dest_tag` за годину (`qrier-sync`), обчислення пріоритету (викликач), `Message` (`qrier-core`), `qrier-group`, транспорти.
+**Не входить:** оновлення оцінки PRoPHET за зустрічі й транзитивність (`qrier-router`; згасання за часом належить сховищу, ADR-0032), вибір кур'єра і spray, протокол зустрічі, Bloom і negentropy (`qrier-sync`), PoW, обмеження `dest_tag` за годину (`qrier-sync`), обчислення пріоритету (викликач), `Message` (`qrier-core`), `qrier-group`, транспорти.
 
 **Інваріанти крейта:**
 
@@ -92,9 +97,10 @@ crates/qrier-store/
 │   ├── schema.rs     SQL версії 1, міграції
 │   ├── accept.rs     прийом, квота, витіснення, стеля TTL
 │   ├── ack.rs        застосування AckProof, записи acked
-│   ├── session.rs    сесії, пул pre-key, identity, contacts, inbox, доставка, надсилання
+│   ├── session.rs    сесії, пул pre-key, identity, contacts, доставка, надсилання
+│   ├── inbox.rs      отримане, порядок за lamport, лічильник розмови, дірки
 │   ├── relay.rs      сканування для звіряння і тегів, читання тіла, copies_left
-│   ├── prophet.rs    збереження оцінок
+│   ├── prophet.rs    збереження оцінок, згасання, обмін за спільними контактами
 │   ├── peers.rs      мітки peer, 24 години
 │   └── sweep.rs      прострочені записи
 ├── tests/
@@ -286,13 +292,34 @@ CREATE TABLE contacts (
     added_at INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;
 
--- Отримане й ще не забране вищим рівнем.
+-- Отримане й ще не забране вищим рівнем. Порядок читання: lamport, потім час у повідомленні.
 CREATE TABLE inbox (
     mid         INTEGER PRIMARY KEY,
-    sid         INTEGER NOT NULL REFERENCES sessions (sid),
+    peer        BLOB    NOT NULL CHECK (length(peer) = 32),
+    lamport     INTEGER NOT NULL CHECK (lamport >= 1),
+    sent_at     INTEGER NOT NULL,                                    -- із відкритого тексту
     received_at INTEGER NOT NULL,
-    body        BLOB NOT NULL
+    body        BLOB    NOT NULL
 ) STRICT;
+CREATE INDEX inbox_order ON inbox (peer, lamport, sent_at, mid);
+
+-- Лічильник Лемпорта розмови: найбільше значення серед надісланих і отриманих. Спільний для сесій пари.
+CREATE TABLE conversations (
+    peer  BLOB PRIMARY KEY CHECK (length(peer) = 32),
+    clock INTEGER NOT NULL CHECK (clock >= 1)
+) STRICT, WITHOUT ROWID;
+
+-- Дірки: проміжки lamport, які використав співрозмовник і які ще не отримано («очікуємо»).
+-- Проміжками, а не рядком на значення: стрибок лічильника коштує один рядок, а отримане ділить проміжок.
+CREATE TABLE inbox_gaps (
+    peer          BLOB    NOT NULL CHECK (length(peer) = 32),
+    first_lamport INTEGER NOT NULL CHECK (first_lamport >= 1),
+    last_lamport  INTEGER NOT NULL,
+    until         INTEGER NOT NULL,                                  -- далі bundle прийти вже не може
+    PRIMARY KEY (peer, first_lamport),
+    CHECK (first_lamport <= last_lamport)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX inbox_gaps_until ON inbox_gaps (until);
 ```
 
 **Відхилення від архітектури** (запис в `ARCHITECTURE.md` лише після вашого рішення):
@@ -420,14 +447,14 @@ API зміни розміру немає. Зміна `S` означає `wipe` �
 | --- | --- | --- |
 | **Прийом** `accept`, `accept_batch` | витіснення, `bundles`, `bundle_bodies`, `seen`, лічильники (тригери) | нічого не прийнято; кур'єр передасть знову |
 | **ACK** `apply_ack` | пошук за `ack_commit`, перевірка `AckProof::matches` за сталий час для кожного рядка, видалення **всіх** збігів (варіантів теж), `acked` | ACK не застосовано; надійде знову |
-| **Доставка** `deliver` | стан сесії, для нової сесії ще й пул; `inbox`; `acked`; видалення bundle і тіла; власний ACK-bundle | стан ratchet, текст і bundle лишаються узгодженими: розшифрування повторюється після запуску |
-| **Надсилання** `send` | стан сесії, власний bundle | **Обов'язково разом:** без цього після падіння той самий ключ повідомлення використався б вдруге |
-| **Ротація pre-key** `rotate_prekeys` | пул, `identity` не змінюється | лишається старий пул |
+| **Доставка** `deliver`, `deliver_first` | стан сесії, для нової сесії ще й пул; `inbox`, лічильник, дірки; `acked`; видалення bundle і тіла; власний ACK-bundle; `seen` | стан ratchet, текст і bundle лишаються узгодженими: розшифрування повторюється після запуску |
+| **Надсилання** `send` | стан сесії, лічильник, власний bundle | **Обов'язково разом:** без цього після падіння той самий ключ повідомлення використався б вдруге |
+| **Зміна pre-key** `update_prekeys` | пул, `identity` не змінюється | лишається старий пул |
 | **Передача копій** `set_copies` | один `UPDATE` | кур'єр отримав копії, а лічильник лишився більшим: копій стає більше, дані не страждають |
 | **Міграція** | DDL, дані, `user_version` | лишається стара версія |
 | **Створення duress-бази** | поза SQLite: порядок §7.4 | файл із втраченим ключем, повтор безпечний |
 
-`deliver` викликається лише після успішного розшифрування, на копії стану `Session`: операції ratchet атомарні в пам'яті (`qrier-crypto`), а тут вони стають атомарними на диску. Спроба `respond` для вже відомого `init_id` не доходить до пула: спершу `session_by_init_id`, як вимагає ADR-0007. **`synchronous=FULL` тут є вимогою безпеки, а не лише надійності:** FULL робить зафіксовану у `WAL` транзакцію стійкою [Ref 50], тоді як відкат `send` після втрати живлення означав би повторний ключ повідомлення.
+Сесія і пул читаються всередині транзакції, а розшифрування і шифрування виконуються там само (ADR-0031): операції ratchet атомарні в пам'яті (`qrier-crypto`), а тут вони стають атомарними на диску, і застарілої копії стану немає. Спроба `respond` для вже відомого `init_id` не доходить до пула: спершу пошук за `init_id`, як вимагає ADR-0007. **`synchronous=FULL` тут є вимогою безпеки, а не лише надійності:** FULL робить зафіксовану у `WAL` транзакцію стійкою [Ref 50], тоді як відкат `send` після втрати живлення означав би повторний ключ повідомлення.
 
 Таблиць для стану груп (`qrier-group`) немає: їх додасть міграція разом із цим крейтом.
 
@@ -484,16 +511,16 @@ pub struct StoreSummary { pub count: u64, pub oldest_created_at: Option<u64>, pu
 pub struct RelayEntry { pub created_at: u64, pub id: [u8; 32] }
 pub struct TagEntry { pub rid: i64, pub priority: u8, pub dest_tag: DestTag, pub size: u32 }
 pub struct SweepResult { pub own_expired: Vec<[u8; 32]>, pub removed: u32, pub more: bool }
-pub enum SessionUpdate<'a> {
-    Existing { sid: i64, state: &'a Session },
-    New { state: &'a Session, pool: &'a PreKeyPool },
-}
-pub struct Delivery<'a> {
-    pub bundle_id: &'a [u8; 32],
-    pub session: SessionUpdate<'a>,
-    pub body: &'a [u8],
-    pub ack: Option<(&'a AckProof, &'a Bundle)>,
-}
+pub struct OwnAck { pub proof: AckProof, pub bundle: Bundle, pub copies: u8 }
+/// Що записати про розшифроване повідомлення; розбір тексту належить викликачу.
+pub struct Delivered { pub lamport: u64, pub sent_at: u64, pub body: Zeroizing<Vec<u8>>, pub ack: Option<OwnAck> }
+pub struct Delivery { pub sid: i64, pub peer: NodeId, pub mid: i64, pub new_session: Option<PreKeyKind> }
+pub struct Outgoing { pub bundle: Bundle, pub copies: u8 }
+pub struct Sent { pub lamport: u64, pub bundle_id: [u8; 32] }
+pub struct InboxEntry { pub mid: i64, pub peer: NodeId, pub lamport: u64, pub sent_at: u64, pub received_at: u64, pub body: Zeroizing<Vec<u8>> }
+pub enum InboxItem { Message(InboxEntry), Waiting { first: u64, last: u64 } }
+pub const MAX_LAMPORT: u64 = 1 << 53;
+pub const PROPHET_GAMMA_PER_HOUR: f64 = 0.98;
 impl Store {
     // Прийом
     pub fn accept(&mut self, item: &Incoming<'_>, now: u64) -> Result<Accepted, StoreError>;
@@ -519,22 +546,34 @@ impl Store {
 
     // Сесії
     pub fn session_by_init_id(&self, init_id: &[u8; 32]) -> Result<Option<(i64, Session)>, StoreError>;
-    pub fn sessions(&self) -> Result<Vec<(i64, Session)>, StoreError>;
+    pub fn sessions_with(&self, peer: &NodeId) -> Result<Vec<(i64, Session)>, StoreError>;
+    pub fn create_session(&mut self, session: &Session, now: u64) -> Result<i64, StoreError>;
     pub fn prekey_pool(&self) -> Result<Option<PreKeyPool>, StoreError>;
-    pub fn rotate_prekeys(&mut self, pool: &PreKeyPool, now: u64) -> Result<(), StoreError>;
-    pub fn deliver(&mut self, delivery: &Delivery<'_>, now: u64) -> Result<(), StoreError>;
-    pub fn send(&mut self, session: &SessionUpdate<'_>, bundle: &Bundle, copies: u8, now: u64) -> Result<(), StoreError>;
-    /// Власний bundle без зміни сесії, наприклад ACK. `false`, якщо вже відомий або підтверджений.
+    pub fn set_prekey_pool(&mut self, pool: &PreKeyPool) -> Result<(), StoreError>;
+    pub fn update_prekeys<T, E: From<StoreError>>(&mut self, update: impl FnOnce(&mut PreKeyPool) -> Result<T, E>) -> Result<T, E>;
+    /// Стан читається і записується всередині транзакції; помилка замикання скасовує все (ADR-0031).
+    pub fn deliver<E: From<StoreError>>(&mut self, bundle: &Bundle, sid: i64, now: u64,
+        open: impl FnOnce(&Session, &[u8]) -> Result<Delivered, E>) -> Result<Delivery, E>;
+    /// Спершу пошук за `init_id`, потім пул.
+    pub fn deliver_first<E: From<StoreError>>(&mut self, bundle: &Bundle, first: &FirstMessage, config: SessionConfig, now: u64,
+        open: impl FnOnce(&Session, &[u8]) -> Result<Delivered, E>) -> Result<Delivery, E>;
+    pub fn send<E: From<StoreError>>(&mut self, sid: i64, now: u64,
+        seal: impl FnOnce(&mut Session, u64) -> Result<Outgoing, E>) -> Result<Sent, E>;
+    /// Власний bundle без зміни сесії. `false`, якщо вже відомий або підтверджений.
     pub fn queue_own(&mut self, bundle: &Bundle, copies: u8, now: u64) -> Result<bool, StoreError>;
     pub fn inbox(&self, limit: u32) -> Result<Vec<InboxEntry>, StoreError>;
-    pub fn take_inbox(&mut self, mid: i64) -> Result<(), StoreError>;
+    /// Повідомлення за `lamport` і часом, а між ними дірки.
+    pub fn conversation(&self, peer: &NodeId, limit: u32) -> Result<Vec<InboxItem>, StoreError>;
+    pub fn take_inbox(&mut self, mid: i64) -> Result<bool, StoreError>;
     pub fn identity(&self) -> Result<Option<IdentityKeys>, StoreError>;
     pub fn set_identity(&mut self, keys: &IdentityKeys) -> Result<(), StoreError>;
-    pub fn contacts(&self) -> Result<Vec<(NodeId, Vec<u8>)>, StoreError>;
-    pub fn add_contact(&mut self, node: NodeId, card: &[u8], now: u64) -> Result<(), StoreError>;
+    pub fn contacts(&self) -> Result<Vec<PreKeyBundle>, StoreError>;
+    pub fn add_contact(&mut self, card: &PreKeyBundle, now: u64) -> Result<(), StoreError>;
 
-    // PRoPHET: лише зберігання, згасання обчислює qrier-router
-    pub fn prophet(&self, contact: &NodeId) -> Result<Option<(f64, u64)>, StoreError>;
+    // PRoPHET: згасання за `now`; оновлення за зустрічі обчислює qrier-router (ADR-0032)
+    pub fn prophet(&self, contact: &NodeId, gamma: f64, now: u64) -> Result<Option<f64>, StoreError>;
+    /// Лише контакти зі списку спільних, вибірки всіх рядків немає.
+    pub fn prophet_shared(&self, common: &[NodeId], gamma: f64, now: u64) -> Result<Vec<(NodeId, f64)>, StoreError>;
     pub fn set_prophet(&mut self, contact: &NodeId, p: f64, now: u64) -> Result<(), StoreError>;
 
     // Peer
@@ -575,14 +614,15 @@ pub enum StoreError {
 | **Значення PRAGMA** | `tests/deniable.rs` | кожне значення §5 на відкритому сховищі, зокрема версії SQLCipher і OpenSSL; під час відкриття значення з позначкою теж читаються назад |
 | **ACK** | `src/ack.rs` | ACK раніше за bundle; ACK видаляє варіант зі спільним `ack_commit`; варіант зі своїм зобов'язанням лишається; чужий секрет нічого не видаляє; нульове зобов'язання bundle `kind = ack` ніколи не збігається |
 | **Час** | `src/sweep.rs` | TTL від `first_seen`, стеля С7, зворотний стрибок `now`, `sweep` за малого бюджету, 24 години peer |
-| **Наскрізні** | `tests/flow.rs` | сесія + bundle + сховище: відповідач зі спільним збереженням пула й сесії, повторний `Initiation`, доставка з ACK, надсилання після повторного відкриття, спільний `ack_secret` |
+| **Наскрізні** | `tests/flow.rs` | сесія + bundle + сховище: два `FirstMessage` на один pre-key, запасний ключ, повторний `Initiation` до пула, доставка з ACK і варіантами, надсилання після повторного відкриття, спільний `ack_secret`; порядок `inbox`, старіше після новішого, дірки, рівні лічильники; згасання PRoPHET і обмін лише за списком |
 
 **Модельний тест (обов'язковий, рішення власника)** `tests/model.rs` замінює fuzz-ціль. `proptest` породжує послідовність операцій, а кожна операція виконується і в сховищі, і в еталонній моделі в пам'яті:
 
 | Операція | Модель |
 | --- | --- |
 | прийом чужого bundle від одного з кількох peer, зокрема варіант зі спільним `ack_commit` | `HashMap`, той самий порядок витіснення |
-| доставка (після другої зупинки) | видалення, `acked`, `inbox`, сесія |
+| повідомлення співрозмовника у довільному порядку: прийом, доставка, повтор | видалення всіх збігів, `acked`, власний ACK, `seen`, `inbox`, лічильник, дірки по одному значенню, а чи вдасться розшифрування передбачає модель |
+| власне надсилання через сесію, забирання з `inbox`, запис оцінки PRoPHET | лічильник, власний bundle; порядок показу; згасання |
 | ACK, зокрема раніше за bundle | видалення всіх збігів |
 | власне надсилання | `origin = 1` |
 | витіснення заповненням до межі | наслідок прийому |
@@ -594,7 +634,8 @@ pub enum StoreError {
 
 - квота чужих і квота peer ніколи не перевищені;
 - власні невидані не витіснені до ACK або TTL;
-- після `acked` тіла немає і bundle не приймається знову;
+- після `acked` тіла немає і bundle не приймається знову; після доставки запис за `ack_commit` є, поки не сплив;
+- порядок розмови й дірки збігаються з моделлю; обмін оцінками не віддає контактів поза списком;
 - `seen` не забуває в межах 30 діб, якщо не досягнуто межі рядків;
 - стан після `abort` дорівнює стану до транзакції;
 - `usage` і `held_bytes` дорівнюють `SUM`, `integrity_check` дає `ok`, довжина файлу незмінна.
@@ -622,14 +663,14 @@ pub enum StoreError {
 2. `conn`, `schema`, міграції, фікстури, `tests/migrate.rs`.
 3. `profile`: два файли, імена, хвіст, `prepare_duress`, `wipe`, `tests/deniable.rs`.
 4. `accept`, витіснення, `peers`, `ack`, `sweep`, `relay`, `tests/evict.rs`, `tests/crash.rs` і `tests/model.rs` для цих операцій. **Зупинка 1: схема, міграції, таблиці bundle із квотою і витісненням.**
-5. `session`, pre-key, `inbox`, `identity`, `contacts`, `prophet`, доставка, надсилання, розширення `tests/crash.rs` і `tests/model.rs`, `tests/flow.rs`. **Зупинка 2: сесії, pre-key, inbox, prophet.**
-6. Бенчмарк, `research/store-reconcile.md`, мутації, покриття, `docs/crates/qrier-store.md`, ADR, `overview.md`, `glossary.md`, `docs/pr-qrier-store.md`. **Зупинка 3: перед PR.**
+5. `session`, pre-key, `inbox`, `identity`, `contacts`, `prophet`, доставка, надсилання, розширення `tests/crash.rs` і `tests/model.rs`, `tests/flow.rs`, бенчмарк, `research/store-reconcile.md`, `just ci`, `just build-repro` (рішення власника: до зупинки 2, а не перед PR). **Зупинка 2: сесії, pre-key, inbox, prophet.**
+6. Мутації в наборі `research/mutation`, покриття, `overview.md`, `glossary.md`, `docs/pr-qrier-store.md`. **Зупинка 3: перед PR.**
 
 Вимоги до інших планів, що з'являться після рішень: `plan-sync.md` (`peer_has_room` до PoW, `PeerLabel`, обмеження `dest_tag`), `plan-core.md` (порядок `wipe` і pepper, наповнення decoy, попередження про повний файл).
 
 ## 14. ADR, що виникнуть
 
-ADR-0024: SQLCipher, OpenSSL, підстави довіри і параметри файлу. ADR-0025: однаковий розмір файлів профілів (С1, С2, С4). ADR-0026: ім'я файлу з ключа (С3). ADR-0027: квоти й витіснення за peer (С5, С6, С10). ADR-0028: стеля життя bundle (С7). ADR-0029: журнал і стійкість (С8, С11). ADR-0030: склад схеми версії 1 і таблиці поза етапом (С9).
+ADR-0024: SQLCipher, OpenSSL, підстави довіри і параметри файлу. ADR-0025: однаковий розмір файлів профілів (С1, С2, С4). ADR-0026: ім'я файлу з ключа (С3). ADR-0027: квоти й витіснення за peer (С5, С6, С10). ADR-0028: стеля життя bundle (С7). ADR-0029: журнал і стійкість (С8, С11). ADR-0030: склад схеми версії 1 і таблиці поза етапом (С9). ADR-0031: транзакції сесій і порядок `inbox`. ADR-0032: оцінки PRoPHET у сховищі.
 
 ## 15. Відомі обмеження після завершення
 
@@ -641,4 +682,5 @@ ADR-0024: SQLCipher, OpenSSL, підстави довіри і параметр�
 - Стеля С7 залежить від годинника вузла: вузол, що поспішає понад 30 діб, відхилятиме чесні bundle.
 - Власні дані обмежені `S`, а `Full` відмовляє в надсиланні. Вимірювань реального обсягу власних даних поки немає.
 - Числа є настільними, поведінку на телефоні не вимірювали.
+- Значення `lamport` і час задає співрозмовник. Він може показати фальшиву дірку чи зупинити надсилання лише у власній розмові (ADR-0031).
 - SQLCipher і OpenSSL не проходили перевірки в межах проєкту, підписи Zetetic не перевіряються, а `rusqlite` закріплено на версії зі старішим SQLCipher (ADR-0024). Відтворюваність збірки залежить від сталого шляху (§2).

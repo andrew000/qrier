@@ -243,14 +243,63 @@ fn insert(conn: &Connection, bundle: &Bundle, row: Row) -> Result<(), StoreError
         "INSERT INTO bundle_bodies (rid, bytes) VALUES (?1, ?2)",
         params![rid, bundle.to_bytes()],
     )?;
-    let until = row
-        .expires_at
-        .saturating_add(to_i64(SEEN_RETENTION_SECONDS, "retention")?);
     conn.execute(
         "INSERT INTO seen (id, until) VALUES (?1, ?2)",
-        params![&bundle.id()[..], until],
+        params![&bundle.id()[..], seen_until(row.expires_at)?],
     )?;
     Ok(())
+}
+
+fn seen_until(expires_at: i64) -> Result<i64, StoreError> {
+    Ok(expires_at.saturating_add(to_i64(SEEN_RETENTION_SECONDS, "retention")?))
+}
+
+/// Пам'ятає bundle, який не проходив через прийом: кур'єр міг віддати його одразу адресату. Наявний
+/// рядок не змінюється.
+pub(crate) fn remember_seen(
+    conn: &Connection,
+    limits: &Resolved,
+    bundle: &Bundle,
+    now: i64,
+) -> Result<(), StoreError> {
+    let expires_at = floor_hour(now).saturating_add(i64::from(bundle.ttl()));
+    conn.execute(
+        "INSERT INTO seen (id, until) VALUES (?1, ?2) ON CONFLICT (id) DO NOTHING",
+        params![&bundle.id()[..], seen_until(expires_at)?],
+    )?;
+    trim_seen(conn, limits)
+}
+
+/// Власний bundle всередині відкритої транзакції. `false`, якщо `bundle_id` уже відомий або
+/// `ack_commit` уже підтверджено.
+pub(crate) fn queue_own_in(
+    conn: &Connection,
+    limits: &Resolved,
+    bundle: &Bundle,
+    copies: u8,
+    now: i64,
+) -> Result<bool, StoreError> {
+    let created_at = to_i64(bundle.created_at(), "created_at")?;
+    if known(conn, bundle.id())? || is_acked(conn, bundle)? {
+        return Ok(false);
+    }
+    let first_seen = floor_hour(now);
+    let expires_at = first_seen.saturating_add(i64::from(bundle.ttl()));
+    insert(
+        conn,
+        bundle,
+        Row {
+            origin: ORIGIN_OWN,
+            priority: i64::from(bundle.priority()),
+            copies: i64::from(copies.clamp(1, MAX_COPIES)),
+            first_seen,
+            expires_at,
+            source: 0,
+            created_at,
+        },
+    )?;
+    trim_seen(conn, limits)?;
+    Ok(true)
 }
 
 /// Видаляє найстаріші рядки `seen` понад межу.
@@ -431,8 +480,8 @@ impl Store {
     }
 
     /// Ставить власний bundle в чергу: він не витісняється до ACK або кінця TTL. Для bundle
-    /// повідомлення цю операцію разом зі станом сесії виконуватиме надсилання; окремо вона
-    /// потрібна для ACK. Повертає `false`, якщо такий `bundle_id` уже відомий або `ack_commit` уже
+    /// повідомлення цю операцію разом зі станом сесії виконує [`Store::send`]; окремо вона потрібна
+    /// для bundle без сесії. Повертає `false`, якщо такий `bundle_id` уже відомий або `ack_commit` уже
     /// підтверджено: новий секрет збігатися не може, тож це повторне використання секрету.
     ///
     /// # Помилки
@@ -441,30 +490,13 @@ impl Store {
     /// за `now` чи `created_at` поза межами `i64`, [`StoreError::Sql`].
     pub fn queue_own(&mut self, bundle: &Bundle, copies: u8, now: u64) -> Result<bool, StoreError> {
         let now = to_i64(now, "now")?;
-        let created_at = to_i64(bundle.created_at(), "created_at")?;
         let limits = self.limits;
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if known(&tx, bundle.id())? || is_acked(&tx, bundle)? {
+        if !queue_own_in(&tx, &limits, bundle, copies, now)? {
             return Ok(false);
         }
-        let first_seen = floor_hour(now);
-        let expires_at = first_seen.saturating_add(i64::from(bundle.ttl()));
-        insert(
-            &tx,
-            bundle,
-            Row {
-                origin: ORIGIN_OWN,
-                priority: i64::from(bundle.priority()),
-                copies: i64::from(copies.clamp(1, MAX_COPIES)),
-                first_seen,
-                expires_at,
-                source: 0,
-                created_at,
-            },
-        )?;
-        trim_seen(&tx, &limits)?;
         failpoint::hit("own:before_commit");
         tx.commit()?;
         failpoint::hit("own:after_commit");

@@ -1,10 +1,11 @@
-//! Очищення за часом: прострочені bundle, рядки `seen` і `acked`, peer старші за 24 години.
+//! Очищення за часом: прострочені bundle, рядки `seen` і `acked`, peer старші за 24 години, дірки,
+//! після яких bundle прийти вже не може, і прострочені ключі пропущених повідомлень у сесіях без руху.
 
 use rusqlite::{TransactionBehavior, params};
 
 use crate::peers::PEER_RETENTION_SECONDS;
 use crate::store::to_i64;
-use crate::{Store, StoreError, failpoint};
+use crate::{Store, StoreError, failpoint, session};
 
 /// Результат однієї порції очищення.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -24,6 +25,7 @@ impl Store {
     ///
     /// [`StoreError::InvalidArgument`] за `now` поза межами `i64`, [`StoreError::Sql`].
     pub fn sweep(&mut self, now: u64, budget: u32) -> Result<SweepResult, StoreError> {
+        let now_unsigned = now;
         let now = to_i64(now, "now")?;
         let peer_limit = now.saturating_sub(to_i64(PEER_RETENTION_SECONDS, "retention")?);
         let tx = self
@@ -77,14 +79,26 @@ impl Store {
         )?)
         .map_err(|_| StoreError::Corrupt)?;
 
+        left -= i64::try_from(tx.execute(
+            "DELETE FROM inbox_gaps WHERE (peer, first_lamport) IN \
+             (SELECT peer, first_lamport FROM inbox_gaps WHERE until <= ?1 \
+              ORDER BY until, peer, first_lamport LIMIT ?2)",
+            params![now, left],
+        )?)
+        .map_err(|_| StoreError::Corrupt)?;
+
         result.removed =
             u32::try_from(i64::from(budget) - left).map_err(|_| StoreError::Corrupt)?;
+        // Рядків не видаляє, а лише витрачає залишок бюджету.
+        session::expire_idle(&tx, now_unsigned, left)?;
         result.more = tx.query_row(
             "SELECT EXISTS (SELECT 1 FROM bundles WHERE expires_at <= ?1) \
                  OR EXISTS (SELECT 1 FROM seen WHERE until <= ?1) \
                  OR EXISTS (SELECT 1 FROM acked WHERE until <= ?1) \
-                 OR EXISTS (SELECT 1 FROM peers WHERE pid != 0 AND last_seen < ?2)",
-            params![now, peer_limit],
+                 OR EXISTS (SELECT 1 FROM peers WHERE pid != 0 AND last_seen < ?2) \
+                 OR EXISTS (SELECT 1 FROM inbox_gaps WHERE until <= ?1) \
+                 OR EXISTS (SELECT 1 FROM sessions WHERE updated_at <= ?3)",
+            params![now, peer_limit, session::idle_cutoff(now)?],
             |row| row.get(0),
         )?;
         result.own_expired.sort_unstable();

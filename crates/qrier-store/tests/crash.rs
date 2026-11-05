@@ -9,7 +9,10 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use common::{KEY_A, NOW, Spec, TempDir, TestRng, ack_bundle, bundle, label, proof};
+use common::{
+    KEY_A, NOW, Spec, TempDir, TestRng, Text, ack_bundle, bundle, deliver_first_text, initiate,
+    label, node_keys, own_outgoing, proof, seal_text,
+};
 use qrier_bundle::Bundle;
 use qrier_store::{Accepted, FAILPOINTS, Incoming, Limits, ProfileDir, Snapshot};
 
@@ -120,6 +123,34 @@ fn child_operations() {
         "sweep" => {
             store.sweep(NOW + 365 * 86_400, 1_000).unwrap();
         }
+        "deliver_new" => {
+            let script = script();
+            deliver_first_text(&mut store, &script.from_carol, &script.tag_key, NOW).unwrap();
+        }
+        "deliver_existing" => {
+            let script = script();
+            deliver_first_text(&mut store, &script.from_alice[1], &script.tag_key, NOW).unwrap();
+        }
+        "send" => {
+            let script = script();
+            let sid = store.sessions_with(&script.alice).unwrap()[0].0;
+            store
+                .send(sid, NOW, |session, lamport| {
+                    let mut rng = TestRng::new(b"crash send");
+                    Ok::<_, qrier_store::StoreError>(own_outgoing(
+                        session, lamport, NOW, 800, &mut rng,
+                    ))
+                })
+                .unwrap();
+        }
+        "prekey" => {
+            store
+                .update_prekeys(|pool| {
+                    pool.generate_one_time(&mut TestRng::new(b"crash prekey"))
+                        .map_err(qrier_store::StoreError::Crypto)
+                })
+                .unwrap();
+        }
         other => panic!("невідома операція {other}"),
     }
     std::process::exit(0);
@@ -155,14 +186,100 @@ const CASES: &[(&str, &str, bool)] = &[
     ("own", "own:after_commit", true),
     ("sweep", "sweep:before_commit", false),
     ("sweep", "sweep:after_commit", true),
+    // Нова сесія: між сесією і пулом теж не можна впасти напівдорозі.
+    ("deliver_new", "deliver:after_session", false),
+    ("deliver_new", "deliver:after_pool", false),
+    ("deliver_new", "deliver:after_inbox", false),
+    ("deliver_new", "deliver:after_ack", false),
+    ("deliver_new", "deliver:before_commit", false),
+    ("deliver_new", "deliver:after_commit", true),
+    ("deliver_existing", "deliver:after_session", false),
+    ("deliver_existing", "deliver:after_inbox", false),
+    ("deliver_existing", "deliver:after_ack", false),
+    ("deliver_existing", "deliver:before_commit", false),
+    ("deliver_existing", "deliver:after_commit", true),
+    ("send", "send:after_session", false),
+    ("send", "send:before_commit", false),
+    ("send", "send:after_commit", true),
+    ("prekey", "prekey:before_commit", false),
+    ("prekey", "prekey:after_commit", true),
 ];
+
+/// Сталі учасники: дочірній процес відновлює ті самі повідомлення.
+struct Script {
+    keys_pool: qrier_crypto::PreKeyPool,
+    me: qrier_crypto::IdentityKeys,
+    tag_key: qrier_crypto::TagKey,
+    alice: qrier_crypto::NodeId,
+    from_alice: Vec<Bundle>,
+    from_carol: Bundle,
+}
+
+fn script() -> Script {
+    let keys = node_keys(b"crash node");
+    let write = |name: &[u8], card, secret: u64, count: u64| {
+        let mut rng = TestRng::new(name);
+        let peer = qrier_crypto::IdentityKeys::generate(&mut rng);
+        let mut session = initiate(&peer, card, &mut rng);
+        let bundles: Vec<Bundle> = (0..count)
+            .map(|index| {
+                let text = Text {
+                    lamport: index + 1,
+                    sent_at: NOW,
+                    secret: secret + index,
+                    body: b"text",
+                };
+                seal_text(&mut session, text, NOW, &mut rng)
+            })
+            .collect();
+        (peer.node_id(), bundles)
+    };
+    let (alice, from_alice) = write(b"alice", &keys.last_resort_card, 1_000, 2);
+    let (_, mut from_carol) = write(b"carol", &keys.one_time_card, 1_010, 1);
+    Script {
+        keys_pool: keys.pool,
+        me: keys.me,
+        tag_key: keys.tag_key,
+        alice,
+        from_alice,
+        from_carol: from_carol.remove(0),
+    }
+}
+
+/// Додає до стану сесію зі співрозмовником, а чужі bundle повідомлень кладе в сховище, щоб доставка
+/// мала що видаляти.
+fn prepare_sessions(path: &Path) {
+    let script = script();
+    let (_, mut store) = open(path);
+    store.set_identity(&script.me).unwrap();
+    store.set_prekey_pool(&script.keys_pool).unwrap();
+    deliver_first_text(&mut store, &script.from_alice[0], &script.tag_key, NOW).unwrap();
+    for (bundle, number) in [(&script.from_alice[1], 3), (&script.from_carol, 4)] {
+        store
+            .accept(
+                &Incoming {
+                    bundle,
+                    priority: 0,
+                    copies: 2,
+                    source: label(number),
+                },
+                NOW,
+            )
+            .unwrap();
+    }
+    store.close(NOW).unwrap();
+}
 
 #[test]
 fn every_point_keeps_the_transaction_atomic() {
     for (operation, failpoint, changes) in CASES {
         let temp = TempDir::new("point");
         let path = temp.path().join("profile");
-        let before = prepare(&path);
+        prepare(&path);
+        prepare_sessions(&path);
+        let (_, store) = open(&path);
+        let before = (store.snapshot().unwrap(), store.secret_snapshot().unwrap());
+        store.close(NOW).unwrap();
 
         let status = spawn_child(&path, operation, failpoint);
         assert_eq!(status.code(), None, "{operation}/{failpoint}: мав упасти");
@@ -173,7 +290,7 @@ fn every_point_keeps_the_transaction_atomic() {
             None,
             "{operation}/{failpoint}"
         );
-        let after = store.snapshot().unwrap();
+        let after = (store.snapshot().unwrap(), store.secret_snapshot().unwrap());
         if *changes {
             assert_ne!(after, before, "{operation}/{failpoint}: коміт утрачено");
         } else {
@@ -183,6 +300,58 @@ fn every_point_keeps_the_transaction_atomic() {
             );
         }
     }
+}
+
+/// Після падіння до коміту ті самі bundle доставляються повторно: крок ratchet не згорів.
+#[test]
+fn delivery_interrupted_before_commit_succeeds_on_retry() {
+    for (operation, failpoint) in [
+        ("deliver_new", "deliver:after_pool"),
+        ("deliver_existing", "deliver:before_commit"),
+    ] {
+        let temp = TempDir::new("retry");
+        let path = temp.path().join("profile");
+        prepare(&path);
+        prepare_sessions(&path);
+        let status = spawn_child(&path, operation, failpoint);
+        assert_eq!(status.code(), None);
+
+        let script = script();
+        let (_, mut store) = open(&path);
+        let bundle = if operation == "deliver_new" {
+            &script.from_carol
+        } else {
+            &script.from_alice[1]
+        };
+        deliver_first_text(&mut store, bundle, &script.tag_key, NOW).unwrap();
+        assert!(store.bundle(bundle.id()).unwrap().is_none());
+        assert_eq!(store.check_invariants().unwrap(), None);
+    }
+}
+
+/// Після коміту надсилання стан сесії на диску вже просунуто: наступне повідомлення не повторить ключ.
+#[test]
+fn send_interrupted_after_commit_does_not_reuse_the_message_key() {
+    let temp = TempDir::new("resend");
+    let path = temp.path().join("profile");
+    prepare(&path);
+    prepare_sessions(&path);
+    let status = spawn_child(&path, "send", "send:after_commit");
+    assert_eq!(status.code(), None);
+
+    let script = script();
+    let (_, mut store) = open(&path);
+    let sid = store.sessions_with(&script.alice).unwrap()[0].0;
+    let sent = store
+        .send(sid, NOW, |session, lamport| {
+            let mut rng = TestRng::new(b"after crash");
+            Ok::<_, qrier_store::StoreError>(own_outgoing(session, lamport, NOW, 801, &mut rng))
+        })
+        .unwrap();
+    assert_eq!(
+        sent.lamport, 3,
+        "лічильник має враховувати зафіксоване надсилання"
+    );
 }
 
 #[test]
