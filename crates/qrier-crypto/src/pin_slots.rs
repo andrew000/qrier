@@ -1173,7 +1173,11 @@ mod tests {
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(32))]
+        #![proptest_config(ProptestConfig {
+            cases: 32,
+            rng_seed: proptest::test_runner::RngSeed::Fixed(0x51_5249_4552),
+            ..ProptestConfig::default()
+        })]
 
         #[test]
         fn parser_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..1000)) {

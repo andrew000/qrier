@@ -799,7 +799,11 @@ mod tests {
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(64))]
+        #![proptest_config(ProptestConfig {
+            cases: 64,
+            rng_seed: proptest::test_runner::RngSeed::Fixed(0x51_5249_4552),
+            ..ProptestConfig::default()
+        })]
 
         #[test]
         fn valid_bundles_round_trip(

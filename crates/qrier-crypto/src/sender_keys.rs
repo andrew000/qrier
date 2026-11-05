@@ -996,7 +996,11 @@ mod tests {
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(64))]
+        #![proptest_config(ProptestConfig {
+            cases: 64,
+            rng_seed: proptest::test_runner::RngSeed::Fixed(0x51_5249_4552),
+            ..ProptestConfig::default()
+        })]
 
         #[test]
         fn parsers_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..600)) {
@@ -1019,7 +1023,11 @@ mod tests {
 
     proptest! {
         // Кожна доставка коштує перевірки Ed25519, а тести працюють без оптимізації.
-        #![proptest_config(ProptestConfig::with_cases(16))]
+        #![proptest_config(ProptestConfig {
+            cases: 16,
+            rng_seed: proptest::test_runner::RngSeed::Fixed(0x51_5249_4552),
+            ..ProptestConfig::default()
+        })]
 
         /// Будь-який порядок із дублікатами: кожне доставлене прочитано рівно один раз.
         #[test]
