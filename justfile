@@ -44,6 +44,10 @@ fuzz-cmin t:
 fuzz-coverage crate="crypto":
     bash docs/research/fuzz/coverage.sh {{ crate }}
 
+# Покриття qrier-store власними тестами: fuzz-цілей у крейта немає (docs/research/data/coverage-qrier-store.txt)
+store-coverage:
+    bash docs/research/store-coverage.sh
+
 # Мутаційна перевірка в окремих target-томі й копії коду (AGENTS.md §8). Кожен тест має таймаут:
 # MUTATION_TEST_TIMEOUT 120 с, модельні MUTATION_MODEL_TIMEOUT 300 с. Стан: dist/mutation-progress.txt
 mutation *args:

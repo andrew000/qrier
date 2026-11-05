@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Покриття коду qrier-store власними тестами крейта. Fuzz-цілей у крейта немає (рішення власника),
+# тому docs/research/fuzz/coverage.sh тут не підходить.
+# Запуск у контейнері: docker compose run --rm -T dev just store-coverage
+#
+# Формат рядка результату: файл|рядків|пропущено рядків|рядків, %|функцій|пропущено функцій|функцій, %|областей|пропущено областей|областей, %
+# Лише файли crates/qrier-store/src. Збірка йде nightly, бо llvm-tools є лише в нього (ADR-0004), і в
+# окремому target: інструментовані бінарні файли не мають змішуватися зі звичайними.
+set -eu
+
+NIGHTLY=nightly-2026-11-01
+OUT="${1:-docs/research/data/coverage-qrier-store.txt}"
+TRIPLE="$(rustc +"$NIGHTLY" -vV | sed -n 's/^host: //p')"
+SYSROOT="$(rustc +"$NIGHTLY" --print sysroot)"
+LLVM_COV="$SYSROOT/lib/rustlib/$TRIPLE/bin/llvm-cov"
+LLVM_PROFDATA="$SYSROOT/lib/rustlib/$TRIPLE/bin/llvm-profdata"
+export CARGO_TARGET_DIR=/mutation-target/coverage
+PROFILES="$CARGO_TARGET_DIR/profiles"
+export RUSTFLAGS="-C instrument-coverage"
+export LLVM_PROFILE_FILE="$PROFILES/%p-%m.profraw"
+export PROPTEST_DISABLE_FAILURE_PERSISTENCE=1
+
+rm -rf "$PROFILES"
+mkdir -p "$PROFILES" "$(dirname "$OUT")"
+
+# Тести, що вбивають дочірній процес, теж пишуть профіль до вбивства лише частково, тому результат
+# може бути трохи заниженим, але не завищеним.
+cargo +"$NIGHTLY" test -p qrier-store --locked --lib --tests
+
+BINARIES="$(cargo +"$NIGHTLY" test -p qrier-store --locked --lib --tests --no-run --message-format=json 2> /dev/null |
+    sed -n 's/.*"executable":"\([^"]*\)".*"fresh":.*/\1/p')"
+OBJECTS=""
+for binary in $BINARIES; do
+    OBJECTS="$OBJECTS --object $binary"
+done
+
+"$LLVM_PROFDATA" merge -sparse "$PROFILES"/*.profraw -o "$PROFILES/merged.profdata"
+
+{
+    echo "# qrier-store: покриття власними тестами крейта (--lib --tests), разом із модельним і аварійним"
+    echo "# commit=$(git -c safe.directory='*' rev-parse HEAD) rustc=$(rustc +"$NIGHTLY" --version) профілів=$(ls "$PROFILES" | grep -c profraw)"
+    echo "# файл|рядків|пропущено|рядків, %|функцій|пропущено|функцій, %|областей|пропущено|областей, %"
+    # shellcheck disable=SC2086
+    "$LLVM_COV" report $OBJECTS \
+        -instr-profile="$PROFILES/merged.profdata" \
+        -ignore-filename-regex='(/usr/local/|/rustc/|/\.cargo/|/tests/|/examples/|crates/qrier-(crypto|bundle)/)' |
+        awk '
+            /^-+$/ || /^Filename/ { next }
+            /^TOTAL/ { printf "TOTAL|%s|%s|%s|%s|%s|%s|%s|%s|%s\n", $8, $9, $10, $5, $6, $7, $2, $3, $4; next }
+            /\.rs/ { n = split($1, parts, "/"); printf "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n", parts[n], $8, $9, $10, $5, $6, $7, $2, $3, $4 }
+        '
+} > "$OUT"
+cat "$OUT"

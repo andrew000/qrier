@@ -29,7 +29,7 @@ scenario() {
     local total=$((SECONDS - start)) control builds states hits=- misses=-
     control="$(sed -n 's/.*control qrier-store збірка=\([0-9]*\)s.*/\1/p' "$PROGRESS")"
     builds="$(sed -n 's/.*збірка \([0-9]*\)s, найдовший.*/\1/p' "$PROGRESS" | tr '\n' ' ' | sed 's/ $//')"
-    states="контрольний прогін не пройшов"
+    states="контрольний прогін не пройшов: $(sed -n 's/.*control failed: //p' "$PROGRESS" | cut -c1-300)"
     if [ -f "$RESULT" ]; then
         states="$(grep -v '^#' "$RESULT" | cut -d'|' -f3 | sort | uniq -c | awk '{ print $2 "=" $1 }' | tr '\n' ' ' | sed 's/ $//')"
     fi
@@ -38,6 +38,18 @@ scenario() {
         misses="$(sccache --show-stats | sed -n 's/^Cache misses  *\([0-9]*\)$/\1/p' | head -1)"
     fi
     echo "$name|$control|$builds|$total|$hits|$misses|$states"
+}
+
+# Один і той самий код, змінюється лише шлях CARGO_TARGET_DIR: a, b, потім знову a.
+path_probe() {
+    local path
+    for path in a b a; do
+        rm -rf "/mutation-target/$path"
+        sccache --zero-stats > /dev/null
+        CARGO_TARGET_DIR="/mutation-target/$path" cargo test -p qrier-store --locked --no-run > /dev/null 2>&1
+        echo "# шлях target=$path влучання=$(sccache --show-stats | sed -n 's/^Cache hits  *\([0-9]*\)$/\1/p' | head -1) промахи=$(sccache --show-stats | sed -n 's/^Cache misses  *\([0-9]*\)$/\1/p' | head -1)"
+    done
+    rm -rf /mutation-target/a /mutation-target/b
 }
 
 {
@@ -50,7 +62,11 @@ scenario() {
     scenario "1 процес, sccache наповнений, порожній target" 1 "$ONE" yes yes no
     scenario "1 процес, sccache наповнений, наповнений target" 1 "$ONE" yes no no
     scenario "4 процеси, без sccache, порожній target" 4 "$FOUR" no yes no
-    scenario "4 процеси, sccache наповнений, порожній target" 4 "$FOUR" yes yes no
+    # Кеш містить лише шлях процесу 0: його наповнив сценарій «1 процес».
+    scenario "4 процеси, sccache наповнений лише для процесу 0, порожній target" 4 "$FOUR" yes yes no
+    # Попередній сценарій наповнив кеш для всіх чотирьох шляхів.
+    scenario "4 процеси, sccache наповнений для всіх шляхів, порожній target" 4 "$FOUR" yes yes no
+    path_probe
     du -sh /sccache /mutation-target | sed 's/^/# розмір /'
 } > "$OUT"
 cat "$OUT"
