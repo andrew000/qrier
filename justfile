@@ -1,6 +1,6 @@
 # Єдина точка входу (AGENTS.md §5). Рецепти виконуються в контейнері:
 #   docker compose run --rm dev just check
-# Винятки: `ci` — у сервісі `ci`; `build-repro` — на хості, бо сам керує контейнерами.
+# Винятки: `ci` — у сервісі `ci`; `build-repro` і `mutation-clean` — на хості, бо керують Docker.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 set windows-shell := ["powershell.exe", "-NoProfile", "-Command"]
@@ -44,10 +44,14 @@ fuzz-cmin t:
 fuzz-coverage crate="crypto":
     bash docs/research/fuzz/coverage.sh {{ crate }}
 
-# Мутаційна перевірка в окремих target-томі й копії коду (AGENTS.md §8). Кожен тест має таймаут
-# MUTATION_TEST_TIMEOUT (типово 120 с), стан прогону пишеться в dist/mutation-progress.txt
+# Мутаційна перевірка в окремих target-томі й копії коду (AGENTS.md §8). Кожен тест має таймаут:
+# MUTATION_TEST_TIMEOUT 120 с, модельні MUTATION_MODEL_TIMEOUT 300 с. Стан: dist/mutation-progress.txt
 mutation *args:
     bash docs/research/mutation/run.sh {{ args }}
+
+# Видаляє том мутаційних збірок; `just mutation-clean all` ще й кеш компілятора (запуск на хості)
+mutation-clean scope="target":
+    docker volume rm {{ if scope == "all" { "qrier_mutation-target qrier_sccache" } else { "qrier_mutation-target" } }}
 
 # Бенчмарк звіряння qrier-store: дані в docs/research/data із комітом і seed (docs/research/store-reconcile.md)
 bench-store seed="1":

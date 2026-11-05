@@ -1,3 +1,6 @@
+# Стала назва проєкту: імена томів не залежать від каталогу, куди склоновано репозиторій.
+name: qrier
+
 x-image: &image
   image: qrier-dev:local
   build:
@@ -10,6 +13,9 @@ services:
     working_dir: /workspace
     environment:
       CARGO_TARGET_DIR: /cargo-target
+      # Лише тут: сервіси ci і repro збирають без кешу компілятора (AGENTS.md §6).
+      RUSTC_WRAPPER: sccache
+      SCCACHE_DIR: /sccache
     volumes:
       - .:/workspace
       - cargo-registry:/usr/local/cargo/registry
@@ -17,6 +23,7 @@ services:
       - cargo-target:/cargo-target
       # Мутаційні збірки окремо від робочих (AGENTS.md §8): OpenSSL і SQLCipher збираються один раз.
       - mutation-target:/mutation-target
+      - sccache:/sccache
 
   # Локальний прогін CI: docker compose run --rm ci just ci
   # Сокет Docker потрібен лише act, тому він є тільки в цьому сервісі.
@@ -40,3 +47,4 @@ volumes:
   cargo-git:
   cargo-target:
   mutation-target:
+  sccache:

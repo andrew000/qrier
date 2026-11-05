@@ -18,11 +18,15 @@ set -u
 WORKERS="${MUTATION_WORKERS:-4}"
 JOBS="${MUTATION_JOBS:-3}"
 export TEST_TIMEOUT="${MUTATION_TEST_TIMEOUT:-120}"
+export MODEL_TIMEOUT="${MUTATION_MODEL_TIMEOUT:-300}"
+# Позначка модельних тестів: послідовності proptest проти моделі, скорочення випадку після падіння
+# може тривати довго. Звичайні властивості proptest цієї позначки не мають.
+export MODEL_TESTS='^(store_follows_the_model|store_follows_the_model_with_tight_row_limits|model_k1|model_k2|model_k4|model_k8)$'
 # Збереження випадків proptest зробило б результат залежним від порядку тестів і мутацій.
 export PROPTEST_DISABLE_FAILURE_PERSISTENCE=1
 BUILD_TIMEOUT="${MUTATION_BUILD_TIMEOUT:-1800}"
 TARGET_ROOT="${MUTATION_TARGET:-/mutation-target}"
-OUT="${1:-docs/research/data/mutation-qrier-crypto.txt}"
+OUT="${1:-docs/research/data/mutation-all.txt}"
 COMMIT="$(git -c safe.directory='*' rev-parse HEAD 2>/dev/null || echo unknown)"
 DIRTY="$(git -c safe.directory='*' status --porcelain -- crates 2>/dev/null | wc -l)"
 ROOT="$(pwd)"
@@ -42,7 +46,7 @@ report() {
     (
         flock 9
         done_count=$(($(grep -c ' done=' "$PROGRESS") + 1))
-        note "done=$done_count/$TOTAL worker=$WORKER $state $((SECONDS - started))s (збірка $((built - started))s) $module | $name"
+        note "done=$done_count/$TOTAL worker=$WORKER $state $((SECONDS - started))s (збірка $((built - started))s, найдовший тест ${slowest:-немає}) $module | $name"
     ) 9> /tmp/mutation-progress.lock
 }
 
@@ -54,7 +58,7 @@ build_tests() {
     return "$status"
 }
 
-# Виконує кожен тест окремим процесом. Вивід: код виходу, секунди, назва тесту.
+# Виконує кожен тест окремим процесом. Вивід: код виходу, секунди, назва тесту, його таймаут.
 run_tests() {
     local exe
     (
@@ -64,8 +68,12 @@ run_tests() {
         done | xargs -r -n 2 -P "$JOBS" bash -c '
             start=$SECONDS
             code=0
-            timeout -k 5 "$TEST_TIMEOUT" "$0" --exact "$1" > /dev/null 2>&1 || code=$?
-            echo "$code $((SECONDS - start)) $1"'
+            limit=$TEST_TIMEOUT
+            if [[ "${1##*::}" =~ $MODEL_TESTS ]]; then
+                limit=$MODEL_TIMEOUT
+            fi
+            timeout -k 5 "$limit" "$0" --exact "$1" > /dev/null 2>&1 || code=$?
+            echo "$code $((SECONDS - start)) $1 $limit"'
     )
 }
 
@@ -94,7 +102,7 @@ mut() {
         return 0
     fi
     [ $((INDEX % WORKERS)) -eq "$WORKER" ] || return 0
-    local started=$SECONDS built=$SECONDS
+    local started=$SECONDS built=$SECONDS slowest=""
     note "start worker=$WORKER $module | $name"
     local file="crates/$crate/src/$stem.rs"
     cp "$file" "$WORK/orig.rs"
@@ -123,6 +131,7 @@ mut() {
         report nocompile 0 "тести не запускалися"
         return 0
     fi
+    slowest="$(echo "$results" | sort -k2,2n | tail -1 | awk '{ print $2 "s " $3 }')"
     local failed count list
     failed="$(echo "$results" | awk '$1 != 0 {
         test_name = $3
@@ -531,6 +540,74 @@ mutations() {
     mut store/sweep "сесії без руху не обробляються" 's/session::expire_idle\(&tx, now_unsigned, left\)\?;/let _ = now_unsigned;/'
     mut store/sweep "more не бачить дірок" 's/OR EXISTS \(SELECT 1 FROM inbox_gaps WHERE until <= \?1\) \\\n\s*//'
     mut store/sweep "more не бачить сесій" 's/OR EXISTS \(SELECT 1 FROM sessions WHERE updated_at <= \?3\)/OR ?3 IS NULL/'
+
+    # qrier-store: квоти, витіснення, ACK, очищення, файли (код першої зупинки).
+    local ORD='ORDER BY priority DESC, copies_left ASC, size DESC, first_seen ASC, rid ASC'
+    mut store/accept "порядок: priority ASC" "s/$ORD/ORDER BY priority ASC, copies_left ASC, size DESC, first_seen ASC, rid ASC/"
+    mut store/accept "порядок: copies DESC" "s/$ORD/ORDER BY priority DESC, copies_left DESC, size DESC, first_seen ASC, rid ASC/"
+    mut store/accept "порядок: size ASC" "s/$ORD/ORDER BY priority DESC, copies_left ASC, size ASC, first_seen ASC, rid ASC/"
+    mut store/accept "порядок: age DESC" "s/$ORD/ORDER BY priority DESC, copies_left ASC, size DESC, first_seen DESC, rid ASC/"
+    mut store/accept "витіснення бере власні" 's/WHERE source = \?1 AND origin = 0 /WHERE source = ?1 /'
+    mut store/accept "прострочені беруть власні" 's/WHERE origin = 0 AND expires_at <= \?1/WHERE expires_at <= ?1/'
+    mut store/accept "прострочені не першими" 's/"DELETE FROM bundles WHERE origin = 0 AND expires_at <= \?1"/"DELETE FROM bundles WHERE origin = 0 AND expires_at <= ?1 AND 0"/'
+    mut store/accept "не найбільший peer" 's/ELSE 0 END DESC, pid ASC LIMIT 1/ELSE 0 END ASC, pid ASC LIMIT 1/'
+    mut store/accept "новий не врахований у найбільшому" 's/CASE WHEN pid = \?1 THEN \?2 ELSE 0 END DESC/CASE WHEN pid = ?1 THEN 0*?2 ELSE 0 END DESC/'
+    mut store/accept "квота peer: без неї" 's/while scalar\(conn, "SELECT held_bytes FROM peers WHERE pid = \?1", pid\)\? \+ size\s*> limits\.peer_bytes/while false \&\& scalar(conn, "SELECT held_bytes FROM peers WHERE pid = ?1", pid)? + size > limits.peer_bytes/'
+    mut store/accept "квота peer: межа >=" 's/\+ size\s*> limits\.peer_bytes/+ size >= limits.peer_bytes/'
+    mut store/accept "квота: межа >=" 's/while used\(conn\)\? \+ size > limits\.foreign_bytes/while used(conn)? + size >= limits.foreign_bytes/'
+    mut store/accept "квота: без size" 's/while used\(conn\)\? \+ size > limits\.foreign_bytes/while used(conn)? > limits.foreign_bytes/'
+    mut store/accept "квота: ранній вихід >" 's/if used\(conn\)\? \+ size <= limits\.foreign_bytes/if used(conn)? + size < limits.foreign_bytes/'
+    mut store/accept "відмова новому прибрана" 's/if largest == pid \&\& new_rank < rank \{\s*return Ok\(Room::Exhausted\);\s*\}//'
+    mut store/accept "ранг peer: гірший витісняє" 's/Some\(\(rid, rank\)\) if new_rank >= rank =>/Some((rid, _)) =>/'
+    mut store/accept "ранг рівний: новий поступається" 's/largest == pid \&\& new_rank < rank/largest == pid \&\& new_rank <= rank/'
+    mut store/accept "відкат savepoint: Exhausted" 's/Room::Exhausted => \{\s*conn\.execute_batch\("ROLLBACK TO item; RELEASE item;"\)\?;/Room::Exhausted => {\n            conn.execute_batch("RELEASE item;")?;/'
+    mut store/accept "відкат savepoint: PeerQuota" 's/Room::PeerQuota => \{\s*conn\.execute_batch\("ROLLBACK TO item; RELEASE item;"\)\?;/Room::PeerQuota => {\n            conn.execute_batch("RELEASE item;")?;/'
+    mut store/accept "перевірка місця у файлі прибрана" 's/Room::Evicted\(_\) if !file_has_room\(conn, size\)\? => Room::Exhausted,//'
+    mut store/accept "copies: межа 8" 's/let copies = i64::from\(item\.copies\.clamp\(1, MAX_COPIES\)\);/let copies = i64::from(item.copies.clamp(1, 8));/'
+    mut store/accept "copies: без нижньої межі" 's/let copies = i64::from\(item\.copies\.clamp\(1, MAX_COPIES\)\);/let copies = i64::from(item.copies.min(MAX_COPIES));/'
+    mut store/accept "first_seen не округлено" 's/now - now\.rem_euclid\(HOUR\)/now/'
+    mut store/accept "стеля TTL прибрана" 's/if now > ceiling \|\| expires_at <= now \{/if expires_at <= now {/'
+    mut store/accept "стеля: >=" 's/if now > ceiling \|\|/if now >= ceiling ||/'
+    mut store/accept "стеля без ttl" 's/let ceiling = created_at\s*\.saturating_add\(ttl\)\s*\.saturating_add/let ceiling = created_at\n        .saturating_add/'
+    mut store/accept "короткий TTL не перевіряється" 's/if now > ceiling \|\| expires_at <= now \{/if now > ceiling {/'
+    mut store/accept "acked не перевіряється" 's/if is_acked\(conn, bundle\)\? \{\s*return Ok\(Accepted::AlreadyAcked\);\s*\}//'
+    mut store/accept "власний за acked приймається" 's/known\(conn, bundle\.id\(\)\)\? \|\| is_acked\(conn, bundle\)\?/known(conn, bundle.id())?/'
+    mut store/accept "seen не записується" 's/"INSERT INTO seen \(id, until\) VALUES \(\?1, \?2\)"/"INSERT INTO seen (id, until) SELECT ?1, ?2 WHERE 0"/'
+    mut store/accept "seen без 30 діб" 's/Ok\(expires_at\.saturating_add\(to_i64\(SEEN_RETENTION_SECONDS, "retention"\)\?\)\)/Ok(expires_at)/'
+    mut store/accept "known лише за seen" 's/ OR \\\n\s*EXISTS \(SELECT 1 FROM bundles WHERE id = \?1\)//'
+    mut store/ack "ACK не пише acked" 's/"INSERT INTO acked \(ack_commit, ack_secret, until\) VALUES \(\?1, \?2, \?3\) \\\n\s*ON CONFLICT \(ack_commit\) DO UPDATE SET until = max\(until, excluded\.until\)"/"INSERT INTO acked (ack_commit, ack_secret, until) SELECT ?1, ?2, ?3 WHERE 0"/'
+    mut store/ack "ACK не повідомляє власні" 's/if origin == 1 \{/if origin == 7 {/'
+    mut store/sweep "sweep: бере живі" 's/FROM bundles WHERE expires_at <= \?1 \\\n\s*ORDER BY/FROM bundles WHERE expires_at <= ?1 + 3600 \\\n                 ORDER BY/'
+    mut store/sweep "sweep: не чистить peer" 's/WHERE pid != 0 AND last_seen < \?1 ORDER BY/WHERE pid != 0 AND last_seen < -1 AND ?1 = ?1 ORDER BY/'
+    mut store/sweep "sweep: не повідомляє власні" 's/if origin == 1 \{/if origin == 7 {/'
+    mut store/accept "коміт раніше за точку падіння" 's/let outcome = accept_one\(\&tx, \&limits, item, now\)\?;\n        failpoint::hit\("accept:before_commit"\);\n        tx\.commit\(\)\?;/let outcome = accept_one(\&tx, \&limits, item, now)?;\n        tx.commit()?;\n        failpoint::hit("accept:before_commit");/'
+    mut store/ack "ACK: коміт раніше за точку падіння" 's/failpoint::hit\("ack:before_commit"\);\n        tx\.commit\(\)\?;/tx.commit()?;\n        failpoint::hit("ack:before_commit");/'
+    mut store/conn "лог SQLCipher не вимкнено" 's/set\(\&conn, "PRAGMA cipher_log_level = NONE;"\)\?;//'
+    mut store/conn "synchronous NORMAL" 's/set\(\&conn, "PRAGMA synchronous = FULL;"\)\?;\n    expect_int\(\&conn, "PRAGMA synchronous", 2\)\?;/set(\&conn, "PRAGMA synchronous = NORMAL;")?;/'
+    mut store/conn "secure_delete вимкнено" 's/set\(\&conn, "PRAGMA secure_delete = ON;"\)\?;\n    expect_int\(\&conn, "PRAGMA secure_delete", 1\)\?;/set(\&conn, "PRAGMA secure_delete = OFF;")?;/'
+    mut store/conn "memory security вимкнено" 's/set\(\&conn, "PRAGMA cipher_memory_security = ON;"\)\?;//; s/expect_int\(\&conn, "PRAGMA cipher_memory_security", 1\)\?;//'
+    mut store/conn "EXCLUSIVE пізніше читання" 's/set\(\&conn, "PRAGMA locking_mode = EXCLUSIVE;"\)\?;\n\n(.*?)\n\n    expect_int\(\&conn, "PRAGMA cipher_memory_security", 1\)\?;/$1\n\n    set(\&conn, "PRAGMA locking_mode = EXCLUSIVE;")?;\n    expect_int(\&conn, "PRAGMA cipher_memory_security", 1)?;/s'
+    mut store/store "max_page_count прибрано" 's/conn::set_max_pages\(\&conn, file_len\)\?;//'
+    mut store/store "час не вирівнюється при закритті" 's/align_times\(\&path, other\.as_deref\(\), now\)/Ok(())/'
+    mut store/store "квота: частка неправильна" 's/let foreign = file_len \/ 100 \* u64::from\(self\.foreign_percent\);/let foreign = file_len \/ 100 * u64::from(self.foreign_percent) + 1024;/'
+    mut store/profile "інший файл обрізається" 's/let other = self\.other_file\(key\)\?;/let other = self.other_file(key)?;\n        std::fs::OpenOptions::new().write(true).open(other)?.set_len(self.file_len()? - 4096)?;/'
+    mut store/profile "ім.я файлу не залежить від ключа" 's/derive_key\(CONTEXT_FILE_NAME, \&\[key\]\)/derive_key(CONTEXT_FILE_NAME, \&[\&[0u8; 32]])/'
+    mut store/profile "короткий файл не добирається" 's/if len < file_len \{/if len > file_len {/'
+    mut store/schema "міграція без транзакції-коміту" 's/failpoint::hit\("migrate:before_commit"\);\n\s*tx\.commit\(\)\?;/tx.commit()?;\n        failpoint::hit("migrate:before_commit");/'
+    mut store/schema "нова база приймається як стара" 's/if found > known \{/if found > known + 100 {/'
+    mut store/ack "ACK лише один рядок" 's/WHERE ack_commit = \?1"\)\?;/WHERE ack_commit = ?1 LIMIT 1")?;/'
+
+    # qrier-store: спільна межа seen і acked (ADR-0033).
+    mut store/accept "межа рядків прибрана" 's/for _ in 0\.\.rows\.saturating_sub\(limits\.tombstone_rows\)/for _ in 0..0 * rows.saturating_sub(limits.tombstone_rows)/'
+    mut store/accept "межа рядків зсунута" 's/rows\.saturating_sub\(limits\.tombstone_rows\)/rows.saturating_sub(limits.tombstone_rows + 1)/'
+    mut store/accept "межа лічить лише seen" 's/"SELECT sum\(rows\) FROM tombstones"/"SELECT rows FROM tombstones WHERE id = 0"/'
+    mut store/accept "acked ніколи не витісняється першим" 's/\(Some\(seen\), Some\(acked\)\) if acked\.0 < seen\.0 =>/(Some(seen), Some(acked)) if acked.0 < seen.0 \&\& false =>/'
+    mut store/accept "за рівності until першим acked" 's/if acked\.0 < seen\.0 =>/if acked.0 <= seen.0 =>/'
+    mut store/accept "порожній seen зупиняє витіснення" 's/\(None, Some\(acked\)\) => \{\s*conn\.execute\("DELETE FROM acked WHERE ack_commit = \?1", \[acked\.1\]\)\?;\s*\}/(None, Some(_)) => break,/'
+    mut store/store "частка рядків інша" 's/TOMBSTONE_PERCENT: u64 = 10;/TOMBSTONE_PERCENT: u64 = 20;/'
+    mut store/store "занижено місце на рядок" 's/TOMBSTONE_ROW_BYTES: u64 = 110;/TOMBSTONE_ROW_BYTES: u64 = 50;/'
+    mut store/store "межу рядків можна підняти" 's/Some\(rows\) if \(1\.\.=ceiling\)\.contains\(&rows\) => rows,/Some(rows) if rows >= 1 => rows,/'
+    mut store/store "нульова межа рядків приймається" 's/Some\(rows\) if \(1\.\.=ceiling\)\.contains\(&rows\) => rows,/Some(rows) if rows <= ceiling => rows,/'
 }
 
 # Окрема копія коду і окремий target на кожен робочий процес. Час змін зберігається, тому незмінений
@@ -550,14 +627,16 @@ prepare_tree() {
 # виявлення на завантаженій машині, тому межа вдвічі нижча за таймаут.
 control() {
     prepare_tree 0
-    local crate results failed slowest seconds
+    local crate results failed slowest seconds tight start
     for crate in $CRATES; do
         note "control start $crate"
+        start=$SECONDS
         if ! build_tests "$crate"; then
             note "control failed: $crate не збирається"
             echo "$BUILD_LOG" | tail -20 >&2
             return 1
         fi
+        note "control $crate збірка=$((SECONDS - start))s"
         results="$(run_tests "$crate")"
         if [ -z "$results" ]; then
             note "control failed: $crate не має тестів"
@@ -571,8 +650,9 @@ control() {
             note "control failed: $(echo "$failed" | tr '\n' ';')"
             return 1
         fi
-        if [ $((seconds * 2)) -gt "$TEST_TIMEOUT" ]; then
-            note "control failed: тест близький до таймауту, підніміть MUTATION_TEST_TIMEOUT"
+        tight="$(echo "$results" | awk '$2 * 2 > $4 { print $3 " " $2 "s із " $4 "s" }')"
+        if [ -n "$tight" ]; then
+            note "control failed: тест близький до таймауту, підніміть межу: $(echo "$tight" | tr '\n' ';')"
             return 1
         fi
     done
