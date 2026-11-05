@@ -125,7 +125,8 @@ impl Store {
         self.limits.peer_bytes as u64
     }
 
-    /// Закриває базу: контрольна точка, вилучення `-wal` і вирівнювання часу зміни.
+    /// Закриває базу і вирівнює час зміни обох файлів. Закриття останнього з'єднання виконує
+    /// контрольну точку й видаляє `-wal` [Ref 49]; це перевіряють тести.
     ///
     /// # Помилки
     ///
@@ -139,7 +140,6 @@ impl Store {
             file_len,
             ..
         } = self;
-        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
         conn.close().map_err(|(_, error)| StoreError::from(error))?;
         if fs::metadata(&path)?.len() != file_len {
             return Err(StoreError::Corrupt);
@@ -267,6 +267,23 @@ mod support {
         /// [`StoreError::Sql`].
         pub fn query_text(&self, sql: &str) -> Result<String, StoreError> {
             Ok(self.conn.query_row(sql, [], |row| row.get(0))?)
+        }
+
+        /// Значення `PRAGMA` текстом, яким би не був його тип.
+        ///
+        /// # Помилки
+        ///
+        /// [`StoreError::Sql`].
+        pub fn pragma_text(&self, name: &str) -> Result<String, StoreError> {
+            Ok(self.conn.query_row(&format!("PRAGMA {name}"), [], |row| {
+                match row.get_ref(0)? {
+                    rusqlite::types::ValueRef::Integer(value) => Ok(value.to_string()),
+                    rusqlite::types::ValueRef::Text(value) => {
+                        Ok(String::from_utf8_lossy(value).into_owned())
+                    }
+                    other => Ok(format!("{other:?}")),
+                }
+            })?)
         }
 
         /// Текст усіх об'єктів схеми в порядку створення.

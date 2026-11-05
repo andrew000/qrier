@@ -988,6 +988,37 @@ proptest! {
     }
 }
 
+/// Випадкові послідовності рідко роблять анонімний кошик найбільшим, поки в ньому лежить власний
+/// bundle, тому цей шлях проходить через той самий засіб явно.
+#[test]
+fn model_covers_own_bundle_while_the_anonymous_bucket_pays() {
+    let accept = |peer, secret| {
+        Op::Plain(Step::Accept {
+            peer,
+            class: 1,
+            priority: 0,
+            copies: 15,
+            ttl: 2,
+            secret,
+            old: false,
+        })
+    };
+    let mut ops = vec![Op::Plain(Step::Own {
+        class: 0,
+        ttl: 2,
+        secret: 100,
+    })];
+    for (index, peer) in [0u8, 0, 0, 1, 1, 1].into_iter().enumerate() {
+        ops.push(accept(peer, u8::try_from(index).unwrap()));
+    }
+    ops.push(Op::Plain(Step::Advance { hours: 30 }));
+    ops.push(Op::Plain(Step::Sweep { budget: 10_000 }));
+    for secret in 10..13 {
+        ops.push(accept(2, secret));
+    }
+    run(WIDE, true, &ops);
+}
+
 #[test]
 fn model_ops_reach_eviction_and_every_rejection() {
     // Перевірка самого тесту: сценарій без випадковості доходить до витіснення й відмов.

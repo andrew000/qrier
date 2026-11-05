@@ -16,9 +16,6 @@ use crate::{Store, StoreError, failpoint};
 /// `created_at + ttl + 30 діб`, тому ця тривалість закриває повторний прийом.
 pub const ACK_RETENTION_SECONDS: u64 = MAX_TTL_SECONDS as u64 + SEEN_RETENTION_SECONDS;
 
-/// Значення `kind` для ACK у стовпці `bundles.kind`.
-const KIND_ACK: i64 = 3;
-
 /// Результат застосування `AckProof`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AckResult {
@@ -39,10 +36,11 @@ pub(crate) fn apply_in(
     let secret = proof.to_bytes();
     let mut result = AckResult::default();
 
-    let mut select = conn.prepare(
-        "SELECT rid, id, origin, ack_commit FROM bundles WHERE ack_commit = ?1 AND kind != ?2",
-    )?;
-    let rows = select.query_map(params![&commit.as_bytes()[..], KIND_ACK], |row| {
+    // Bundle ACK має нульове зобов'язання: `from_bundle` це вимагає, а прообразу нульового значення
+    // доказ не дає, тому окремо виключати такі bundle не потрібно.
+    let mut select =
+        conn.prepare("SELECT rid, id, origin, ack_commit FROM bundles WHERE ack_commit = ?1")?;
+    let rows = select.query_map([&commit.as_bytes()[..]], |row| {
         Ok((
             row.get::<_, i64>(0)?,
             row.get::<_, Vec<u8>>(1)?,

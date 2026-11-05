@@ -136,6 +136,49 @@ fn no_shared_memory_file_also_after_reopening() {
 }
 
 #[test]
+fn every_setting_of_the_file_is_in_force() {
+    let (_temp, _path, dir) = create("pragmas");
+    let store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+    for (name, expected) in [
+        ("cipher_log_level", "NONE"),
+        ("cipher_memory_security", "1"),
+        ("cipher_provider", "openssl"),
+        ("cipher_page_size", "4096"),
+        ("cipher_hmac_algorithm", "HMAC_SHA512"),
+        ("cipher_plaintext_header_size", "0"),
+        ("locking_mode", "exclusive"),
+        ("journal_mode", "wal"),
+        ("synchronous", "2"),
+        ("secure_delete", "1"),
+        ("temp_store", "2"),
+        ("foreign_keys", "1"),
+        ("trusted_schema", "0"),
+        ("cell_size_check", "1"),
+        ("journal_size_limit", "8388608"),
+        ("auto_vacuum", "0"),
+        ("page_size", "4096"),
+        ("max_page_count", "512"),
+        ("application_id", "1364347218"),
+        ("user_version", "1"),
+    ] {
+        assert_eq!(store.pragma_text(name).unwrap(), expected, "{name}");
+    }
+    // Версії закріплено в ADR-0024: зміна має бути свідомою.
+    assert!(
+        store
+            .pragma_text("cipher_version")
+            .unwrap()
+            .starts_with("4.14.0")
+    );
+    assert!(
+        store
+            .pragma_text("cipher_provider_version")
+            .unwrap()
+            .starts_with("OpenSSL 3.6.3")
+    );
+}
+
+#[test]
 fn opening_needs_exactly_the_key_of_the_file() {
     let (_temp, _path, dir) = create("names");
     assert!(matches!(

@@ -300,6 +300,97 @@ fn own_bundles_are_never_evicted() {
 }
 
 #[test]
+fn own_bundle_is_not_evicted_from_the_anonymous_bucket() {
+    // Власні лежать у кошику `pid = 0`, а кошик може стати найбільшим peer.
+    let (_temp, mut store) = store_quota(8, 8, "ownBucket");
+    let own = item(1);
+    store.queue_own(&own, 1, NOW).unwrap();
+    for offset in 0..8 {
+        let foreign = item(100 + offset);
+        push(&mut store, &foreign, 1, 0, 16, NOW);
+    }
+    let later = NOW + 2 * 86_400;
+    store.sweep(later, 1_000).unwrap();
+    assert_eq!(store.snapshot().unwrap().peers[0].held_bytes, 8 * 1024);
+
+    let newcomer = item(2);
+    assert_eq!(
+        push(&mut store, &newcomer, 2, 3, 1, later),
+        Accepted::Stored { evicted: 1 }
+    );
+    assert!(present(&store, &own), "власний bundle витіснено з кошика");
+}
+
+#[test]
+fn exact_fit_evicts_nothing_even_if_something_has_expired() {
+    let (_temp, mut store) = store_quota(8, 8, "exactFit");
+    let short = bundle(Spec {
+        ttl: 3_600,
+        ..Spec::new(1, 1)
+    });
+    push(&mut store, &short, 1, 3, 1, NOW);
+    for offset in 0..6 {
+        let filler = item(100 + offset);
+        push(&mut store, &filler, 1, 3, 8, NOW);
+    }
+    let later = NOW + 2 * 3_600;
+    let last = item(2);
+    assert_eq!(
+        push(&mut store, &last, 1, 3, 8, later),
+        Accepted::Stored { evicted: 0 }
+    );
+    assert!(
+        present(&store, &short),
+        "місця вистачало, витісняти не треба"
+    );
+}
+
+#[test]
+fn refusal_after_partial_eviction_restores_the_evicted() {
+    let (_temp, mut store) = store_quota(32, 32, "partial");
+    for offset in 0..18 {
+        let bundle = item(100 + offset);
+        push(&mut store, &bundle, 1, 3, 8, NOW);
+    }
+    for offset in 0..14 {
+        let bundle = item(200 + offset);
+        push(&mut store, &bundle, 3, 3, 8, NOW);
+    }
+    let before = store.snapshot().unwrap();
+    // Спершу платить перший peer, далі найбільшим стає власний peer нового, а новий гірший за всі його.
+    let newcomer = bundle(Spec {
+        class: SizeClass::K4,
+        ..Spec::new(1, 1)
+    });
+    assert_eq!(push(&mut store, &newcomer, 3, 3, 1, NOW), Accepted::NoRoom);
+    assert_eq!(store.snapshot().unwrap().bundles, before.bundles);
+    assert_eq!(store.check_invariants().unwrap(), None);
+}
+
+#[test]
+fn ttl_ending_within_the_rounded_hour_is_too_old() {
+    let (_temp, mut store) = store_quota(32, 32, "shortTtl");
+    let short = bundle(Spec {
+        ttl: 60,
+        ..Spec::new(1, 1)
+    });
+    assert_eq!(NOW % 3_600, 0);
+    assert_eq!(
+        push(&mut store, &short, 1, 3, 1, NOW + 1_800),
+        Accepted::TooOld
+    );
+    assert!(!store.has_seen(short.id()).unwrap());
+    let fresh = bundle(Spec {
+        ttl: 60,
+        ..Spec::new(2, 2)
+    });
+    assert!(matches!(
+        push(&mut store, &fresh, 1, 3, 1, NOW + 30),
+        Accepted::Stored { .. }
+    ));
+}
+
+#[test]
 fn own_bundle_leaves_only_by_ack_or_ttl() {
     let (_temp, mut store) = store_quota(8, 8, "ownAck");
     let acked = item(1);

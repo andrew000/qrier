@@ -155,7 +155,6 @@ fn build_head<R: CryptoRng + ?Sized>(
     let result: Result<Vec<u8>, StoreError> = (|| {
         let mut conn = conn::open_keyed(&temp, key, true)?;
         migrate(&mut conn, MIGRATIONS)?;
-        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
         conn.close().map_err(|(_, error)| StoreError::from(error))?;
         Ok(fs::read(&temp)?)
     })();

@@ -10,6 +10,31 @@
 //! відкривається: спроба чужим ключем на файлі після падіння змінила б його (ADR-0026).
 //!
 //! Повний опис наведено в `docs/plan-store.md` і `docs/crates/qrier-store.md`.
+//!
+//! # Приклад
+//!
+//! ```no_run
+//! use qrier_crypto::SlotFile;
+//! use qrier_store::{Limits, ProfileDir, ProfileSize};
+//! use rand_core::CryptoRng;
+//!
+//! # fn example<R: CryptoRng>(
+//! #     slots: &SlotFile,
+//! #     session: &qrier_crypto::Unlocked,
+//! #     rng: &mut R,
+//! #     now: u64,
+//! # ) -> Result<(), qrier_store::StoreError> {
+//! let path = std::path::Path::new("profile");
+//! // Обидва файли одразу мають довжину S; файл слотів записується останнім.
+//! let dir = ProfileDir::create(path, session.profile_key(), ProfileSize::PHONE, slots, rng)?;
+//!
+//! // Ключ сам визначає файл: інший файл не відкривається.
+//! let store = dir.open_store(session.profile_key(), Limits::default(), now)?;
+//! assert_eq!(store.file_len(), ProfileSize::PHONE.file_len());
+//! store.close(now)?;
+//! # Ok(())
+//! # }
+//! ```
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
