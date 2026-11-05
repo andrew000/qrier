@@ -82,3 +82,4 @@
 - **[Ref 49]** SQLite. *Write-Ahead Logging.* Документація. <https://www.sqlite.org/wal.html>
 - **[Ref 50]** SQLite. *PRAGMA Statements.* Документація. <https://www.sqlite.org/pragma.html>. Зокрема `secure_delete`, `synchronous`, `locking_mode`, `max_page_count`.
 - **[Ref 51]** Zetetic LLC. *SQLCipher API.* Документація. <https://www.zetetic.net/sqlcipher/sqlcipher-api/>. Зокрема сирий ключ, `cipher_memory_security`, `cipher_log_level`, `cipher_log`.
+- **[Ref 52]** Zetetic LLC. *SQLCipher CHANGELOG.* <https://github.com/sqlcipher/sqlcipher/blob/master/CHANGELOG.md>. Версії 4.14.0–4.20.0, переглянуто 2026-11-05.

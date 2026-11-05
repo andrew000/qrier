@@ -48,6 +48,13 @@ fn chi2(b: &[u8]) -> f64 {
 
 fn logs() {
     let c = Connection::open_in_memory().unwrap();
+    println!(
+        "versions: cipher {} provider {} {} sqlite {}",
+        one(&c, "PRAGMA cipher_version"),
+        one(&c, "PRAGMA cipher_provider"),
+        one(&c, "PRAGMA cipher_provider_version"),
+        one(&c, "SELECT sqlite_version()")
+    );
     println!("defaults: cipher_log_level={} cipher_log={}", one(&c, "PRAGMA cipher_log_level"), one(&c, "PRAGMA cipher_log"));
     drop(c);
     let p = format!("{DIR}/log.db");

@@ -15,9 +15,11 @@
 
 **Вимірювання часу показують лише порядок величин на цьому хості.** Кожен прогін одноразовий, усереднення немає, крім явно зазначених медіан. На телефоні нічого не вимірювалося.
 
+Спайки `a` і `b` виконано на `rusqlite 0.41.1`, а спайк `c` повторює `b` на прийнятій версії `rusqlite 0.40.2`, `libsqlite3-sys 0.38.2`, SQLCipher 4.14.0, SQLite 3.51.3 (ADR-0024).
+
 ## Запуск
 
-Спайк виконується в контейнері й пише лише в окремий том. У Git Bash на Windows потрібен `MSYS_NO_PATHCONV=1`.
+Спайк виконується в контейнері й пише лише в окремий том. У Git Bash на Windows потрібен `MSYS_NO_PATHCONV=1`. Спайк `c` бере код зі спайка `b`: каталог монтується як `/spike`, а `c/run.sh` окремо.
 
 ```bash
 docker compose run --rm -v "$PWD/docs/research/store-spike/a:/spike:ro" -v qrier-store-spike:/spike-target dev bash /spike/run.sh
@@ -33,6 +35,8 @@ docker compose run --rm -v "$PWD/docs/research/store-spike/b:/spike:ro" -v qrier
 | --- | --- | --- |
 | `a/` | [store-spike-a.txt](../data/store-spike-a.txt) | дерево залежностей і ліцензії; параметри SQLCipher; спроба чужим ключем на цілому файлі; попереднє виділення через вільний список; випадковий хвіст за межею бази за режимів `DELETE`, `TRUNCATE`, `WAL`, падіння посеред транзакції; швидкість журналів; вартість `secure_delete`; 10 000 bundle з тілом у рядку та окремо |
 | `b/` | [store-spike-b.txt](../data/store-spike-b.txt) | дві чисті збірки з профілем release проєкту; дерево без фічі `cache`; `cargo deny` із винятком для `sqlcipher-src`; `cipher_log_level`; вартість `cipher_memory_security`; пакети транзакцій за `WAL` і `DELETE`; повний файл; база на файлі випадкових байтів; статистика байтів; спроба чужим ключем на файлі після падіння |
+
+| `c/` | [store-spike-c.txt](../data/store-spike-c.txt) | дерево й зворотні залежності OpenSSL на прийнятій версії; `cargo deny` без винятків для ліцензій; `logs`, `walx`, `format`, `wrongkey` зі спайка `b` |
 
 ## Як читати окремі числа
 
