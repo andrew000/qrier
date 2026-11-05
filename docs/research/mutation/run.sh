@@ -527,7 +527,7 @@ mutations() {
     # qrier-store: очищення.
     mut store/sweep "дірки не очищаються" 's/left -= i64::try_from\(tx\.execute\(\s*"DELETE FROM inbox_gaps.*?\.map_err\(\|_\| StoreError::Corrupt\)\?;//s'
     mut store/sweep "сесії без руху не обробляються" 's/session::expire_idle\(&tx, now_unsigned, left\)\?;/let _ = now_unsigned;/'
-    mut store/sweep "more не бачить дірок" 's/\s*OR EXISTS \(SELECT 1 FROM inbox_gaps WHERE until <= \?1\) \\/ \\/'
+    mut store/sweep "more не бачить дірок" 's/OR EXISTS \(SELECT 1 FROM inbox_gaps WHERE until <= \?1\) \\\n\s*//'
     mut store/sweep "more не бачить сесій" 's/OR EXISTS \(SELECT 1 FROM sessions WHERE updated_at <= \?3\)/OR ?3 IS NULL/'
 }
 
