@@ -47,7 +47,7 @@ DTN-доставкою через кур'єрів і транспортами LA
 ## 4. Інструменти та середовище
 
 - Збірка і запуск — тільки через `docker compose` і `just`. Нічого не ставити на хост.
-- У контейнері є: Rust (версія з `rust-toolchain.toml`), cargo, clippy, rustfmt, `just`, `cargo-deny`, `cargo-fuzz`, sqlite/sqlcipher, `act`.
+- У контейнері є: Rust (версія з `rust-toolchain.toml`), cargo, clippy, rustfmt, `just`, `cargo-deny`, `cargo-fuzz`, `act`. SQLCipher збирається з libsqlite3-sys (bundled-sqlcipher-vendored-openssl).
 - **Будь-який інший інструмент, пакет ОС або сервіс ставиться тільки за запитом.** Формат запиту:
   ```
   REQUEST: <інструмент/пакет>

@@ -83,3 +83,9 @@
 - **[Ref 50]** SQLite. *PRAGMA Statements.* Документація. <https://www.sqlite.org/pragma.html>. Зокрема `secure_delete`, `synchronous`, `locking_mode`, `max_page_count`.
 - **[Ref 51]** Zetetic LLC. *SQLCipher API.* Документація. <https://www.zetetic.net/sqlcipher/sqlcipher-api/>. Зокрема сирий ключ, `cipher_memory_security`, `cipher_log_level`, `cipher_log`.
 - **[Ref 52]** Zetetic LLC. *SQLCipher CHANGELOG.* <https://github.com/sqlcipher/sqlcipher/blob/master/CHANGELOG.md>. Версії 4.14.0–4.20.0, переглянуто 2026-11-05.
+- **[Ref 53]** Signal Messenger. *Signal-Android, `gradle/libs.versions.toml`.* Коміт `6cafad327d981c3959076c84a50ad17a69f78f12`. <https://github.com/signalapp/Signal-Android/blob/6cafad327d981c3959076c84a50ad17a69f78f12/gradle/libs.versions.toml>
+- **[Ref 54]** Signal Messenger. *sqlcipher-android.* Коміт `a3b6c0b46adf7520fbbb110cd12ac27a1101984d`, опис репозиторію і `README.md`. <https://github.com/signalapp/sqlcipher-android>
+
+## Порядок подій
+
+- **[Ref 55]** L. Lamport. *Time, Clocks, and the Ordering of Events in a Distributed System.* Communications of the ACM 21(7), 1978.
