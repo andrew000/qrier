@@ -44,9 +44,10 @@ fuzz-cmin t:
 fuzz-coverage crate="crypto":
     bash docs/research/fuzz/coverage.sh {{ crate }}
 
-# Мутаційна перевірка qrier-crypto і qrier-bundle в окремих target-каталозі й копії коду (AGENTS.md §8)
-mutation:
-    bash docs/research/mutation/run.sh
+# Мутаційна перевірка в окремих target-томі й копії коду (AGENTS.md §8). Кожен тест має таймаут
+# MUTATION_TEST_TIMEOUT (типово 60 с), стан прогону пишеться в dist/mutation-progress.txt
+mutation *args:
+    bash docs/research/mutation/run.sh {{ args }}
 
 # Бенчмарк звіряння qrier-store: дані в docs/research/data із комітом і seed (docs/research/store-reconcile.md)
 bench-store seed="1":

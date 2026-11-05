@@ -15,6 +15,8 @@ services:
       - cargo-registry:/usr/local/cargo/registry
       - cargo-git:/usr/local/cargo/git
       - cargo-target:/cargo-target
+      # Мутаційні збірки окремо від робочих (AGENTS.md §8): OpenSSL і SQLCipher збираються один раз.
+      - mutation-target:/mutation-target
 
   # Локальний прогін CI: docker compose run --rm ci just ci
   # Сокет Docker потрібен лише act, тому він є тільки в цьому сервісі.
@@ -37,3 +39,4 @@ volumes:
   cargo-registry:
   cargo-git:
   cargo-target:
+  mutation-target:

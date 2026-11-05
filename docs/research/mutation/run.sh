@@ -1,75 +1,140 @@
 #!/usr/bin/env bash
-# Мутаційна перевірка qrier-crypto і qrier-bundle. Методику описано в docs/research/mutation-testing.md.
-# Запуск у контейнері: docker compose run --rm dev just mutation
+# Мутаційна перевірка qrier-crypto, qrier-bundle і qrier-store. Методику описано в docs/research/mutation-testing.md.
+# Запуск у контейнері: docker compose run --rm dev just mutation [файл результату]
 #
-# Кожна мутація застосовується до окремої копії коду в /tmp і збирається в окремому target-каталозі
-# (AGENTS.md §8), тому робоче дерево і том cargo-target не зачіпаються.
-# Формат рядка результату: модуль|стан|мутація|кількість тестів|тести
-#   caught    виявив хоча б один тест, не лише власний KAT
+# Кожна мутація застосовується до окремої копії коду в /tmp і збирається в окремому target-томі
+# (AGENTS.md §8), тому робоче дерево і том cargo-target не зачіпаються, а OpenSSL і SQLCipher
+# збираються лише під час першого прогону.
+# Кожен тест виконується окремим процесом під timeout: тест, що висить на мутанті, зупиняє лише себе.
+# Стан прогону: dist/mutation-progress.txt
+# Формат рядка результату: індекс|модуль|стан|мутація|кількість тестів|тести
+#   caught    виявив хоча б один тест, не лише власний KAT; тест, який не вклався в час, має позначку (timeout)
 #   kat-only  виявили лише зафіксовані власні KAT
 #   survived  не виявив жоден тест
-#   nocompile мутація не компілюється (дефект цього списку)
+#   nocompile мутація не збирається або збірка не вклалась у час (дефект цього списку)
 #   notapplied шаблон не знайшов код (дефект цього списку)
 set -u
 
 WORKERS="${MUTATION_WORKERS:-4}"
+JOBS="${MUTATION_JOBS:-3}"
+export TEST_TIMEOUT="${MUTATION_TEST_TIMEOUT:-60}"
+BUILD_TIMEOUT="${MUTATION_BUILD_TIMEOUT:-1800}"
+TARGET_ROOT="${MUTATION_TARGET:-/mutation-target}"
 OUT="${1:-docs/research/data/mutation-qrier-crypto.txt}"
 COMMIT="$(git -c safe.directory='*' rev-parse HEAD 2>/dev/null || echo unknown)"
 DIRTY="$(git -c safe.directory='*' status --porcelain -- crates 2>/dev/null | wc -l)"
 ROOT="$(pwd)"
-mkdir -p "$(dirname "$OUT")"
+PROGRESS="$ROOT/${MUTATION_PROGRESS:-dist/mutation-progress.txt}"
+mkdir -p "$(dirname "$OUT")" "$(dirname "$PROGRESS")"
+PLAN=0
 KAT_TESTS='^(session_init_and_first_ratchet_step|hybrid_kem|hybrid_signature|tags_and_ack_commit|sender_keys|proof_of_work|pin_slots|direct_bundle|group_bundle_without_hint_or_commit|channel_bundle_with_proof_of_work|ack_bundle_and_proof|envelope_and_padding|frame_encoding|merkle_tree_vectors|file_cid_and_chunk_envelope)$'
+
+note() {
+    echo "$(date -u +%FT%TZ) $*" >> "$PROGRESS"
+}
+
+# Записує результат мутації і стан прогону. Використовує змінні mut() через динамічну область видимості.
+report() {
+    local state="$1" count="$2" tests="$3" done_count
+    echo "$INDEX|$module|$state|$name|$count|$tests"
+    (
+        flock 9
+        done_count=$(($(grep -c ' done=' "$PROGRESS") + 1))
+        note "done=$done_count/$TOTAL worker=$WORKER $state $((SECONDS - started))s (збірка $((built - started))s) $module | $name"
+    ) 9> /tmp/mutation-progress.lock
+}
+
+# Збирає тести крейта без обмеження тестовим таймаутом. EXES: їхні файли, BUILD_LOG: вивід cargo.
+build_tests() {
+    local status=0
+    BUILD_LOG="$(timeout "$BUILD_TIMEOUT" cargo test -p "$1" --locked --lib --tests --no-run 2>&1)" || status=$?
+    EXES="$(echo "$BUILD_LOG" | sed -n 's/^ *Executable .*(\(.*\))$/\1/p')"
+    return "$status"
+}
+
+# Виконує кожен тест окремим процесом. Вивід: код виходу, секунди, назва тесту.
+run_tests() {
+    local exe
+    (
+        cd "crates/$1" || exit 1
+        for exe in $EXES; do
+            "$exe" --list 2> /dev/null | sed -n 's/: test$//p' | sed "s|^|$exe |"
+        done | xargs -r -n 2 -P "$JOBS" bash -c '
+            start=$SECONDS
+            code=0
+            timeout -k 5 "$TEST_TIMEOUT" "$0" --exact "$1" > /dev/null 2>&1 || code=$?
+            echo "$code $((SECONDS - start)) $1"'
+    )
+}
 
 # Кожен робочий процес обробляє свою частину списку.
 mut() {
     local module="$1" name="$2" expr="$3"
     INDEX=$((INDEX + 1))
-    [ $((INDEX % WORKERS)) -eq "$WORKER" ] || return 0
     # MUTATION_ONLY: регулярний вираз над «модуль|назва», щоб перевірити лише змінений код.
     if [ -n "${MUTATION_ONLY:-}" ] && ! [[ "$module|$name" =~ $MUTATION_ONLY ]]; then
         return 0
     fi
-    # Модуль `bundle/x` належить крейту qrier-bundle, решта qrier-crypto.
+    # Модулі `bundle/x` і `store/x` належать крейтам qrier-bundle і qrier-store, решта qrier-crypto.
     local crate=qrier-crypto stem="$module"
     case "$module" in
         bundle/*)
             crate=qrier-bundle
             stem="${module#bundle/}"
             ;;
+        store/*)
+            crate=qrier-store
+            stem="${module#store/}"
+            ;;
     esac
+    if [ "$PLAN" -eq 1 ]; then
+        echo "$crate"
+        return 0
+    fi
+    [ $((INDEX % WORKERS)) -eq "$WORKER" ] || return 0
+    local started=$SECONDS built=$SECONDS
+    note "start worker=$WORKER $module | $name"
     local file="crates/$crate/src/$stem.rs"
     cp "$file" "$WORK/orig.rs"
     perl -0pi -e "$expr" "$file"
     if cmp -s "$file" "$WORK/orig.rs"; then
-        echo "$INDEX|$module|notapplied|$name|0|"
+        report notapplied 0 ""
         return 0
     fi
-    local out status=0
-    out="$(timeout 900 cargo test -p "$crate" --locked --no-fail-fast --lib --tests 2>&1)" || status=$?
+    local build_status=0
+    build_tests "$crate" || build_status=$?
+    built=$SECONDS
+    if [ "$build_status" -ne 0 ]; then
+        cp "$WORK/orig.rs" "$file"
+        if [ "$build_status" -eq 124 ]; then
+            report nocompile 0 "timeout збірки"
+        else
+            report nocompile 0 "$(echo "$BUILD_LOG" | grep -m1 -E '^error')"
+        fi
+        return 0
+    fi
+    local results
+    results="$(run_tests "$crate")"
     cp "$WORK/orig.rs" "$file"
-    if echo "$out" | grep -q "could not compile"; then
-        echo "$INDEX|$module|nocompile|$name|0|$(echo "$out" | grep -m1 -E '^error')"
+    # Порожній результат означає, що тести не запускалися, а не що мутація вижила.
+    if [ -z "$results" ]; then
+        report nocompile 0 "тести не запускалися"
         return 0
     fi
-    if [ "$status" -eq 124 ]; then
-        echo "$INDEX|$module|caught|$name|1|timeout"
-        return 0
-    fi
-    local failed count
-    failed="$(echo "$out" | grep -E '^test .* FAILED$' | sed -E 's/^test (.*) \.\.\. FAILED$/\1/; s/^.*:://' | sort -u)"
+    local failed count list
+    failed="$(echo "$results" | awk '$1 != 0 {
+        test_name = $3
+        sub(/^.*::/, "", test_name)
+        print test_name (($1 == 124 || $1 == 137) ? "(timeout)" : "")
+    }' | sort -u)"
     count="$(echo "$failed" | grep -c .)"
-    local list
     list="$(echo "$failed" | tr '\n' ' ' | sed 's/ $//')"
     if [ "$count" -eq 0 ]; then
-        if [ "$status" -ne 0 ]; then
-            echo "$INDEX|$module|caught|$name|1|abort"
-        else
-            echo "$INDEX|$module|survived|$name|0|"
-        fi
+        report survived 0 ""
     elif ! echo "$failed" | grep -qvE "$KAT_TESTS"; then
-        echo "$INDEX|$module|kat-only|$name|$count|$list"
+        report kat-only "$count" "$list"
     else
-        echo "$INDEX|$module|caught|$name|$count|$list"
+        report caught "$count" "$list"
     fi
 }
 
@@ -410,38 +475,139 @@ mutations() {
     mut noise "відповідач IK працює за XX" 's/ResponderPattern::Ik => IK/ResponderPattern::Ik => XX/'
     mut noise "ініціатор IK працює за XX" 's/InitiatorPattern::Ik \{ remote_static \} => \(IK, Some\(remote_static\)\)/InitiatorPattern::Ik { remote_static } => (XX, { let _ = remote_static; None })/'
     mut noise "локальний ключ не використовується" 's/\.local_private_key\(&local\[\.\.\]\)/.local_private_key(\&[1u8; 32])/'
+
+    # qrier-store: сесії, доставка і надсилання.
+    mut store/session "пошук за init_id пропущено" 's/match find_session\(&tx, first\.init_id\(\)\)\? \{/match None::<(i64, Session)> {/'
+    mut store/session "пул не зберігається" 's/save_pool\(&tx, &pool\)\?;\s*failpoint::hit\("deliver:after_pool"\);/failpoint::hit("deliver:after_pool");/'
+    mut store/session "deliver: стан сесії не зберігається" 's/(\.decrypt\(bundle\.payload\(\), &bundle\.aad\(\), now\)\s*\.map_err\(StoreError::from\)\?;\s*let delivered = open\(&session, &plaintext\)\?;\s*)save_session\(&tx, sid, &session, at\)\?;/$1/'
+    mut store/session "deliver_first: стан наявної сесії не зберігається" 's/(\.decrypt\(first\.ratchet_wire\(\), &aad, now\)\s*\.map_err\(StoreError::from\)\?;\s*let delivered = open\(&session, &plaintext\)\?;\s*)save_session\(&tx, sid, &session, at\)\?;/$1/'
+    mut store/session "send: стан сесії не зберігається" 's/(let outgoing = seal\(&mut session, lamport\)\?;\s*)save_session\(&tx, sid, &session, at\)\?;/$1/'
+    mut store/session "send: лічильник не записується" 's/inbox::note_sent\(&tx, &peer, lamport\)\?;//'
+    mut store/session "send: відомий bundle не відхиляється" 's/if !queue_own_in\(&tx, &limits, &outgoing\.bundle, outgoing\.copies, at\)\? \{\s*return Err\(StoreError::InvalidArgument\("bundle"\)\.into\(\)\);\s*\}/let _ = queue_own_in(&tx, &limits, &outgoing.bundle, outgoing.copies, at)?;/'
+    mut store/session "send: прострочені ключі лишаються" 's/session\.expire_skipped\(now\);\s*let peer = session\.peer\(\);/let peer = session.peer();/'
+    mut store/session "доказ не звіряється з bundle" 's/if !own\.proof\.matches\(bundle\) \{\s*return Err\(StoreError::InvalidArgument\("ack"\)\);\s*\}//'
+    mut store/session "ACK не застосовується" 's/ack::apply_in\(conn, limits, &own\.proof, now\)\?;//'
+    mut store/session "власний ACK не ставиться в чергу" 's/queue_own_in\(conn, limits, &own\.bundle, own\.copies, now\)\?;//'
+    mut store/session "доставлений bundle не видаляється" 's/conn\.execute\("DELETE FROM bundles WHERE id = \?1", \[&bundle\.id\(\)\[\.\.\]\]\)\?;//'
+    mut store/session "seen не записується після доставки" 's/remember_seen\(conn, limits, bundle, now\)\?;//'
+    mut store/session "ідентичність можна замінити" 's/if load_identity\(&tx\)\?\.is_some\(\) \{\s*return Err\(StoreError::InvalidArgument\("identity"\)\);\s*\}/tx.execute("DELETE FROM identity", [])?;/'
+    mut store/session "пул можна замінити" 's/if load_pool\(&tx\)\?\.is_some\(\) \{\s*return Err\(StoreError::InvalidArgument\("prekey_pool"\)\);\s*\}//'
+    mut store/session "картка не перевіряється" 's/card\.clone\(\)\.verify\(now\)\?;//'
+    mut store/session "контакт не знаходиться" 's/IdentityPublic::from_bytes\(card\.get\(\.\.IdentityPublic::LEN\)\?\)\.ok\(\)/{ let _ = card; None }/'
+    mut store/session "update_prekeys не зберігає" 's/let value = update\(&mut pool\)\?;\s*save_pool\(&tx, &pool\)\?;/let value = update(&mut pool)?;/'
+    mut store/session "сесія без руху не оновлюється" 's/session\.expire_skipped\(now\);\s*save_session\(conn, sid, &session, at\)\?;/session.expire_skipped(now);/'
+    mut store/session "updated_at не оновлюється" 's/updated_at = \?2 WHERE sid/updated_at = min(updated_at, ?2) WHERE sid/'
+
+    # qrier-store: inbox і дірки.
+    mut store/inbox "дірка не створюється" 's/if lamport > known \+ 1 \{/if false {/'
+    mut store/inbox "дірка на одне значення пропущена" 's/if lamport > known \+ 1 \{/if lamport > known + 2 {/'
+    mut store/inbox "дірка живе нуль часу" 's/let until = now\.saturating_add\(to_i64\(ACK_RETENTION_SECONDS, "retention"\)\?\);/let _ = ACK_RETENTION_SECONDS; let until = now;/'
+    mut store/inbox "лічильник не росте за отриманим" 's/return set_clock\(conn, peer, lamport\);/return Ok(());/'
+    mut store/inbox "ліва частина дірки втрачається" 's/if first < lamport \{\s*insert_gap\(conn, peer, first, lamport - 1, until\)\?;\s*\}//'
+    mut store/inbox "права частина дірки втрачається" 's/if lamport < last \{\s*insert_gap\(conn, peer, lamport \+ 1, last, until\)\?;\s*\}//'
+    mut store/inbox "значення за діркою руйнує її" 's/if lamport > last \{\s*return Ok\(\(\)\);\s*\}//'
+    mut store/inbox "нульовий lamport приймається" 's/if lamport == 0 \|\| lamport > MAX_LAMPORT \{/if lamport > MAX_LAMPORT {/'
+    mut store/inbox "межа lamport не діє" 's/if lamport == 0 \|\| lamport > MAX_LAMPORT \{/if lamport == 0 {/'
+    mut store/inbox "межа власного lamport не діє" 's/if next > MAX_LAMPORT \{\s*return Err\(StoreError::InvalidArgument\("lamport"\)\);\s*\}//'
+    mut store/inbox "inbox у порядку надходження" 's/ORDER BY peer, lamport, sent_at, mid LIMIT \?1/ORDER BY peer, mid LIMIT ?1/'
+    mut store/inbox "розмова у порядку надходження" 's/ORDER BY lamport, sent_at, mid LIMIT \?2/ORDER BY mid LIMIT ?2/'
+    mut store/inbox "рівні lamport без часу" 's/ORDER BY lamport, sent_at, mid LIMIT \?2/ORDER BY lamport, mid LIMIT ?2/'
+    mut store/inbox "розмова не обмежена" 's/items\.truncate\(usize::try_from\(limit\)\.map_err\(\|_\| StoreError::Corrupt\)\?\);//'
+    mut store/inbox "take завжди true" 's/\[mid\]\)\?\s*== 1/[mid])? <= 1/'
+
+    # qrier-store: оцінки PRoPHET.
+    mut store/prophet "згасання немає" 's/p \* gamma\.powf\(elapsed as f64 \/ HOUR as f64\)/{ let _ = (elapsed, gamma); p }/'
+    mut store/prophet "годинник назад збільшує оцінку" 's/now\.saturating_sub\(updated_at\)\.max\(0\)/now.saturating_sub(updated_at)/'
+    mut store/prophet "час оцінки точний" 's/now - now\.rem_euclid\(HOUR\)/now/'
+    mut store/prophet "gamma не перевіряється" 's/if gamma > 0\.0 && gamma <= 1\.0 \{/if !gamma.is_nan() || gamma.is_nan() {/'
+    mut store/prophet "p не перевіряється" 's/if !\(0\.0\.\.=1\.0\)\.contains\(&p\) \{/if p.is_nan() \&\& false {/'
+    mut store/prophet "обмін віддає зайві контакти" 's/let unique: BTreeSet<\[u8; 32\]> = common\.iter\(\)\.map\(\|node\| \*node\.as_bytes\(\)\)\.collect\(\);/let _ = common; let mut all = self.conn.prepare("SELECT contact_node_id FROM prophet")?; let raw: Vec<Vec<u8>> = all.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?; let unique: BTreeSet<[u8; 32]> = raw.into_iter().map(|bytes| bytes.try_into().unwrap()).collect();/'
+    mut store/prophet "обмін без згасання" 's/out\.push\(\(node, decayed\(p, at, gamma, now\)\)\);/let _ = at; out.push((node, p));/'
+
+    # qrier-store: очищення.
+    mut store/sweep "дірки не очищаються" 's/left -= i64::try_from\(tx\.execute\(\s*"DELETE FROM inbox_gaps.*?\.map_err\(\|_\| StoreError::Corrupt\)\?;//s'
+    mut store/sweep "сесії без руху не обробляються" 's/session::expire_idle\(&tx, now_unsigned, left\)\?;/let _ = now_unsigned;/'
+    mut store/sweep "more не бачить дірок" 's/\s*OR EXISTS \(SELECT 1 FROM inbox_gaps WHERE until <= \?1\) \\/ \\/'
+    mut store/sweep "more не бачить сесій" 's/OR EXISTS \(SELECT 1 FROM sessions WHERE updated_at <= \?3\)/OR ?3 IS NULL/'
 }
 
-worker() {
+# Окрема копія коду і окремий target на кожен робочий процес. Час змін зберігається, тому незмінений
+# код не перезбирається між прогонами.
+prepare_tree() {
     WORKER="$1"
     WORK="/tmp/mutation-$WORKER"
     rm -rf "$WORK"
     mkdir -p "$WORK/tree"
     (cd "$ROOT" && tar --exclude=./target --exclude=./.git --exclude=./fuzz --exclude=./dist -cf - .) | (cd "$WORK/tree" && tar xf -)
     cd "$WORK/tree" || exit 1
-    export CARGO_TARGET_DIR="/tmp/mutation-target-$WORKER"
+    export CARGO_TARGET_DIR="$TARGET_ROOT/$WORKER"
     INDEX=0
-    if [ "$WORKER" -eq 0 ]; then
-        local control
-        control="$(cargo test --workspace --locked --no-fail-fast --lib --tests 2>&1)"
-        if echo "$control" | grep -qE '^test .* FAILED$|could not compile'; then
-            echo "control failed" >&2
-            echo "$control" | tail -20 >&2
-            exit 1
+}
+
+# Контрольний прогін без мутацій, у тих самих умовах. Тест, близький до таймауту, дав би хибне
+# виявлення на завантаженій машині, тому межа вдвічі нижча за таймаут.
+control() {
+    prepare_tree 0
+    local crate results failed slowest seconds
+    for crate in $CRATES; do
+        note "control start $crate"
+        if ! build_tests "$crate"; then
+            note "control failed: $crate не збирається"
+            echo "$BUILD_LOG" | tail -20 >&2
+            return 1
         fi
-    fi
+        results="$(run_tests "$crate")"
+        if [ -z "$results" ]; then
+            note "control failed: $crate не має тестів"
+            return 1
+        fi
+        failed="$(echo "$results" | awk '$1 != 0')"
+        slowest="$(echo "$results" | sort -k2,2n | tail -1)"
+        seconds="$(echo "$slowest" | cut -d' ' -f2)"
+        note "control $crate тестів=$(echo "$results" | wc -l) найповільніший=${seconds}s $(echo "$slowest" | cut -d' ' -f3)"
+        if [ -n "$failed" ]; then
+            note "control failed: $(echo "$failed" | tr '\n' ';')"
+            return 1
+        fi
+        if [ $((seconds * 2)) -gt "$TEST_TIMEOUT" ]; then
+            note "control failed: тест близький до таймауту, підніміть MUTATION_TEST_TIMEOUT"
+            return 1
+        fi
+    done
+}
+
+worker() {
+    prepare_tree "$1"
     mutations
 }
 
+PLAN=1
+INDEX=0
+SELECTED="$(mutations)"
+PLAN=0
+TOTAL="$(echo "$SELECTED" | grep -c .)"
+CRATES="$(echo "$SELECTED" | sort -u)"
+if [ "$TOTAL" -eq 0 ]; then
+    echo "MUTATION_ONLY не вибрав жодної мутації" >&2
+    exit 1
+fi
+: > "$PROGRESS"
+note "begin всього=$TOTAL commit=$COMMIT змінених=$DIRTY workers=$WORKERS jobs=$JOBS таймаут_тесту=${TEST_TIMEOUT}s результат=$OUT"
+if ! (control); then
+    echo "Контрольний прогін не пройшов, див. $PROGRESS" >&2
+    exit 1
+fi
+
 {
     echo "# мутаційна перевірка"
-    echo "# commit=$COMMIT змінених файлів у crates=$DIRTY rustc=$(rustc --version)"
+    echo "# commit=$COMMIT змінених файлів у crates=$DIRTY rustc=$(rustc --version) таймаут тесту=${TEST_TIMEOUT}s"
     echo "# індекс|модуль|стан|мутація|кількість тестів|тести"
     for id in $(seq 0 $((WORKERS - 1))); do
         worker "$id" &
     done | sort -t'|' -k1,1n
     wait
 } > "$OUT"
+note "finished"
 
 echo "Результат: $OUT"
 cut -d'|' -f2,3 "$OUT" | grep -v '^#' | sort | uniq -c
