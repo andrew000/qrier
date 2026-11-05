@@ -89,3 +89,7 @@
 ## Порядок подій
 
 - **[Ref 55]** L. Lamport. *Time, Clocks, and the Ordering of Events in a Distributed System.* Communications of the ACM 21(7), 1978.
+
+## Аудити
+
+- **[Ref 56]** Trail of Bits (M. Ammann, F. Dahlgren, S. Michaels, J. Miller). *OpenSSL Security Assessment.* Comprehensive report, 18 квітня 2024, організовано OSTIF. Файл у репозиторії автора, commit `cb3b192dc060b93221f0edb45c77d44422bbc0f2`, SHA-256 файлу `59f16d489078b61a74a1fe518264c74a63db3490d14380a07a018694cc387fec`. <https://github.com/trailofbits/publications/blob/cb3b192dc060b93221f0edb45c77d44422bbc0f2/reviews/2023-09-openssl-securityreview.pdf>. Копія OSTIF: <https://ostif.org/wp-content/uploads/2024/05/OSTIF-OpenSSL-Comprehensive-Report-1.pdf>.
