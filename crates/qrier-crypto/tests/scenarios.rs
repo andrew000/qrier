@@ -740,7 +740,7 @@ fn run_model(k: u32, seed: u64, actions: &[Action]) -> Result<(), TestCaseError>
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 64,
-        failure_persistence: None,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0x51_5249_4552),
         ..ProptestConfig::default()
     })]
 

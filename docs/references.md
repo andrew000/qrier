@@ -74,3 +74,26 @@
 ## Формат пакета
 
 - **[Ref 46]** B. Laurie, A. Langley, E. Kasper. *Certificate Transparency.* RFC 6962, 2013. <https://www.rfc-editor.org/rfc/rfc6962>. Дерево Меркла з доменним розділенням, §2.1.
+
+## Сховище
+
+- **[Ref 47]** SQLite. *Database File Format.* Документація. <https://www.sqlite.org/fileformat2.html>. Зокрема кількість сторінок у заголовку.
+- **[Ref 48]** SQLite. *Atomic Commit In SQLite.* Документація. <https://www.sqlite.org/atomiccommit.html>
+- **[Ref 49]** SQLite. *Write-Ahead Logging.* Документація. <https://www.sqlite.org/wal.html>
+- **[Ref 50]** SQLite. *PRAGMA Statements.* Документація. <https://www.sqlite.org/pragma.html>. Зокрема `secure_delete`, `synchronous`, `locking_mode`, `max_page_count`.
+- **[Ref 51]** Zetetic LLC. *SQLCipher API.* Документація. <https://www.zetetic.net/sqlcipher/sqlcipher-api/>. Зокрема сирий ключ, `cipher_memory_security`, `cipher_log_level`, `cipher_log`.
+- **[Ref 52]** Zetetic LLC. *SQLCipher CHANGELOG.* <https://github.com/sqlcipher/sqlcipher/blob/master/CHANGELOG.md>. Версії 4.14.0–4.20.0, переглянуто 2026-11-05.
+- **[Ref 53]** Signal Messenger. *Signal-Android, `gradle/libs.versions.toml`.* Коміт `6cafad327d981c3959076c84a50ad17a69f78f12`. <https://github.com/signalapp/Signal-Android/blob/6cafad327d981c3959076c84a50ad17a69f78f12/gradle/libs.versions.toml>
+- **[Ref 54]** Signal Messenger. *sqlcipher-android.* Коміт `a3b6c0b46adf7520fbbb110cd12ac27a1101984d`, опис репозиторію і `README.md`. <https://github.com/signalapp/sqlcipher-android>
+
+## Порядок подій
+
+- **[Ref 55]** L. Lamport. *Time, Clocks, and the Ordering of Events in a Distributed System.* Communications of the ACM 21(7), 1978.
+
+## Інструменти
+
+- **[Ref 57]** Mozilla. *sccache.* Версія 0.19.0, тег `v0.19.0`: `README.md`, розділи «Normalizing Paths with SCCACHE_BASEDIRS» і «Known Caveats»; `docs/Rust.md`. https://github.com/mozilla/sccache
+
+## Аудити
+
+- **[Ref 56]** Trail of Bits (M. Ammann, F. Dahlgren, S. Michaels, J. Miller). *OpenSSL Security Assessment.* Comprehensive report, 18 квітня 2024, організовано OSTIF. Файл у репозиторії автора, commit `cb3b192dc060b93221f0edb45c77d44422bbc0f2`, SHA-256 файлу `59f16d489078b61a74a1fe518264c74a63db3490d14380a07a018694cc387fec`. <https://github.com/trailofbits/publications/blob/cb3b192dc060b93221f0edb45c77d44422bbc0f2/reviews/2023-09-openssl-securityreview.pdf>. Копія OSTIF: <https://ostif.org/wp-content/uploads/2024/05/OSTIF-OpenSSL-Comprehensive-Report-1.pdf>.

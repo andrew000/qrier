@@ -40,6 +40,12 @@ allow-wildcard-paths = true
 deny = [
     { crate = "iroh", reason = "AGENTS.md §3: власна мережева зв'язка" },
     { crate = "libp2p", reason = "AGENTS.md §3: власна мережева зв'язка" },
+    # OpenSSL лише як залежність SQLCipher, прямі виклики заборонені (AGENTS.md §3, ADR-0024).
+    { crate = "openssl", reason = "AGENTS.md §3: прямі виклики OpenSSL заборонені" },
+    { crate = "openssl-sys", wrappers = ["libsqlite3-sys"], reason = "лише всередині SQLCipher" },
+    { crate = "openssl-src", wrappers = ["openssl-sys"], reason = "лише всередині SQLCipher" },
+    # Від libsqlite3-sys 0.39.0 SQLCipher надходить звідси, а не з самого крейта (ADR-0024).
+    { crate = "sqlcipher-src", reason = "сторонній пакувальник SQLCipher" },
 ]
 
 [sources]

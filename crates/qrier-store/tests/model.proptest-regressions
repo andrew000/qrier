@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 82934e67b4d3523589c56293ee05aa03afe9e8f2cf5395fd3191c1e4f5591e90 # shrinks to ops = [Plain(Ack { secret: 19 }), Plain(Own { class: 0, ttl: 0, secret: 19 })]
+cc 6de0230541a156850ed8c0ce37ea7a40f972685e8d6453d3dfa00daf4833f425 # shrinks to ops = [Plain(Ack { secret: 8 }), Plain(Own { class: 0, ttl: 0, secret: 8 })]

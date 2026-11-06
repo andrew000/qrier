@@ -1,0 +1,48 @@
+2026-11-06T08:03:57Z begin всього=111 commit=3a76bd4594552441870845bbc3a93b2f9c3db202 змінених=0 workers=4 jobs=3 таймаут_тесту=120s результат=docs/research/data/mutation-qrier-store.txt
+2026-11-06T08:03:58Z control start qrier-store
+2026-11-06T08:04:00Z control qrier-store збірка=2s
+2026-11-06T08:05:09Z control qrier-store тестів=119 найповільніший=38s every_point_keeps_the_transaction_atomic
+2026-11-06T08:05:10Z start worker=3 store/session | deliver_first: стан наявної сесії не зберігається
+2026-11-06T08:05:10Z start worker=2 store/session | deliver: стан сесії не зберігається
+2026-11-06T08:05:10Z start worker=1 store/session | пул не зберігається
+2026-11-06T08:05:10Z start worker=0 store/session | пошук за init_id пропущено
+2026-11-06T08:07:14Z done=1/111 worker=1 caught 124s (збірка 8s, найдовший тест 71s every_point_keeps_the_transaction_atomic) store/session | пул не зберігається
+2026-11-06T08:07:14Z start worker=1 store/session | send: лічильник не записується
+2026-11-06T08:07:14Z done=2/111 worker=2 caught 124s (збірка 8s, найдовший тест 72s every_point_keeps_the_transaction_atomic) store/session | deliver: стан сесії не зберігається
+2026-11-06T08:07:14Z start worker=2 store/session | send: відомий bundle не відхиляється
+2026-11-06T08:07:25Z done=3/111 worker=0 caught 135s (збірка 4s, найдовший тест 58s store_follows_the_model) store/session | пошук за init_id пропущено
+2026-11-06T08:07:25Z start worker=0 store/session | send: стан сесії не зберігається
+2026-11-06T08:08:17Z done=4/111 worker=3 caught 187s (збірка 8s, найдовший тест 103s store_follows_the_model_with_tight_row_limits) store/session | deliver_first: стан наявної сесії не зберігається
+2026-11-06T08:08:17Z start worker=3 store/session | send: прострочені ключі лишаються
+2026-11-06T08:09:10Z done=5/111 worker=2 caught 116s (збірка 3s, найдовший тест 59s every_point_keeps_the_transaction_atomic) store/session | send: відомий bundle не відхиляється
+2026-11-06T08:09:10Z start worker=2 store/session | власний ACK не ставиться в чергу
+2026-11-06T08:09:12Z done=6/111 worker=1 caught 118s (збірка 3s, найдовший тест 59s every_point_keeps_the_transaction_atomic) store/session | send: лічильник не записується
+2026-11-06T08:09:12Z start worker=1 store/session | ACK не застосовується
+2026-11-06T08:10:17Z done=7/111 worker=0 caught 172s (збірка 1s, найдовший тест 104s store_follows_the_model) store/session | send: стан сесії не зберігається
+2026-11-06T08:10:17Z start worker=0 store/session | доказ не звіряється з bundle
+2026-11-06T08:10:36Z done=8/111 worker=3 caught 139s (збірка 2s, найдовший тест 72s store_follows_the_model) store/session | send: прострочені ключі лишаються
+2026-11-06T08:10:36Z start worker=3 store/session | доставлений bundle не видаляється
+2026-11-06T08:11:24Z done=9/111 worker=2 caught 134s (збірка 2s, найдовший тест 82s every_point_keeps_the_transaction_atomic) store/session | власний ACK не ставиться в чергу
+2026-11-06T08:11:24Z start worker=2 store/session | пул можна замінити
+2026-11-06T08:11:28Z done=10/111 worker=1 caught 136s (збірка 2s, найдовший тест 83s every_point_keeps_the_transaction_atomic) store/session | ACK не застосовується
+2026-11-06T08:11:28Z start worker=1 store/session | ідентичність можна замінити
+2026-11-06T08:12:30Z done=11/111 worker=0 caught 133s (збірка 2s, найдовший тест 64s store_follows_the_model) store/session | доказ не звіряється з bundle
+2026-11-06T08:12:30Z start worker=0 store/session | seen не записується після доставки
+2026-11-06T08:12:45Z done=12/111 worker=3 caught 129s (збірка 2s, найдовший тест 63s store_follows_the_model_with_tight_row_limits) store/session | доставлений bundle не видаляється
+2026-11-06T08:12:45Z start worker=3 store/session | картка не перевіряється
+2026-11-06T08:13:50Z done=13/111 worker=2 caught 146s (збірка 4s, найдовший тест 81s every_point_keeps_the_transaction_atomic) store/session | пул можна замінити
+2026-11-06T08:13:50Z start worker=2 store/session | сесія без руху не оновлюється
+2026-11-06T08:13:53Z done=14/111 worker=1 caught 145s (збірка 4s, найдовший тест 79s every_point_keeps_the_transaction_atomic) store/session | ідентичність можна замінити
+2026-11-06T08:13:53Z start worker=1 store/session | update_prekeys не зберігає
+2026-11-06T08:14:49Z done=15/111 worker=0 caught 139s (збірка 2s, найдовший тест 73s every_point_keeps_the_transaction_atomic) store/session | seen не записується після доставки
+2026-11-06T08:14:49Z start worker=0 store/session | контакт не знаходиться
+2026-11-06T08:15:03Z done=16/111 worker=3 caught 138s (збірка 3s, найдовший тест 75s every_point_keeps_the_transaction_atomic) store/session | картка не перевіряється
+2026-11-06T08:15:03Z start worker=3 store/session | updated_at не оновлюється
+2026-11-06T08:16:15Z done=17/111 worker=1 caught 142s (збірка 3s, найдовший тест 77s every_point_keeps_the_transaction_atomic) store/session | update_prekeys не зберігає
+2026-11-06T08:16:15Z start worker=1 store/inbox | дірка на одне значення пропущена
+2026-11-06T08:16:59Z done=18/111 worker=0 caught 130s (збірка 5s, найдовший тест 69s every_point_keeps_the_transaction_atomic) store/session | контакт не знаходиться
+2026-11-06T08:16:59Z start worker=0 store/inbox | дірка не створюється
+2026-11-06T08:17:13Z done=19/111 worker=2 caught 203s (збірка 3s, найдовший тест 120s store_follows_the_model) store/session | сесія без руху не оновлюється
+2026-11-06T08:17:13Z start worker=2 store/inbox | дірка живе нуль часу
+2026-11-06T08:18:05Z done=20/111 worker=3 caught 182s (збірка 3s, найдовший тест 98s store_follows_the_model) store/session | updated_at не оновлюється
+2026-11-06T08:18:05Z start worker=3 store/inbox | лічильник не росте за отриманим

@@ -11,8 +11,6 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         sqlite3=3.40.1-2+deb12u2 \
         libsqlite3-dev=3.40.1-2+deb12u2 \
-        sqlcipher=3.4.1-2+b1 \
-        libsqlcipher-dev=3.4.1-2+b1 \
     && rm -rf /var/lib/apt/lists/*
 
 # Компоненти clippy і rustfmt задані в rust-toolchain.toml.

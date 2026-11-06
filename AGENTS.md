@@ -37,6 +37,7 @@ DTN-доставкою через кур'єрів і транспортами LA
 - **Без Tor** — не згадувати, не інтегрувати, не пропонувати.
 - **Без iroh/libp2p/Reticulum** — своя мережева зв'язка на `quinn` + `mdns-sd` (етап 1).
 - Крипто: `ed25519-dalek`, `x25519-dalek`, `ml-kem`, `ml-dsa` (RustCrypto), `blake3`, `chacha20poly1305`, `snow`, `argon2`, `zeroize`. Інші криптокрейти — тільки після запиту.
+- OpenSSL — лише як залежність SQLCipher, прямі виклики заборонені.
 - Гібридний KEM: KDF над обома секретами і обома ciphertext; будь-який збій компонента = помилка, без fallback.
 - Повідомлення 1:1 автентифікуються MAC-ом сесійного ключа, не підписом (deniability). У групах (Sender Keys) — ефемерний Ed25519 на кожен ланцюг, не прив'язаний до identity. Identity-підпис — лише на pre-key bundle, групових ops, постах каналів.
 - Constant-time там, де є секрети; `zeroize` на всіх ключах.
@@ -46,7 +47,7 @@ DTN-доставкою через кур'єрів і транспортами LA
 ## 4. Інструменти та середовище
 
 - Збірка і запуск — тільки через `docker compose` і `just`. Нічого не ставити на хост.
-- У контейнері є: Rust (версія з `rust-toolchain.toml`), cargo, clippy, rustfmt, `just`, `cargo-deny`, `cargo-fuzz`, sqlite/sqlcipher, `act`.
+- У контейнері є: Rust (версія з `rust-toolchain.toml`), cargo, clippy, rustfmt, `just`, `cargo-deny`, `cargo-fuzz`, `act`. SQLCipher збирається з libsqlite3-sys (bundled-sqlcipher-vendored-openssl).
 - **Будь-який інший інструмент, пакет ОС або сервіс ставиться тільки за запитом.** Формат запиту:
   ```
   REQUEST: <інструмент/пакет>

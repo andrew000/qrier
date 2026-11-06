@@ -1,6 +1,6 @@
 # Єдина точка входу (AGENTS.md §5). Рецепти виконуються в контейнері:
 #   docker compose run --rm dev just check
-# Винятки: `ci` — у сервісі `ci`; `build-repro` — на хості, бо сам керує контейнерами.
+# Винятки: `ci` — у сервісі `ci`; `build-repro` і `mutation-clean` — на хості, бо керують Docker.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 set windows-shell := ["powershell.exe", "-NoProfile", "-Command"]
@@ -44,9 +44,44 @@ fuzz-cmin t:
 fuzz-coverage crate="crypto":
     bash docs/research/fuzz/coverage.sh {{ crate }}
 
-# Мутаційна перевірка qrier-crypto і qrier-bundle в окремих target-каталозі й копії коду (AGENTS.md §8)
-mutation:
-    bash docs/research/mutation/run.sh
+# Покриття qrier-store власними тестами: fuzz-цілей у крейта немає (docs/research/data/coverage-qrier-store.txt)
+store-coverage:
+    bash docs/research/store-coverage.sh
+
+# Усі виміри: байти на рядок seen і acked за довгого обороту (близько пів години) і бенчмарк звіряння.
+# Ці виміри не входять ні до check, ні до mutation.
+measure seed="1":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    {
+        echo "# commit=$(git -c safe.directory=/workspace rev-parse --short HEAD) rustc=$(rustc --version)"
+        cargo test -p qrier-store --release --locked --test evict -- --ignored --nocapture --exact row_bytes_under_long_churn | grep -E '^(#|[0-9]+\|)'
+    } | tee docs/research/data/store-row-churn.txt
+    just bench-store {{ seed }}
+
+# Мутаційна перевірка в окремих target-томі й копії коду (AGENTS.md §8). Кожен тест має таймаут:
+# MUTATION_TEST_TIMEOUT 120 с, модельні MUTATION_MODEL_TIMEOUT 300 с. Стан: dist/mutation-progress.txt
+# Лише цей рецепт вмикає мутаційний режим: файли тестів у /dev/shm, synchronous = OFF (ADR-0035).
+mutation *args:
+    bash docs/research/mutation/run.sh {{ args }}
+
+# Видаляє том мутаційних збірок (запуск на хості)
+mutation-clean:
+    docker volume rm qrier_mutation-target
+
+# Бенчмарк звіряння qrier-store: дані в docs/research/data із комітом і seed (docs/research/store-reconcile.md)
+bench-store seed="1":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    commit=$(git -c safe.directory=/workspace rev-parse --short HEAD)
+    tree=clean
+    if [ -n "$(git -c safe.directory=/workspace status --porcelain)" ]; then tree=dirty; fi
+    cargo build --release --locked -p qrier-store --example bench_reconcile
+    out="docs/research/data/store-reconcile-$commit-seed{{ seed }}.tsv"
+    {
+        echo "# rustc=$(rustc --version) cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)"
+        QRIER_COMMIT="$commit" QRIER_TREE="$tree" "${CARGO_TARGET_DIR:-target}/release/examples/bench_reconcile" {{ seed }}
+    } | tee "$out"
 
 # Симулятор із параметрами за замовчуванням (крейт tests/sim, поки відсутній)
 sim:
@@ -81,7 +116,12 @@ _repro-once slot:
     mkdir -p "/out/{{ slot }}"
     cargo vendor --locked --versioned-dirs /tmp/vendor > /tmp/vendor.toml
     cargo build --release --locked --offline --workspace --config /tmp/vendor.toml
+    # Workspace поки має лише бібліотеки: порівнюються їхні rlib і один зібраний бінарний файл, що
+    # лінкує SQLCipher і OpenSSL (ADR-0024).
+    cargo build --release --locked --offline -p qrier-store --example bench_reconcile --config /tmp/vendor.toml
     find "$CARGO_TARGET_DIR/release" -maxdepth 1 -type f -executable -exec cp -t "/out/{{ slot }}" {} +
+    cp "$CARGO_TARGET_DIR/release/examples/bench_reconcile" "/out/{{ slot }}/"
+    find "$CARGO_TARGET_DIR/release/deps" -maxdepth 1 -name 'libqrier_*.rlib' -exec cp -t "/out/{{ slot }}" {} +
 
 # Розбіжність будь-якого артефакту є помилкою
 [private]
@@ -91,6 +131,8 @@ _repro-compare:
     cd /out
     (cd a && find . -type f | LC_ALL=C sort | xargs -r sha256sum) > /tmp/a.sums
     (cd b && find . -type f | LC_ALL=C sort | xargs -r sha256sum) > /tmp/b.sums
+    # Порожнє порівняння нічого не доводить.
+    test -s /tmp/a.sums
     diff -u /tmp/a.sums /tmp/b.sums
     cp /tmp/a.sums SHA256SUMS
     echo "Збірки ідентичні, артефактів: $(wc -l < SHA256SUMS)"

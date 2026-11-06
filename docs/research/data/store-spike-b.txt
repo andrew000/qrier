@@ -1,0 +1,96 @@
+=== repro: clean build 1
+    Finished `release` profile [optimized] target(s) in 1m 17s
+5731e67a56b29328bc51c1829ec3c822cd0e8da36af057c51b0ec4ef9cf0c52f  /spike-target/t2/release/store-spike2
+-rwxr-xr-x 2 root root 6914352 Nov  5 06:37 /spike-target/t2/release/store-spike2
+=== repro: clean build 2
+    Finished `release` profile [optimized] target(s) in 1m 15s
+5731e67a56b29328bc51c1829ec3c822cd0e8da36af057c51b0ec4ef9cf0c52f  /spike-target/t2/release/store-spike2
+REPRODUCIBLE
+=== build paths embedded
+OPENSSLDIR: "/usr/local/ssl"
+PRAGMA cipher_log_levelPRAGMA cipher_log/spike-target/db2DELETECREATE TABLE t(x)default
+ENGINESDIR: "/spike-target/t2/release/build/openssl-sys-d393664d51f1afce/out/openssl-build/install/lib/engines-3"
+/spike-target/t2/release/build/openssl-sys-d393664d51f1afce/out/openssl-build/install/lib/engines-3
+MODULESDIR: "/spike-target/t2/release/build/openssl-sys-d393664d51f1afce/out/openssl-build/install/lib/ossl-modules"
+built on: Wed Nov  4 00:00:00 2026 UTC
+/spike-target/t2/release/build/openssl-sys-d393664d51f1afce/out/openssl-build/install/lib/ossl-modules
+compiler: cc -fPIC -pthread -m64 -Wa,--noexecstack -Wall -O3 -O2 -ffunction-sections -fdata-sections -fPIC -m64 -march=x86-64 -DOPENSSL_USE_NODELETE -DL_ENDIAN -DOPENSSL_PIC -DOPENSSL_BUILDING_OPENSSL -DNDEBUG
+=== tree
+bitflags v2.13.2
+cc v1.11.0
+fallible-iterator v0.3.0
+fallible-streaming-iterator v0.1.9
+find-msvc-tools v0.1.15
+libc v0.2.191
+libsqlite3-sys v0.39.1
+openssl-src v300.6.1+3.6.3
+openssl-sys v0.9.118
+pkg-config v0.3.34
+rusqlite v0.41.1
+shlex v2.0.1
+smallvec v1.16.4
+sqlcipher-src v419.0.6+sqlcipher-4.19.0-sqlite-3.53.4-libtomcrypt-1.18.2
+store-spike2 v0.0.0 (/spike-target/s2)
+vcpkg v0.2.15
+=== deny
+advisories ok, bans ok, licenses ok, sources ok
+=== logs
+defaults: cipher_log_level=WARN cipher_log=ERR Query returned no rows
+2026-11-05 06:39:05.013: ERROR CORE sqlcipher_page_cipher: hmac check failed for pgno=1
+2026-11-05 06:39:05.013: ERROR CORE sqlite3Codec: error decrypting page 1 data: 1
+2026-11-05 06:39:05.013: ERROR CORE sqlcipher_codec_ctx_set_error: 1 lock=0
+level default: now WARN; wrong key: Err("file is not a database")
+set: NONE
+level NONE: now NONE; wrong key: Err("file is not a database")
+new connection level after NONE: NONE
+set before key: ERR Query returned no rows
+memory security after key: 1; read 1
+=== memsec
+memory_security=OFF: insert 20000 no fsync 4.167698134s, five full scans 123.677041ms
+memory_security=ON: insert 20000 no fsync 6.850139906s, five full scans 125.2218ms
+=== walx
+--- DELETE EXCLUSIVE, journal_mode=delete, side while open [("-journal", 4616)]
+batch 1: 44 bundles/s
+batch 16: 588 bundles/s
+batch 64: 1484 bundles/s
+side while open [("-journal", 423224)]
+full after 53: database or disk is full; delete: Ok(8); insert: Ok(1); integrity ok
+side after close []
+crash exit None, side [("-journal", 30240)]
+reopen: committed row present 1, uncommitted row present 0, integrity ok
+side after recovery close []
+--- WAL EXCLUSIVE, journal_mode=wal, side while open [("-wal", 16512)]
+batch 1: 191 bundles/s
+batch 16: 2199 bundles/s
+batch 64: 4041 bundles/s
+side while open [("-wal", 4313672)]
+full after 54: database or disk is full; delete: Ok(8); insert: Ok(1); integrity ok
+side after close []
+crash exit None, side [("-wal", 2739832), ("-shm", 32768)]
+reopen: committed row present 1, uncommitted row present 0, integrity ok
+side after recovery close []
+=== format
+head 12288 bytes
+head overwrite + fsync 74.847161ms, file 67108864
+open: pages 3 integrity ok
+after 2000 rows and 1000 deletes: pages 4538 freelist 2074 file 67108864 integrity ok
+after close file 67108864 side []
+chi2 (255 dof; 99.9% band about 185..338): random 228; db region 253; tail 232; whole 266
+per page-offset chi2 over 4000 pages: worst offset 1418 = 362
+2026-11-05 06:39:29.319: ERROR CORE sqlcipher_page_cipher: hmac check failed for pgno=1
+2026-11-05 06:39:29.319: ERROR CORE sqlite3Codec: error decrypting page 1 data: 1
+2026-11-05 06:39:29.319: ERROR CORE sqlcipher_codec_ctx_set_error: 1 lock=0
+wrong key on it: ERR file is not a database
+=== wrongkey (окремий прогін: store-spike2 wrongkey)
+--- DELETE: crash None, side [("-journal", 13832)]
+wrong key rw: ERR file is not a database
+after wrong key rw: main unchanged false, side []
+wrong key ro: ERR file is not a database
+after wrong key ro: main unchanged false, side []
+right key: committed 1, uncommitted 0, integrity ok
+--- WAL: crash None, side [("-wal", 2727472), ("-shm", 32768)]
+wrong key rw: ERR file is not a database
+after wrong key rw: main unchanged false, side []
+wrong key ro: ERR file is not a database
+after wrong key ro: main unchanged false, side []
+right key: committed 1, uncommitted 0, integrity ok

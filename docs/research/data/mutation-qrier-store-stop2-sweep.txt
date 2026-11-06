@@ -1,0 +1,7 @@
+# мутаційна перевірка
+# commit=4627d9138b332c1581c926ece507b442a0b65860 змінених файлів у crates=0 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+346|store/sweep|caught|дірки не очищаються|2|hole_disappears_when_its_bundle_can_no_longer_arrive sweep_reports_a_hole_left_over_by_its_budget
+347|store/sweep|caught|сесії без руху не обробляються|4|model_covers_the_whole_way_from_acceptance_to_acknowledgement store_follows_the_model sweep_refreshes_idle_sessions_within_its_budget sweep_reports_a_hole_left_over_by_its_budget
+348|store/sweep|caught|more не бачить дірок|1|sweep_reports_a_hole_left_over_by_its_budget
+349|store/sweep|caught|more не бачить сесій|1|sweep_refreshes_idle_sessions_within_its_budget

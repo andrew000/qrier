@@ -1,0 +1,74 @@
+# Попередня перевірка чутливості тестів qrier-store перед зупинкою 1.
+# Перший прогін на 2dfd980: 57 мутацій, 9 вижили. Повторний прогін семи з них після нових тестів:
+# усі спіймано. Дві інші (фільтр kind у ACK, окремий wal_checkpoint) прибрано з коду як надлишкові.
+# Повну мутаційну перевірку за research/mutation-testing.md буде виконано перед PR.
+=== перший прогін
+BASELINE green 2dfd980
+caught     порядок: priority ASC :: inside_a_peer_the_order_is_priority_copies_size_age larger_size_goes_first_at_equal_priority_and_copies store_follows_the_model 
+caught     порядок: copies DESC :: inside_a_peer_the_order_is_priority_copies_size_age model_ops_reach_eviction_and_every_rejection store_follows_the_model_with_tight_row_limits 
+caught     порядок: size ASC :: larger_size_goes_first_at_equal_priority_and_copies 
+caught     порядок: age DESC :: inside_a_peer_the_order_is_priority_copies_size_age 
+SURVIVED   витіснення бере власні
+caught     прострочені беруть власні :: store_follows_the_model_with_tight_row_limits 
+caught     прострочені не першими :: expired_bundles_go_before_any_live_one store_follows_the_model store_follows_the_model_with_tight_row_limits 
+caught     не найбільший peer :: every_point_keeps_the_transaction_atomic anonymous_bucket_counts_as_a_peer_for_eviction the_largest_peer_pays_even_with_better_priority model_ops_reach_eviction_and_every
+caught     новий не врахований у найбільшому :: model_ops_reach_eviction_and_every_rejection 
+caught     квота peer: без неї :: bundle_larger_than_the_peer_quota_is_refused peer_quota_is_enforced_and_spends_only_the_peers_own_bundles model_ops_reach_eviction_and_every_rejection store_follows_the_m
+caught     квота peer: межа >= :: inside_a_peer_the_order_is_priority_copies_size_age peer_quota_is_enforced_and_spends_only_the_peers_own_bundles own_bundles_are_never_evicted newcomer_ranked_first_for_e
+caught     квота: межа >= :: anonymous_bucket_counts_as_a_peer_for_eviction expired_bundles_go_before_any_live_one the_largest_peer_pays_even_with_better_priority 
+caught     квота: без size :: anonymous_bucket_counts_as_a_peer_for_eviction newcomer_ranked_first_for_eviction_is_refused_without_side_effects the_largest_peer_pays_even_with_better_priority model_op
+SURVIVED   квота: ранній вихід >
+caught     відмова новому прибрана :: newcomer_ranked_first_for_eviction_is_refused_without_side_effects model_ops_reach_eviction_and_every_rejection 
+caught     ранг peer: гірший витісняє :: peer_quota_is_enforced_and_spends_only_the_peers_own_bundles model_ops_reach_eviction_and_every_rejection 
+caught     ранг рівний: новий поступається :: model_ops_reach_eviction_and_every_rejection 
+SURVIVED   відкат savepoint: Exhausted
+caught     відкат savepoint: PeerQuota :: store_follows_the_model store_follows_the_model_with_tight_row_limits 
+caught     перевірка місця у файлі прибрана :: tail_survives_growth_rollback_and_a_full_file 
+caught     copies: межа 8 :: copies_are_clamped_and_priority_is_checked store_follows_the_model store_follows_the_model_with_tight_row_limits 
+caught     copies: без нижньої межі :: copies_are_clamped_and_priority_is_checked model_ops_reach_eviction_and_every_rejection store_follows_the_model store_follows_the_model_with_tight_row_limits 
+caught     first_seen не округлено :: ttl_counts_from_first_sight_rounded_down 
+caught     стеля TTL прибрана :: bundle_past_the_ceiling_is_too_old_and_leaves_no_seen_row store_follows_the_model store_follows_the_model_with_tight_row_limits 
+caught     стеля: >= :: bundle_past_the_ceiling_is_too_old_and_leaves_no_seen_row 
+caught     стеля без ttl :: bundle_past_the_ceiling_is_too_old_and_leaves_no_seen_row store_follows_the_model_with_tight_row_limits store_follows_the_model 
+SURVIVED   короткий TTL не перевіряється
+caught     acked не перевіряється :: ack_before_the_bundle_blocks_it_later store_follows_the_model store_follows_the_model_with_tight_row_limits 
+caught     власний за acked приймається :: store_follows_the_model store_follows_the_model_with_tight_row_limits 
+caught     seen не записується :: seen_remembers_after_the_body_is_gone row_limits_drop_the_oldest store_follows_the_model store_follows_the_model_with_tight_row_limits 
+caught     seen без 30 діб :: seen_remembers_after_the_body_is_gone sweep_respects_the_budget store_follows_the_model_with_tight_row_limits store_follows_the_model 
+caught     межа seen прибрана :: row_limits_drop_the_oldest store_follows_the_model_with_tight_row_limits 
+caught     known лише за seen :: row_limits_drop_the_oldest store_follows_the_model_with_tight_row_limits 
+caught     ACK лише один рядок :: ack_removes_variants_with_the_same_commit_and_nothing_else store_follows_the_model_with_tight_row_limits store_follows_the_model 
+SURVIVED   ACK чіпає bundle ACK
+caught     ACK не пише acked :: ack_before_the_bundle_blocks_it_later proofs_are_available_for_the_ack_exchange row_limits_drop_the_oldest store_follows_the_model_with_tight_row_limits store_follows_the
+caught     ACK не повідомляє власні :: own_bundle_leaves_only_by_ack_or_ttl store_follows_the_model store_follows_the_model_with_tight_row_limits 
+caught     межа acked прибрана :: row_limits_drop_the_oldest store_follows_the_model_with_tight_row_limits 
+caught     sweep: бере живі :: store_follows_the_model_with_tight_row_limits store_follows_the_model 
+caught     sweep: не чистить peer :: peer_history_is_gone_after_a_day_and_bundles_move_to_the_anonymous_bucket store_follows_the_model store_follows_the_model_with_tight_row_limits 
+caught     sweep: не повідомляє власні :: own_bundle_leaves_only_by_ack_or_ttl store_follows_the_model_with_tight_row_limits store_follows_the_model 
+caught     коміт раніше за точку падіння :: every_point_keeps_the_transaction_atomic store_follows_the_model store_follows_the_model_with_tight_row_limits 
+caught     ACK: коміт раніше за точку падіння :: every_point_keeps_the_transaction_atomic store_follows_the_model_with_tight_row_limits store_follows_the_model 
+caught     лог SQLCipher не вимкнено :: a_failed_key_check_writes_nothing_to_the_log 
+SURVIVED   synchronous NORMAL
+SURVIVED   secure_delete вимкнено
+SURVIVED   memory security вимкнено
+caught     EXCLUSIVE пізніше читання :: no_shared_memory_file_also_after_reopening 
+caught     max_page_count прибрано :: tail_survives_growth_rollback_and_a_full_file 
+caught     час не вирівнюється при закритті :: close_gives_both_files_the_same_modification_time 
+SURVIVED   контрольна точка прибрана
+caught     квота: частка неправильна :: full_path_with_pin_slots_and_a_real_size ack_before_the_bundle_blocks_it_later empty_store_summary_has_no_dates bundle_past_the_ceiling_is_too_old_and_leaves_no_seen_row 
+caught     інший файл обрізається :: crash_while_preparing_the_second_file_is_safe_and_repeatable full_path_with_pin_slots_and_a_real_size opening_one_profile_does_not_touch_the_crashed_file_of_the_other len
+caught     ім.я файлу не залежить від ключа :: profile opening_needs_exactly_the_key_of_the_file opening_one_profile_does_not_touch_the_crashed_file_of_the_other prepare_duress_needs_a_real_active_profile crash_while_
+caught     короткий файл не добирається :: opening_the_directory_repairs_a_short_file 
+caught     міграція без транзакції-коміту :: crash_during_migration_leaves_the_old_version 
+caught     нова база приймається як стара :: newer_database_is_refused_and_not_changed 
+DONE
+=== повторний прогін вижилих
+BASELINE green 2dfd980
+caught     витіснення бере власні :: own_bundle_is_not_evicted_from_the_anonymous_bucket 
+caught     квота: ранній вихід > :: exact_fit_evicts_nothing_even_if_something_has_expired 
+caught     відкат savepoint: Exhausted :: refusal_after_partial_eviction_restores_the_evicted 
+caught     короткий TTL не перевіряється :: ttl_ending_within_the_rounded_hour_is_too_old 
+caught     synchronous NORMAL :: every_setting_of_the_file_is_in_force 
+caught     secure_delete вимкнено :: every_setting_of_the_file_is_in_force 
+caught     memory security вимкнено :: every_setting_of_the_file_is_in_force 
+DONE

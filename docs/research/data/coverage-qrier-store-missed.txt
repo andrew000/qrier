@@ -1,0 +1,111 @@
+# рядки crates/qrier-store/src, які не виконав жоден тест; commit=c2f7d54ca478a97a42f7df1ea5cb9aec2696ec2e
+accept.rs|121|.optional()?)
+accept.rs|177|)?;
+accept.rs|241|)?;
+accept.rs|249|)?;
+accept.rs|269|)?;
+accept.rs|318|.optional()?)
+accept.rs|330|(None, None) => break,
+accept.rs|343|)?)
+accept.rs|355|)?)
+ack.rs|62|continue;
+conn.rs|39|.map_err(|_| StoreError::Pragma(statement))
+conn.rs|50|_ => Ok(None),
+conn.rs|52|.map_err(|_| StoreError::Pragma(query))?;
+conn.rs|56|Err(StoreError::Pragma(query))
+conn.rs|76|.map_err(|_| StoreError::Pragma("PRAGMA key"))?;
+conn.rs|87|.map_err(|_| StoreError::Pragma("PRAGMA journal_mode"))?;
+conn.rs|89|return Err(StoreError::Pragma("PRAGMA journal_mode"));
+conn.rs|96|set(&conn, "PRAGMA synchronous = OFF;")?;
+conn.rs|118|.map_err(|_| StoreError::Pragma("PRAGMA max_page_count"))?;
+conn.rs|123|Err(StoreError::Pragma("PRAGMA max_page_count"))
+error.rs|43|fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+error.rs|44|match self {
+error.rs|45|Self::NoProfile => f.write_str("немає файлу профілю для цього ключа"),
+error.rs|46|Self::BadDirectory => f.write_str("неправильний склад каталогу профілів"),
+error.rs|47|Self::Full => f.write_str("файл бази заповнено"),
+error.rs|49|write!(f, "версія бази {found} новіша за відому коду {known}")
+error.rs|51|Self::Pragma(name) => write!(f, "не вдалося встановити {name}"),
+error.rs|52|Self::Corrupt => f.write_str("файл не є базою під цим ключем або пошкоджений"),
+error.rs|53|Self::InvalidArgument(name) => write!(f, "значення {name} поза межами"),
+error.rs|54|Self::Sql(error) => write!(f, "{error}"),
+error.rs|55|Self::Io(error) => write!(f, "{error}"),
+error.rs|56|Self::Crypto(error) => write!(f, "{error}"),
+error.rs|57|Self::Bundle(error) => write!(f, "{error}"),
+error.rs|59|}
+error.rs|69|_ => Self::Sql(error),
+error.rs|75|fn from(error: std::io::Error) -> Self {
+error.rs|76|Self::Io(error)
+error.rs|77|}
+error.rs|87|fn from(error: BundleError) -> Self {
+error.rs|88|Self::Bundle(error)
+error.rs|89|}
+failpoint.rs|42|std::process::abort();
+inbox.rs|41|fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+inbox.rs|42|f.debug_struct("InboxEntry")
+inbox.rs|43|.field("mid", &self.mid)
+inbox.rs|44|.field("lamport", &self.lamport)
+inbox.rs|45|.finish_non_exhaustive()
+inbox.rs|46|}
+inbox.rs|70|.optional()?
+inbox.rs|135|.optional()?;
+inbox.rs|175|)?)
+inbox.rs|227|)?);
+inbox.rs|254|)?;
+peers.rs|29|)?)
+peers.rs|55|.optional()?
+peers.rs|93|.optional()?
+profile.rs|167|return Err(StoreError::Corrupt);
+profile.rs|228|return Err(StoreError::InvalidArgument("file_len"));
+profile.rs|240|}
+profile.rs|272|Some(TEMP_EXTENSION) => fs::remove_file(entry)?,
+profile.rs|283|return Err(StoreError::BadDirectory);
+profile.rs|452|.map_err(|_| StoreError::Corrupt)?
+profile.rs|453|])?;
+profile.rs|464|.map_err(|_| StoreError::Corrupt)?
+profile.rs|465|])?;
+prophet.rs|43|.optional()?)
+relay.rs|63|)?;
+relay.rs|68|)?;
+relay.rs|95|.map_err(|_| StoreError::Corrupt)?
+relay.rs|97|.map_err(|_| StoreError::Corrupt)?;
+relay.rs|123|.map_err(|_| StoreError::Corrupt)?
+relay.rs|125|.map_err(|_| StoreError::Corrupt)?;
+relay.rs|133|break;
+relay.rs|152|.optional()?;
+relay.rs|171|.optional()?;
+relay.rs|187|)?)
+relay.rs|202|.optional()?
+schema.rs|40|return Err(StoreError::Corrupt);
+session.rs|48|fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+session.rs|49|f.debug_struct("Delivered")
+session.rs|50|.field("lamport", &self.lamport)
+session.rs|51|.finish_non_exhaustive()
+session.rs|52|}
+session.rs|91|.optional()?;
+session.rs|106|.optional()?;
+session.rs|140|)?)
+session.rs|148|.optional()?;
+session.rs|171|.optional()?;
+session.rs|177|.map_err(|_| StoreError::Corrupt)?;
+session.rs|554|.collect::<Result<_, _>>()?;
+store.rs|161|return Err(StoreError::Corrupt);
+store.rs|349|other => Ok(format!("{other:?}")),
+store.rs|392|.collect::<Result<_, _>>()?;
+store.rs|398|.collect::<Result<_, _>>()?;
+store.rs|404|.collect::<Result<_, _>>()?;
+store.rs|417|.collect::<Result<_, _>>()?;
+store.rs|432|.collect::<Result<_, _>>()?;
+store.rs|446|.collect::<Result<_, _>>()?;
+store.rs|452|.collect::<Result<_, _>>()?;
+store.rs|460|.collect::<Result<_, _>>()?;
+store.rs|466|.collect::<Result<_, _>>()?;
+store.rs|491|.collect::<Result<_, _>>()?;
+store.rs|495|.optional()?;
+store.rs|520|return Ok(Some(format!("integrity_check: {integrity}")));
+store.rs|577|return Ok(Some(message.to_string()));
+sweep.rs|68|.map_err(|_| StoreError::Corrupt)?;
+sweep.rs|74|.map_err(|_| StoreError::Corrupt)?;
+sweep.rs|80|.map_err(|_| StoreError::Corrupt)?;
+sweep.rs|88|.map_err(|_| StoreError::Corrupt)?;
+sweep.rs|103|)?;

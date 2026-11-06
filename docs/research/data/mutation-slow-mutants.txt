@@ -1,0 +1,196 @@
+# Час модельних тестів під мутаціями. Межа 1500 с, 32 випадки на запуск.
+# commit=113b06f4c185f7aff7b0c6cf78605e5d25ad2b2a rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) nproc=12
+# код: 0 пройшов, 101 упав, 124 або 137 не вклався
+# мутація|зерно|тест|режим|секунд|код
+без мутації|0x51_5249_4552|store_follows_the_model|типово|19|0
+без мутації|0x51_5249_4552|store_follows_the_model|без_скорочення|18|0
+без мутації|0x51_5249_4552|store_follows_the_model|навантаження|47|0
+без мутації|0x51_5249_4552|store_follows_the_model_with_tight_row_limits|типово|20|0
+без мутації|0x51_5249_4552|store_follows_the_model_with_tight_row_limits|без_скорочення|19|0
+без мутації|0x51_5249_4552|store_follows_the_model_with_tight_row_limits|навантаження|49|0
+deliver_first: стан наявної сесії не зберігається|0x51_5249_4552|store_follows_the_model|типово|44|101
+deliver_first: стан наявної сесії не зберігається|0x51_5249_4552|store_follows_the_model|без_скорочення|6|101
+deliver_first: стан наявної сесії не зберігається|0x51_5249_4552|store_follows_the_model|навантаження|102|101
+deliver_first: стан наявної сесії не зберігається|0x51_5249_4552|store_follows_the_model_with_tight_row_limits|типово|40|101
+deliver_first: стан наявної сесії не зберігається|0x51_5249_4552|store_follows_the_model_with_tight_row_limits|без_скорочення|6|101
+deliver_first: стан наявної сесії не зберігається|0x51_5249_4552|store_follows_the_model_with_tight_row_limits|навантаження|95|101
+deliver_first: стан наявної сесії не зберігається|1|store_follows_the_model|пошук зерна|39|101
+deliver_first: стан наявної сесії не зберігається|1|store_follows_the_model|без_скорочення|13|101
+deliver_first: стан наявної сесії не зберігається|1|store_follows_the_model|навантаження|93|101
+deliver_first: стан наявної сесії не зберігається|1|store_follows_the_model_with_tight_row_limits|пошук зерна|39|101
+deliver_first: стан наявної сесії не зберігається|1|store_follows_the_model_with_tight_row_limits|без_скорочення|13|101
+deliver_first: стан наявної сесії не зберігається|1|store_follows_the_model_with_tight_row_limits|навантаження|89|101
+deliver_first: стан наявної сесії не зберігається|2|store_follows_the_model|пошук зерна|50|101
+deliver_first: стан наявної сесії не зберігається|2|store_follows_the_model|без_скорочення|5|101
+deliver_first: стан наявної сесії не зберігається|2|store_follows_the_model|навантаження|111|101
+deliver_first: стан наявної сесії не зберігається|2|store_follows_the_model_with_tight_row_limits|пошук зерна|48|101
+deliver_first: стан наявної сесії не зберігається|2|store_follows_the_model_with_tight_row_limits|без_скорочення|5|101
+deliver_first: стан наявної сесії не зберігається|2|store_follows_the_model_with_tight_row_limits|навантаження|110|101
+deliver_first: стан наявної сесії не зберігається|3|store_follows_the_model|пошук зерна|50|101
+deliver_first: стан наявної сесії не зберігається|3|store_follows_the_model|без_скорочення|2|101
+deliver_first: стан наявної сесії не зберігається|3|store_follows_the_model|навантаження|119|101
+deliver_first: стан наявної сесії не зберігається|3|store_follows_the_model_with_tight_row_limits|пошук зерна|49|101
+deliver_first: стан наявної сесії не зберігається|3|store_follows_the_model_with_tight_row_limits|без_скорочення|2|101
+deliver_first: стан наявної сесії не зберігається|3|store_follows_the_model_with_tight_row_limits|навантаження|119|101
+deliver_first: стан наявної сесії не зберігається|4|store_follows_the_model|пошук зерна|39|101
+deliver_first: стан наявної сесії не зберігається|4|store_follows_the_model|без_скорочення|1|101
+deliver_first: стан наявної сесії не зберігається|4|store_follows_the_model|навантаження|89|101
+deliver_first: стан наявної сесії не зберігається|4|store_follows_the_model_with_tight_row_limits|пошук зерна|38|101
+deliver_first: стан наявної сесії не зберігається|4|store_follows_the_model_with_tight_row_limits|без_скорочення|0|101
+deliver_first: стан наявної сесії не зберігається|4|store_follows_the_model_with_tight_row_limits|навантаження|90|101
+deliver_first: стан наявної сесії не зберігається|5|store_follows_the_model|пошук зерна|54|101
+deliver_first: стан наявної сесії не зберігається|5|store_follows_the_model|без_скорочення|1|101
+deliver_first: стан наявної сесії не зберігається|5|store_follows_the_model|навантаження|123|101
+deliver_first: стан наявної сесії не зберігається|5|store_follows_the_model_with_tight_row_limits|пошук зерна|54|101
+deliver_first: стан наявної сесії не зберігається|5|store_follows_the_model_with_tight_row_limits|без_скорочення|1|101
+deliver_first: стан наявної сесії не зберігається|5|store_follows_the_model_with_tight_row_limits|навантаження|120|101
+deliver_first: стан наявної сесії не зберігається|6|store_follows_the_model|пошук зерна|41|101
+deliver_first: стан наявної сесії не зберігається|6|store_follows_the_model|без_скорочення|6|101
+deliver_first: стан наявної сесії не зберігається|6|store_follows_the_model|навантаження|93|101
+deliver_first: стан наявної сесії не зберігається|6|store_follows_the_model_with_tight_row_limits|пошук зерна|42|101
+deliver_first: стан наявної сесії не зберігається|6|store_follows_the_model_with_tight_row_limits|без_скорочення|7|101
+deliver_first: стан наявної сесії не зберігається|6|store_follows_the_model_with_tight_row_limits|навантаження|90|101
+deliver_first: стан наявної сесії не зберігається|7|store_follows_the_model|пошук зерна|46|101
+deliver_first: стан наявної сесії не зберігається|7|store_follows_the_model|без_скорочення|1|101
+deliver_first: стан наявної сесії не зберігається|7|store_follows_the_model|навантаження|98|101
+deliver_first: стан наявної сесії не зберігається|7|store_follows_the_model_with_tight_row_limits|пошук зерна|42|101
+deliver_first: стан наявної сесії не зберігається|7|store_follows_the_model_with_tight_row_limits|без_скорочення|1|101
+deliver_first: стан наявної сесії не зберігається|7|store_follows_the_model_with_tight_row_limits|навантаження|98|101
+deliver_first: стан наявної сесії не зберігається|8|store_follows_the_model|пошук зерна|48|101
+deliver_first: стан наявної сесії не зберігається|8|store_follows_the_model|без_скорочення|1|101
+deliver_first: стан наявної сесії не зберігається|8|store_follows_the_model|навантаження|102|101
+deliver_first: стан наявної сесії не зберігається|8|store_follows_the_model_with_tight_row_limits|пошук зерна|45|101
+deliver_first: стан наявної сесії не зберігається|8|store_follows_the_model_with_tight_row_limits|без_скорочення|1|101
+deliver_first: стан наявної сесії не зберігається|8|store_follows_the_model_with_tight_row_limits|навантаження|105|101
+deliver_first: стан наявної сесії не зберігається|9|store_follows_the_model|пошук зерна|47|101
+deliver_first: стан наявної сесії не зберігається|9|store_follows_the_model|без_скорочення|0|101
+deliver_first: стан наявної сесії не зберігається|9|store_follows_the_model|навантаження|105|101
+deliver_first: стан наявної сесії не зберігається|9|store_follows_the_model_with_tight_row_limits|пошук зерна|47|101
+deliver_first: стан наявної сесії не зберігається|9|store_follows_the_model_with_tight_row_limits|без_скорочення|1|101
+deliver_first: стан наявної сесії не зберігається|9|store_follows_the_model_with_tight_row_limits|навантаження|106|101
+deliver_first: стан наявної сесії не зберігається|10|store_follows_the_model|пошук зерна|38|101
+deliver_first: стан наявної сесії не зберігається|10|store_follows_the_model|без_скорочення|6|101
+deliver_first: стан наявної сесії не зберігається|10|store_follows_the_model|навантаження|91|101
+deliver_first: стан наявної сесії не зберігається|10|store_follows_the_model_with_tight_row_limits|пошук зерна|39|101
+deliver_first: стан наявної сесії не зберігається|10|store_follows_the_model_with_tight_row_limits|без_скорочення|5|101
+deliver_first: стан наявної сесії не зберігається|10|store_follows_the_model_with_tight_row_limits|навантаження|90|101
+deliver_first: стан наявної сесії не зберігається|11|store_follows_the_model|пошук зерна|46|101
+deliver_first: стан наявної сесії не зберігається|11|store_follows_the_model|без_скорочення|2|101
+deliver_first: стан наявної сесії не зберігається|11|store_follows_the_model|навантаження|115|101
+deliver_first: стан наявної сесії не зберігається|11|store_follows_the_model_with_tight_row_limits|пошук зерна|45|101
+deliver_first: стан наявної сесії не зберігається|11|store_follows_the_model_with_tight_row_limits|без_скорочення|2|101
+deliver_first: стан наявної сесії не зберігається|11|store_follows_the_model_with_tight_row_limits|навантаження|113|101
+deliver_first: стан наявної сесії не зберігається|12|store_follows_the_model|пошук зерна|59|101
+deliver_first: стан наявної сесії не зберігається|12|store_follows_the_model|без_скорочення|8|101
+deliver_first: стан наявної сесії не зберігається|12|store_follows_the_model|навантаження|143|101
+deliver_first: стан наявної сесії не зберігається|12|store_follows_the_model_with_tight_row_limits|пошук зерна|61|101
+deliver_first: стан наявної сесії не зберігається|12|store_follows_the_model_with_tight_row_limits|без_скорочення|8|101
+deliver_first: стан наявної сесії не зберігається|12|store_follows_the_model_with_tight_row_limits|навантаження|141|101
+ліва частина дірки втрачається|0x51_5249_4552|store_follows_the_model|типово|20|0
+ліва частина дірки втрачається|0x51_5249_4552|store_follows_the_model|без_скорочення|18|0
+ліва частина дірки втрачається|0x51_5249_4552|store_follows_the_model|навантаження|47|0
+ліва частина дірки втрачається|0x51_5249_4552|store_follows_the_model_with_tight_row_limits|типово|18|0
+ліва частина дірки втрачається|0x51_5249_4552|store_follows_the_model_with_tight_row_limits|без_скорочення|18|0
+ліва частина дірки втрачається|0x51_5249_4552|store_follows_the_model_with_tight_row_limits|навантаження|50|0
+ліва частина дірки втрачається|1|store_follows_the_model|пошук зерна|47|101
+ліва частина дірки втрачається|1|store_follows_the_model|без_скорочення|14|101
+ліва частина дірки втрачається|1|store_follows_the_model|навантаження|111|101
+ліва частина дірки втрачається|1|store_follows_the_model_with_tight_row_limits|пошук зерна|47|101
+ліва частина дірки втрачається|1|store_follows_the_model_with_tight_row_limits|без_скорочення|16|101
+ліва частина дірки втрачається|1|store_follows_the_model_with_tight_row_limits|навантаження|107|101
+ліва частина дірки втрачається|2|store_follows_the_model|пошук зерна|75|101
+ліва частина дірки втрачається|2|store_follows_the_model|без_скорочення|19|101
+ліва частина дірки втрачається|2|store_follows_the_model|навантаження|188|101
+ліва частина дірки втрачається|2|store_follows_the_model_with_tight_row_limits|пошук зерна|72|101
+ліва частина дірки втрачається|2|store_follows_the_model_with_tight_row_limits|без_скорочення|21|101
+ліва частина дірки втрачається|2|store_follows_the_model_with_tight_row_limits|навантаження|190|101
+ліва частина дірки втрачається|3|store_follows_the_model|пошук зерна|62|101
+ліва частина дірки втрачається|3|store_follows_the_model|без_скорочення|10|101
+ліва частина дірки втрачається|3|store_follows_the_model|навантаження|141|101
+ліва частина дірки втрачається|3|store_follows_the_model_with_tight_row_limits|пошук зерна|60|101
+ліва частина дірки втрачається|3|store_follows_the_model_with_tight_row_limits|без_скорочення|10|101
+ліва частина дірки втрачається|3|store_follows_the_model_with_tight_row_limits|навантаження|140|101
+ліва частина дірки втрачається|4|store_follows_the_model|пошук зерна|19|0
+ліва частина дірки втрачається|4|store_follows_the_model_with_tight_row_limits|пошук зерна|17|0
+ліва частина дірки втрачається|5|store_follows_the_model|пошук зерна|40|101
+ліва частина дірки втрачається|5|store_follows_the_model|без_скорочення|1|101
+ліва частина дірки втрачається|5|store_follows_the_model|навантаження|88|101
+ліва частина дірки втрачається|5|store_follows_the_model_with_tight_row_limits|пошук зерна|39|101
+ліва частина дірки втрачається|5|store_follows_the_model_with_tight_row_limits|без_скорочення|2|101
+ліва частина дірки втрачається|5|store_follows_the_model_with_tight_row_limits|навантаження|86|101
+ліва частина дірки втрачається|6|store_follows_the_model|пошук зерна|41|101
+ліва частина дірки втрачається|6|store_follows_the_model|без_скорочення|1|101
+ліва частина дірки втрачається|6|store_follows_the_model|навантаження|88|101
+ліва частина дірки втрачається|6|store_follows_the_model_with_tight_row_limits|пошук зерна|40|101
+ліва частина дірки втрачається|6|store_follows_the_model_with_tight_row_limits|без_скорочення|2|101
+ліва частина дірки втрачається|6|store_follows_the_model_with_tight_row_limits|навантаження|88|101
+ліва частина дірки втрачається|7|store_follows_the_model|пошук зерна|18|0
+ліва частина дірки втрачається|7|store_follows_the_model_with_tight_row_limits|пошук зерна|18|0
+ліва частина дірки втрачається|8|store_follows_the_model|пошук зерна|20|0
+ліва частина дірки втрачається|8|store_follows_the_model_with_tight_row_limits|пошук зерна|20|0
+ліва частина дірки втрачається|9|store_follows_the_model|пошук зерна|65|101
+ліва частина дірки втрачається|9|store_follows_the_model|без_скорочення|12|101
+ліва частина дірки втрачається|9|store_follows_the_model|навантаження|154|101
+ліва частина дірки втрачається|9|store_follows_the_model_with_tight_row_limits|пошук зерна|67|101
+ліва частина дірки втрачається|9|store_follows_the_model_with_tight_row_limits|без_скорочення|11|101
+ліва частина дірки втрачається|9|store_follows_the_model_with_tight_row_limits|навантаження|156|101
+ліва частина дірки втрачається|10|store_follows_the_model|пошук зерна|36|101
+ліва частина дірки втрачається|10|store_follows_the_model|без_скорочення|2|101
+ліва частина дірки втрачається|10|store_follows_the_model|навантаження|75|101
+ліва частина дірки втрачається|10|store_follows_the_model_with_tight_row_limits|пошук зерна|34|101
+ліва частина дірки втрачається|10|store_follows_the_model_with_tight_row_limits|без_скорочення|3|101
+ліва частина дірки втрачається|10|store_follows_the_model_with_tight_row_limits|навантаження|75|101
+ліва частина дірки втрачається|11|store_follows_the_model|пошук зерна|52|101
+ліва частина дірки втрачається|11|store_follows_the_model|без_скорочення|2|101
+ліва частина дірки втрачається|11|store_follows_the_model|навантаження|121|101
+ліва частина дірки втрачається|11|store_follows_the_model_with_tight_row_limits|пошук зерна|52|101
+ліва частина дірки втрачається|11|store_follows_the_model_with_tight_row_limits|без_скорочення|2|101
+ліва частина дірки втрачається|11|store_follows_the_model_with_tight_row_limits|навантаження|120|101
+ліва частина дірки втрачається|12|store_follows_the_model|пошук зерна|22|0
+ліва частина дірки втрачається|12|store_follows_the_model_with_tight_row_limits|пошук зерна|19|0
+inbox у порядку надходження|0x51_5249_4552|store_follows_the_model|типово|18|0
+inbox у порядку надходження|0x51_5249_4552|store_follows_the_model|без_скорочення|18|0
+inbox у порядку надходження|0x51_5249_4552|store_follows_the_model|навантаження|50|0
+inbox у порядку надходження|0x51_5249_4552|store_follows_the_model_with_tight_row_limits|типово|18|0
+inbox у порядку надходження|0x51_5249_4552|store_follows_the_model_with_tight_row_limits|без_скорочення|18|0
+inbox у порядку надходження|0x51_5249_4552|store_follows_the_model_with_tight_row_limits|навантаження|47|0
+inbox у порядку надходження|1|store_follows_the_model|пошук зерна|21|0
+inbox у порядку надходження|1|store_follows_the_model_with_tight_row_limits|пошук зерна|20|0
+inbox у порядку надходження|2|store_follows_the_model|пошук зерна|19|0
+inbox у порядку надходження|2|store_follows_the_model_with_tight_row_limits|пошук зерна|21|0
+inbox у порядку надходження|3|store_follows_the_model|пошук зерна|31|101
+inbox у порядку надходження|3|store_follows_the_model|без_скорочення|6|101
+inbox у порядку надходження|3|store_follows_the_model|навантаження|67|101
+inbox у порядку надходження|3|store_follows_the_model_with_tight_row_limits|пошук зерна|33|101
+inbox у порядку надходження|3|store_follows_the_model_with_tight_row_limits|без_скорочення|5|101
+inbox у порядку надходження|3|store_follows_the_model_with_tight_row_limits|навантаження|68|101
+inbox у порядку надходження|4|store_follows_the_model|пошук зерна|17|0
+inbox у порядку надходження|4|store_follows_the_model_with_tight_row_limits|пошук зерна|18|0
+inbox у порядку надходження|5|store_follows_the_model|пошук зерна|20|0
+inbox у порядку надходження|5|store_follows_the_model_with_tight_row_limits|пошук зерна|24|0
+inbox у порядку надходження|6|store_follows_the_model|пошук зерна|16|0
+inbox у порядку надходження|6|store_follows_the_model_with_tight_row_limits|пошук зерна|17|0
+inbox у порядку надходження|7|store_follows_the_model|пошук зерна|17|0
+inbox у порядку надходження|7|store_follows_the_model_with_tight_row_limits|пошук зерна|18|0
+inbox у порядку надходження|8|store_follows_the_model|пошук зерна|48|101
+inbox у порядку надходження|8|store_follows_the_model|без_скорочення|2|101
+inbox у порядку надходження|8|store_follows_the_model|навантаження|111|101
+inbox у порядку надходження|8|store_follows_the_model_with_tight_row_limits|пошук зерна|46|101
+inbox у порядку надходження|8|store_follows_the_model_with_tight_row_limits|без_скорочення|3|101
+inbox у порядку надходження|8|store_follows_the_model_with_tight_row_limits|навантаження|109|101
+inbox у порядку надходження|9|store_follows_the_model|пошук зерна|21|0
+inbox у порядку надходження|9|store_follows_the_model_with_tight_row_limits|пошук зерна|22|0
+inbox у порядку надходження|10|store_follows_the_model|пошук зерна|47|101
+inbox у порядку надходження|10|store_follows_the_model|без_скорочення|11|101
+inbox у порядку надходження|10|store_follows_the_model|навантаження|113|101
+inbox у порядку надходження|10|store_follows_the_model_with_tight_row_limits|пошук зерна|49|101
+inbox у порядку надходження|10|store_follows_the_model_with_tight_row_limits|без_скорочення|12|101
+inbox у порядку надходження|10|store_follows_the_model_with_tight_row_limits|навантаження|114|101
+inbox у порядку надходження|11|store_follows_the_model|пошук зерна|18|0
+inbox у порядку надходження|11|store_follows_the_model_with_tight_row_limits|пошук зерна|19|0
+inbox у порядку надходження|12|store_follows_the_model|пошук зерна|64|101
+inbox у порядку надходження|12|store_follows_the_model|без_скорочення|19|101
+inbox у порядку надходження|12|store_follows_the_model|навантаження|150|101
+inbox у порядку надходження|12|store_follows_the_model_with_tight_row_limits|пошук зерна|62|101
+inbox у порядку надходження|12|store_follows_the_model_with_tight_row_limits|без_скорочення|20|101
+inbox у порядку надходження|12|store_follows_the_model_with_tight_row_limits|навантаження|147|101

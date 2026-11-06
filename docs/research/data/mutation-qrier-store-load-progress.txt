@@ -1,0 +1,225 @@
+2026-11-06T06:14:40Z begin всього=111 commit=3a76bd4594552441870845bbc3a93b2f9c3db202 змінених=0 workers=4 jobs=3 таймаут_тесту=120s результат=docs/research/data/mutation-qrier-store.txt
+2026-11-06T06:14:41Z control start qrier-store
+2026-11-06T06:14:44Z control qrier-store збірка=3s
+2026-11-06T06:15:38Z control qrier-store тестів=119 найповільніший=32s every_point_keeps_the_transaction_atomic
+2026-11-06T06:15:39Z start worker=3 store/session | deliver_first: стан наявної сесії не зберігається
+2026-11-06T06:15:39Z start worker=0 store/session | пошук за init_id пропущено
+2026-11-06T06:17:30Z done=1/111 worker=2 caught 111s (збірка 9s, найдовший тест 59s every_point_keeps_the_transaction_atomic) store/session | deliver: стан сесії не зберігається
+2026-11-06T06:17:30Z start worker=2 store/session | send: відомий bundle не відхиляється
+2026-11-06T06:17:30Z done=2/111 worker=1 caught 111s (збірка 9s, найдовший тест 59s every_point_keeps_the_transaction_atomic) store/session | пул не зберігається
+2026-11-06T06:17:30Z start worker=1 store/session | send: лічильник не записується
+2026-11-06T06:17:37Z done=3/111 worker=0 caught 118s (збірка 2s, найдовший тест 58s store_follows_the_model_with_tight_row_limits) store/session | пошук за init_id пропущено
+2026-11-06T06:17:37Z start worker=0 store/session | send: стан сесії не зберігається
+2026-11-06T06:18:30Z done=4/111 worker=3 caught 171s (збірка 9s, найдовший тест 100s store_follows_the_model_with_tight_row_limits) store/session | deliver_first: стан наявної сесії не зберігається
+2026-11-06T06:18:30Z start worker=3 store/session | send: прострочені ключі лишаються
+2026-11-06T06:19:21Z done=5/111 worker=2 caught 111s (збірка 2s, найдовший тест 60s every_point_keeps_the_transaction_atomic) store/session | send: відомий bundle не відхиляється
+2026-11-06T06:19:21Z start worker=2 store/session | власний ACK не ставиться в чергу
+2026-11-06T06:19:23Z done=6/111 worker=1 caught 113s (збірка 2s, найдовший тест 60s every_point_keeps_the_transaction_atomic) store/session | send: лічильник не записується
+2026-11-06T06:19:23Z start worker=1 store/session | ACK не застосовується
+2026-11-06T06:20:18Z done=7/111 worker=0 caught 161s (збірка 2s, найдовший тест 93s store_follows_the_model_with_tight_row_limits) store/session | send: стан сесії не зберігається
+2026-11-06T06:20:18Z start worker=0 store/session | доказ не звіряється з bundle
+2026-11-06T06:20:31Z done=8/111 worker=3 caught 121s (збірка 2s, найдовший тест 64s every_point_keeps_the_transaction_atomic) store/session | send: прострочені ключі лишаються
+2026-11-06T06:20:31Z start worker=3 store/session | доставлений bundle не видаляється
+2026-11-06T06:21:22Z done=9/111 worker=2 caught 121s (збірка 1s, найдовший тест 76s every_point_keeps_the_transaction_atomic) store/session | власний ACK не ставиться в чергу
+2026-11-06T06:21:22Z start worker=2 store/session | пул можна замінити
+2026-11-06T06:21:28Z done=10/111 worker=1 caught 125s (збірка 2s, найдовший тест 75s every_point_keeps_the_transaction_atomic) store/session | ACK не застосовується
+2026-11-06T06:21:28Z start worker=1 store/session | ідентичність можна замінити
+2026-11-06T06:22:16Z done=11/111 worker=0 caught 118s (збірка 2s, найдовший тест 58s every_point_keeps_the_transaction_atomic) store/session | доказ не звіряється з bundle
+2026-11-06T06:22:16Z start worker=0 store/session | seen не записується після доставки
+2026-11-06T06:22:34Z done=12/111 worker=3 caught 123s (збірка 1s, найдовший тест 63s every_point_keeps_the_transaction_atomic) store/session | доставлений bundle не видаляється
+2026-11-06T06:22:34Z start worker=3 store/session | картка не перевіряється
+2026-11-06T06:23:41Z done=13/111 worker=2 caught 139s (збірка 2s, найдовший тест 73s every_point_keeps_the_transaction_atomic) store/session | пул можна замінити
+2026-11-06T06:23:41Z start worker=2 store/session | сесія без руху не оновлюється
+2026-11-06T06:23:48Z done=14/111 worker=1 caught 140s (збірка 4s, найдовший тест 72s every_point_keeps_the_transaction_atomic) store/session | ідентичність можна замінити
+2026-11-06T06:23:48Z start worker=1 store/session | update_prekeys не зберігає
+2026-11-06T06:24:35Z done=15/111 worker=0 caught 139s (збірка 2s, найдовший тест 80s every_point_keeps_the_transaction_atomic) store/session | seen не записується після доставки
+2026-11-06T06:24:35Z start worker=0 store/session | контакт не знаходиться
+2026-11-06T06:24:50Z done=16/111 worker=3 caught 136s (збірка 3s, найдовший тест 77s every_point_keeps_the_transaction_atomic) store/session | картка не перевіряється
+2026-11-06T06:24:50Z start worker=3 store/session | updated_at не оновлюється
+2026-11-06T06:25:59Z done=17/111 worker=1 caught 131s (збірка 3s, найдовший тест 67s every_point_keeps_the_transaction_atomic) store/session | update_prekeys не зберігає
+2026-11-06T06:25:59Z start worker=1 store/inbox | дірка на одне значення пропущена
+2026-11-06T06:26:41Z done=18/111 worker=0 caught 126s (збірка 3s, найдовший тест 72s every_point_keeps_the_transaction_atomic) store/session | контакт не знаходиться
+2026-11-06T06:26:41Z start worker=0 store/inbox | дірка не створюється
+2026-11-06T06:26:49Z done=19/111 worker=2 caught 188s (збірка 4s, найдовший тест 111s store_follows_the_model_with_tight_row_limits) store/session | сесія без руху не оновлюється
+2026-11-06T06:26:49Z start worker=2 store/inbox | дірка живе нуль часу
+2026-11-06T06:27:42Z done=20/111 worker=3 caught 172s (збірка 2s, найдовший тест 92s store_follows_the_model_with_tight_row_limits) store/session | updated_at не оновлюється
+2026-11-06T06:27:42Z start worker=3 store/inbox | лічильник не росте за отриманим
+2026-11-06T06:28:40Z done=21/111 worker=1 caught 161s (збірка 2s, найдовший тест 95s store_follows_the_model) store/inbox | дірка на одне значення пропущена
+2026-11-06T06:28:40Z start worker=1 store/inbox | права частина дірки втрачається
+2026-11-06T06:29:21Z done=22/111 worker=3 caught 99s (збірка 2s, найдовший тест 45s store_follows_the_model_with_tight_row_limits) store/inbox | лічильник не росте за отриманим
+2026-11-06T06:29:21Z start worker=3 store/inbox | нульовий lamport приймається
+2026-11-06T06:29:24Z done=23/111 worker=0 caught 163s (збірка 2s, найдовший тест 83s every_point_keeps_the_transaction_atomic) store/inbox | дірка не створюється
+2026-11-06T06:29:24Z start worker=0 store/inbox | ліва частина дірки втрачається
+2026-11-06T06:29:29Z done=24/111 worker=2 caught 160s (збірка 2s, найдовший тест 77s store_follows_the_model) store/inbox | дірка живе нуль часу
+2026-11-06T06:29:29Z start worker=2 store/inbox | значення за діркою руйнує її
+2026-11-06T06:31:21Z done=25/111 worker=3 caught 120s (збірка 1s, найдовший тест 76s every_point_keeps_the_transaction_atomic) store/inbox | нульовий lamport приймається
+2026-11-06T06:31:21Z start worker=3 store/inbox | розмова у порядку надходження
+2026-11-06T06:31:24Z done=26/111 worker=0 caught 120s (збірка 2s, найдовший тест 72s every_point_keeps_the_transaction_atomic) store/inbox | ліва частина дірки втрачається
+2026-11-06T06:31:24Z start worker=0 store/inbox | межа lamport не діє
+2026-11-06T06:31:30Z done=27/111 worker=2 caught 121s (збірка 2s, найдовший тест 73s every_point_keeps_the_transaction_atomic) store/inbox | значення за діркою руйнує її
+2026-11-06T06:31:30Z start worker=2 store/inbox | inbox у порядку надходження
+2026-11-06T06:32:35Z done=28/111 worker=1 caught 235s (збірка 2s, найдовший тест 168s store_follows_the_model_with_tight_row_limits) store/inbox | права частина дірки втрачається
+2026-11-06T06:32:35Z start worker=1 store/inbox | межа власного lamport не діє
+2026-11-06T06:33:26Z done=29/111 worker=3 caught 125s (збірка 2s, найдовший тест 75s every_point_keeps_the_transaction_atomic) store/inbox | розмова у порядку надходження
+2026-11-06T06:33:26Z start worker=3 store/prophet | згасання немає
+2026-11-06T06:33:29Z done=30/111 worker=0 caught 125s (збірка 2s, найдовший тест 78s every_point_keeps_the_transaction_atomic) store/inbox | межа lamport не діє
+2026-11-06T06:33:29Z start worker=0 store/inbox | рівні lamport без часу
+2026-11-06T06:33:32Z done=31/111 worker=2 caught 122s (збірка 2s, найдовший тест 74s every_point_keeps_the_transaction_atomic) store/inbox | inbox у порядку надходження
+2026-11-06T06:33:32Z start worker=2 store/inbox | take завжди true
+2026-11-06T06:34:33Z done=32/111 worker=1 caught 118s (збірка 2s, найдовший тест 59s every_point_keeps_the_transaction_atomic) store/inbox | межа власного lamport не діє
+2026-11-06T06:34:33Z start worker=1 store/inbox | розмова не обмежена
+2026-11-06T06:35:34Z done=33/111 worker=0 caught 125s (збірка 2s, найдовший тест 70s every_point_keeps_the_transaction_atomic) store/inbox | рівні lamport без часу
+2026-11-06T06:35:34Z start worker=0 store/prophet | годинник назад збільшує оцінку
+2026-11-06T06:35:38Z done=34/111 worker=2 caught 126s (збірка 2s, найдовший тест 75s every_point_keeps_the_transaction_atomic) store/inbox | take завжди true
+2026-11-06T06:35:38Z start worker=2 store/prophet | gamma не перевіряється
+2026-11-06T06:35:49Z done=35/111 worker=3 caught 143s (збірка 2s, найдовший тест 71s every_point_keeps_the_transaction_atomic) store/prophet | згасання немає
+2026-11-06T06:35:49Z start worker=3 store/prophet | p не перевіряється
+2026-11-06T06:36:38Z done=36/111 worker=1 caught 125s (збірка 3s, найдовший тест 62s every_point_keeps_the_transaction_atomic) store/inbox | розмова не обмежена
+2026-11-06T06:36:38Z start worker=1 store/prophet | час оцінки точний
+2026-11-06T06:37:37Z done=37/111 worker=0 caught 123s (збірка 2s, найдовший тест 70s every_point_keeps_the_transaction_atomic) store/prophet | годинник назад збільшує оцінку
+2026-11-06T06:37:37Z start worker=0 store/prophet | обмін віддає зайві контакти
+2026-11-06T06:37:40Z done=38/111 worker=2 caught 122s (збірка 2s, найдовший тест 68s every_point_keeps_the_transaction_atomic) store/prophet | gamma не перевіряється
+2026-11-06T06:37:40Z start worker=2 store/sweep | дірки не очищаються
+2026-11-06T06:37:52Z done=39/111 worker=3 caught 123s (збірка 1s, найдовший тест 74s every_point_keeps_the_transaction_atomic) store/prophet | p не перевіряється
+2026-11-06T06:37:52Z start worker=3 store/sweep | сесії без руху не обробляються
+2026-11-06T06:38:45Z done=40/111 worker=1 caught 127s (збірка 2s, найдовший тест 61s store_follows_the_model) store/prophet | час оцінки точний
+2026-11-06T06:38:45Z start worker=1 store/prophet | обмін без згасання
+2026-11-06T06:39:51Z done=41/111 worker=2 caught 131s (збірка 3s, найдовший тест 74s every_point_keeps_the_transaction_atomic) store/sweep | дірки не очищаються
+2026-11-06T06:39:51Z start worker=2 store/accept | порядок: priority ASC
+2026-11-06T06:39:56Z done=42/111 worker=0 caught 139s (збірка 4s, найдовший тест 75s every_point_keeps_the_transaction_atomic) store/prophet | обмін віддає зайві контакти
+2026-11-06T06:39:56Z start worker=0 store/sweep | more не бачить дірок
+2026-11-06T06:41:01Z done=43/111 worker=1 caught 136s (збірка 1s, найдовший тест 68s store_follows_the_model_with_tight_row_limits) store/prophet | обмін без згасання
+2026-11-06T06:41:01Z start worker=1 store/sweep | more не бачить сесій
+2026-11-06T06:41:04Z done=44/111 worker=3 caught 192s (збірка 3s, найдовший тест 107s store_follows_the_model_with_tight_row_limits) store/sweep | сесії без руху не обробляються
+2026-11-06T06:41:04Z start worker=3 store/accept | порядок: copies DESC
+2026-11-06T06:41:44Z done=45/111 worker=2 caught 113s (збірка 2s, найдовший тест 62s every_point_keeps_the_transaction_atomic) store/accept | порядок: priority ASC
+2026-11-06T06:41:44Z start worker=2 store/accept | витіснення бере власні
+2026-11-06T06:42:00Z done=46/111 worker=0 caught 124s (збірка 3s, найдовший тест 65s every_point_keeps_the_transaction_atomic) store/sweep | more не бачить дірок
+2026-11-06T06:42:00Z start worker=0 store/accept | порядок: size ASC
+2026-11-06T06:43:07Z done=47/111 worker=1 caught 126s (збірка 2s, найдовший тест 65s every_point_keeps_the_transaction_atomic) store/sweep | more не бачить сесій
+2026-11-06T06:43:07Z start worker=1 store/accept | порядок: age DESC
+2026-11-06T06:43:09Z done=48/111 worker=3 caught 125s (збірка 2s, найдовший тест 67s every_point_keeps_the_transaction_atomic) store/accept | порядок: copies DESC
+2026-11-06T06:43:09Z start worker=3 store/accept | прострочені беруть власні
+2026-11-06T06:43:53Z done=49/111 worker=2 caught 129s (збірка 3s, найдовший тест 73s every_point_keeps_the_transaction_atomic) store/accept | витіснення бере власні
+2026-11-06T06:43:53Z start worker=2 store/accept | новий не врахований у найбільшому
+2026-11-06T06:44:04Z done=50/111 worker=0 caught 124s (збірка 2s, найдовший тест 67s every_point_keeps_the_transaction_atomic) store/accept | порядок: size ASC
+2026-11-06T06:44:04Z start worker=0 store/accept | прострочені не першими
+2026-11-06T06:45:11Z done=51/111 worker=1 caught 124s (збірка 2s, найдовший тест 69s every_point_keeps_the_transaction_atomic) store/accept | порядок: age DESC
+2026-11-06T06:45:11Z start worker=1 store/accept | не найбільший peer
+2026-11-06T06:46:00Z done=52/111 worker=2 caught 127s (збірка 2s, найдовший тест 69s every_point_keeps_the_transaction_atomic) store/accept | новий не врахований у найбільшому
+2026-11-06T06:46:00Z start worker=2 store/accept | квота: без size
+2026-11-06T06:46:55Z done=53/111 worker=1 caught 104s (збірка 2s, найдовший тест 49s store_follows_the_model) store/accept | не найбільший peer
+2026-11-06T06:46:55Z start worker=1 store/accept | квота: межа >=
+2026-11-06T06:47:57Z done=54/111 worker=2 caught 117s (збірка 1s, найдовший тест 65s every_point_keeps_the_transaction_atomic) store/accept | квота: без size
+2026-11-06T06:47:57Z start worker=2 store/accept | ранг рівний: новий поступається
+2026-11-06T06:48:29Z done=55/111 worker=3 caught 320s (збірка 2s, найдовший тест 244s store_follows_the_model) store/accept | прострочені беруть власні
+2026-11-06T06:48:29Z start worker=3 store/accept | квота peer: без неї
+2026-11-06T06:48:38Z done=56/111 worker=0 caught 274s (збірка 1s, найдовший тест 198s store_follows_the_model_with_tight_row_limits) store/accept | прострочені не першими
+2026-11-06T06:48:38Z start worker=0 store/accept | квота peer: межа >=
+2026-11-06T06:49:01Z done=57/111 worker=1 caught 126s (збірка 2s, найдовший тест 61s store_follows_the_model_with_tight_row_limits) store/accept | квота: межа >=
+2026-11-06T06:49:01Z start worker=1 store/accept | ранг peer: гірший витісняє
+2026-11-06T06:50:10Z done=58/111 worker=2 caught 133s (збірка 1s, найдовший тест 76s every_point_keeps_the_transaction_atomic) store/accept | ранг рівний: новий поступається
+2026-11-06T06:50:10Z start worker=2 store/accept | copies: межа 8
+2026-11-06T06:50:26Z done=59/111 worker=3 caught 117s (збірка 1s, найдовший тест 81s every_point_keeps_the_transaction_atomic) store/accept | квота peer: без неї
+2026-11-06T06:50:26Z start worker=3 store/accept | квота: ранній вихід >
+2026-11-06T06:50:57Z done=60/111 worker=0 caught 139s (збірка 2s, найдовший тест 78s every_point_keeps_the_transaction_atomic) store/accept | квота peer: межа >=
+2026-11-06T06:50:57Z start worker=0 store/accept | відмова новому прибрана
+2026-11-06T06:51:12Z done=61/111 worker=1 caught 131s (збірка 2s, найдовший тест 66s every_point_keeps_the_transaction_atomic) store/accept | ранг peer: гірший витісняє
+2026-11-06T06:51:12Z start worker=1 store/accept | перевірка місця у файлі прибрана
+2026-11-06T06:51:58Z done=62/111 worker=2 caught 108s (збірка 2s, найдовший тест 68s every_point_keeps_the_transaction_atomic) store/accept | copies: межа 8
+2026-11-06T06:51:58Z start worker=2 store/accept | стеля: >=
+2026-11-06T06:52:30Z done=63/111 worker=3 caught 124s (збірка 2s, найдовший тест 71s every_point_keeps_the_transaction_atomic) store/accept | квота: ранній вихід >
+2026-11-06T06:52:30Z start worker=3 store/accept | відкат savepoint: Exhausted
+2026-11-06T06:52:53Z done=64/111 worker=0 caught 116s (збірка 2s, найдовший тест 65s every_point_keeps_the_transaction_atomic) store/accept | відмова новому прибрана
+2026-11-06T06:52:53Z start worker=0 store/accept | відкат savepoint: PeerQuota
+2026-11-06T06:53:10Z done=65/111 worker=1 caught 117s (збірка 1s, найдовший тест 62s every_point_keeps_the_transaction_atomic) store/accept | перевірка місця у файлі прибрана
+2026-11-06T06:53:10Z start worker=1 store/accept | стеля TTL прибрана
+2026-11-06T06:54:01Z done=66/111 worker=2 caught 123s (збірка 2s, найдовший тест 62s every_point_keeps_the_transaction_atomic) store/accept | стеля: >=
+2026-11-06T06:54:01Z start worker=2 store/accept | власний за acked приймається
+2026-11-06T06:54:34Z done=67/111 worker=3 caught 124s (збірка 1s, найдовший тест 76s every_point_keeps_the_transaction_atomic) store/accept | відкат savepoint: Exhausted
+2026-11-06T06:54:34Z start worker=3 store/accept | copies: без нижньої межі
+2026-11-06T06:55:04Z done=68/111 worker=1 caught 114s (збірка 1s, найдовший тест 69s every_point_keeps_the_transaction_atomic) store/accept | стеля TTL прибрана
+2026-11-06T06:55:04Z start worker=1 store/accept | acked не перевіряється
+2026-11-06T06:55:12Z done=69/111 worker=0 caught 139s (збірка 2s, найдовший тест 74s every_point_keeps_the_transaction_atomic) store/accept | відкат savepoint: PeerQuota
+2026-11-06T06:55:12Z start worker=0 store/accept | first_seen не округлено
+2026-11-06T06:55:53Z done=70/111 worker=2 caught 112s (збірка 2s, найдовший тест 60s every_point_keeps_the_transaction_atomic) store/accept | власний за acked приймається
+2026-11-06T06:55:53Z start worker=2 store/ack | ACK не пише acked
+2026-11-06T06:56:08Z done=71/111 worker=3 caught 94s (збірка 2s, найдовший тест 62s every_point_keeps_the_transaction_atomic) store/accept | copies: без нижньої межі
+2026-11-06T06:56:08Z start worker=3 store/accept | стеля без ttl
+2026-11-06T06:56:54Z done=72/111 worker=1 caught 110s (збірка 2s, найдовший тест 61s every_point_keeps_the_transaction_atomic) store/accept | acked не перевіряється
+2026-11-06T06:56:54Z start worker=1 store/accept | known лише за seen
+2026-11-06T06:57:09Z done=73/111 worker=0 caught 117s (збірка 2s, найдовший тест 60s every_point_keeps_the_transaction_atomic) store/accept | first_seen не округлено
+2026-11-06T06:57:09Z start worker=0 store/accept | короткий TTL не перевіряється
+2026-11-06T06:57:28Z done=74/111 worker=2 caught 95s (збірка 1s, найдовший тест 62s every_point_keeps_the_transaction_atomic) store/ack | ACK не пише acked
+2026-11-06T06:57:28Z start worker=2 store/sweep | sweep: не повідомляє власні
+2026-11-06T06:58:27Z done=75/111 worker=3 caught 139s (збірка 2s, найдовший тест 70s store_follows_the_model_with_tight_row_limits) store/accept | стеля без ttl
+2026-11-06T06:58:27Z start worker=3 store/accept | seen не записується
+2026-11-06T06:59:10Z done=76/111 worker=0 caught 121s (збірка 2s, найдовший тест 63s every_point_keeps_the_transaction_atomic) store/accept | короткий TTL не перевіряється
+2026-11-06T06:59:10Z start worker=0 store/accept | seen без 30 діб
+2026-11-06T07:01:01Z done=77/111 worker=2 caught 213s (збірка 2s, найдовший тест 140s store_follows_the_model_with_tight_row_limits) store/sweep | sweep: не повідомляє власні
+2026-11-06T07:01:01Z start worker=2 store/conn | synchronous NORMAL
+2026-11-06T07:02:04Z done=78/111 worker=3 caught 217s (збірка 2s, найдовший тест 106s every_point_keeps_the_transaction_atomic) store/accept | seen не записується
+2026-11-06T07:02:04Z start worker=3 store/ack | ACK не повідомляє власні
+2026-11-06T07:03:09Z done=79/111 worker=1 caught 375s (збірка 2s, найдовший тест 304s store_follows_the_model_with_tight_row_limits) store/accept | known лише за seen
+2026-11-06T07:03:10Z start worker=1 store/sweep | sweep: не чистить peer
+2026-11-06T07:04:25Z done=80/111 worker=0 caught 315s (збірка 3s, найдовший тест 120s every_point_keeps_the_transaction_atomic) store/accept | seen без 30 діб
+2026-11-06T07:04:25Z start worker=0 store/sweep | sweep: бере живі
+2026-11-06T07:05:11Z done=81/111 worker=2 caught 250s (збірка 2s, найдовший тест 124s every_point_keeps_the_transaction_atomic) store/conn | synchronous NORMAL
+2026-11-06T07:05:11Z start worker=2 store/store | max_page_count прибрано
+2026-11-06T07:07:38Z done=82/111 worker=3 caught 334s (збірка 3s, найдовший тест 148s store_follows_the_model) store/ack | ACK не повідомляє власні
+2026-11-06T07:07:38Z start worker=3 store/accept | коміт раніше за точку падіння
+2026-11-06T07:09:31Z done=83/111 worker=0 caught 306s (збірка 4s, найдовший тест 164s store_follows_the_model_with_tight_row_limits) store/sweep | sweep: бере живі
+2026-11-06T07:09:31Z start worker=0 store/ack | ACK: коміт раніше за точку падіння
+2026-11-06T07:10:38Z done=84/111 worker=1 caught 448s (збірка 4s, найдовший тест 280s store_follows_the_model_with_tight_row_limits) store/sweep | sweep: не чистить peer
+2026-11-06T07:10:38Z start worker=1 store/conn | лог SQLCipher не вимкнено
+2026-11-06T07:10:40Z done=85/111 worker=2 caught 329s (збірка 4s, найдовший тест 201s store_follows_the_model_with_tight_row_limits) store/store | max_page_count прибрано
+2026-11-06T07:10:40Z start worker=2 store/profile | ім.я файлу не залежить від ключа
+2026-11-06T07:12:43Z done=86/111 worker=3 caught 305s (збірка 2s, найдовший тест 122s file_bytes_look_uniform_as_a_whole_and_by_page_position) store/accept | коміт раніше за точку падіння
+2026-11-06T07:12:43Z start worker=3 store/conn | secure_delete вимкнено
+2026-11-06T07:13:28Z done=87/111 worker=0 caught 237s (збірка 3s, найдовший тест 93s kill_at_random_moments_loses_no_acknowledged_commit) store/ack | ACK: коміт раніше за точку падіння
+2026-11-06T07:13:28Z start worker=0 store/conn | memory security вимкнено
+2026-11-06T07:13:53Z done=88/111 worker=1 caught 195s (збірка 3s, найдовший тест 120s every_point_keeps_the_transaction_atomic) store/conn | лог SQLCipher не вимкнено
+2026-11-06T07:13:53Z start worker=1 store/conn | EXCLUSIVE пізніше читання
+2026-11-06T07:13:53Z done=89/111 worker=2 caught 193s (збірка 4s, найдовший тест 119s every_point_keeps_the_transaction_atomic) store/profile | ім.я файлу не залежить від ключа
+2026-11-06T07:13:53Z start worker=2 store/ack | ACK лише один рядок
+2026-11-06T07:15:59Z done=90/111 worker=3 caught 196s (збірка 4s, найдовший тест 103s store_follows_the_model_with_tight_row_limits) store/conn | secure_delete вимкнено
+2026-11-06T07:15:59Z start worker=3 store/store | час не вирівнюється при закритті
+2026-11-06T07:17:00Z done=91/111 worker=0 caught 212s (збірка 2s, найдовший тест 108s store_follows_the_model_with_tight_row_limits) store/conn | memory security вимкнено
+2026-11-06T07:17:01Z start worker=0 store/store | квота: частка неправильна
+2026-11-06T07:17:41Z done=92/111 worker=1 caught 228s (збірка 3s, найдовший тест 120s every_point_keeps_the_transaction_atomic) store/conn | EXCLUSIVE пізніше читання
+2026-11-06T07:17:41Z start worker=1 store/profile | інший файл обрізається
+2026-11-06T07:17:41Z done=93/111 worker=2 caught 228s (збірка 3s, найдовший тест 120s every_point_keeps_the_transaction_atomic) store/ack | ACK лише один рядок
+2026-11-06T07:17:41Z start worker=2 store/accept | acked ніколи не витісняється першим
+2026-11-06T07:19:12Z done=94/111 worker=3 caught 193s (збірка 4s, найдовший тест 111s every_point_keeps_the_transaction_atomic) store/store | час не вирівнюється при закритті
+2026-11-06T07:19:12Z start worker=3 store/profile | короткий файл не добирається
+2026-11-06T07:19:41Z done=95/111 worker=0 caught 161s (збірка 4s, найдовший тест 85s every_point_keeps_the_transaction_atomic) store/store | квота: частка неправильна
+2026-11-06T07:19:42Z start worker=0 store/schema | міграція без транзакції-коміту
+2026-11-06T07:22:29Z done=96/111 worker=1 caught 288s (збірка 3s, найдовший тест 187s store_follows_the_model) store/profile | інший файл обрізається
+2026-11-06T07:22:29Z start worker=1 store/schema | нова база приймається як стара
+2026-11-06T07:23:02Z done=97/111 worker=3 caught 230s (збірка 3s, найдовший тест 121s every_point_keeps_the_transaction_atomic) store/profile | короткий файл не добирається
+2026-11-06T07:23:02Z start worker=3 store/accept | межа рядків прибрана
+2026-11-06T07:23:27Z done=98/111 worker=0 caught 225s (збірка 3s, найдовший тест 120s every_point_keeps_the_transaction_atomic) store/schema | міграція без транзакції-коміту
+2026-11-06T07:23:27Z start worker=0 store/accept | межа рядків зсунута
+2026-11-06T07:24:19Z done=99/111 worker=2 caught 398s (збірка 3s, найдовший тест 300s store_follows_the_model_with_tight_row_limits) store/accept | acked ніколи не витісняється першим
+2026-11-06T07:24:19Z start worker=2 store/store | занижено місце на рядок
+2026-11-06T07:24:38Z done=100/111 worker=1 caught 129s (збірка 2s, найдовший тест 73s every_point_keeps_the_transaction_atomic) store/schema | нова база приймається як стара
+2026-11-06T07:24:38Z start worker=1 store/accept | межа лічить лише seen
+2026-11-06T07:26:28Z done=101/111 worker=2 caught 129s (збірка 2s, найдовший тест 82s every_point_keeps_the_transaction_atomic) store/store | занижено місце на рядок
+2026-11-06T07:26:28Z start worker=2 store/accept | вид group поза схемою
+2026-11-06T07:26:40Z done=102/111 worker=3 caught 218s (збірка 2s, найдовший тест 144s store_follows_the_model_with_tight_row_limits) store/accept | межа рядків прибрана
+2026-11-06T07:26:40Z start worker=3 store/accept | за рівності until першим acked
+2026-11-06T07:26:58Z done=103/111 worker=0 caught 211s (збірка 2s, найдовший тест 141s store_follows_the_model_with_tight_row_limits) store/accept | межа рядків зсунута
+2026-11-06T07:26:58Z start worker=0 store/accept | порожній seen зупиняє витіснення
+2026-11-06T07:28:18Z done=104/111 worker=1 caught 220s (збірка 2s, найдовший тест 134s store_follows_the_model_with_tight_row_limits) store/accept | межа лічить лише seen
+2026-11-06T07:28:18Z start worker=1 store/store | частка рядків інша
+2026-11-06T07:28:32Z done=105/111 worker=2 caught 124s (збірка 2s, найдовший тест 68s every_point_keeps_the_transaction_atomic) store/accept | вид group поза схемою
+2026-11-06T07:29:03Z done=106/111 worker=0 caught 125s (збірка 2s, найдовший тест 75s every_point_keeps_the_transaction_atomic) store/accept | порожній seen зупиняє витіснення
+2026-11-06T07:29:03Z start worker=0 store/store | нульова межа рядків приймається
+2026-11-06T07:30:12Z done=107/111 worker=1 caught 114s (збірка 3s, найдовший тест 57s every_point_keeps_the_transaction_atomic) store/store | частка рядків інша
+2026-11-06T07:30:12Z start worker=1 store/accept | ACK із чужим вмістом приймається
+2026-11-06T07:30:58Z done=108/111 worker=0 caught 115s (збірка 3s, найдовший тест 60s every_point_keeps_the_transaction_atomic) store/store | нульова межа рядків приймається
+2026-11-06T07:31:05Z done=109/111 worker=3 caught 265s (збірка 1s, найдовший тест 187s store_follows_the_model_with_tight_row_limits) store/accept | за рівності until першим acked
+2026-11-06T07:31:05Z start worker=3 store/store | межу рядків можна підняти
+2026-11-06T07:31:55Z done=110/111 worker=1 caught 103s (збірка 1s, найдовший тест 57s every_point_keeps_the_transaction_atomic) store/accept | ACK із чужим вмістом приймається
+2026-11-06T07:32:22Z done=111/111 worker=3 caught 77s (збірка 3s, найдовший тест 50s every_point_keeps_the_transaction_atomic) store/store | межу рядків можна підняти
+2026-11-06T07:32:22Z finished
