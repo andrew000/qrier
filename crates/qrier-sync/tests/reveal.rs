@@ -41,7 +41,8 @@ fn assert_not_revealed(setup: &mut Established) {
         &common::commands(&mut setup.session)[..],
         [
             Command::TouchPeer { .. },
-            Command::AckedProofs { limit: 255 }
+            Command::AckedProofs { limit: 255 },
+            Command::ScanTags { .. }
         ]
     ));
     setup.peer.send(&mut setup.session, &[0x12, 0, 0]);

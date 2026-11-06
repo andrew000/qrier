@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lints.rust]
+# `cargo fuzz` вмикає `cfg(fuzzing)`: подача відкритого тексту повз Noise для цілі `sync_session`.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+
 [dependencies]
 blake3 = { version = "=1.8.7", features = ["zeroize"] }
 qrier-bundle = { path = "../qrier-bundle" }

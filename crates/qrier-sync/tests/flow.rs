@@ -3,9 +3,9 @@
 use qrier_crypto::{Epoch, LinkKey, NodeId, TagKey};
 use qrier_store::PeerLabel;
 use qrier_sync::{
-    AbortReason, Command, Event, Filter, FilterClass, Framing, Input, LOCAL_LIMIT, LinkCaps,
-    LinkClass, Local, MAX_VIOLATIONS, Outcome, PeerSummary, PhaseStats, Reply, Role, Session,
-    SessionKeys, Summary, SyncError,
+    AbortReason, Command, Event, Filter, FilterClass, Framing, Input, LOCAL_LIMIT,
+    LOW_CONTACT_BYTES, LinkCaps, LinkClass, Local, MAX_VIOLATIONS, Outcome, PeerSummary,
+    PhaseStats, Reply, Role, Session, SessionKeys, Summary, SyncError,
 };
 
 #[path = "../../qrier-crypto/src/test_rng.rs"]
@@ -24,7 +24,9 @@ fn caps(framing: Framing, class: LinkClass) -> LinkCaps {
 
 const BLE: LinkCaps = LinkCaps {
     framing: Framing::Frames { mtu: 509 },
-    class: LinkClass::Low,
+    class: LinkClass::Low {
+        contact_bytes: LOW_CONTACT_BYTES,
+    },
     transport_id: 0,
 };
 
@@ -123,7 +125,12 @@ fn hello_completes_on_every_framing_and_class() {
         Framing::Frames { mtu: 509 },
         Framing::Frames { mtu: u16::MAX },
     ] {
-        for class in [LinkClass::Low, LinkClass::High] {
+        for class in [
+            LinkClass::Low {
+                contact_bytes: LOW_CONTACT_BYTES,
+            },
+            LinkClass::High,
+        ] {
             let (mut a, mut b) = pair(caps(framing, class), &mut rng);
             pump(&mut a, &mut b, &mut rng);
             assert_eq!(
@@ -147,7 +154,12 @@ fn hello_completes_on_every_framing_and_class() {
 fn every_phase_costs_exactly_the_published_bytes() {
     let mut rng = TestRng::new(b"budget");
     for (mtu, handshake, rekey, hello) in [(509, 213, 2_412, 4_284), (244, 213, 2_447, 4_340)] {
-        let link = caps(Framing::Frames { mtu }, LinkClass::Low);
+        let link = caps(
+            Framing::Frames { mtu },
+            LinkClass::Low {
+                contact_bytes: LOW_CONTACT_BYTES,
+            },
+        );
         let (mut a, mut b) = pair(link, &mut rng);
         pump(&mut a, &mut b, &mut rng);
         let total = |pick: fn(&PhaseStats) -> u64| pick(a.stats()) + pick(b.stats());
@@ -352,7 +364,15 @@ fn tampered_handshake_closes_without_abort() {
 #[test]
 fn handshake_timeout_is_exact_per_class() {
     let mut rng = TestRng::new(b"handshake time");
-    for (class, limit) in [(LinkClass::Low, 5_000), (LinkClass::High, 10_000)] {
+    for (class, limit) in [
+        (
+            LinkClass::Low {
+                contact_bytes: LOW_CONTACT_BYTES,
+            },
+            5_000,
+        ),
+        (LinkClass::High, 10_000),
+    ] {
         let mut a = start(Role::Initiator, caps(Framing::Stream, class), &mut rng);
         a.handle(Input::Tick { now_ms: limit - 1 }, &mut rng)
             .unwrap();
@@ -366,7 +386,15 @@ fn handshake_timeout_is_exact_per_class() {
 #[test]
 fn idle_timeout_before_the_hello_fails_with_abort() {
     let mut rng = TestRng::new(b"idle");
-    for (class, limit) in [(LinkClass::Low, 3_000), (LinkClass::High, 10_000)] {
+    for (class, limit) in [
+        (
+            LinkClass::Low {
+                contact_bytes: LOW_CONTACT_BYTES,
+            },
+            3_000,
+        ),
+        (LinkClass::High, 10_000),
+    ] {
         let link = caps(Framing::Stream, class);
         let mut a = start(Role::Initiator, link, &mut rng);
         let mut b = start(Role::Responder, link, &mut rng);
@@ -506,7 +534,15 @@ fn forged_message_neither_breaks_the_link_nor_steals_a_stream_number() {
 #[test]
 fn unfinished_stream_expires_as_a_violation_per_class() {
     let mut rng = TestRng::new(b"expire");
-    for (class, limit) in [(LinkClass::Low, 2_000), (LinkClass::High, 5_000)] {
+    for (class, limit) in [
+        (
+            LinkClass::Low {
+                contact_bytes: LOW_CONTACT_BYTES,
+            },
+            2_000,
+        ),
+        (LinkClass::High, 5_000),
+    ] {
         let link = caps(Framing::Frames { mtu: 509 }, class);
         let (mut a, mut b) = pair(link, &mut rng);
         pump(&mut a, &mut b, &mut rng);
@@ -546,7 +582,12 @@ fn zero_length_on_a_stream_closes_the_session() {
 #[test]
 fn unusable_mtu_is_a_caller_error() {
     let mut rng = TestRng::new(b"mtu");
-    let link = caps(Framing::Frames { mtu: 7 }, LinkClass::Low);
+    let link = caps(
+        Framing::Frames { mtu: 7 },
+        LinkClass::Low {
+            contact_bytes: LOW_CONTACT_BYTES,
+        },
+    );
     assert!(matches!(
         Session::new(
             Role::Initiator,

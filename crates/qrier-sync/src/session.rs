@@ -2,38 +2,62 @@
 //! сховища й подіями. Часу, потоків і таймерів тут немає: час приходить через [`Input::Tick`],
 //! випадковість через параметр `rng`, кожен виклик завершується негайно (ADR-0036).
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use qrier_bundle::AckProof;
+use qrier_bundle::{AckProof, Bundle, Kind};
 use qrier_crypto::{Epoch, LinkKey, NodeId, TagKey};
-use qrier_store::PeerLabel;
+use qrier_store::{Accepted, PeerLabel};
 use rand_core::CryptoRng;
 
 use crate::SyncError;
-use crate::command::{Command, Local, Reply, Summary};
+use crate::command::{Command, IncomingBundle, Local, Reply, Summary};
 use crate::filter::{
     Filter, FilterClass, RECIPIENT_HASHES, RECONCILE_HASHES, recipient_filter, reconcile_capacity,
     reconcile_log2,
 };
 use crate::framing::{Deframer, Encoder, Framing};
 use crate::link::{Link, Role};
-use crate::quota::ProofQuota;
+use crate::quota::{BundleQuota, POW_CHECKS_HIGH, POW_CHECKS_LOW, ProofQuota};
 use crate::reveal::{build_slots, candidates, contact_prefix, find_match};
-use crate::wire::{AbortReason, Hello, Message, PREFIX_LEN, PROOF_LEN, PROPHET_ENTRY_LEN};
+use crate::schedule::{Offer, Queue, message_cost, proofs_fitting, transfer_cost};
+use crate::transfer::{Assembly, Completed, HeaderView, Step};
+use crate::wire::{
+    AbortReason, CHUNK_HEADER_LEN, Chunk, DeclineReason, Hello, MAX_PLAINTEXT, Message, PREFIX_LEN,
+    PROOF_LEN, PROPHET_ENTRY_LEN,
+};
 
 /// Скільки порушень за сесію дають [`AbortReason::Violations`] і [`Event::PeerBanned`].
 pub const MAX_VIOLATIONS: u32 = 8;
 /// Скільки сесій просить [`Command::LoadLocal`]: межа класу 4 KiB і ще одна, щоб помітити решту.
 pub const LOCAL_LIMIT: u32 = FilterClass::K4.capacity() as u32 + 1;
+/// Оцінка контакту, якщо транспорт нічого кращого не знає: 12,5 КБ/с упродовж 5 с.
+pub const LOW_CONTACT_BYTES: u32 = 62_500;
+/// Скільки завершених bundle накопичується до однієї транзакції сховища: щонайбільше 1 МіБ.
+pub const BATCH_BUNDLES: usize = 16;
+/// Скільки часу завершений bundle чекає на запис, мс.
+pub const BATCH_MS: u64 = 250;
+/// Скільки байтів завершених bundle може чекати на сховище: понад це нова передача дістає відмову.
+pub const MAX_UNWRITTEN: usize = 4 * 1024 * 1024;
 
 /// Найбільше доказів в одному повідомленні.
 const PROOFS_PER_MESSAGE: usize = 255;
+/// Частка `Low`-контакту для доказів одного напрямку: 1/20, тобто разом 10 % (ADR-0043).
+const ACK_SHARE_DIVISOR: u64 = 20;
+/// На `High` докази посеред передачі не перевищують 1/10 надісланого.
+const ACK_RATIO: u64 = 10;
+const RECEIVED_PER_MESSAGE: usize = 255;
+/// Частина на `Low`: між частинами можна вставити квитанцію чи докази.
+const LOW_CHUNK_LEN: usize = 4_088;
 
 /// Клас лінка: визначає межі й правила передачі.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkClass {
     /// Вузький лінк: BLE.
-    Low,
+    Low {
+        /// Скільки байтів обома напрямками транспорт очікує за контакт. Без кращої оцінки
+        /// використовується [`LOW_CONTACT_BYTES`].
+        contact_bytes: u32,
+    },
     /// Широкий лінк: LAN.
     High,
 }
@@ -41,21 +65,21 @@ pub enum LinkClass {
 impl LinkClass {
     const fn handshake_timeout_ms(self) -> u64 {
         match self {
-            Self::Low => 5_000,
+            Self::Low { .. } => 5_000,
             Self::High => 10_000,
         }
     }
 
     const fn idle_timeout_ms(self) -> u64 {
         match self {
-            Self::Low => 3_000,
+            Self::Low { .. } => 3_000,
             Self::High => 10_000,
         }
     }
 
     const fn stream_timeout_ms(self) -> u64 {
         match self {
-            Self::Low => 2_000,
+            Self::Low { .. } => 2_000,
             Self::High => 5_000,
         }
     }
@@ -64,7 +88,7 @@ impl LinkClass {
     #[must_use]
     pub const fn max_reconcile_log2(self) -> u8 {
         match self {
-            Self::Low => 12,
+            Self::Low { .. } => 12,
             Self::High => 15,
         }
     }
@@ -73,7 +97,7 @@ impl LinkClass {
     #[must_use]
     pub const fn max_contacts(self) -> usize {
         match self {
-            Self::Low => 64,
+            Self::Low { .. } => 64,
             Self::High => 512,
         }
     }
@@ -82,16 +106,33 @@ impl LinkClass {
     #[must_use]
     pub const fn relay_offer_limit(self) -> u32 {
         match self {
-            Self::Low => 512,
+            Self::Low { .. } => 512,
             Self::High => 16_384,
         }
     }
 
-    /// Скільки доказів надсилається контакту: на `Low` одне повідомлення, на `High` 16. Частку
-    /// байтів контакту обмежить розклад передачі.
+    /// Найбільша довжина даних однієї частини bundle. На `High` це все, що вміщує повідомлення
+    /// Noise, тому bundle 64 KiB займає 2 повідомлення.
+    #[must_use]
+    pub const fn chunk_len(self) -> usize {
+        match self {
+            Self::Low { .. } => LOW_CHUNK_LEN,
+            Self::High => MAX_PLAINTEXT - CHUNK_HEADER_LEN,
+        }
+    }
+
+    /// Скільки перевірок доказу роботи виконується за сесію.
+    const fn pow_checks(self) -> u32 {
+        match self {
+            Self::Low { .. } => POW_CHECKS_LOW,
+            Self::High => POW_CHECKS_HIGH,
+        }
+    }
+
+    /// Скільки доказів надсилається контакту: на `Low` одне повідомлення, на `High` 16.
     const fn contact_proofs_to_send(self) -> u32 {
         match self {
-            Self::Low => 255,
+            Self::Low { .. } => 255,
             Self::High => 4_080,
         }
     }
@@ -144,6 +185,8 @@ pub enum Outcome {
     Idle,
     /// Внутрішня помилка цього вузла.
     Internal,
+    /// Обидва напрямки завершили обмін, усе записано.
+    Completed,
 }
 
 /// Зведення співрозмовника з `Hello`.
@@ -183,15 +226,32 @@ pub enum Event {
         /// Скільки.
         count: usize,
     },
+    /// Співрозмовник переслав bundle із моїм тегом. Викликач доставляє його власною транзакцією й
+    /// відповідає [`Reply::Delivered`] або [`Reply::NotMine`]; квитанція йде лише після цього.
+    Mine {
+        /// Номер передачі.
+        transfer_id: u16,
+        /// Bundle.
+        bundle: Box<Bundle>,
+    },
+    /// Великі bundle не почалися на цьому контакті й чекають кращого лінка.
+    LargeDeferred {
+        /// Скільки.
+        count: u32,
+    },
     /// Цього співрозмовника варто не приймати 15 хвилин, поки його ID не зміниться.
     PeerBanned,
     /// Сесію закрито; більше нічого не буде.
     Closed(Outcome),
 }
 
-/// Байти, надіслані на лінк, за фазами.
+/// Байти, надіслані на лінк, за фазами, і отримані разом.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PhaseStats {
+    /// Частини bundle.
+    pub transfer: u64,
+    /// Усі отримані байти лінка.
+    pub received: u64,
     /// Рукостискання Noise.
     pub handshake: u64,
     /// `PqInit` або `PqResp`.
@@ -206,8 +266,24 @@ pub struct PhaseStats {
     pub acks: u64,
     /// `Reconcile`.
     pub reconcile: u64,
-    /// Решта.
+    /// Квитанції, відмови, `Done`, `Abort`.
     pub other: u64,
+}
+
+impl PhaseStats {
+    /// Усі надіслані байти лінка.
+    #[must_use]
+    pub const fn sent(&self) -> u64 {
+        self.handshake
+            + self.rekey
+            + self.hello
+            + self.reveal
+            + self.contacts
+            + self.acks
+            + self.reconcile
+            + self.transfer
+            + self.other
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,6 +293,8 @@ enum Stage {
     Hello,
     Reveal,
     Exchange,
+    /// Обмін закінчено, чекає лише запис уже завершеного.
+    Flush,
     Closed,
 }
 
@@ -229,6 +307,7 @@ enum Phase {
     Contacts,
     Acks,
     Reconcile,
+    Transfer,
     Other,
 }
 
@@ -239,6 +318,70 @@ struct Revealed {
     sent: Vec<([u8; PREFIX_LEN], NodeId)>,
     contacts_received: bool,
     prophet_received: bool,
+    prophet_sent: bool,
+}
+
+/// Bundle, що зараз передається.
+struct Sending {
+    transfer_id: u16,
+    bytes: Vec<u8>,
+    offset: usize,
+    seq: u16,
+    copies: u8,
+}
+
+/// Завершений чужий bundle, що чекає транзакції.
+struct Unwritten {
+    transfer_id: u16,
+    bundle: Bundle,
+    copies: u8,
+    len: usize,
+}
+
+/// Відправлене: що лишиться після квитанції.
+type InFlight = Option<([u8; 32], u8)>;
+
+/// Вихідний бік обміну.
+#[derive(Default)]
+struct Outbound {
+    proofs: VecDeque<AckProof>,
+    proofs_loaded: bool,
+    acks_started: bool,
+    reconcile: Option<Vec<u8>>,
+    /// Чи вже відомо, яким буде власний `Reconcile`.
+    reconcile_settled: bool,
+    queue: Queue,
+    tags_scanned: bool,
+    relay_scanned: bool,
+    reading: Option<Offer>,
+    sending: Option<Sending>,
+    next_transfer: u32,
+    /// Передачі без відповіді.
+    in_flight: BTreeMap<u16, InFlight>,
+    done: bool,
+}
+
+/// Вхідний бік обміну.
+#[derive(Default)]
+struct Inbound {
+    assembly: Assembly,
+    peer_done: bool,
+    /// Чекають відповіді на `Admit`; значення є, якщо bundle уже завершився.
+    admitting: BTreeMap<u16, Option<Completed>>,
+    /// Чекають перевірки доказу роботи.
+    pow: BTreeMap<u16, Unwritten>,
+    /// Віддані викликачу через [`Event::Mine`]: кількість копій і довжина.
+    mine: BTreeMap<u16, (u8, usize)>,
+    batch: Vec<Unwritten>,
+    batch_since_ms: u64,
+    /// Номери й довжини пакетів, що виконуються, за порядком команд.
+    batches: VecDeque<Vec<(u16, usize)>>,
+    /// Завершені байти, ще не записані.
+    unwritten: usize,
+    /// Теги цього вузла за вікном: сесії.
+    session_tags: BTreeSet<[u8; 16]>,
+    /// Теги цього вузла за вікном: перший контакт.
+    first_tags: BTreeSet<[u8; 16]>,
 }
 
 /// Одна зустріч. `handle` і `poll_*` не панікують на жодному вході.
@@ -265,8 +408,20 @@ pub struct Session {
     reveal_sent: Vec<usize>,
     revealed: Option<Revealed>,
     proofs: Option<ProofQuota>,
+    bundles: BundleQuota,
     reconcile_received: bool,
-    relay_offer: Vec<[u8; 32]>,
+    /// `count_log2` власного `Hello`: непорожнє сховище отримає `Reconcile`.
+    own_count_log2: u8,
+    outbound: Outbound,
+    inbound: Inbound,
+    /// Записи, на які ще немає відповіді. Лише вони тримають сесію після кінця обміну.
+    writes_pending: u32,
+    /// Байти лінка обома напрямками на початку обміну.
+    exchange_base: u64,
+    link_alive: bool,
+    abort_sent: bool,
+    flush_outcome: Outcome,
+    flush_started_ms: u64,
     violations: u32,
     clock_ms: u64,
     started_ms: u64,
@@ -311,8 +466,17 @@ impl Session {
             reveal_sent: Vec::new(),
             revealed: None,
             proofs: None,
+            bundles: BundleQuota::new(false, caps.class.pow_checks()),
             reconcile_received: false,
-            relay_offer: Vec::new(),
+            own_count_log2: 0,
+            outbound: Outbound::default(),
+            inbound: Inbound::default(),
+            writes_pending: 0,
+            exchange_base: 0,
+            link_alive: true,
+            abort_sent: false,
+            flush_outcome: Outcome::Internal,
+            flush_started_ms: now_ms,
             violations: 0,
             clock_ms: now_ms,
             started_ms: now_ms,
@@ -338,13 +502,15 @@ impl Session {
         match input {
             Input::Reply(reply) => self.on_reply(reply, rng)?,
             Input::LinkLost => {
+                self.link_alive = false;
                 self.out.clear();
                 self.out_offset = 0;
-                self.close(Outcome::LinkLost);
+                self.begin_flush(Outcome::LinkLost);
             }
             Input::Tick { now_ms } => self.tick(now_ms),
             Input::Link(bytes) => self.on_link(bytes, rng),
         }
+        self.maybe_finish();
         Ok(())
     }
 
@@ -354,6 +520,21 @@ impl Session {
         rng: &mut R,
     ) -> Result<(), SyncError> {
         if self.stage == Stage::Closed {
+            return Ok(());
+        }
+        // Після кінця обміну читання вже нікому не потрібне.
+        if self.stage == Stage::Flush
+            && matches!(
+                reply,
+                Reply::Local(_)
+                    | Reply::Proofs(_)
+                    | Reply::SeenIds(_)
+                    | Reply::RelayOffer(_)
+                    | Reply::Tags(_)
+                    | Reply::Bundle(_)
+                    | Reply::Prophet(_)
+            )
+        {
             return Ok(());
         }
         // Відповідь сховища не є мовчанням співрозмовника, але час простою рахується окремо:
@@ -367,8 +548,9 @@ impl Session {
                 self.try_send_hello(rng);
             }
             Reply::Touched => {}
-            Reply::Proofs(proofs) => self.send_acks(&proofs),
+            Reply::Proofs(proofs) => self.on_proofs(proofs),
             Reply::AcksApplied { applied, result } => {
+                self.writes_pending = self.writes_pending.saturating_sub(1);
                 if let Some(quota) = &mut self.proofs
                     && quota.record(applied, result.removed)
                 {
@@ -379,22 +561,64 @@ impl Session {
                     own_acked: result.own_acked,
                 });
             }
-            Reply::SeenIds(ids) => self.send_reconcile(&ids, rng),
-            Reply::RelayOffer(ids) => {
-                self.events
-                    .push_back(Event::RelayOffer { count: ids.len() });
-                self.relay_offer = ids;
+            Reply::SeenIds(ids) => self.prepare_reconcile(&ids, rng),
+            Reply::RelayOffer(offers) => {
+                self.events.push_back(Event::RelayOffer {
+                    count: offers.len(),
+                });
+                self.outbound.relay_scanned = true;
+                self.outbound.queue.extend(offers);
+            }
+            Reply::Tags(offers) => {
+                self.outbound.tags_scanned = true;
+                self.outbound.queue.extend(offers);
+            }
+            Reply::Bundle(bundle) => self.on_bundle_read(bundle),
+            Reply::Admit {
+                transfer_id,
+                refusal,
+            } => self.on_admit(transfer_id, refusal),
+            Reply::Pow { transfer_id, valid } => self.on_pow(transfer_id, valid),
+            Reply::Accepted(results) => self.on_accepted(&results),
+            Reply::CopiesSet => self.writes_pending = self.writes_pending.saturating_sub(1),
+            Reply::Delivered { transfer_id } => {
+                self.writes_pending = self.writes_pending.saturating_sub(1);
+                if let Some((_, len)) = self.inbound.mine.remove(&transfer_id) {
+                    self.inbound.unwritten = self.inbound.unwritten.saturating_sub(len);
+                    self.send_received(&[transfer_id]);
+                }
+            }
+            Reply::NotMine {
+                transfer_id,
+                bundle,
+            } => {
+                self.writes_pending = self.writes_pending.saturating_sub(1);
+                if let Some((copies, len)) = self.inbound.mine.remove(&transfer_id) {
+                    self.route_foreign(Unwritten {
+                        transfer_id,
+                        bundle: *bundle,
+                        copies,
+                        len,
+                    });
+                }
             }
             Reply::Prophet(entries) => self.send_prophet(&entries),
-            Reply::Failed => self.fail(AbortReason::Internal, Outcome::Internal),
+            Reply::Failed => {
+                if self.stage == Stage::Flush {
+                    self.close(Outcome::Internal);
+                } else {
+                    self.fail(AbortReason::Internal, Outcome::Internal);
+                }
+            }
         }
         Ok(())
     }
 
     fn on_link<R: CryptoRng + ?Sized>(&mut self, bytes: &[u8], rng: &mut R) {
-        if self.stage == Stage::Closed {
+        if matches!(self.stage, Stage::Closed | Stage::Flush) {
             return;
         }
+        self.stats.received += bytes.len() as u64;
         let read = match self.deframer.push(bytes, self.clock_ms) {
             Ok(read) => read,
             Err(_) => {
@@ -404,7 +628,7 @@ impl Session {
         };
         self.add_violations(read.violations);
         for inbound in read.messages {
-            if self.stage == Stage::Closed {
+            if matches!(self.stage, Stage::Closed | Stage::Flush) {
                 return;
             }
             self.on_message(&inbound.bytes, inbound.stream, rng);
@@ -440,7 +664,17 @@ impl Session {
 
     fn on_decoded<R: CryptoRng + ?Sized>(&mut self, message: Message<'_>, rng: &mut R) {
         match (self.stage, message) {
-            (_, Message::Abort { reason }) => self.close(Outcome::PeerAborted(reason)),
+            (_, Message::Abort { reason }) => self.begin_flush(Outcome::PeerAborted(reason)),
+            // Після `Done` співрозмовник надсилає лише квитанції.
+            (
+                Stage::Exchange,
+                Message::Contacts { .. }
+                | Message::Prophet { .. }
+                | Message::Acks { .. }
+                | Message::Reconcile { .. }
+                | Message::Chunk(_)
+                | Message::Done,
+            ) if self.inbound.peer_done => self.fail(AbortReason::Malformed, Outcome::Malformed),
             (Stage::Rekey, Message::PqInit { ek }) if self.role == Role::Responder => {
                 match self.link.answer_rekey(ek, rng) {
                     Ok(sealed) => {
@@ -469,6 +703,16 @@ impl Session {
             (Stage::Exchange, Message::Reconcile { salt, filter }) => {
                 self.on_reconcile(salt, filter);
             }
+            (Stage::Exchange, Message::Chunk(chunk)) => self.on_chunk(&chunk),
+            (Stage::Exchange, Message::Received { transfers }) => self.on_received(transfers),
+            (
+                Stage::Exchange,
+                Message::Decline {
+                    transfer_id,
+                    reason,
+                },
+            ) => self.on_decline(transfer_id, reason),
+            (Stage::Exchange, Message::Done) => self.on_done(),
             _ => self.fail(AbortReason::Malformed, Outcome::Malformed),
         }
     }
@@ -547,9 +791,9 @@ impl Session {
             Epoch::from_unix(local.now),
             rng,
         );
-        let summary = local.summary;
+        let (count_log2, newest_hour, oldest_hour) = summary_fields(&local.summary);
+        self.own_count_log2 = count_log2;
         let encoded = built.and_then(|(filter, _)| {
-            let (count_log2, newest_hour, oldest_hour) = summary_fields(&summary);
             let plain = Message::Hello(Hello {
                 count_log2,
                 newest_hour,
@@ -596,8 +840,23 @@ impl Session {
             // Взаємне: цей вузол теж надіслав слот цієї сесії, тому обидві сторони бачать те саме.
             .filter(|index| self.reveal_sent.contains(index));
         let node = matched.map(|index| local.sessions[index].peer);
+        let epoch = Epoch::from_unix(local.now);
+        self.inbound.session_tags = local
+            .sessions
+            .iter()
+            .flat_map(|session| session.recv_tag_key.window(epoch))
+            .map(|tag| *tag.as_bytes())
+            .collect();
+        self.inbound.first_tags = self
+            .first_contact
+            .window(epoch)
+            .iter()
+            .map(|tag| *tag.as_bytes())
+            .collect();
         self.stage = Stage::Exchange;
+        self.exchange_base = self.link_bytes();
         self.proofs = Some(ProofQuota::new(node.is_some()));
+        self.bundles = BundleQuota::new(node.is_some(), self.class.pow_checks());
         let send_limit = if node.is_some() {
             self.class.contact_proofs_to_send()
         } else {
@@ -609,6 +868,17 @@ impl Session {
         }
         self.commands
             .push_back(Command::AckedProofs { limit: send_limit });
+        if let Some(filter) = self.peer_filter.clone() {
+            let byte_budget = match self.class {
+                LinkClass::Low { contact_bytes } => u64::from(contact_bytes),
+                LinkClass::High => u64::MAX,
+            };
+            self.commands.push_back(Command::ScanTags {
+                filter,
+                byte_budget,
+                limit: self.class.relay_offer_limit(),
+            });
+        }
     }
 
     fn send_contacts(&mut self, node: NodeId, binding: &[u8; 32]) {
@@ -631,6 +901,7 @@ impl Session {
             sent,
             contacts_received: false,
             prophet_received: false,
+            prophet_sent: false,
         });
         self.seal_message(
             &Message::Contacts {
@@ -683,6 +954,9 @@ impl Session {
             bytes.extend_from_slice(&(*p as f32).to_le_bytes());
         }
         self.seal_message(&Message::Prophet { entries: &bytes }, Phase::Contacts);
+        if let Some(revealed) = &mut self.revealed {
+            revealed.prophet_sent = true;
+        }
     }
 
     /// Лише на надіслані префікси, лише раз: чужий префікс означав би оцінку невідомого контакту.
@@ -712,11 +986,10 @@ impl Session {
         self.events.push_back(Event::ProphetReceived(estimates));
     }
 
-    fn send_acks(&mut self, proofs: &[AckProof]) {
-        for batch in proofs.chunks(PROOFS_PER_MESSAGE) {
-            let bytes: Vec<u8> = batch.iter().flat_map(AckProof::to_bytes).collect();
-            self.seal_message(&Message::Acks { proofs: &bytes }, Phase::Acks);
-        }
+    /// Докази надсилає розклад: [`Self::pump`]. Тут лише наступні команди.
+    fn on_proofs(&mut self, proofs: Vec<AckProof>) {
+        self.outbound.proofs = proofs.into();
+        self.outbound.proofs_loaded = true;
         // Порожнє сховище співрозмовника нічого не надішле: фільтр лише забрав би контакт.
         if self
             .peer_summary
@@ -725,7 +998,482 @@ impl Session {
             self.commands.push_back(Command::SeenIds {
                 limit: reconcile_capacity(self.class.max_reconcile_log2()) as u32,
             });
+        } else {
+            self.outbound.reconcile_settled = true;
         }
+    }
+
+    /// Скільки доказів можна надіслати зараз, поки є що передавати. На `Low` частку задає контакт,
+    /// на `High` усе, що вже надіслано.
+    fn paced_proofs(&self) -> usize {
+        let limit = self.outbound.proofs.len().min(PROOFS_PER_MESSAGE);
+        match self.class {
+            LinkClass::Low { contact_bytes } => {
+                let share =
+                    u64::from(contact_bytes).saturating_sub(self.exchange_base) / ACK_SHARE_DIVISOR;
+                proofs_fitting(share.saturating_sub(self.stats.acks), limit, self.framing)
+            }
+            LinkClass::High => {
+                if !self.outbound.acks_started {
+                    return limit;
+                }
+                let cost = message_cost(2 + limit * PROOF_LEN, self.framing);
+                let acks = self.stats.acks + cost;
+                if acks * ACK_RATIO <= self.stats.transfer + acks {
+                    limit
+                } else {
+                    0
+                }
+            }
+        }
+    }
+
+    fn send_proofs(&mut self, count: usize) {
+        let bytes: Vec<u8> = self
+            .outbound
+            .proofs
+            .drain(..count)
+            .flat_map(|proof| proof.to_bytes())
+            .collect();
+        self.outbound.acks_started = true;
+        self.seal_message(&Message::Acks { proofs: &bytes }, Phase::Acks);
+    }
+
+    /// Розклад: наступне повідомлення, коли попереднє вже віддано лінку. Шифрування відбувається
+    /// тут, а не раніше, тому квитанції випереджають bundle, що ще не почалися.
+    fn pump(&mut self) {
+        if self.stage != Stage::Exchange || self.abort_sent {
+            return;
+        }
+        let paced = self.paced_proofs();
+        if paced > 0 {
+            self.send_proofs(paced);
+            return;
+        }
+        if let Some(plain) = self.outbound.reconcile.take() {
+            match self.link.seal(&plain) {
+                Ok(sealed) => self.push_sealed(&sealed, Phase::Reconcile),
+                Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
+            }
+            return;
+        }
+        if self.outbound.sending.is_some() {
+            self.send_next_chunk();
+            return;
+        }
+        if self.outbound.reading.is_some() || !self.outbound.proofs_loaded {
+            return;
+        }
+        if self.outbound.next_transfer > u32::from(u16::MAX) {
+            self.outbound.queue.clear();
+        }
+        let remaining = match self.class {
+            LinkClass::Low { contact_bytes } => {
+                Some(u64::from(contact_bytes).saturating_sub(self.link_bytes()))
+            }
+            LinkClass::High => None,
+        };
+        let (framing, chunk_len) = (self.framing, self.class.chunk_len());
+        let next = self
+            .outbound
+            .queue
+            .next(remaining, |size| transfer_cost(size, framing, chunk_len));
+        if let Some(offer) = next {
+            self.outbound.reading = Some(offer);
+            self.commands
+                .push_back(Command::ReadBundle { rid: offer.rid });
+            return;
+        }
+        let rest = self.outbound.proofs.len().min(PROOFS_PER_MESSAGE);
+        if rest > 0 {
+            self.send_proofs(rest);
+            return;
+        }
+        if self.send_finished() {
+            let deferred = self.outbound.queue.deferred();
+            if deferred > 0 {
+                self.events
+                    .push_back(Event::LargeDeferred { count: deferred });
+            }
+            self.outbound.done = true;
+            self.seal_message(&Message::Done, Phase::Other);
+            self.maybe_finish();
+        }
+    }
+
+    /// Чи цей напрямок уже нічого більше не надішле, окрім квитанцій.
+    fn send_finished(&self) -> bool {
+        let out = &self.outbound;
+        !out.done
+            && out.proofs_loaded
+            && out.proofs.is_empty()
+            && out.reconcile_settled
+            && out.reconcile.is_none()
+            && out.tags_scanned
+            // Непорожнє сховище ще отримає фільтр співрозмовника, і ретрансляція почнеться після нього.
+            && (self.own_count_log2 == 0 || out.relay_scanned)
+            && out.queue.is_empty()
+            && out.reading.is_none()
+            && out.sending.is_none()
+            // Оцінки мають іти раніше за `Done`: той означає кінець усього, крім квитанцій.
+            && self.revealed.as_ref().is_none_or(|revealed| revealed.prophet_sent)
+    }
+
+    fn on_bundle_read(&mut self, bundle: Option<Box<Bundle>>) {
+        let offer = self.outbound.reading.take();
+        // Bundle могли витіснити між вибором і читанням: тоді передавати нічого.
+        let (Some(offer), Some(mut bundle)) = (offer, bundle) else {
+            return;
+        };
+        bundle.increment_hops();
+        let id = *bundle.id();
+        let Ok(transfer_id) = u16::try_from(self.outbound.next_transfer) else {
+            return;
+        };
+        self.outbound.next_transfer += 1;
+        self.outbound
+            .in_flight
+            .insert(transfer_id, offer.keep.map(|keep| (id, keep)));
+        self.outbound.sending = Some(Sending {
+            transfer_id,
+            bytes: bundle.to_bytes(),
+            offset: 0,
+            seq: 0,
+            copies: offer.give,
+        });
+    }
+
+    fn send_next_chunk(&mut self) {
+        let chunk_len = self.class.chunk_len();
+        let Some(sending) = self.outbound.sending.as_mut() else {
+            return;
+        };
+        let end = (sending.offset + chunk_len).min(sending.bytes.len());
+        let last = end == sending.bytes.len();
+        let encoded = Message::Chunk(Chunk {
+            transfer_id: sending.transfer_id,
+            seq: sending.seq,
+            last,
+            copies: if sending.seq == 0 { sending.copies } else { 0 },
+            data: &sending.bytes[sending.offset..end],
+        })
+        .encode();
+        sending.offset = end;
+        sending.seq = sending.seq.wrapping_add(1);
+        if last {
+            self.outbound.sending = None;
+        }
+        match encoded.and_then(|plain| self.link.seal(&plain)) {
+            Ok(sealed) => self.push_sealed(&sealed, Phase::Transfer),
+            Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
+        }
+    }
+
+    fn on_chunk(&mut self, chunk: &Chunk<'_>) {
+        let Ok((step, completed)) = self.inbound.assembly.push(chunk) else {
+            self.fail(AbortReason::Malformed, Outcome::Malformed);
+            return;
+        };
+        if let Step::Started(header) = step
+            && !self.on_started(chunk.transfer_id, &header)
+        {
+            return;
+        }
+        let Some(completed) = completed else {
+            return;
+        };
+        self.inbound.unwritten += completed.bytes.len();
+        match self.inbound.admitting.get_mut(&completed.transfer_id) {
+            Some(slot) => *slot = Some(completed),
+            None => self.on_completed(completed),
+        }
+    }
+
+    /// Перші перевірки за заголовком, до накопичення. `false` означає відмову.
+    fn on_started(&mut self, transfer_id: u16, header: &HeaderView) -> bool {
+        if self.inbound.unwritten >= MAX_UNWRITTEN {
+            self.refuse(transfer_id, DeclineReason::NoRoom);
+            return false;
+        }
+        let commit = (!header.is_ack).then_some(&header.ack_commit);
+        if !self.bundles.admit_header(commit, &header.dest_tag) {
+            self.refuse(transfer_id, DeclineReason::RateLimit);
+            self.add_violations(1);
+            return false;
+        }
+        self.inbound.admitting.insert(transfer_id, None);
+        self.push_write(Command::Admit {
+            transfer_id,
+            id: header.id,
+            size: header
+                .size
+                .saturating_add(u32::try_from(self.inbound.unwritten).unwrap_or(u32::MAX)),
+            peer: self.peer,
+        });
+        true
+    }
+
+    fn refuse(&mut self, transfer_id: u16, reason: DeclineReason) {
+        self.inbound.assembly.decline(transfer_id);
+        self.seal_message(
+            &Message::Decline {
+                transfer_id,
+                reason,
+            },
+            Phase::Other,
+        );
+    }
+
+    fn on_admit(&mut self, transfer_id: u16, refusal: Option<DeclineReason>) {
+        self.writes_pending = self.writes_pending.saturating_sub(1);
+        let held = self.inbound.admitting.remove(&transfer_id).flatten();
+        match refusal {
+            None => {
+                if let Some(completed) = held {
+                    self.on_completed(completed);
+                }
+            }
+            Some(reason) => {
+                if let Some(completed) = held {
+                    self.inbound.unwritten =
+                        self.inbound.unwritten.saturating_sub(completed.bytes.len());
+                }
+                self.refuse(transfer_id, reason);
+                if reason == DeclineReason::PeerQuota {
+                    self.add_violations(1);
+                }
+            }
+        }
+    }
+
+    /// Цілий bundle: перевірка, далі свій чи чужий.
+    fn on_completed(&mut self, completed: Completed) {
+        let Completed {
+            transfer_id,
+            copies,
+            bytes,
+        } = completed;
+        let len = bytes.len();
+        let Ok(bundle) = Bundle::from_bytes(&bytes) else {
+            self.inbound.unwritten = self.inbound.unwritten.saturating_sub(len);
+            self.refuse(transfer_id, DeclineReason::Invalid);
+            self.add_violations(1);
+            return;
+        };
+        let tag = *bundle.dest_tag().as_bytes();
+        let first = self.inbound.first_tags.contains(&tag);
+        let mine = self.inbound.session_tags.contains(&tag) || first;
+        // Перше повідомлення змушує рахувати гібридний KEM, тому їх обмежено (ADR-0007).
+        if mine && (!first || self.bundles.admit_initiation()) {
+            self.inbound.mine.insert(transfer_id, (copies, len));
+            self.writes_pending += 1;
+            self.events.push_back(Event::Mine {
+                transfer_id,
+                bundle: Box::new(bundle),
+            });
+            return;
+        }
+        self.route_foreign(Unwritten {
+            transfer_id,
+            bundle,
+            copies,
+            len,
+        });
+    }
+
+    /// Чужий bundle: доказ роботи, де він є, далі пакет сховища.
+    fn route_foreign(&mut self, item: Unwritten) {
+        if item.bundle.kind() != Kind::Channel {
+            self.push_batch(item);
+            return;
+        }
+        if !self.bundles.admit_pow() {
+            self.inbound.unwritten = self.inbound.unwritten.saturating_sub(item.len);
+            self.refuse(item.transfer_id, DeclineReason::RateLimit);
+            return;
+        }
+        let transfer_id = item.transfer_id;
+        self.push_write(Command::VerifyPow {
+            transfer_id,
+            bundle: Box::new(item.bundle.clone()),
+        });
+        self.inbound.pow.insert(transfer_id, item);
+    }
+
+    fn on_pow(&mut self, transfer_id: u16, valid: bool) {
+        self.writes_pending = self.writes_pending.saturating_sub(1);
+        let Some(item) = self.inbound.pow.remove(&transfer_id) else {
+            return;
+        };
+        if valid {
+            self.push_batch(item);
+        } else {
+            self.inbound.unwritten = self.inbound.unwritten.saturating_sub(item.len);
+            self.refuse(transfer_id, DeclineReason::Invalid);
+            self.add_violations(1);
+        }
+    }
+
+    fn push_batch(&mut self, item: Unwritten) {
+        if self.inbound.batch.is_empty() {
+            self.inbound.batch_since_ms = self.clock_ms;
+        }
+        self.inbound.batch.push(item);
+        if self.inbound.batch.len() >= BATCH_BUNDLES
+            || self.inbound.peer_done
+            || self.stage == Stage::Flush
+        {
+            self.emit_batch();
+        }
+    }
+
+    /// Одна транзакція на пакет: цілком або нічого (ADR-0029).
+    fn emit_batch(&mut self) {
+        if self.inbound.batch.is_empty() {
+            return;
+        }
+        let from_contact = self.revealed.is_some();
+        let batch = core::mem::take(&mut self.inbound.batch);
+        self.inbound.batches.push_back(
+            batch
+                .iter()
+                .map(|item| (item.transfer_id, item.len))
+                .collect(),
+        );
+        self.push_write(Command::AcceptBatch {
+            items: batch
+                .into_iter()
+                .map(|item| IncomingBundle {
+                    bundle: item.bundle,
+                    copies: item.copies,
+                    from_contact,
+                })
+                .collect(),
+            source: self.peer,
+        });
+    }
+
+    /// Квитанція лише зараз: транзакцію вже зафіксовано.
+    fn on_accepted(&mut self, results: &[Accepted]) {
+        self.writes_pending = self.writes_pending.saturating_sub(1);
+        let batch = self.inbound.batches.pop_front().unwrap_or_default();
+        let mut stored = Vec::with_capacity(batch.len());
+        for ((transfer_id, len), result) in batch.into_iter().zip(results) {
+            self.inbound.unwritten = self.inbound.unwritten.saturating_sub(len);
+            match result {
+                Accepted::Stored { .. } => stored.push(transfer_id),
+                Accepted::Ack { result, .. } => {
+                    stored.push(transfer_id);
+                    self.events.push_back(Event::AcksApplied {
+                        removed: result.removed,
+                        own_acked: result.own_acked.clone(),
+                    });
+                }
+                Accepted::Duplicate | Accepted::AlreadyAcked => {
+                    self.refuse(transfer_id, DeclineReason::Known);
+                }
+                Accepted::PeerQuota => {
+                    self.refuse(transfer_id, DeclineReason::PeerQuota);
+                    self.add_violations(1);
+                }
+                Accepted::NoRoom => self.refuse(transfer_id, DeclineReason::NoRoom),
+                _ => self.refuse(transfer_id, DeclineReason::Invalid),
+            }
+        }
+        self.send_received(&stored);
+    }
+
+    fn send_received(&mut self, transfers: &[u16]) {
+        for part in transfers.chunks(RECEIVED_PER_MESSAGE) {
+            let bytes: Vec<u8> = part.iter().flat_map(|id| id.to_le_bytes()).collect();
+            self.seal_message(&Message::Received { transfers: &bytes }, Phase::Other);
+        }
+    }
+
+    /// Квитанція відправнику. Копії зменшуються лише зараз: обрив до цього лишає їх більше, а не менше.
+    fn on_received(&mut self, transfers: &[u8]) {
+        let mut copies = Vec::new();
+        for raw in transfers.as_chunks::<2>().0 {
+            let transfer_id = u16::from_le_bytes(*raw);
+            let unfinished = self
+                .outbound
+                .sending
+                .as_ref()
+                .is_some_and(|sending| sending.transfer_id == transfer_id);
+            if unfinished || u32::from(transfer_id) >= self.outbound.next_transfer {
+                self.fail(AbortReason::Malformed, Outcome::Malformed);
+                return;
+            }
+            match self.outbound.in_flight.remove(&transfer_id) {
+                Some(keep) => copies.extend(keep),
+                None => {
+                    self.add_violations(1);
+                    if self.stage != Stage::Exchange {
+                        return;
+                    }
+                }
+            }
+        }
+        if !copies.is_empty() {
+            self.push_write(Command::SetCopiesBatch { items: copies });
+        }
+    }
+
+    fn on_decline(&mut self, transfer_id: u16, reason: DeclineReason) {
+        if u32::from(transfer_id) >= self.outbound.next_transfer {
+            self.fail(AbortReason::Malformed, Outcome::Malformed);
+            return;
+        }
+        if self.outbound.in_flight.remove(&transfer_id).is_none() {
+            self.add_violations(1);
+            return;
+        }
+        if self
+            .outbound
+            .sending
+            .as_ref()
+            .is_some_and(|sending| sending.transfer_id == transfer_id)
+        {
+            self.outbound.sending = None;
+        }
+        if matches!(reason, DeclineReason::PeerQuota | DeclineReason::NoRoom) {
+            self.outbound.queue.refuse_foreign();
+        }
+    }
+
+    fn on_done(&mut self) {
+        if self.inbound.assembly.has_unfinished() {
+            self.fail(AbortReason::Malformed, Outcome::Malformed);
+            return;
+        }
+        self.inbound.peer_done = true;
+        self.emit_batch();
+    }
+
+    /// Обидва `Done` є, усе записано, на все надіслане є відповідь.
+    fn maybe_finish(&mut self) {
+        if self.stage == Stage::Exchange
+            && self.outbound.done
+            && self.inbound.peer_done
+            && self.writes_pending == 0
+            && self.inbound.batch.is_empty()
+            && self.outbound.in_flight.is_empty()
+        {
+            self.begin_flush(Outcome::Completed);
+        }
+        if self.stage == Stage::Flush && self.writes_pending == 0 {
+            self.close(self.flush_outcome);
+        }
+    }
+
+    /// Команда, на відповідь якої чекає кінець сесії.
+    fn push_write(&mut self, command: Command) {
+        self.writes_pending += 1;
+        self.commands.push_back(command);
+    }
+
+    const fn link_bytes(&self) -> u64 {
+        self.stats.sent() + self.stats.received
     }
 
     fn on_acks(&mut self, proofs: &[u8]) {
@@ -743,9 +1491,7 @@ impl Session {
             .collect();
         match parsed {
             Ok(parsed) if parsed.is_empty() => {}
-            Ok(parsed) => self
-                .commands
-                .push_back(Command::ApplyAcks { proofs: parsed }),
+            Ok(parsed) => self.push_write(Command::ApplyAcks { proofs: parsed }),
             Err(_) => {
                 self.fail(AbortReason::Malformed, Outcome::Malformed);
                 return;
@@ -756,7 +1502,9 @@ impl Session {
         }
     }
 
-    fn send_reconcile<R: CryptoRng + ?Sized>(&mut self, ids: &[[u8; 32]], rng: &mut R) {
+    /// Фільтр будується зараз, бо тут є випадковість, а шифрує його розклад.
+    fn prepare_reconcile<R: CryptoRng + ?Sized>(&mut self, ids: &[[u8; 32]], rng: &mut R) {
+        self.outbound.reconcile_settled = true;
         let log2_bytes = reconcile_log2(ids.len(), self.class.max_reconcile_log2());
         let built = Filter::build(
             1 << log2_bytes,
@@ -768,13 +1516,15 @@ impl Session {
             self.fail(AbortReason::Internal, Outcome::Internal);
             return;
         };
-        self.seal_message(
-            &Message::Reconcile {
-                salt: filter.salt(),
-                filter: filter.bits(),
-            },
-            Phase::Reconcile,
-        );
+        let encoded = Message::Reconcile {
+            salt: filter.salt(),
+            filter: filter.bits(),
+        }
+        .encode();
+        match encoded {
+            Ok(plain) => self.outbound.reconcile = Some(plain),
+            Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
+        }
     }
 
     fn on_reconcile(&mut self, salt: &[u8; 32], bits: &[u8]) {
@@ -790,10 +1540,15 @@ impl Session {
         self.commands.push_back(Command::ScanRelay {
             filter,
             limit: self.class.relay_offer_limit(),
+            peer_is_contact: self.revealed.is_some(),
         });
     }
 
     fn seal_message(&mut self, message: &Message<'_>, phase: Phase) {
+        // Лінка вже немає або `Abort` останній: надсилати нічого.
+        if !self.link_alive || self.abort_sent {
+            return;
+        }
         let sealed = message.encode().and_then(|plain| self.link.seal(&plain));
         match sealed {
             Ok(sealed) => self.push_sealed(&sealed, phase),
@@ -822,8 +1577,19 @@ impl Session {
             }
             // Простій обміну не є збоєм: усе записане лишається чинним (`docs/plan-sync.md` §14).
             Stage::Exchange => {
+                if !self.inbound.batch.is_empty()
+                    && now_ms.saturating_sub(self.inbound.batch_since_ms) >= BATCH_MS
+                {
+                    self.emit_batch();
+                }
                 if idle {
-                    self.close(Outcome::Idle);
+                    self.begin_flush(Outcome::Idle);
+                }
+            }
+            // Сховище не встигло: чекати довше нема на що (`docs/plan-core.md`).
+            Stage::Flush => {
+                if now_ms.saturating_sub(self.flush_started_ms) >= self.class.idle_timeout_ms() {
+                    self.close(Outcome::Internal);
                 }
             }
             Stage::Closed => {}
@@ -831,7 +1597,7 @@ impl Session {
     }
 
     fn add_violations(&mut self, count: u32) {
-        if count == 0 || self.stage == Stage::Closed {
+        if count == 0 || matches!(self.stage, Stage::Closed | Stage::Flush) {
             return;
         }
         self.violations = self.violations.saturating_add(count);
@@ -841,12 +1607,13 @@ impl Session {
         }
     }
 
-    /// Закриває сесію зі збоєм: `Abort`, якщо є чим шифрувати, і подія.
+    /// Завершує сесію зі збоєм: `Abort`, якщо є чим шифрувати, і подія. Уже завершені bundle
+    /// записуються: збій цього співрозмовника не робить їх гіршими.
     fn fail(&mut self, reason: AbortReason, outcome: Outcome) {
-        if self.stage == Stage::Closed {
+        if matches!(self.stage, Stage::Closed | Stage::Flush) {
             return;
         }
-        if self.link.has_transport() {
+        if self.link.has_transport() && self.link_alive {
             let sealed = Message::Abort { reason }
                 .encode()
                 .and_then(|plain| self.link.seal(&plain));
@@ -854,7 +1621,40 @@ impl Session {
                 self.push_sealed(&sealed, Phase::Other);
             }
         }
-        self.close(outcome);
+        self.abort_sent = true;
+        self.begin_flush(outcome);
+    }
+
+    /// Кінець обміну: читання скасовуються, завершене йде в останню транзакцію.
+    fn begin_flush(&mut self, outcome: Outcome) {
+        if matches!(self.stage, Stage::Closed | Stage::Flush) {
+            return;
+        }
+        // До обміну нічого не накопичено: `TouchPeer` уже окрема транзакція (`docs/plan-sync.md` §5).
+        if self.stage != Stage::Exchange {
+            self.close(outcome);
+            return;
+        }
+        self.commands.retain(|command| {
+            !matches!(
+                command,
+                Command::LoadLocal { .. }
+                    | Command::AckedProofs { .. }
+                    | Command::SeenIds { .. }
+                    | Command::ScanRelay { .. }
+                    | Command::ScanTags { .. }
+                    | Command::ReadBundle { .. }
+                    | Command::ProphetShared { .. }
+            )
+        });
+        self.outbound.sending = None;
+        self.emit_batch();
+        self.stage = Stage::Flush;
+        self.flush_outcome = outcome;
+        self.flush_started_ms = self.clock_ms;
+        if self.writes_pending == 0 {
+            self.close(outcome);
+        }
     }
 
     fn close(&mut self, outcome: Outcome) {
@@ -885,6 +1685,7 @@ impl Session {
             Phase::Contacts => &mut self.stats.contacts,
             Phase::Acks => &mut self.stats.acks,
             Phase::Reconcile => &mut self.stats.reconcile,
+            Phase::Transfer => &mut self.stats.transfer,
             Phase::Other => &mut self.stats.other,
         };
         *counter += bytes;
@@ -895,9 +1696,12 @@ impl Session {
     /// Наступні байти на лінк, якщо вміщується `room`. На потоці може віддати частину; кадр
     /// віддається лише цілком.
     pub fn poll_transmit(&mut self, room: usize) -> Option<Vec<u8>> {
+        if self.out.is_empty() {
+            self.pump();
+        }
         let head = self.out.front()?;
         let rest = head.len() - self.out_offset;
-        match self.framing {
+        let part = match self.framing {
             Framing::Frames { .. } => {
                 if head.len() <= room {
                     self.out.pop_front()
@@ -918,7 +1722,12 @@ impl Session {
                 }
                 Some(part)
             }
+        };
+        // Рух на лінку не є простоєм: bundle 64 KiB займає на BLE більше часу, ніж простій.
+        if part.is_some() {
+            self.last_activity_ms = self.clock_ms;
         }
+        part
     }
 
     /// Наступна команда до сховища.
@@ -943,16 +1752,31 @@ impl Session {
         self.peer_filter.as_ref()
     }
 
-    /// Bundle для ретрансляції, яких немає у фільтрі співрозмовника, найновіші першими.
-    #[must_use]
-    pub fn relay_offer(&self) -> &[[u8; 32]] {
-        &self.relay_offer
-    }
-
     /// Надіслані байти за фазами: для бюджету контакту і симулятора.
     #[must_use]
     pub const fn stats(&self) -> &PhaseStats {
         &self.stats
+    }
+
+    /// Лише для фаззингу: подає відкритий текст так, ніби його вже розшифрував Noise. Перевірок
+    /// не вимикає, а без цього ціль не дійшла б до передачі.
+    #[cfg(fuzzing)]
+    pub fn fuzz_feed_plain<R: CryptoRng + ?Sized>(&mut self, plain: &[u8], rng: &mut R) {
+        if matches!(self.stage, Stage::Handshake | Stage::Closed | Stage::Flush) {
+            return;
+        }
+        match Message::decode(plain) {
+            Ok(decoded) => self.on_decoded(decoded, rng),
+            Err(_) => self.fail(AbortReason::Malformed, Outcome::Malformed),
+        }
+        self.maybe_finish();
+    }
+
+    /// Лише для фаззингу: скільки байтів завершених bundle чекає на сховище.
+    #[cfg(fuzzing)]
+    #[must_use]
+    pub const fn fuzz_unwritten(&self) -> usize {
+        self.inbound.unwritten
     }
 
     /// Кількість порушень цієї сесії.
@@ -1026,10 +1850,16 @@ mod tests {
 
     #[test]
     fn class_limits_are_as_published() {
-        assert_eq!(LinkClass::Low.max_reconcile_log2(), 12);
+        let low = LinkClass::Low {
+            contact_bytes: LOW_CONTACT_BYTES,
+        };
+        assert_eq!(low.max_reconcile_log2(), 12);
         assert_eq!(LinkClass::High.max_reconcile_log2(), 15);
-        assert_eq!(LinkClass::Low.max_contacts(), 64);
+        assert_eq!(low.max_contacts(), 64);
         assert_eq!(LinkClass::High.max_contacts(), 512);
+        assert_eq!(low.chunk_len(), 4_088);
+        assert_eq!(LinkClass::High.chunk_len(), 65_511);
         assert_eq!(LOCAL_LIMIT, 454);
+        assert_eq!(LOW_CONTACT_BYTES, 62_500);
     }
 }

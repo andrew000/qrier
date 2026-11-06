@@ -4,15 +4,18 @@
 
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
+use qrier_bundle::{Bundle, BundleParams, Envelope, Flags, Kind, SizeClass, pad};
 use qrier_crypto::kdf::derive_key;
+use qrier_crypto::tags::DestTag;
 use qrier_crypto::{
     Epoch, HybridCiphertext, HybridKemPublicKey, HybridKemSecretKey, IdentityKeys, LinkKey, NodeId,
     Session as Ratchet, TagKey,
 };
-use qrier_store::{Limits, PeerLabel, ProfileDir, Store};
+use qrier_store::{Incoming, Limits, Outgoing, PeerLabel, ProfileDir, Store, StoreError};
 use qrier_sync::{
-    Command, Event, Filter, FilterClass, Framing, Hello, Input, LinkCaps, LinkClass, Local,
-    Message, Reply, Role, Session, SessionKeys, Summary, execute,
+    Chunk, Command, EvenSpray, Event, Filter, FilterClass, Framing, Hello, Input,
+    LOW_CONTACT_BYTES, LinkCaps, LinkClass, Local, Message, Reply, Role, Session, SessionKeys,
+    Summary, execute,
 };
 use serde_json::Value;
 
@@ -34,12 +37,16 @@ pub const STREAM: LinkCaps = LinkCaps {
 };
 pub const STREAM_LOW: LinkCaps = LinkCaps {
     framing: Framing::Stream,
-    class: LinkClass::Low,
+    class: LinkClass::Low {
+        contact_bytes: LOW_CONTACT_BYTES,
+    },
     transport_id: 0,
 };
 pub const BLE: LinkCaps = LinkCaps {
     framing: Framing::Frames { mtu: 509 },
-    class: LinkClass::Low,
+    class: LinkClass::Low {
+        contact_bytes: LOW_CONTACT_BYTES,
+    },
     transport_id: 0,
 };
 pub const ROOM: usize = 70_000;
@@ -608,18 +615,82 @@ pub fn link_nodes(a: &mut Node, b: &mut Node) {
     a.store.create_session(&session, NOW).unwrap();
 }
 
+/// Доставляє bundle із `Event::Mine`: спершу наявні сесії, далі перше повідомлення. Те, що
+/// виконує `qrier-core`; `false` означає, що розшифрувати не вдалося.
+pub fn deliver_mine(node: &mut Node, bundle: &Bundle) -> bool {
+    let mut sids = Vec::new();
+    for tags in node.store.recv_tag_keys(1_000).unwrap() {
+        for (sid, _) in node.store.sessions_with(&tags.peer).unwrap() {
+            if !sids.contains(&sid) {
+                sids.push(sid);
+            }
+        }
+    }
+    for sid in sids {
+        let delivered = node.store.deliver(bundle, sid, NOW, |_, plain| {
+            store_common::open_text(plain, NOW, true)
+        });
+        if delivered.is_ok() {
+            return true;
+        }
+    }
+    let tag_key = TagKey::from_bytes(node.keys.tag_key.as_bytes());
+    deliver_first_text(&mut node.store, bundle, &tag_key, NOW).is_ok()
+}
+
+/// Виконує події сесії: `Mine` іде до сховища, решта лишається тесту.
+pub fn take_events(
+    session: &mut Session,
+    node: &mut Node,
+    seen: &mut Vec<Event>,
+    rng: &mut TestRng,
+) {
+    while let Some(event) = session.poll_event() {
+        if let Event::Mine {
+            transfer_id,
+            bundle,
+        } = &event
+        {
+            let reply = if deliver_mine(node, bundle) {
+                Reply::Delivered {
+                    transfer_id: *transfer_id,
+                }
+            } else {
+                Reply::NotMine {
+                    transfer_id: *transfer_id,
+                    bundle: bundle.clone(),
+                }
+            };
+            session.handle(Input::Reply(reply), rng).unwrap();
+        }
+        seen.push(event);
+    }
+}
+
 /// Дві сесії над двома сховищами: кожен крок переносить байти й виконує команди.
 pub struct Meeting {
     pub a: Session,
     pub b: Session,
     pub events_a: Vec<Event>,
     pub events_b: Vec<Event>,
-    rng: TestRng,
+    pub policy: EvenSpray,
+    pub rng: TestRng,
 }
 
 impl Meeting {
     pub fn new(a: &Node, b: &Node, caps: LinkCaps) -> Self {
-        let mut rng = TestRng::new(b"meeting");
+        Self::with_labels(a, b, caps, 1, 2, b"meeting")
+    }
+
+    pub fn with_labels(
+        a: &Node,
+        b: &Node,
+        caps: LinkCaps,
+        label_a: u8,
+        label_b: u8,
+        seed: &[u8],
+    ) -> Self {
+        let mut rng = TestRng::new(seed);
         let start = |role, label: u8, tag: &TagKey, rng: &mut TestRng| {
             Session::new(
                 role,
@@ -631,30 +702,41 @@ impl Meeting {
             )
             .unwrap()
         };
-        let session_a = start(Role::Initiator, 1, &a.keys.tag_key, &mut rng);
-        let session_b = start(Role::Responder, 2, &b.keys.tag_key, &mut rng);
+        let session_a = start(Role::Initiator, label_a, &a.keys.tag_key, &mut rng);
+        let session_b = start(Role::Responder, label_b, &b.keys.tag_key, &mut rng);
         Self {
             a: session_a,
             b: session_b,
             events_a: Vec::new(),
             events_b: Vec::new(),
+            policy: EvenSpray::default(),
             rng,
         }
     }
 
+    /// Виконує команди й події обох сторін. `true`, якщо щось рушило.
+    pub fn serve(&mut self, a: &mut Node, b: &mut Node) -> bool {
+        let mut moved = false;
+        while let Some(command) = self.a.poll_command() {
+            let reply = execute(&mut a.store, command, &self.policy, NOW).unwrap();
+            self.a.handle(Input::Reply(reply), &mut self.rng).unwrap();
+            moved = true;
+        }
+        while let Some(command) = self.b.poll_command() {
+            let reply = execute(&mut b.store, command, &self.policy, NOW).unwrap();
+            self.b.handle(Input::Reply(reply), &mut self.rng).unwrap();
+            moved = true;
+        }
+        take_events(&mut self.a, a, &mut self.events_a, &mut self.rng);
+        take_events(&mut self.b, b, &mut self.events_b, &mut self.rng);
+        moved
+    }
+
     pub fn run(&mut self, a: &mut Node, b: &mut Node) {
-        loop {
-            let mut moved = false;
-            while let Some(command) = self.a.poll_command() {
-                let reply = execute(&mut a.store, command, NOW).unwrap();
-                self.a.handle(Input::Reply(reply), &mut self.rng).unwrap();
-                moved = true;
-            }
-            while let Some(command) = self.b.poll_command() {
-                let reply = execute(&mut b.store, command, NOW).unwrap();
-                self.b.handle(Input::Reply(reply), &mut self.rng).unwrap();
-                moved = true;
-            }
+        // Розклад лише ставить команду читання, тому один прохід без руху ще нічого не значить.
+        let mut quiet = 0;
+        while quiet < 2 {
+            let mut moved = self.serve(a, b);
             while let Some(bytes) = self.a.poll_transmit(ROOM) {
                 self.b.handle(Input::Link(&bytes), &mut self.rng).unwrap();
                 moved = true;
@@ -663,11 +745,305 @@ impl Meeting {
                 self.a.handle(Input::Link(&bytes), &mut self.rng).unwrap();
                 moved = true;
             }
-            self.events_a.extend(events(&mut self.a));
-            self.events_b.extend(events(&mut self.b));
-            if !moved {
-                return;
-            }
+            quiet = if moved { 0 } else { quiet + 1 };
         }
     }
+
+    pub fn closed(&self) -> bool {
+        self.a.is_closed() && self.b.is_closed()
+    }
+
+    pub fn lose_link(&mut self, a: &mut Node, b: &mut Node) {
+        self.a.handle(Input::LinkLost, &mut self.rng).unwrap();
+        self.b.handle(Input::LinkLost, &mut self.rng).unwrap();
+        // Запис завершеного лишається: сховище ще працює.
+        while self.serve(a, b) {}
+    }
+}
+
+/// Чужий bundle у сховищі вузла з заданими локальним пріоритетом і копіями.
+pub fn hold(node: &mut Node, item: &Bundle, priority: u8, copies: u8) {
+    let accepted = node
+        .store
+        .accept(
+            &Incoming {
+                bundle: item,
+                priority,
+                copies,
+                source: label(77),
+            },
+            NOW,
+        )
+        .unwrap();
+    assert!(matches!(accepted, qrier_store::Accepted::Stored { .. }));
+}
+
+pub fn holds(node: &Node, item: &Bundle) -> bool {
+    node.store.bundle(item.id()).unwrap().is_some()
+}
+
+pub fn assert_consistent(node: &Node) {
+    assert_eq!(
+        node.store.check_invariants().unwrap(),
+        None,
+        "{}",
+        node.name
+    );
+}
+
+/// Значення `Closed` із подій.
+pub fn outcome(seen: &[Event]) -> Option<qrier_sync::Outcome> {
+    seen.iter().find_map(|event| match event {
+        Event::Closed(outcome) => Some(*outcome),
+        _ => None,
+    })
+}
+
+/// `BLE` із заданою оцінкою контакту.
+pub const fn ble(contact_bytes: u32) -> LinkCaps {
+    LinkCaps {
+        framing: Framing::Frames { mtu: 509 },
+        class: LinkClass::Low { contact_bytes },
+        transport_id: 0,
+    }
+}
+
+/// `BLE` без обмежень правила великих bundle: контакт більший за будь-який поріг.
+pub const WIDE_BLE: LinkCaps = ble(u32::MAX);
+
+/// Bundle із заданим тегом адресата, класом і випадковим вмістом.
+pub fn tagged_bundle(seed: u64, secret_seed: u64, tag: [u8; 16], class: SizeClass) -> Bundle {
+    let mut rng = TestRng::new(&seed.to_le_bytes());
+    let prepared = BundleParams {
+        kind: Kind::Direct,
+        flags: Flags::NONE,
+        dest_tag: DestTag::from_bytes(tag),
+        route_hint: None,
+        ack_commit: Some(store_common::secret(secret_seed).commit()),
+        created_at: NOW,
+        ttl: 7 * 86_400,
+        priority: 3,
+        size_class: class,
+    }
+    .prepare(&mut rng)
+    .unwrap();
+    let mut payload = vec![0u8; prepared.payload_capacity()];
+    store_common::rand_fill(&mut rng, &mut payload);
+    prepared.seal(payload, &mut rng).unwrap()
+}
+
+/// Повідомлення сесії зі справжнім тегом адресата: його впізнає фільтр отримувача.
+pub fn seal_tagged(
+    session: &mut Ratchet,
+    text: Text<'_>,
+    tag: DestTag,
+    rng: &mut TestRng,
+) -> Bundle {
+    let mut inner = Vec::with_capacity(24 + text.body.len());
+    inner.extend_from_slice(&text.lamport.to_le_bytes());
+    inner.extend_from_slice(&text.sent_at.to_le_bytes());
+    inner.extend_from_slice(&text.secret.to_le_bytes());
+    inner.extend_from_slice(text.body);
+    let envelope = Envelope::opaque(store_common::secret(text.secret), &inner)
+        .to_bytes()
+        .unwrap();
+    let overhead = session.next_overhead();
+    for class in SizeClass::ALL {
+        let prepared = BundleParams {
+            kind: Kind::Direct,
+            flags: Flags::NONE,
+            dest_tag: tag,
+            route_hint: None,
+            ack_commit: Some(store_common::secret(text.secret).commit()),
+            created_at: NOW,
+            ttl: 7 * 86_400,
+            priority: 3,
+            size_class: class,
+        }
+        .prepare(rng)
+        .unwrap();
+        let Some(room) = prepared.payload_capacity().checked_sub(overhead) else {
+            continue;
+        };
+        let Ok(padded) = pad(&envelope, room) else {
+            continue;
+        };
+        let wire = session.encrypt(&padded, &prepared.aad(), rng).unwrap();
+        return prepared.seal(wire, rng).unwrap();
+    }
+    panic!("повідомлення не вміщується в жоден клас");
+}
+
+/// Надсилає текст через сесію зі сховища: bundle лишається власним у `node` і має справжній тег.
+pub fn send_text(node: &mut Node, to: &NodeId, secret_seed: u64, rng: &mut TestRng) -> Bundle {
+    let (sid, _) = node.store.sessions_with(to).unwrap().remove(0);
+    let mut sent = None;
+    node.store
+        .send(sid, NOW, |session, lamport| {
+            let tag = session.send_tag_key().dest_tag(Epoch::from_unix(NOW));
+            let text = Text {
+                lamport,
+                sent_at: NOW,
+                secret: secret_seed,
+                body: b"text over the mesh",
+            };
+            let bundle = seal_tagged(session, text, tag, rng);
+            sent = Some(bundle.clone());
+            Ok::<_, StoreError>(Outgoing { bundle, copies: 4 })
+        })
+        .unwrap();
+    sent.unwrap()
+}
+
+/// Повідомлення `Chunk`: перша частина має 1 копію.
+pub fn chunk_of(transfer_id: u16, seq: u16, last: bool, data: &[u8]) -> Vec<u8> {
+    Message::Chunk(Chunk {
+        transfer_id,
+        seq,
+        last,
+        copies: u8::from(seq == 0),
+        data,
+    })
+    .encode()
+    .unwrap()
+}
+
+/// Цілий bundle однією частиною.
+pub fn whole(transfer_id: u16, item: &Bundle) -> Vec<u8> {
+    chunk_of(transfer_id, 0, true, &item.to_bytes())
+}
+
+/// Розшифровані повідомлення, що сесія вже хоче надіслати.
+pub fn drain_plain(session: &mut Session, peer: &mut Peer) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut buffer = Vec::new();
+    while let Some(bytes) = session.poll_transmit(ROOM) {
+        buffer.extend_from_slice(&bytes);
+        while buffer.len() >= 2 {
+            let len = usize::from(u16::from_be_bytes([buffer[0], buffer[1]]));
+            if buffer.len() < 2 + len {
+                break;
+            }
+            let sealed = buffer[2..2 + len].to_vec();
+            buffer.drain(..2 + len);
+            out.push(peer.read(&sealed));
+        }
+    }
+    out
+}
+
+/// Сховище, що на все відповідає порожньо. Записує команди, які отримало.
+#[derive(Default)]
+pub struct FakeStore {
+    pub seen: Vec<Command>,
+    /// Відмова на `Admit`.
+    pub refusal: Option<qrier_sync::DeclineReason>,
+    /// Результат доказу роботи.
+    pub pow_valid: bool,
+    /// Результат запису кожного bundle.
+    pub accepted: Option<qrier_store::Accepted>,
+}
+
+impl FakeStore {
+    pub fn serve(&mut self, session: &mut Session, rng: &mut TestRng) {
+        while let Some(command) = session.poll_command() {
+            self.seen.push(command.clone());
+            let reply = match command {
+                Command::LoadLocal { .. } => continue,
+                Command::TouchPeer { .. } => Reply::Touched,
+                Command::AckedProofs { .. } => Reply::Proofs(Vec::new()),
+                Command::ApplyAcks { proofs } => Reply::AcksApplied {
+                    applied: proofs.len(),
+                    result: qrier_store::AckResult::default(),
+                },
+                Command::SeenIds { .. } => Reply::SeenIds(Vec::new()),
+                Command::ScanRelay { .. } => Reply::RelayOffer(Vec::new()),
+                Command::ScanTags { .. } => Reply::Tags(Vec::new()),
+                Command::ReadBundle { .. } => Reply::Bundle(None),
+                Command::Admit { transfer_id, .. } => Reply::Admit {
+                    transfer_id,
+                    refusal: self.refusal,
+                },
+                Command::VerifyPow { transfer_id, .. } => Reply::Pow {
+                    transfer_id,
+                    valid: self.pow_valid,
+                },
+                Command::AcceptBatch { items, .. } => Reply::Accepted(
+                    items
+                        .iter()
+                        .map(|_| {
+                            self.accepted
+                                .clone()
+                                .unwrap_or(qrier_store::Accepted::Stored { evicted: 0 })
+                        })
+                        .collect(),
+                ),
+                Command::SetCopiesBatch { .. } => Reply::CopiesSet,
+                Command::ProphetShared { .. } => Reply::Prophet(Vec::new()),
+            };
+            session.handle(Input::Reply(reply), rng).unwrap();
+        }
+    }
+
+    pub fn count(&self, matches: impl Fn(&Command) -> bool) -> usize {
+        self.seen.iter().filter(|command| matches(command)).count()
+    }
+}
+
+/// Готовий профіль на диску: кожна зустріч починає з його копії.
+pub struct Prepared {
+    pub temp: TempDir,
+    pub name: &'static str,
+    pub limits: Limits,
+}
+
+/// Готує профіль і закриває сховище.
+pub fn prepared(name: &'static str, limits: Limits, setup: impl FnOnce(&mut Node)) -> Prepared {
+    let mut node = node_with(name, limits);
+    setup(&mut node);
+    let Node { _temp, store, .. } = node;
+    store.close(NOW).unwrap();
+    Prepared {
+        temp: _temp,
+        name,
+        limits,
+    }
+}
+
+pub fn open_at(path: &std::path::Path, name: &'static str, limits: Limits) -> Store {
+    let _ = name;
+    let dir = ProfileDir::open(path, &mut TestRng::new(b"open")).unwrap();
+    dir.open_store_raw(&KEY_A, limits, NOW).unwrap()
+}
+
+impl Prepared {
+    /// Вузол на копії профілю.
+    pub fn copy(&self) -> Node {
+        let temp = TempDir::new(self.name);
+        let to = temp.path().join("profile");
+        copy_profile(&self.temp.path().join("profile"), &to);
+        let store = open_at(&to, self.name, self.limits);
+        Node {
+            _temp: temp,
+            store,
+            keys: node_keys(self.name.as_bytes()),
+            name: self.name,
+        }
+    }
+}
+
+pub fn copy_profile(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+    }
+}
+
+/// Кількість випадків `proptest`: мутаційний режим знижує її змінною середовища.
+pub fn cases(default: u32) -> u32 {
+    std::env::var("PROPTEST_CASES")
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .unwrap_or(default)
 }

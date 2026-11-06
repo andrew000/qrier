@@ -8,7 +8,8 @@ use common::{
 };
 use qrier_store::{AckResult, Incoming};
 use qrier_sync::{
-    CONTACT_PROOFS, Command, Event, MAX_VIOLATIONS, Outcome, Reply, STRANGER_PROOFS, execute,
+    CONTACT_PROOFS, Command, EvenSpray, Event, MAX_VIOLATIONS, Outcome, Reply, STRANGER_PROOFS,
+    execute,
 };
 
 fn acks(count: usize, start: u64) -> Vec<u8> {
@@ -49,6 +50,7 @@ fn unknown_proof_changes_nothing_except_its_own_acked_row() {
         Command::ApplyAcks {
             proofs: vec![proof(99)],
         },
+        &EvenSpray::default(),
         NOW,
     )
     .unwrap();
@@ -199,6 +201,8 @@ fn repeated_excess_ends_in_a_ban() {
         }
         peer.send(&mut session, &acks(1, 600));
     }
+    // Докази, прийняті до бану, записуються, і лише тоді сесія закривається.
+    common::FakeStore::default().serve(&mut session, &mut common::TestRng::new(b"serve"));
     let list = events(&mut session);
     assert!(list.contains(&Event::PeerBanned));
     assert!(list.contains(&Event::Closed(Outcome::Violations)));
@@ -238,7 +242,7 @@ fn honest_node_sends_a_stranger_no_more_than_one_message_of_proofs() {
     let applied: u64 = (b.store.snapshot().unwrap().acked.len()) as u64;
     assert_eq!(applied, 255);
     assert_eq!(meeting.b.violations(), 1, "усі 255 без дії: одне порушення");
-    assert!(!meeting.b.is_closed());
+    assert_eq!(common::outcome(&meeting.events_b), Some(Outcome::Completed));
 }
 
 /// Контакту на широкому лінку докази йдуть кількома повідомленнями.
@@ -289,7 +293,13 @@ fn local_lists_session_peers_then_cards_once_each() {
     let (mut a, mut b) = (node("list a"), node("list b"));
     link_nodes(&mut a, &mut b);
     let (card_only, b_node) = (node_keys(b"card only"), b.keys.me.node_id());
-    let reply = execute(&mut a.store, Command::LoadLocal { limit: 10 }, NOW).unwrap();
+    let reply = execute(
+        &mut a.store,
+        Command::LoadLocal { limit: 10 },
+        &EvenSpray::default(),
+        NOW,
+    )
+    .unwrap();
     let Reply::Local(local) = reply else {
         panic!("очікувано Local");
     };
@@ -298,7 +308,13 @@ fn local_lists_session_peers_then_cards_once_each() {
     a.store
         .add_contact(&card_only.last_resort_card, NOW)
         .unwrap();
-    let reply = execute(&mut a.store, Command::LoadLocal { limit: 10 }, NOW).unwrap();
+    let reply = execute(
+        &mut a.store,
+        Command::LoadLocal { limit: 10 },
+        &EvenSpray::default(),
+        NOW,
+    )
+    .unwrap();
     let Reply::Local(local) = reply else {
         panic!("очікувано Local");
     };

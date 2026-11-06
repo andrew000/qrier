@@ -734,6 +734,7 @@ dependencies = [
  "libfuzzer-sys",
  "qrier-bundle",
  "qrier-crypto",
+ "qrier-store",
  "qrier-sync",
  "rand_core",
 ]

@@ -17,12 +17,27 @@ ed25519-dalek = "=3.0.0"
 libfuzzer-sys = "=0.4.13"
 qrier-bundle = { path = "../crates/qrier-bundle" }
 qrier-crypto = { path = "../crates/qrier-crypto" }
+qrier-store = { path = "../crates/qrier-store" }
 qrier-sync = { path = "../crates/qrier-sync" }
 rand_core = "=0.10.1"
 
 [[bin]]
 name = "sync_wire"
 path = "fuzz_targets/sync_wire.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sync_filter"
+path = "fuzz_targets/sync_filter.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sync_session"
+path = "fuzz_targets/sync_session.rs"
 test = false
 doc = false
 bench = false

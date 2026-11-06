@@ -4,8 +4,9 @@
 //! таймерів і `tokio` тут немає, тому транспорти й симулятор ганяють її без рантайму (ADR-0036).
 //! Формат записано байт-у-байт у `docs/protocol/sync.md`.
 //!
-//! Зараз реалізовано рукостискання Noise, PQ-rekey, `Hello`, розкриття контакту, обмін оцінками,
-//! докази і звіряння; передачу bundle додасть наступна зупинка (`docs/plan-sync.md` §17).
+//! Реалізовано повну зустріч: рукостискання Noise, PQ-rekey, `Hello`, розкриття контакту, обмін
+//! оцінками, докази, звіряння, передача bundle за розкладом (`docs/plan-sync.md` §10) і запис
+//! завершеного перед закриттям.
 //!
 //! # Приклад
 //!
@@ -15,14 +16,15 @@
 //! use qrier_crypto::{LinkKey, TagKey};
 //! use qrier_store::PeerLabel;
 //! use qrier_sync::{
-//!     Command, Event, Framing, Input, LinkCaps, LinkClass, Local, Reply, Role, Session, Summary,
+//!     Command, Event, Framing, Input, LOW_CONTACT_BYTES, LinkCaps, LinkClass, Local, Reply, Role,
+//!     Session, Summary,
 //! };
 //! use rand_core::UnwrapErr;
 //!
 //! let mut rng = UnwrapErr(getrandom::SysRng);
 //! let caps = LinkCaps {
 //!     framing: Framing::Frames { mtu: 509 },
-//!     class: LinkClass::Low,
+//!     class: LinkClass::Low { contact_bytes: LOW_CONTACT_BYTES },
 //!     transport_id: 0,
 //! };
 //! let mut sessions = [
@@ -70,16 +72,19 @@ mod error;
 mod filter;
 mod framing;
 mod link;
+mod policy;
 mod quota;
 mod reveal;
+mod schedule;
 mod session;
+mod transfer;
 mod wire;
 
 #[cfg(test)]
 #[path = "../../qrier-crypto/src/test_rng.rs"]
 mod test_rng;
 
-pub use command::{Command, Local, Reply, SessionKeys, Summary, execute};
+pub use command::{Command, IncomingBundle, Local, Reply, SessionKeys, Summary, execute};
 pub use error::SyncError;
 pub use filter::{
     Filter, FilterClass, MAX_ATTEMPTS, MAX_RECONCILE_LOG2, MIN_RECONCILE_LOG2, RECIPIENT_HASHES,
@@ -87,11 +92,17 @@ pub use filter::{
 };
 pub use framing::Framing;
 pub use link::{LinkKeys, PROTOCOL_VERSION, Role, derive_link_keys};
-pub use quota::{CONTACT_IDLE_PROOFS, CONTACT_PROOFS, STRANGER_IDLE_PROOFS, STRANGER_PROOFS};
+pub use policy::{EvenSpray, Policy, RelayCandidate, RelayClass};
+pub use quota::{
+    CONTACT_IDLE_PROOFS, CONTACT_PROOFS, CONTACT_TAG_BUNDLES, CONTACT_VARIANTS, INITIATIONS,
+    POW_CHECKS_HIGH, POW_CHECKS_LOW, STRANGER_IDLE_PROOFS, STRANGER_PROOFS, STRANGER_TAG_BUNDLES,
+    STRANGER_VARIANTS,
+};
 pub use reveal::{contact_prefix, reveal_slot};
+pub use schedule::{LARGE_BUNDLE, Offer, OfferClass};
 pub use session::{
-    Event, Input, LOCAL_LIMIT, LinkCaps, LinkClass, MAX_VIOLATIONS, Outcome, PeerSummary,
-    PhaseStats, Session,
+    BATCH_BUNDLES, BATCH_MS, Event, Input, LOCAL_LIMIT, LOW_CONTACT_BYTES, LinkCaps, LinkClass,
+    MAX_UNWRITTEN, MAX_VIOLATIONS, Outcome, PeerSummary, PhaseStats, Session,
 };
 pub use wire::{
     AbortReason, CHUNK_HEADER_LEN, Chunk, DeclineReason, Hello, MAX_COPIES, MAX_PLAINTEXT, Message,

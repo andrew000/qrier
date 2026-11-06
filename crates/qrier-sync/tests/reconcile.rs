@@ -8,7 +8,8 @@ use common::{
 };
 use qrier_store::{Incoming, Limits, Store};
 use qrier_sync::{
-    AbortReason, Command, Event, Filter, RECONCILE_HASHES, Reply, execute, reconcile_capacity,
+    AbortReason, Command, EvenSpray, Event, Filter, Offer, OfferClass, RECONCILE_HASHES, Reply,
+    execute, reconcile_capacity,
 };
 
 fn accept(store: &mut Store, seed: u64) -> qrier_bundle::Bundle {
@@ -86,18 +87,16 @@ fn delivered_and_evicted_bundles_are_not_offered_again() {
             )
             .unwrap();
     }
-    let fresh = held[2].clone();
-    // Докази лише для того, що справді підтверджено, щоб B лишив решту.
-    let before_b = b.store.summary().unwrap().count;
 
     let mut meeting = Meeting::new(&a, &b, BLE);
     meeting.run(&mut a, &mut b);
 
     // Доказ X видалив його в B ще до звіряння (С2), тому B лишились Y і Z.
-    assert_eq!(b.store.summary().unwrap().count, before_b - 1);
+    assert!(b.store.bundle(delivered.id()).unwrap().is_none());
     assert!(b.store.bundle(evicted.id()).unwrap().is_some());
-    assert_eq!(meeting.b.relay_offer(), &[*fresh.id()]);
     assert!(meeting.events_b.contains(&Event::RelayOffer { count: 1 }));
+    // На лінку лише Z. Квота A заповнена, тому він може дістати відмову, але вибір правильний.
+    assert_eq!(meeting.b.stats().transfer, 1_069);
 }
 
 /// Те, що співрозмовник уже бачив, не пропонується навіть без доказу.
@@ -110,8 +109,10 @@ fn bundle_the_peer_has_seen_is_not_offered() {
     let fresh = accept(&mut b.store, 2);
     let mut meeting = Meeting::new(&a, &b, BLE);
     meeting.run(&mut a, &mut b);
-    assert_eq!(meeting.b.relay_offer(), &[*fresh.id()]);
-    assert!(meeting.a.relay_offer().is_empty());
+    assert!(meeting.events_b.contains(&Event::RelayOffer { count: 1 }));
+    // A не має нічого, чого B ще не бачив.
+    assert!(meeting.events_a.contains(&Event::RelayOffer { count: 0 }));
+    assert!(a.store.bundle(fresh.id()).unwrap().is_some());
 }
 
 #[test]
@@ -121,8 +122,8 @@ fn offer_goes_both_ways() {
     let in_b = accept(&mut b.store, 2);
     let mut meeting = Meeting::new(&a, &b, STREAM);
     meeting.run(&mut a, &mut b);
-    assert_eq!(meeting.a.relay_offer(), &[*in_a.id()]);
-    assert_eq!(meeting.b.relay_offer(), &[*in_b.id()]);
+    assert!(a.store.bundle(in_b.id()).unwrap().is_some());
+    assert!(b.store.bundle(in_a.id()).unwrap().is_some());
 }
 
 /// Порожнє сховище співрозмовника нічого не надішле: фільтр лише забрав би контакт.
@@ -134,7 +135,7 @@ fn no_filter_goes_to_a_peer_with_an_empty_store() {
     meeting.run(&mut a, &mut b);
     assert_eq!(meeting.a.stats().reconcile, 0);
     assert!(meeting.b.stats().reconcile > 0);
-    assert_eq!(meeting.a.relay_offer().len(), 1);
+    assert!(meeting.events_a.contains(&Event::RelayOffer { count: 1 }));
 }
 
 /// Bundle `no_relay` ретранслятору не пропонуються, навіть якщо їх немає у фільтрі.
@@ -157,12 +158,23 @@ fn no_relay_bundles_are_not_offered() {
         .unwrap();
     let plain = accept(&mut b.store, 2);
     let filter = Filter::parse(&[5; 32], &half(64), RECONCILE_HASHES).unwrap();
-    let reply = execute(&mut b.store, Command::ScanRelay { filter, limit: 10 }, NOW).unwrap();
-    let Reply::RelayOffer(ids) = reply else {
+    let hidden = b.store.relay_meta(item.id()).unwrap().unwrap().rid;
+    let reply = execute(
+        &mut b.store,
+        Command::ScanRelay {
+            filter,
+            limit: 10,
+            peer_is_contact: false,
+        },
+        &EvenSpray::default(),
+        NOW,
+    )
+    .unwrap();
+    let Reply::RelayOffer(offers) = reply else {
         panic!("очікувано RelayOffer");
     };
-    assert!(!ids.contains(item.id()));
-    assert!(ids.len() <= 1);
+    assert!(offers.iter().all(|offer| offer.rid != hidden));
+    assert!(offers.len() <= 1);
     let _ = plain;
 }
 
@@ -198,11 +210,24 @@ fn offer_keeps_the_newest_up_to_its_limit() {
         }
         salt[0] += 1;
     };
-    let reply = execute(&mut b.store, Command::ScanRelay { filter, limit: 2 }, NOW).unwrap();
-    let Reply::RelayOffer(ids) = reply else {
+    let reply = execute(
+        &mut b.store,
+        Command::ScanRelay {
+            filter,
+            limit: 2,
+            peer_is_contact: false,
+        },
+        &EvenSpray::default(),
+        NOW,
+    )
+    .unwrap();
+    let Reply::RelayOffer(offers) = reply else {
         panic!("очікувано RelayOffer");
     };
-    assert_eq!(ids, [*items[3].id(), *items[2].id()]);
+    let rids: Vec<i64> = offers.iter().map(|offer| offer.rid).collect();
+    let expected =
+        [items[3].id(), items[2].id()].map(|id| b.store.relay_meta(id).unwrap().unwrap().rid);
+    assert_eq!(rids, expected);
 }
 
 /// Фільтр містить `seen` від найновіших: старші за межу не входять.
@@ -212,7 +237,13 @@ fn seen_ids_stop_at_the_limit() {
     for seed in 1..=5 {
         accept(&mut a.store, seed);
     }
-    let reply = execute(&mut a.store, Command::SeenIds { limit: 3 }, NOW).unwrap();
+    let reply = execute(
+        &mut a.store,
+        Command::SeenIds { limit: 3 },
+        &EvenSpray::default(),
+        NOW,
+    )
+    .unwrap();
     let Reply::SeenIds(ids) = reply else {
         panic!("очікувано SeenIds");
     };
@@ -305,9 +336,16 @@ fn second_filter_is_malformed() {
 #[test]
 fn offer_is_kept_and_reported() {
     let (mut session, mut peer) = stranger(STREAM, b"offer", 0);
-    peer.reply(&mut session, Reply::RelayOffer(vec![[1; 32], [2; 32]]));
+    let offer = |rid| Offer {
+        rid,
+        class: OfferClass::Rest,
+        priority: 3,
+        size: 1_024,
+        give: 1,
+        keep: Some(1),
+    };
+    peer.reply(&mut session, Reply::RelayOffer(vec![offer(1), offer(2)]));
     assert_eq!(events(&mut session), [Event::RelayOffer { count: 2 }]);
-    assert_eq!(session.relay_offer(), &[[1; 32], [2; 32]]);
 }
 
 #[test]

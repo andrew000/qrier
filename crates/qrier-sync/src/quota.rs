@@ -1,5 +1,7 @@
-//! Лічильники доказів на одну сесію (`docs/plan-sync.md` §13). Ротація `ephemeral_id` і нове
+//! Лічильники на одну сесію (`docs/plan-sync.md` §13, ADR-0044). Ротація `ephemeral_id` і нове
 //! рукостискання їх обнуляють: це обмежує шкоду, але не усуває її (ADR-0027).
+
+use std::collections::BTreeMap;
 
 /// Скільки доказів приймається за сесію від чужого.
 pub const STRANGER_PROOFS: u32 = 256;
@@ -9,6 +11,21 @@ pub const CONTACT_PROOFS: u32 = 4_096;
 pub const STRANGER_IDLE_PROOFS: u32 = 64;
 /// Скільки доказів без дії терпить сесія від контакту.
 pub const CONTACT_IDLE_PROOFS: u32 = 1_024;
+
+/// Скільки варіантів одного `ack_commit` приймається за сесію від чужого.
+pub const STRANGER_VARIANTS: u32 = 2;
+/// Скільки варіантів одного `ack_commit` приймається за сесію від контакту.
+pub const CONTACT_VARIANTS: u32 = 8;
+/// Скільки bundle одного `dest_tag` приймається за сесію від чужого.
+pub const STRANGER_TAG_BUNDLES: u32 = 50;
+/// Скільки bundle одного `dest_tag` приймається за сесію від контакту.
+pub const CONTACT_TAG_BUNDLES: u32 = 500;
+/// Скільки перших повідомлень іде до `Event::Mine` за сесію (ADR-0007).
+pub const INITIATIONS: u32 = 8;
+/// Скільки перевірок доказу роботи виконується за сесію на вузькому лінку.
+pub const POW_CHECKS_LOW: u32 = 8;
+/// Скільки перевірок доказу роботи виконується за сесію на широкому лінку.
+pub const POW_CHECKS_HIGH: u32 = 64;
 
 /// Що робити з новим повідомленням доказів.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +97,79 @@ impl ProofQuota {
     }
 }
 
+/// Лічильники bundle, що приймаються.
+#[derive(Debug)]
+pub(crate) struct BundleQuota {
+    variants_limit: u32,
+    tag_limit: u32,
+    pow_limit: u32,
+    variants: BTreeMap<[u8; 16], u32>,
+    tags: BTreeMap<[u8; 16], u32>,
+    pow: u32,
+    initiations: u32,
+}
+
+impl BundleQuota {
+    pub(crate) const fn new(contact: bool, pow_limit: u32) -> Self {
+        Self {
+            variants_limit: if contact {
+                CONTACT_VARIANTS
+            } else {
+                STRANGER_VARIANTS
+            },
+            tag_limit: if contact {
+                CONTACT_TAG_BUNDLES
+            } else {
+                STRANGER_TAG_BUNDLES
+            },
+            pow_limit,
+            variants: BTreeMap::new(),
+            tags: BTreeMap::new(),
+            pow: 0,
+            initiations: 0,
+        }
+    }
+
+    /// Рахує bundle за заголовком: `false` означає межу варіантів або тега. Відхилений не лічиться,
+    /// інакше порушення одного лічильника з'їдало б місце іншого. У bundle підтвердження зобов'язання
+    /// немає, тому варіантів у нього теж немає.
+    pub(crate) fn admit_header(
+        &mut self,
+        ack_commit: Option<&[u8; 16]>,
+        dest_tag: &[u8; 16],
+    ) -> bool {
+        let variants =
+            ack_commit.map_or(0, |commit| self.variants.get(commit).copied().unwrap_or(0));
+        let tags = self.tags.get(dest_tag).copied().unwrap_or(0);
+        if variants >= self.variants_limit || tags >= self.tag_limit {
+            return false;
+        }
+        if let Some(commit) = ack_commit {
+            self.variants.insert(*commit, variants + 1);
+        }
+        self.tags.insert(*dest_tag, tags + 1);
+        true
+    }
+
+    /// Чи можна виконати ще одну перевірку доказу роботи.
+    pub(crate) const fn admit_pow(&mut self) -> bool {
+        if self.pow >= self.pow_limit {
+            return false;
+        }
+        self.pow += 1;
+        true
+    }
+
+    /// Чи можна віддати ще одне перше повідомлення до `Event::Mine`.
+    pub(crate) const fn admit_initiation(&mut self) -> bool {
+        if self.initiations >= INITIATIONS {
+            return false;
+        }
+        self.initiations += 1;
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,6 +227,74 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn variants_of_one_commit_stop_at_the_limit_for_each_kind_of_peer() {
+        for (contact, limit) in [(false, STRANGER_VARIANTS), (true, CONTACT_VARIANTS)] {
+            let mut quota = BundleQuota::new(contact, 0);
+            for index in 0..limit {
+                assert!(quota.admit_header(Some(&[1; 16]), &[index as u8; 16]));
+            }
+            assert!(!quota.admit_header(Some(&[1; 16]), &[99; 16]));
+            // Інше зобов'язання не зачеплено.
+            assert!(quota.admit_header(Some(&[2; 16]), &[98; 16]));
+        }
+    }
+
+    #[test]
+    fn bundles_of_one_tag_stop_at_the_limit_for_each_kind_of_peer() {
+        for (contact, limit) in [(false, STRANGER_TAG_BUNDLES), (true, CONTACT_TAG_BUNDLES)] {
+            let mut quota = BundleQuota::new(contact, 0);
+            for index in 0..limit {
+                let commit = [index.to_le_bytes()[0], index.to_le_bytes()[1], 0, 0];
+                let commit: [u8; 16] = core::array::from_fn(|i| commit[i % 4]);
+                assert!(quota.admit_header(Some(&commit), &[1; 16]));
+            }
+            assert!(!quota.admit_header(Some(&[0xff; 16]), &[1; 16]));
+            assert!(quota.admit_header(Some(&[0xff; 16]), &[2; 16]));
+        }
+    }
+
+    #[test]
+    fn a_refused_bundle_does_not_consume_the_other_counter() {
+        let mut quota = BundleQuota::new(false, 0);
+        for _ in 0..STRANGER_VARIANTS {
+            assert!(quota.admit_header(Some(&[1; 16]), &[1; 16]));
+        }
+        for _ in 0..100 {
+            assert!(!quota.admit_header(Some(&[1; 16]), &[1; 16]));
+        }
+        assert_eq!(quota.tags[&[1; 16]], STRANGER_VARIANTS);
+        // Те саме в інший бік: межа тега не лічить варіант.
+        let mut quota = BundleQuota::new(false, 0);
+        for index in 0..STRANGER_TAG_BUNDLES {
+            assert!(quota.admit_header(Some(&[index as u8; 16]), &[1; 16]));
+        }
+        assert!(!quota.admit_header(Some(&[0xee; 16]), &[1; 16]));
+        assert!(!quota.variants.contains_key(&[0xee; 16]));
+    }
+
+    #[test]
+    fn an_ack_bundle_has_no_variants() {
+        let mut quota = BundleQuota::new(false, 0);
+        for index in 0..STRANGER_TAG_BUNDLES {
+            assert!(quota.admit_header(None, &[1; 16]), "{index}");
+        }
+        assert!(quota.variants.is_empty());
+    }
+
+    #[test]
+    fn pow_and_initiation_counters_stop_exactly() {
+        let mut quota = BundleQuota::new(false, POW_CHECKS_LOW);
+        for _ in 0..POW_CHECKS_LOW {
+            assert!(quota.admit_pow());
+        }
+        assert!(!quota.admit_pow());
+        for _ in 0..INITIATIONS {
+            assert!(quota.admit_initiation());
+        }
+        assert!(!quota.admit_initiation());
     }
 
     #[test]

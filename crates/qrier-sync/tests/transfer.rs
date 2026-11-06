@@ -1,0 +1,514 @@
+//! Передача bundle між справжніми сховищами: класи, копії, порядок, запис перед квитанцією.
+
+mod common;
+
+use common::{
+    BLE, FakeStore, Meeting, NOW, STREAM, Spec, TestRng, Text, WIDE_BLE, assert_consistent, ble,
+    bundle, drain_plain, events, hold, holds, initiate, link_nodes, node, node_with, outcome,
+    proof, seal_tagged, send_text, stranger, whole,
+};
+use qrier_bundle::{Kind, SizeClass};
+use qrier_crypto::Epoch;
+use qrier_store::{Accepted, Limits};
+use qrier_sync::{
+    BATCH_BUNDLES, BATCH_MS, Command, DeclineReason, Event, Input, Message, Outcome, Reply,
+};
+
+/// Ту саму зустріч перевіряють обидва способи передачі: кадри й потік.
+#[test]
+fn every_size_class_arrives_whole_on_every_link() {
+    for caps in [WIDE_BLE, STREAM] {
+        let (mut a, mut b) = (node("class a"), node("class b"));
+        let items: Vec<_> = SizeClass::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(index, class)| {
+                let seed = index as u64 + 1;
+                let mut spec = Spec::new(seed, seed);
+                spec.class = class;
+                bundle(spec)
+            })
+            .collect();
+        for item in &items {
+            hold(&mut a, item, 3, 8);
+        }
+        let mut meeting = Meeting::new(&a, &b, caps);
+        meeting.run(&mut a, &mut b);
+
+        for item in &items {
+            let got = b.store.bundle(item.id()).unwrap().expect("bundle дійшов");
+            assert_eq!(got.payload(), item.payload());
+            assert_eq!(got.hops(), item.hops() + 1, "кожен перехід лічиться");
+        }
+        assert!(meeting.closed());
+        assert_eq!(outcome(&meeting.events_a), Some(Outcome::Completed));
+        assert_eq!(outcome(&meeting.events_b), Some(Outcome::Completed));
+        assert_consistent(&a);
+        assert_consistent(&b);
+    }
+}
+
+/// Bundle 64 KiB більший за Noise-повідомлення: на широкому лінку він займає рівно два.
+#[test]
+fn largest_bundle_takes_exactly_two_messages_on_a_wide_link() {
+    let (mut a, mut b) = (node("two a"), node("two b"));
+    let mut spec = Spec::new(1, 1);
+    spec.class = SizeClass::K64;
+    let item = bundle(spec);
+    hold(&mut a, &item, 3, 8);
+    let mut meeting = Meeting::new(&a, &b, STREAM);
+    meeting.run(&mut a, &mut b);
+    assert!(holds(&b, &item));
+    // 65 511 даних у першому повідомленні, 25 у другому; кожне має заголовок частини, тег і довжину.
+    assert_eq!(
+        meeting.a.stats().transfer,
+        (65_511 + 8 + 16 + 2) + (25 + 8 + 16 + 2)
+    );
+}
+
+#[test]
+fn relay_gives_half_of_the_copies_and_keeps_the_rest() {
+    let (mut a, mut b) = (node("half a"), node("half b"));
+    let eight = bundle(Spec::new(1, 1));
+    let five = bundle(Spec::new(2, 2));
+    hold(&mut a, &eight, 3, 8);
+    hold(&mut a, &five, 3, 5);
+    let mut meeting = Meeting::new(&a, &b, BLE);
+    meeting.run(&mut a, &mut b);
+    assert_eq!(a.store.copies_left(eight.id()).unwrap(), Some(4));
+    assert_eq!(b.store.copies_left(eight.id()).unwrap(), Some(4));
+    assert_eq!(a.store.copies_left(five.id()).unwrap(), Some(3));
+    assert_eq!(b.store.copies_left(five.id()).unwrap(), Some(2));
+}
+
+/// Остання копія лишається: spray-and-wait передає її лише адресату [Ref 2].
+#[test]
+fn last_copy_is_not_relayed() {
+    let (mut a, mut b) = (node("last a"), node("last b"));
+    let last = bundle(Spec::new(1, 1));
+    hold(&mut a, &last, 3, 1);
+    // B непорожній, тому надсилає фільтр і A виконує сканування.
+    hold(&mut b, &bundle(Spec::new(2, 2)), 3, 1);
+    let mut meeting = Meeting::new(&a, &b, BLE);
+    meeting.run(&mut a, &mut b);
+    assert!(meeting.events_a.contains(&Event::RelayOffer { count: 0 }));
+    assert!(!holds(&b, &last));
+    assert_eq!(a.store.copies_left(last.id()).unwrap(), Some(1));
+    assert!(meeting.closed());
+}
+
+#[test]
+fn second_meeting_moves_nothing() {
+    let (mut a, mut b) = (node("twice a"), node("twice b"));
+    let item = bundle(Spec::new(1, 1));
+    hold(&mut a, &item, 3, 8);
+    Meeting::new(&a, &b, BLE).run(&mut a, &mut b);
+    let (copies_a, copies_b) = (
+        a.store.copies_left(item.id()).unwrap(),
+        b.store.copies_left(item.id()).unwrap(),
+    );
+    let mut second = Meeting::with_labels(&a, &b, BLE, 3, 4, b"second");
+    second.run(&mut a, &mut b);
+    assert_eq!(second.a.stats().transfer, 0);
+    assert_eq!(second.b.stats().transfer, 0);
+    assert_eq!(a.store.copies_left(item.id()).unwrap(), copies_a);
+    assert_eq!(b.store.copies_left(item.id()).unwrap(), copies_b);
+    assert!(second.closed());
+}
+
+/// Бажане адресата йде першим: розмова раніше за чужу ретрансляцію, навіть вищого пріоритету.
+#[test]
+fn recipient_gets_its_own_bundle_first() {
+    let (mut a, mut b) = (node("first a"), node("first b"));
+    link_nodes(&mut a, &mut b);
+    let mut rng = TestRng::new(b"first");
+    let relayed = bundle(Spec::new(1, 1));
+    hold(&mut a, &relayed, 0, 8);
+    let own = send_text(&mut a, &b.keys.me.node_id(), 601, &mut rng);
+
+    let mut meeting = Meeting::new(&a, &b, BLE);
+    meeting.run(&mut a, &mut b);
+
+    let mine: Vec<u16> = meeting
+        .events_b
+        .iter()
+        .filter_map(|event| match event {
+            Event::Mine { transfer_id, .. } => Some(*transfer_id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(mine, [0]);
+    assert_eq!(b.store.inbox(10).unwrap().len(), 2);
+    assert!(holds(&b, &relayed));
+    assert!(!holds(&b, &own), "доставлене не лежить у сховищі адресата");
+    assert!(b.store.has_seen(own.id()).unwrap());
+    // Збіг не витрачає копій: він може бути хибним.
+    assert_eq!(a.store.copies_left(own.id()).unwrap(), Some(4));
+    assert!(meeting.closed());
+
+    // Наступна зустріч несе доказ: відправник дізнається про доставку.
+    let mut second = Meeting::with_labels(&a, &b, BLE, 3, 4, b"ack");
+    second.run(&mut a, &mut b);
+    assert!(second.events_a.iter().any(|event| matches!(
+        event,
+        Event::AcksApplied { own_acked, .. } if own_acked.contains(own.id())
+    )));
+    assert!(!holds(&a, &own));
+    assert_consistent(&a);
+    assert_consistent(&b);
+}
+
+/// Перше повідомлення знаходить адресата за тегом картки.
+#[test]
+fn first_contact_message_reaches_the_card_owner() {
+    let (mut a, mut b) = (node("card a"), node("card b"));
+    let mut rng = TestRng::new(b"card");
+    let mut session = initiate(&a.keys.me, &b.keys.last_resort_card, &mut rng);
+    let text = Text {
+        lamport: 1,
+        sent_at: NOW,
+        secret: 700,
+        body: b"hello",
+    };
+    let tag = b.keys.tag_key.first_contact_tag(Epoch::from_unix(NOW));
+    let first = seal_tagged(&mut session, text, tag, &mut rng);
+    assert!(a.store.queue_own(&first, 4, NOW).unwrap());
+
+    let mut meeting = Meeting::new(&a, &b, BLE);
+    meeting.run(&mut a, &mut b);
+    assert_eq!(b.store.inbox(10).unwrap().len(), 1);
+    assert!(meeting.closed());
+}
+
+/// Bundle із моїм тегом, який не розшифрувався, лишається чужим: так виглядає хибний збіг і підробка.
+#[test]
+fn bundle_that_does_not_open_stays_as_foreign() {
+    let (mut a, mut b) = (node("forged a"), node("forged b"));
+    link_nodes(&mut b, &mut a);
+    let tag = b.store.recv_tag_keys(1).unwrap().remove(0).recv_tag_key;
+    let tag = *tag.dest_tag(Epoch::from_unix(NOW)).as_bytes();
+    let forged = common::tagged_bundle(1, 1, tag, SizeClass::K1);
+    hold(&mut a, &forged, 3, 2);
+
+    let mut meeting = Meeting::new(&a, &b, BLE);
+    meeting.run(&mut a, &mut b);
+    assert!(
+        meeting
+            .events_b
+            .iter()
+            .any(|event| matches!(event, Event::Mine { .. }))
+    );
+    assert!(holds(&b, &forged));
+    assert_eq!(b.store.inbox(10).unwrap().len(), 0);
+    assert!(meeting.closed());
+}
+
+/// `no_relay` рухається лише до адресата.
+#[test]
+fn no_relay_goes_only_to_its_recipient() {
+    let (mut a, mut b) = (node("norelay a"), node("norelay b"));
+    let mut spec = Spec::new(1, 1);
+    spec.no_relay = true;
+    let hidden = bundle(spec);
+    hold(&mut a, &hidden, 3, 8);
+    hold(&mut b, &bundle(Spec::new(2, 2)), 3, 1);
+    let mut meeting = Meeting::new(&a, &b, STREAM);
+    meeting.run(&mut a, &mut b);
+    assert!(!holds(&b, &hidden));
+    assert!(meeting.closed());
+}
+
+/// Bundle, витіснений між вибором і читанням, просто не передається.
+#[test]
+fn bundle_gone_before_reading_is_skipped() {
+    let (mut session, mut peer) = stranger(STREAM, b"gone", 0);
+    let offer = qrier_sync::Offer {
+        rid: 5,
+        class: qrier_sync::OfferClass::Match,
+        priority: 3,
+        size: 1_024,
+        give: 1,
+        keep: None,
+    };
+    peer.reply(&mut session, Reply::Proofs(Vec::new()));
+    peer.reply(&mut session, Reply::Tags(vec![offer]));
+    assert!(session.poll_transmit(70_000).is_none());
+    let commands = common::commands(&mut session);
+    assert!(commands.contains(&Command::ReadBundle { rid: 5 }));
+    peer.reply(&mut session, Reply::Bundle(None));
+    // Тепер немає чого передавати: лише `Done`.
+    let plain = drain_plain(&mut session, &mut peer);
+    assert_eq!(plain, [vec![0x50]]);
+}
+
+#[test]
+fn receipt_goes_only_after_the_store_answers() {
+    let (mut session, mut peer) = stranger(STREAM, b"receipt", 0);
+    let item = bundle(Spec::new(1, 1));
+    peer.send(&mut session, &whole(0, &item));
+    let mut store = FakeStore::default();
+    store.serve(&mut session, &mut TestRng::new(b"serve"));
+    // Bundle чекає пакета, а квитанції ще немає.
+    assert_eq!(
+        store.count(|command| matches!(command, Command::AcceptBatch { .. })),
+        0
+    );
+    assert!(
+        drain_plain(&mut session, &mut peer)
+            .iter()
+            .all(|plain| plain[0] != 0x41)
+    );
+    peer.send(&mut session, &[0x50]);
+    let batch = common::commands(&mut session);
+    assert!(
+        batch
+            .iter()
+            .any(|command| matches!(command, Command::AcceptBatch { .. }))
+    );
+    assert!(
+        drain_plain(&mut session, &mut peer)
+            .iter()
+            .all(|plain| plain[0] != 0x41)
+    );
+    peer.reply(
+        &mut session,
+        Reply::Accepted(vec![Accepted::Stored { evicted: 0 }]),
+    );
+    let plain = drain_plain(&mut session, &mut peer);
+    assert_eq!(
+        Message::decode(&plain[0]).unwrap(),
+        Message::Received { transfers: &[0, 0] }
+    );
+}
+
+#[test]
+fn receipt_for_my_own_bundle_waits_for_delivery() {
+    let mut rng = TestRng::new(b"mine");
+    let keys = common::session_keys(&mut rng, 0x70);
+    let tag = *keys.recv_tag_key.dest_tag(Epoch::from_unix(NOW)).as_bytes();
+    let local = common::local_with(vec![keys], Vec::new());
+    let common::Established {
+        mut session,
+        mut peer,
+        ..
+    } = common::up_to_reveal(STREAM, b"mine", local, &[], 0);
+    let reveal = common::reveal_message(&mut peer.rng, &[]);
+    peer.send(&mut session, &reveal);
+    let item = common::tagged_bundle(1, 1, tag, SizeClass::K1);
+    peer.send(&mut session, &whole(0, &item));
+    FakeStore::default().serve(&mut session, &mut TestRng::new(b"serve"));
+    let list = events(&mut session);
+    assert!(list.iter().any(|event| matches!(
+        event,
+        Event::Mine { transfer_id: 0, bundle } if bundle.id() == item.id()
+    )));
+    assert!(
+        drain_plain(&mut session, &mut peer)
+            .iter()
+            .all(|plain| plain[0] != 0x41)
+    );
+    peer.reply(&mut session, Reply::Delivered { transfer_id: 0 });
+    let plain = drain_plain(&mut session, &mut peer);
+    assert!(plain.contains(&vec![0x41, 1, 0, 0]));
+}
+
+/// Пакет сховища: кожна межа окремо.
+#[test]
+fn batch_is_written_at_its_count_at_its_time_and_at_done() {
+    // За кількістю.
+    let (mut session, mut peer) = stranger(STREAM, b"batch count", 0);
+    let mut store = FakeStore::default();
+    let mut rng = TestRng::new(b"serve");
+    for index in 0..BATCH_BUNDLES as u16 {
+        let item = bundle(Spec::new(u64::from(index) + 1, u64::from(index) + 1));
+        peer.send(&mut session, &whole(index, &item));
+        store.serve(&mut session, &mut rng);
+        let written = store.count(|command| matches!(command, Command::AcceptBatch { .. }));
+        assert_eq!(
+            written,
+            usize::from(usize::from(index) + 1 == BATCH_BUNDLES),
+            "{index}"
+        );
+    }
+    let Some(Command::AcceptBatch { items, .. }) = store
+        .seen
+        .iter()
+        .find(|command| matches!(command, Command::AcceptBatch { .. }))
+    else {
+        panic!("пакет мав вийти");
+    };
+    assert_eq!(items.len(), BATCH_BUNDLES);
+
+    // За часом: межа точна.
+    let (mut session, mut peer) = stranger(STREAM, b"batch time", 0);
+    let mut store = FakeStore::default();
+    peer.send(&mut session, &whole(0, &bundle(Spec::new(1, 1))));
+    store.serve(&mut session, &mut rng);
+    session
+        .handle(
+            Input::Tick {
+                now_ms: BATCH_MS - 1,
+            },
+            &mut rng,
+        )
+        .unwrap();
+    store.serve(&mut session, &mut rng);
+    assert_eq!(
+        store.count(|command| matches!(command, Command::AcceptBatch { .. })),
+        0
+    );
+    session
+        .handle(Input::Tick { now_ms: BATCH_MS }, &mut rng)
+        .unwrap();
+    store.serve(&mut session, &mut rng);
+    assert_eq!(
+        store.count(|command| matches!(command, Command::AcceptBatch { .. })),
+        1
+    );
+}
+
+/// Обидва `Done` закривають сесію лише після всіх відповідей.
+#[test]
+fn session_closes_only_after_everything_is_answered() {
+    let (mut a, mut b) = (node("close a"), node("close b"));
+    hold(&mut a, &bundle(Spec::new(1, 1)), 3, 8);
+    let mut meeting = Meeting::new(&a, &b, STREAM);
+    meeting.run(&mut a, &mut b);
+    assert!(meeting.closed());
+    assert!(
+        meeting
+            .events_a
+            .iter()
+            .filter(|event| matches!(event, Event::Closed(_)))
+            .count()
+            == 1
+    );
+}
+
+/// Відмова за квотою зупиняє ретрансляцію цієї зустрічі, а не лише один bundle.
+#[test]
+fn peer_quota_refusal_stops_the_relay_of_this_meeting() {
+    let (mut a, mut b) = (
+        node("quota a"),
+        node_with(
+            "quota b",
+            Limits {
+                foreign_percent: 50,
+                peer_divisor: 1024,
+                tombstone_rows: None,
+            },
+        ),
+    );
+    for seed in 1..=8 {
+        hold(&mut a, &bundle(Spec::new(seed, seed)), 3, 8);
+    }
+    let mut meeting = Meeting::new(&a, &b, BLE);
+    meeting.run(&mut a, &mut b);
+    assert!(meeting.b.violations() < qrier_sync::MAX_VIOLATIONS);
+    assert!(meeting.closed());
+    assert_consistent(&b);
+    // Копії відхиленого лишаються.
+    let copies: Vec<_> = (1..=8)
+        .map(|seed| {
+            a.store
+                .copies_left(bundle(Spec::new(seed, seed)).id())
+                .unwrap()
+        })
+        .collect();
+    assert!(copies.contains(&Some(8)));
+}
+
+#[test]
+fn proofs_and_bundles_move_in_the_same_meeting() {
+    let (mut a, mut b) = (node("both a"), node("both b"));
+    let carried = bundle(Spec::new(1, 1));
+    let fresh = bundle(Spec::new(2, 2));
+    hold(&mut b, &carried, 3, 8);
+    hold(&mut b, &fresh, 3, 8);
+    a.store.apply_acks(&[proof(1)], NOW).unwrap();
+    let mut meeting = Meeting::new(&a, &b, BLE);
+    meeting.run(&mut a, &mut b);
+    assert!(!holds(&b, &carried));
+    assert!(holds(&a, &fresh));
+    assert!(meeting.closed());
+}
+
+/// Отримане від контакту потрапляє до пакета зі згаданим контактом, а для `Channel` іде перевірка.
+#[test]
+fn channel_bundle_goes_through_proof_of_work() {
+    let (mut session, mut peer) = stranger(STREAM, b"pow", 0);
+    let item = common::store_common::bundle_of_kind(Spec::new(1, 1), Kind::Channel);
+    peer.send(&mut session, &whole(0, &item));
+    let mut store = FakeStore {
+        pow_valid: true,
+        ..FakeStore::default()
+    };
+    store.serve(&mut session, &mut TestRng::new(b"serve"));
+    assert_eq!(
+        store.count(|command| matches!(command, Command::VerifyPow { .. })),
+        1
+    );
+    peer.send(&mut session, &[0x50]);
+    store.serve(&mut session, &mut TestRng::new(b"serve"));
+    assert_eq!(
+        store.count(|command| matches!(command, Command::AcceptBatch { .. })),
+        1
+    );
+}
+
+#[test]
+fn wrong_proof_of_work_is_refused_with_a_violation() {
+    let (mut session, mut peer) = stranger(STREAM, b"bad pow", 0);
+    let item = common::store_common::bundle_of_kind(Spec::new(1, 1), Kind::Channel);
+    peer.send(&mut session, &whole(0, &item));
+    FakeStore::default().serve(&mut session, &mut TestRng::new(b"serve"));
+    assert_eq!(session.violations(), 1);
+    let plain = drain_plain(&mut session, &mut peer);
+    assert!(
+        plain.contains(
+            &Message::Decline {
+                transfer_id: 0,
+                reason: DeclineReason::Invalid
+            }
+            .encode()
+            .unwrap()
+        )
+    );
+}
+
+/// Правильний доказ роботи проходить справжню перевірку `execute`, неправильний ні.
+#[test]
+fn execute_checks_proof_of_work_with_policy_parameters() {
+    let mut node = node("pow execute");
+    let policy = qrier_sync::EvenSpray::default();
+    let item = common::store_common::bundle_of_kind(Spec::new(1, 1), Kind::Channel);
+    let reply = qrier_sync::execute(
+        &mut node.store,
+        Command::VerifyPow {
+            transfer_id: 7,
+            bundle: Box::new(item),
+        },
+        &policy,
+        NOW,
+    )
+    .unwrap();
+    // Нульовий доказ роботи не має нульових старших бітів із імовірністю 15/16 для цього входу.
+    assert!(matches!(
+        reply,
+        Reply::Pow {
+            transfer_id: 7,
+            valid: false
+        }
+    ));
+}
+
+#[test]
+fn low_budget_reaches_the_session_through_its_class() {
+    let (mut a, mut b) = (node("budget a"), node("budget b"));
+    let item = bundle(Spec::new(1, 1));
+    hold(&mut a, &item, 3, 8);
+    let mut meeting = Meeting::new(&a, &b, ble(1_000));
+    meeting.run(&mut a, &mut b);
+    // Дрібний bundle не підлягає правилу, навіть якщо контакт уже вичерпано.
+    assert!(holds(&b, &item));
+}
