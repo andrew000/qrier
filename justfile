@@ -12,9 +12,11 @@ default:
 fmt:
     cargo fmt --all -- --check
 
-# Лінтер, попередження є помилками
+# Лінтер, попередження є помилками. Два проходи, бо Cargo об'єднує фічі (ADR-0046):
+# тести вмикають `test-support` через dev-залежності, а споживач крейта збирає його без них.
 clippy:
     cargo clippy --workspace --all-targets --locked -- -D warnings
+    cargo clippy --workspace --locked -- -D warnings
 
 # Усі тести workspace
 test:

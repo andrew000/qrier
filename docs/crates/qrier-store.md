@@ -20,14 +20,14 @@
 | `ProfileDir` | каталог профілів: `create`, `open`, `read_slots`, `write_slots`, `prepare_duress`, `open_store`, `wipe` |
 | `ProfileSize` | допустимі значення `S`: 256 МіБ, 512 МіБ, 1 ГіБ, 2 ГіБ, 4 ГіБ |
 | `Limits` | частка `S` для чужих, частина квоти на peer, спільна межа рядків `seen` і `acked`: типово 10 % `S` (ADR-0033) |
-| `Store`, ретрансляція | `accept`, `accept_batch`, `queue_own`, `apply_ack`, `apply_acks`, `acked_proofs`, `summary`, `for_each_relay`, `for_each_tag`, `for_each_seen_newest`, `bundle`, `bundle_by_rid`, `has_seen`, `copies_left`, `set_copies`, `set_copies_batch`, `touch_peer`, `peer_cursor`, `set_peer_cursor`, `peer_has_room`, `sweep`, `close` |
+| `Store`, ретрансляція | `accept`, `accept_batch`, `queue_own`, `apply_ack`, `apply_acks`, `acked_proofs`, `summary`, `for_each_relay`, `for_each_tag`, `for_each_seen_newest`, `bundle`, `bundle_by_rid`, `has_seen`, `copies_left`, `relay_meta`, `set_copies`, `set_copies_batch`, `touch_peer`, `peer_cursor`, `set_peer_cursor`, `peer_has_room`, `sweep`, `close` |
 | `Store`, сесії | `deliver`, `deliver_first`, `send`, `create_session`, `session_by_init_id`, `sessions_with`, `recv_tag_keys`, `prekey_pool`, `set_prekey_pool`, `update_prekeys`, `identity`, `set_identity`, `contacts`, `add_contact` |
 | `Store`, `inbox` | `inbox`, `conversation`, `take_inbox` |
 | `Store`, PRoPHET | `prophet`, `prophet_shared`, `set_prophet` |
 | `Incoming`, `Accepted` | отриманий bundle із метаданими передачі й результат прийому |
 | `Delivered`, `OwnAck`, `Delivery`, `Outgoing`, `Sent` | що записує і повертає доставка та надсилання |
 | `InboxEntry`, `InboxItem` | повідомлення і дірка («очікуємо») |
-| `AckResult`, `SweepResult`, `StoreSummary`, `RelayEntry`, `TagEntry`, `SessionTags`, `PeerLabel` | дані операцій |
+| `AckResult`, `SweepResult`, `StoreSummary`, `RelayEntry`, `RelayMeta`, `TagEntry`, `SessionTags`, `PeerLabel` | дані операцій |
 | `StoreError` | помилки |
 
 Чотири функції існують для `qrier-sync`:
