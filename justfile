@@ -61,7 +61,7 @@ measure seed="1":
 
 # Мутаційна перевірка в окремих target-томі й копії коду (AGENTS.md §8). Кожен тест має таймаут:
 # MUTATION_TEST_TIMEOUT 120 с, модельні MUTATION_MODEL_TIMEOUT 300 с. Стан: dist/mutation-progress.txt
-# Лише цей рецепт вмикає мутаційний режим: файли тестів у /dev/shm, synchronous = OFF (ADR-0035).
+# Лише цей рецепт вмикає мутаційний режим: файли тестів у /dev/shm (ADR-0035).
 mutation *args:
     bash docs/research/mutation/run.sh {{ args }}
 

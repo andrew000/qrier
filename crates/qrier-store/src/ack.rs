@@ -91,16 +91,34 @@ impl Store {
     /// [`StoreError::InvalidArgument`] за `now` поза межами `i64`, [`StoreError::Sql`],
     /// [`StoreError::Full`].
     pub fn apply_ack(&mut self, proof: &AckProof, now: u64) -> Result<AckResult, StoreError> {
+        self.apply_acks(core::slice::from_ref(proof), now)
+    }
+
+    /// Застосовує кілька доказів однією транзакцією: один fsync на повідомлення лінка замість
+    /// одного на доказ (ADR-0029). Кінцевий стан такий самий, як після [`Self::apply_ack`] для
+    /// кожного доказу по черзі з тим самим `now`. Системна помилка скасовує всі докази разом.
+    ///
+    /// # Помилки
+    ///
+    /// Як [`Self::apply_ack`].
+    pub fn apply_acks(&mut self, proofs: &[AckProof], now: u64) -> Result<AckResult, StoreError> {
         let now = to_i64(now, "now")?;
         let limits = self.limits;
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let result = apply_in(&tx, &limits, proof, now)?;
+        let mut total = AckResult::default();
+        for proof in proofs {
+            let result = apply_in(&tx, &limits, proof, now)?;
+            total.own_acked.extend(result.own_acked);
+            total.removed += result.removed;
+            failpoint::hit("acks:between_items");
+        }
+        total.own_acked.sort_unstable();
         failpoint::hit("ack:before_commit");
         tx.commit()?;
         failpoint::hit("ack:after_commit");
-        Ok(result)
+        Ok(total)
     }
 
     /// Докази для фази обміну ACK, найновіші першими.

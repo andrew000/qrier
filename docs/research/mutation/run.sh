@@ -24,15 +24,13 @@ export MODEL_TIMEOUT="${MUTATION_MODEL_TIMEOUT:-300}"
 export MODEL_TESTS='^(store_follows_the_model|store_follows_the_model_with_tight_row_limits|model_k1|model_k2|model_k4|model_k8)$'
 # Збереження випадків proptest зробило б результат залежним від порядку тестів і мутацій.
 export PROPTEST_DISABLE_FAILURE_PERSISTENCE=1
-# Мутаційний режим (ADR-0035). PROPTEST_CASES діє лише на блоки без явного `cases`.
+# Мутаційний режим (ADR-0035). PROPTEST_CASES діє лише на блоки, що читають його зі змінної: крейти
+# до qrier-store мають явне `cases` у коді, яке її перекриває (mutation-testing.md).
 export PROPTEST_CASES=32
 # Скорочення випадку йде вже після падіння, тож на стан мутації не впливає.
 export PROPTEST_MAX_SHRINK_ITERS=0
-# Файли тестів у пам'яті і synchronous=OFF: атомарність перевіряється через abort, а не через fsync.
-export QRIER_TEST_SYNC_OFF=1
+# Файли тестів у пам'яті: атомарність перевіряється через abort, а не через fsync.
 export MUTATION_TMP="${MUTATION_TMP:-/dev/shm/qrier-mutation}"
-# Ці тести читають значення PRAGMA назад, тому виконуються без перемикача.
-export DURABLE_TESTS='^every_setting_of_the_file_is_in_force$'
 BUILD_TIMEOUT="${MUTATION_BUILD_TIMEOUT:-1800}"
 TARGET_ROOT="${MUTATION_TARGET:-/mutation-target}"
 OUT="${1:-docs/research/data/mutation-all.txt}"
@@ -60,9 +58,11 @@ report() {
 }
 
 # Збирає тести крейта без обмеження тестовим таймаутом. EXES: їхні файли, BUILD_LOG: вивід cargo.
+# Залежності оптимізовано лише тут: тести qrier-store стають на 40 % швидшими, а мутований крейт
+# збирається як і раніше (mutation-testing.md).
 build_tests() {
     local status=0
-    BUILD_LOG="$(timeout "$BUILD_TIMEOUT" cargo test -p "$1" --locked --lib --tests --no-run 2>&1)" || status=$?
+    BUILD_LOG="$(timeout "$BUILD_TIMEOUT" cargo test --config 'profile.dev.package."*".opt-level=2' -p "$1" --locked --lib --tests --no-run 2>&1)" || status=$?
     EXES="$(echo "$BUILD_LOG" | sed -n 's/^ *Executable .*(\(.*\))$/\1/p')"
     return "$status"
 }
@@ -88,11 +88,7 @@ run_tests() {
             if [[ "${1##*::}" =~ $MODEL_TESTS ]]; then
                 limit=$MODEL_TIMEOUT
             fi
-            if [[ "${1##*::}" =~ $DURABLE_TESTS ]]; then
-                env -u QRIER_TEST_SYNC_OFF timeout -k 5 "$limit" "$0" --exact "$1" > /dev/null 2>&1 || code=$?
-            else
-                timeout -k 5 "$limit" "$0" --exact "$1" > /dev/null 2>&1 || code=$?
-            fi
+            timeout -k 5 "$limit" "$0" --exact "$1" > /dev/null 2>&1 || code=$?
             echo "$code $((SECONDS - start)) $1 $limit"'
     )
     rm -rf "$TEST_TMP"
@@ -633,6 +629,27 @@ mutations() {
     # qrier-store: шляхи, які знайшло покриття.
     mut store/accept "ACK із чужим вмістом приймається" 's/Err\(_\) => return Ok\(Accepted::Invalid\),/Err(_) => None,/'
     mut store/accept "вид group поза схемою" 's/Kind::Group => 1,/Kind::Group => 9,/'
+
+    # qrier-store: функції для qrier-sync.
+    mut store/ack "apply_acks: лише перший доказ" 's/for proof in proofs \{/for proof in proofs.iter().take(1) {/'
+    mut store/ack "apply_acks: власні останнього доказу" 's/total\.own_acked\.extend\(result\.own_acked\);/total.own_acked = result.own_acked;/'
+    mut store/ack "apply_acks: removed останнього доказу" 's/total\.removed \+= result\.removed;/total.removed = result.removed;/'
+    mut store/ack "apply_acks: власні не впорядковано" 's/total\.own_acked\.sort_unstable\(\);//'
+    mut store/ack "apply_acks: фіксація на кожному доказі" 's/failpoint::hit\("acks:between_items"\);/tx.execute_batch("COMMIT; BEGIN IMMEDIATE;")?;\n            failpoint::hit("acks:between_items");/'
+    mut store/relay "set_copies_batch: лише перший елемент" 's/for \(id, copies\) in items \{/for (id, copies) in items.iter().take(1) {/'
+    mut store/relay "set_copies_batch: без межі копій" 's/\(\*copies\)\.clamp\(1, MAX_COPIES\)/*copies/'
+    mut store/relay "set_copies_batch: нижня межа копій" 's/\(\*copies\)\.clamp\(1, MAX_COPIES\)/(*copies).clamp(0, MAX_COPIES)/'
+    mut store/relay "set_copies_batch: фіксація на кожному елементі" 's/failpoint::hit\("copies:between_items"\);/tx.execute_batch("COMMIT; BEGIN IMMEDIATE;")?;\n            failpoint::hit("copies:between_items");/'
+    mut store/relay "set_copies_batch: коміт раніше за точку падіння" 's/failpoint::hit\("copies:before_commit"\);\n\s+tx\.commit\(\)\?;/tx.commit()?;\n        failpoint::hit("copies:before_commit");/'
+    mut store/relay "seen: обхід від найдавнішого" 's/ORDER BY until DESC, id DESC/ORDER BY until ASC, id DESC/'
+    mut store/relay "seen: id за зростанням" 's/ORDER BY until DESC, id DESC/ORDER BY until DESC, id ASC/'
+    mut store/relay "seen: зупинка ігнорується" 's/if visit\(id\)\.is_break\(\) \{\n\s+break;\n\s+\}/let _ = visit(id);/'
+    mut store/session "ключі тегів: від найдавнішого руху" 's/ORDER BY updated_at DESC, sid DESC LIMIT/ORDER BY updated_at ASC, sid DESC LIMIT/'
+    mut store/session "ключі тегів: sid за зростанням" 's/ORDER BY updated_at DESC, sid DESC LIMIT/ORDER BY updated_at DESC, sid ASC LIMIT/'
+    mut store/session "ключі тегів: limit ігнорується" 's/let mut rows = statement\.query\(\[limit\]\)\?;/let mut rows = statement.query([limit.max(1000)])?;/'
+    mut store/session "ключі тегів: send замість recv" 's/recv_tag_key: TagKey::from_bytes\(session\.recv_tag_key\(\)\.as_bytes\(\)\)/recv_tag_key: TagKey::from_bytes(session.send_tag_key().as_bytes())/'
+    mut store/session "ключі тегів: recv замість send" 's/send_tag_key: TagKey::from_bytes\(session\.send_tag_key\(\)\.as_bytes\(\)\)/send_tag_key: TagKey::from_bytes(session.recv_tag_key().as_bytes())/'
+    mut store/session "ключі тегів: від'ємний час приймається" 's/u64::try_from\(row\.get::<_, i64>\(1\)\?\)\s*\.map_err\(\|_\| StoreError::Corrupt\)\?/row.get::<_, i64>(1)?.cast_unsigned()/'
 }
 
 # Окрема копія коду і окремий target на кожен робочий процес. Час файлів крейтів оновлюється: tar

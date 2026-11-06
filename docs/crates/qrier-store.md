@@ -20,17 +20,26 @@
 | `ProfileDir` | каталог профілів: `create`, `open`, `read_slots`, `write_slots`, `prepare_duress`, `open_store`, `wipe` |
 | `ProfileSize` | допустимі значення `S`: 256 МіБ, 512 МіБ, 1 ГіБ, 2 ГіБ, 4 ГіБ |
 | `Limits` | частка `S` для чужих, частина квоти на peer, спільна межа рядків `seen` і `acked`: типово 10 % `S` (ADR-0033) |
-| `Store`, ретрансляція | `accept`, `accept_batch`, `queue_own`, `apply_ack`, `acked_proofs`, `summary`, `for_each_relay`, `for_each_tag`, `bundle`, `bundle_by_rid`, `has_seen`, `copies_left`, `set_copies`, `touch_peer`, `peer_cursor`, `set_peer_cursor`, `peer_has_room`, `sweep`, `close` |
-| `Store`, сесії | `deliver`, `deliver_first`, `send`, `create_session`, `session_by_init_id`, `sessions_with`, `prekey_pool`, `set_prekey_pool`, `update_prekeys`, `identity`, `set_identity`, `contacts`, `add_contact` |
+| `Store`, ретрансляція | `accept`, `accept_batch`, `queue_own`, `apply_ack`, `apply_acks`, `acked_proofs`, `summary`, `for_each_relay`, `for_each_tag`, `for_each_seen_newest`, `bundle`, `bundle_by_rid`, `has_seen`, `copies_left`, `set_copies`, `set_copies_batch`, `touch_peer`, `peer_cursor`, `set_peer_cursor`, `peer_has_room`, `sweep`, `close` |
+| `Store`, сесії | `deliver`, `deliver_first`, `send`, `create_session`, `session_by_init_id`, `sessions_with`, `recv_tag_keys`, `prekey_pool`, `set_prekey_pool`, `update_prekeys`, `identity`, `set_identity`, `contacts`, `add_contact` |
 | `Store`, `inbox` | `inbox`, `conversation`, `take_inbox` |
 | `Store`, PRoPHET | `prophet`, `prophet_shared`, `set_prophet` |
 | `Incoming`, `Accepted` | отриманий bundle із метаданими передачі й результат прийому |
 | `Delivered`, `OwnAck`, `Delivery`, `Outgoing`, `Sent` | що записує і повертає доставка та надсилання |
 | `InboxEntry`, `InboxItem` | повідомлення і дірка («очікуємо») |
-| `AckResult`, `SweepResult`, `StoreSummary`, `RelayEntry`, `TagEntry`, `PeerLabel` | дані операцій |
+| `AckResult`, `SweepResult`, `StoreSummary`, `RelayEntry`, `TagEntry`, `SessionTags`, `PeerLabel` | дані операцій |
 | `StoreError` | помилки |
 
-Фіча `test-support` додає малі файли, сирі ключі, точки падіння, знімок стану і перемикач `QRIER_TEST_SYNC_OFF` для мутаційного прогону (ADR-0035). Вона вмикається лише в `dev-dependencies` і для симулятора: 100 вузлів по 2·256 МіБ не вмістилися б на диск.
+Чотири функції існують для `qrier-sync`:
+
+| Функція | Навіщо | Властивість |
+| --- | --- | --- |
+| `apply_acks` | одне повідомлення `Acks` коштує один fsync, а не один на доказ (ADR-0029) | кінцевий стан такий самий, як після `apply_ack` для кожного доказу по черзі |
+| `set_copies_batch` | те саме для `Received` | невідомий `bundle_id` пропускається, за повтору діє останнє значення |
+| `for_each_seen_newest` | фільтр звіряння будується за `seen`, а не за `bundles`, щоб не отримувати вже доставлене | «новий» означає більший `until`, бо часу бачення таблиця не зберігає; порядок дає покривний індекс `seen_until`, тому зупинка коштує лише прочитаних рядків |
+| `recv_tag_keys` | фільтр адресата і розкриття контакту | по сесії, а не по контакту, від останнього руху; кожен рядок розбирає весь стан сесії, а порядок сортує таблицю: індексу за `updated_at` немає |
+
+Фіча `test-support` додає малі файли, сирі ключі, точки падіння і знімок стану. Вона вмикається лише в `dev-dependencies` і для симулятора: 100 вузлів по 2·256 МіБ не вмістилися б на диск.
 
 ## Як працює файл
 
@@ -77,15 +86,15 @@ docker compose run --rm dev just test
 | Вид | Файл | Що перевіряється |
 | --- | --- | --- |
 | Модельний | `tests/model.rs` | випадкові послідовності прийому, доставки не за порядком, власних bundle і надсилань, ACK, часу, очищення, забирання з `inbox`, оцінок PRoPHET, повторного відкриття та падіння через `abort` проти еталонної моделі; повний стан порівнюється після кожного кроку; інваріанти: квоти, власні, `acked`, `seen`, порядок і дірки, обмін оцінками, стан після `abort` разом зі станом сесії та пулом. Fuzz-цілей немає за рішенням власника |
-| Падіння | `tests/crash.rs` | `abort` у кожній точці кожної операції, зокрема між сесією і пулом; повторна доставка після падіння; лічильник після надсилання; 200 випадкових `kill -9` без втрати підтвердженого коміту |
+| Падіння | `tests/crash.rs` | `abort` у кожній точці кожної операції, зокрема між сесією і пулом та між доказами `apply_acks`; повторна доставка після падіння; лічильник після надсилання; 200 випадкових `kill -9` без втрати підтвердженого коміту |
 | Наскрізні | `tests/flow.rs` | два `FirstMessage` на один pre-key, запасний ключ, повторний `Initiation` до пула, контакти, доставка і ACK, варіанти, старіше повідомлення після новішого, дірки, згасання і обмін оцінками, очищення ключів у сесіях без руху |
 | Міграції | `tests/migrate.rs` | побайтове порівняння схеми, закомічена фікстура, крок v1 → v2, падіння посеред міграції, база новіша за код |
-| Витіснення | `tests/evict.rs` | кожне правило окремо: порядок, найбільший peer, квота peer, власні, прострочені, TTL, стеля, ACK, чужий вміст у виді `ack`, усі види bundle, межі рядків, очищення, анонімний кошик |
+| Витіснення | `tests/evict.rs` | кожне правило окремо: порядок, найбільший peer, квота peer, власні, прострочені, TTL, стеля, ACK, чужий вміст у виді `ack`, усі види bundle, межі рядків, очищення, анонімний кошик, `apply_acks` проти послідовного застосування, `set_copies_batch`, порядок і план запиту обходу `seen` |
 | Заперечуваність | `tests/deniable.rs` | сталі довжини, недоторканність іншого файлу після падіння, мовчання в лог, значення не у відкритому вигляді, χ² цілого файлу і за позиціями сторінки, відновлення короткого файлу, склад каталогу, повний шлях із файлом слотів і справжнім розміром |
 
-Мутаційна перевірка: 111 мутацій, усі виявлено, у мутаційному режимі з файлами в пам'яті ([mutation-testing.md](../research/mutation-testing.md#qrier-store), ADR-0035).
+Мутаційна перевірка: 130 мутацій, усі виявлено, у мутаційному режимі з файлами в пам'яті ([mutation-testing.md](../research/mutation-testing.md#qrier-store), ADR-0035).
 
-Покриття власними тестами (`just store-coverage`): 93,85 % рядків, 94,98 % функцій, 78,98 % областей. Не покрито переважно хвости прокидання помилок SQLite, `Display` для `StoreError` і відмову `PRAGMA`; таблиця і розбір наведені в [pr-qrier-store.md](../pr-qrier-store.md#покриття).
+Покриття власними тестами (`just store-coverage`): 93,98 % рядків, 95,10 % функцій, 79,03 % областей. Не покрито переважно хвости прокидання помилок SQLite, `Display` для `StoreError` і відмову `PRAGMA`; таблиця і розбір наведені в [pr-qrier-store.md](../pr-qrier-store.md#покриття) для коміту c2f7d54, а чотири нові функції покрито повністю, окрім таких самих хвостів (`relay.rs:261`, `:263`).
 
 Вимірювання сховища, зокрема байти на рядок `seen` і `acked`, наведено в [store-reconcile.md](../research/store-reconcile.md).
 
