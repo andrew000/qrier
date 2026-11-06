@@ -48,7 +48,7 @@ fuzz-coverage crate="crypto":
 store-coverage:
     bash docs/research/store-coverage.sh
 
-# Байти на рядок seen і acked за довгого обороту таблиць, близько десяти хвилин
+# Байти на рядок seen і acked за довгого обороту таблиць, близько пів години
 store-row-churn:
     #!/usr/bin/env bash
     set -euo pipefail
