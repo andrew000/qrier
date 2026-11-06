@@ -5,8 +5,11 @@ mod common;
 
 use core::ops::ControlFlow;
 
-use common::{KEY_A, NOW, Spec, TempDir, TestRng, ack_bundle, bundle, label, proof};
-use qrier_bundle::{Bundle, SizeClass};
+use common::{
+    KEY_A, NOW, Spec, TempDir, TestRng, ack_bundle, bundle, bundle_of_kind, label, proof,
+};
+use qrier_bundle::{Bundle, HEADER_LEN, Kind, SizeClass};
+use qrier_crypto::kdf::derive_key;
 use qrier_store::{
     Accepted, Incoming, Limits, ProfileDir, Store, StoreError, TOMBSTONE_PERCENT,
     TOMBSTONE_ROW_BYTES,
@@ -595,6 +598,60 @@ fn ack_bundle_applies_the_proof_and_travels_on() {
     assert_eq!(push(&mut store, &ack, 3, 0, 1, NOW), Accepted::Duplicate);
 }
 
+/// Вид `ack` із вмістом, який не є доказом, не застосовується і не лишає слідів.
+#[test]
+fn ack_bundle_with_a_foreign_payload_is_invalid() {
+    let (_temp, mut store) = store_quota(32, 32, "badAck");
+    let target = item(1);
+    push(&mut store, &target, 1, 3, 1, NOW);
+    let mut bytes = ack_bundle(1, NOW).to_bytes();
+    // Останній байт належить нульовому доповненню після секрету. `bundle_id` не автентифікує вміст,
+    // тому кур'єр здатен перерахувати його сам (`protocol/bundle.md`).
+    *bytes.last_mut().unwrap() ^= 1;
+    let id = *derive_key(
+        "qrier 2026-11-04 bundle-id v1",
+        &[
+            &bytes[0..1],
+            &bytes[33..51],
+            &bytes[67..95],
+            &bytes[96..97],
+            &bytes[105..106],
+            &bytes[97..105],
+            &bytes[HEADER_LEN..],
+        ],
+    );
+    bytes[1..33].copy_from_slice(&id);
+    let forged = Bundle::from_bytes(&bytes).unwrap();
+    assert_eq!(push(&mut store, &forged, 2, 0, 1, NOW), Accepted::Invalid);
+    assert!(present(&store, &target));
+    assert!(!present(&store, &forged));
+    // Жодного запису `seen`: той самий bundle знову дає Invalid, а не Duplicate.
+    assert_eq!(push(&mut store, &forged, 2, 0, 1, NOW), Accepted::Invalid);
+    assert_eq!(store.check_invariants().unwrap(), None);
+}
+
+/// Кур'єр зберігає bundle будь-якого виду: значення стовпця `kind` проходить обмеження схеми.
+#[test]
+fn every_kind_of_bundle_is_stored() {
+    let (_temp, mut store) = store_quota(32, 32, "kinds");
+    for (seed, kind) in (1u64..).zip([
+        Kind::Direct,
+        Kind::Group,
+        Kind::Channel,
+        Kind::PreKeyBundle,
+        Kind::Control,
+    ]) {
+        let item = bundle_of_kind(Spec::new(seed, seed), kind);
+        assert_eq!(item.kind(), kind);
+        assert_eq!(
+            push(&mut store, &item, 1, 3, 1, NOW),
+            Accepted::Stored { evicted: 0 },
+            "{kind:?}"
+        );
+        assert!(present(&store, &item));
+    }
+}
+
 #[test]
 fn proofs_are_available_for_the_ack_exchange() {
     let (_temp, mut store) = store_quota(32, 32, "proofs");
@@ -772,7 +829,7 @@ fn rows_at_the_limit_stay_within_a_tenth_of_the_file() {
 }
 
 /// Вимір для `docs/research/store-reconcile.md`, а не перевірка: найбільший обсяг на рядок за довгого
-/// обороту таблиць. Триває хвилини, запускається рецептом `just store-row-churn`.
+/// обороту таблиць. Триває близько пів години, запускається рецептом `just store-row-churn`.
 #[test]
 #[ignore = "вимір, близько пів години"]
 fn row_bytes_under_long_churn() {

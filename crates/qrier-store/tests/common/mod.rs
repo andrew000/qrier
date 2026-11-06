@@ -90,11 +90,16 @@ impl Spec {
 
 /// Будує чинний bundle `direct`.
 pub fn bundle(spec: Spec) -> Bundle {
+    bundle_of_kind(spec, Kind::Direct)
+}
+
+/// Будує чинний bundle заданого виду. Вид `ack` будує лише [`ack_bundle`].
+pub fn bundle_of_kind(spec: Spec, kind: Kind) -> Bundle {
     let mut rng = TestRng::new(&spec.seed.to_le_bytes());
     let mut tag = [0u8; 16];
     rand_fill(&mut rng, &mut tag);
     let prepared = BundleParams {
-        kind: Kind::Direct,
+        kind,
         flags: if spec.no_relay {
             Flags::NO_RELAY
         } else {

@@ -51,3 +51,26 @@ done
         '
 } > "$OUT"
 cat "$OUT"
+
+# Непокриті рядки разом із текстом: файл|рядок|текст. Поруч із таблицею, щоб причини можна було перевірити.
+MISSED="${OUT%.txt}-missed.txt"
+{
+    echo "# рядки crates/qrier-store/src, які не виконав жоден тест; commit=$(git -c safe.directory='*' rev-parse HEAD)"
+    # shellcheck disable=SC2086
+    "$LLVM_COV" export $OBJECTS -format=lcov \
+        -instr-profile="$PROFILES/merged.profdata" \
+        -ignore-filename-regex='(/usr/local/|/rustc/|/\.cargo/|/tests/|/examples/|crates/qrier-(crypto|bundle)/)' |
+        awk -F'[:,]' '
+            /^SF:/ { file = $2; next }
+            /^DA:/ && $3 == 0 {
+                line = ""
+                current = 0
+                while ((getline text < file) > 0) { if (++current == $2) { line = text; break } }
+                close(file)
+                sub(/^ +/, "", line)
+                n = split(file, parts, "/")
+                printf "%s|%s|%s\n", parts[n], $2, line
+            }
+        '
+} > "$MISSED"
+wc -l "$MISSED"
