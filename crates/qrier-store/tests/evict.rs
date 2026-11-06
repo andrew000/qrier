@@ -1229,6 +1229,45 @@ fn relay_scan_is_sorted_and_skips_no_relay() {
 }
 
 #[test]
+fn relay_meta_gives_the_local_values_of_one_bundle() {
+    let (_temp, mut store) = store_quota(32, 32, "relayMeta");
+    let small = bundle(Spec::new(1, 1));
+    let large = bundle(Spec {
+        class: SizeClass::K4,
+        ..Spec::new(2, 2)
+    });
+    let own = bundle(Spec::new(3, 3));
+    push(&mut store, &small, 1, 2, 5, NOW);
+    push(&mut store, &large, 1, 0, 16, NOW);
+    assert!(store.queue_own(&own, 8, NOW).unwrap());
+
+    let meta = store.relay_meta(small.id()).unwrap().unwrap();
+    assert_eq!((meta.priority, meta.size, meta.copies_left), (2, 1024, 5));
+    assert_eq!(
+        store.bundle_by_rid(meta.rid).unwrap().unwrap().id(),
+        small.id()
+    );
+
+    let meta = store.relay_meta(large.id()).unwrap().unwrap();
+    assert_eq!((meta.priority, meta.size, meta.copies_left), (0, 4096, 16));
+    assert_eq!(
+        store.bundle_by_rid(meta.rid).unwrap().unwrap().id(),
+        large.id()
+    );
+
+    let meta = store.relay_meta(own.id()).unwrap().unwrap();
+    assert_eq!(meta.copies_left, 8);
+    assert_eq!(meta.size, 1024);
+
+    store.set_copies(small.id(), 2).unwrap();
+    assert_eq!(
+        store.relay_meta(small.id()).unwrap().unwrap().copies_left,
+        2
+    );
+    assert_eq!(store.relay_meta(&[9; 32]).unwrap(), None);
+}
+
+#[test]
 fn empty_store_summary_has_no_dates() {
     let (_temp, store) = store_quota(32, 32, "emptySummary");
     let summary = store.summary().unwrap();

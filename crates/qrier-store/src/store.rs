@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use rusqlite::Connection;
 
-use crate::schema::{MIGRATIONS, Migration, migrate};
+use crate::schema::{Migration, migrate};
 use crate::{StoreError, conn};
 
 const DAY: u64 = 86_400;
@@ -184,7 +184,8 @@ mod support {
 
     use rusqlite::OptionalExtension;
 
-    use super::{Limits, MIGRATIONS, Migration, Store, StoreError};
+    use super::{Limits, Migration, Store, StoreError};
+    use crate::schema::MIGRATIONS;
 
     /// Рядок `bundles` у знімку стану.
     #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

@@ -42,6 +42,19 @@ pub struct TagEntry {
     pub size: u32,
 }
 
+/// Локальні значення bundle, яких немає в заголовку: потрібні для вибору передачі.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RelayMeta {
+    /// Внутрішній номер для [`Store::bundle_by_rid`].
+    pub rid: i64,
+    /// Локальний пріоритет.
+    pub priority: u8,
+    /// Байтів класу.
+    pub size: u32,
+    /// Лишилося копій.
+    pub copies_left: u8,
+}
+
 /// `seen` не має rowid, тому `seen_until` містить `id`, а обхід індексу навпаки дає саме цей порядок.
 const SEEN_NEWEST: &str = "SELECT id FROM seen ORDER BY until DESC, id DESC";
 
@@ -205,6 +218,32 @@ impl Store {
             .optional()?
             .map(|copies| u8::try_from(copies).map_err(|_| StoreError::Corrupt))
             .transpose()
+    }
+
+    /// Локальні значення bundle за `bundle_id`. Обхід [`Self::for_each_relay`] читає лише покривний
+    /// індекс, тому ці значення вибираються окремо й лише для bundle, яких бракує співрозмовнику.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`], [`StoreError::Corrupt`].
+    pub fn relay_meta(&self, id: &[u8; 32]) -> Result<Option<RelayMeta>, StoreError> {
+        let row: Option<(i64, i64, i64, i64)> = self
+            .conn
+            .query_row(
+                "SELECT rid, priority, size, copies_left FROM bundles WHERE id = ?1",
+                [&id[..]],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()?;
+        row.map(|(rid, priority, size, copies_left)| {
+            Ok(RelayMeta {
+                rid,
+                priority: u8::try_from(priority).map_err(|_| StoreError::Corrupt)?,
+                size: u32::try_from(size).map_err(|_| StoreError::Corrupt)?,
+                copies_left: u8::try_from(copies_left).map_err(|_| StoreError::Corrupt)?,
+            })
+        })
+        .transpose()
     }
 
     /// Записує кількість копій після передачі кур'єру. Обмежується від 1 до [`MAX_COPIES`].
