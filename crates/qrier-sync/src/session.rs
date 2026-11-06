@@ -4,20 +4,30 @@
 
 use std::collections::VecDeque;
 
-use qrier_crypto::{Epoch, LinkKey};
+use qrier_bundle::AckProof;
+use qrier_crypto::{Epoch, LinkKey, NodeId, TagKey};
+use qrier_store::PeerLabel;
 use rand_core::CryptoRng;
 
 use crate::SyncError;
 use crate::command::{Command, Local, Reply, Summary};
-use crate::filter::{Filter, FilterClass, RECIPIENT_HASHES, recipient_filter};
+use crate::filter::{
+    Filter, FilterClass, RECIPIENT_HASHES, RECONCILE_HASHES, recipient_filter, reconcile_capacity,
+    reconcile_log2,
+};
 use crate::framing::{Deframer, Encoder, Framing};
 use crate::link::{Link, Role};
-use crate::wire::{AbortReason, Hello, Message};
+use crate::quota::ProofQuota;
+use crate::reveal::{build_slots, candidates, contact_prefix, find_match};
+use crate::wire::{AbortReason, Hello, Message, PREFIX_LEN, PROOF_LEN, PROPHET_ENTRY_LEN};
 
 /// Скільки порушень за сесію дають [`AbortReason::Violations`] і [`Event::PeerBanned`].
 pub const MAX_VIOLATIONS: u32 = 8;
 /// Скільки сесій просить [`Command::LoadLocal`]: межа класу 4 KiB і ще одна, щоб помітити решту.
 pub const LOCAL_LIMIT: u32 = FilterClass::K4.capacity() as u32 + 1;
+
+/// Найбільше доказів в одному повідомленні.
+const PROOFS_PER_MESSAGE: usize = 255;
 
 /// Клас лінка: визначає межі й правила передачі.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +59,46 @@ impl LinkClass {
             Self::High => 5_000,
         }
     }
+
+    /// Найбільша довжина фільтра звіряння: `log2` байтів.
+    #[must_use]
+    pub const fn max_reconcile_log2(self) -> u8 {
+        match self {
+            Self::Low => 12,
+            Self::High => 15,
+        }
+    }
+
+    /// Найбільша кількість записів у `Contacts`.
+    #[must_use]
+    pub const fn max_contacts(self) -> usize {
+        match self {
+            Self::Low => 64,
+            Self::High => 512,
+        }
+    }
+
+    /// Скільки bundle для ретрансляції відбирає сканування.
+    #[must_use]
+    pub const fn relay_offer_limit(self) -> u32 {
+        match self {
+            Self::Low => 512,
+            Self::High => 16_384,
+        }
+    }
+
+    /// Скільки доказів надсилається контакту: на `Low` одне повідомлення, на `High` 16. Частку
+    /// байтів контакту обмежить розклад передачі.
+    const fn contact_proofs_to_send(self) -> u32 {
+        match self {
+            Self::Low => 255,
+            Self::High => 4_080,
+        }
+    }
 }
+
+/// Скільки доказів надсилається чужому: не більше за його межу приймання.
+const STRANGER_PROOFS_TO_SEND: u32 = 255;
 
 /// Властивості лінка.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,8 +138,10 @@ pub enum Outcome {
     Malformed,
     /// Забагато порушень.
     Violations,
-    /// Минув час.
+    /// Час вичерпано до кінця `Reveal`.
     TimedOut,
+    /// Простій під час обміну; записане лишається чинним.
+    Idle,
     /// Внутрішня помилка цього вузла.
     Internal,
 }
@@ -107,12 +158,31 @@ pub struct PeerSummary {
 }
 
 /// Подія для викликача.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     /// Обидві сторони обмінялися `Hello`.
     HelloDone(PeerSummary),
     /// Не всі сесії вмістилися до фільтра цієї зустрічі: решта не отримає своїх bundle.
     FilterTruncated,
+    /// Співрозмовник довів парний ключ цієї сесії, а цей вузол довів йому свій.
+    PeerRevealed {
+        /// Хто це.
+        node: NodeId,
+    },
+    /// Оцінки співрозмовника для спільних контактів: транзитивне оновлення рахує `qrier-router`.
+    ProphetReceived(Vec<(NodeId, f32)>),
+    /// Докази застосовано.
+    AcksApplied {
+        /// Скільки bundle видалено.
+        removed: u32,
+        /// Власні bundle, про доставку яких дізнався цей вузол.
+        own_acked: Vec<[u8; 32]>,
+    },
+    /// Відібрано bundle, яких немає у фільтрі співрозмовника.
+    RelayOffer {
+        /// Скільки.
+        count: usize,
+    },
     /// Цього співрозмовника варто не приймати 15 хвилин, поки його ID не зміниться.
     PeerBanned,
     /// Сесію закрито; більше нічого не буде.
@@ -128,6 +198,14 @@ pub struct PhaseStats {
     pub rekey: u64,
     /// `Hello`.
     pub hello: u64,
+    /// `Reveal`.
+    pub reveal: u64,
+    /// `Contacts` і `Prophet`.
+    pub contacts: u64,
+    /// `Acks`.
+    pub acks: u64,
+    /// `Reconcile`.
+    pub reconcile: u64,
     /// Решта.
     pub other: u64,
 }
@@ -137,7 +215,8 @@ enum Stage {
     Handshake,
     Rekey,
     Hello,
-    Established,
+    Reveal,
+    Exchange,
     Closed,
 }
 
@@ -146,7 +225,20 @@ enum Phase {
     Handshake,
     Rekey,
     Hello,
+    Reveal,
+    Contacts,
+    Acks,
+    Reconcile,
     Other,
+}
+
+/// Хто такий співрозмовник після взаємного розкриття.
+struct Revealed {
+    node: NodeId,
+    /// Надіслані префікси, щоб зіставити отримані оцінки.
+    sent: Vec<([u8; PREFIX_LEN], NodeId)>,
+    contacts_received: bool,
+    prophet_received: bool,
 }
 
 /// Одна зустріч. `handle` і `poll_*` не панікують на жодному вході.
@@ -154,6 +246,8 @@ pub struct Session {
     role: Role,
     class: LinkClass,
     framing: Framing,
+    peer: PeerLabel,
+    first_contact: TagKey,
     link: Link,
     encoder: Encoder,
     deframer: Deframer,
@@ -167,6 +261,12 @@ pub struct Session {
     hello_sent: bool,
     peer_filter: Option<Filter>,
     peer_summary: Option<PeerSummary>,
+    /// Сесії, для яких надіслано слот.
+    reveal_sent: Vec<usize>,
+    revealed: Option<Revealed>,
+    proofs: Option<ProofQuota>,
+    reconcile_received: bool,
+    relay_offer: Vec<[u8; 32]>,
     violations: u32,
     clock_ms: u64,
     started_ms: u64,
@@ -176,6 +276,7 @@ pub struct Session {
 
 impl Session {
     /// Починає зустріч. Ініціатор одразу має перше повідомлення для [`Self::poll_transmit`].
+    /// `peer` є міткою лінка для квот, `first_contact` власним ключем тегів першого контакту.
     ///
     /// # Помилки
     ///
@@ -185,12 +286,16 @@ impl Session {
         role: Role,
         caps: LinkCaps,
         link_key: &LinkKey,
+        peer: PeerLabel,
+        first_contact: TagKey,
         now_ms: u64,
     ) -> Result<Self, SyncError> {
         let mut session = Self {
             role,
             class: caps.class,
             framing: caps.framing,
+            peer,
+            first_contact,
             link: Link::new(role, link_key, caps.transport_id)?,
             encoder: Encoder::new(caps.framing),
             deframer: Deframer::new(caps.framing)?,
@@ -203,6 +308,11 @@ impl Session {
             hello_sent: false,
             peer_filter: None,
             peer_summary: None,
+            reveal_sent: Vec::new(),
+            revealed: None,
+            proofs: None,
+            reconcile_received: false,
+            relay_offer: Vec::new(),
             violations: 0,
             clock_ms: now_ms,
             started_ms: now_ms,
@@ -226,13 +336,7 @@ impl Session {
         rng: &mut R,
     ) -> Result<(), SyncError> {
         match input {
-            Input::Reply(Reply::Local(local)) => {
-                if self.local.is_some() || self.hello_sent {
-                    return Err(SyncError::Protocol);
-                }
-                self.local = Some(local);
-                self.try_send_hello(rng);
-            }
+            Input::Reply(reply) => self.on_reply(reply, rng)?,
             Input::LinkLost => {
                 self.out.clear();
                 self.out_offset = 0;
@@ -240,6 +344,49 @@ impl Session {
             }
             Input::Tick { now_ms } => self.tick(now_ms),
             Input::Link(bytes) => self.on_link(bytes, rng),
+        }
+        Ok(())
+    }
+
+    fn on_reply<R: CryptoRng + ?Sized>(
+        &mut self,
+        reply: Reply,
+        rng: &mut R,
+    ) -> Result<(), SyncError> {
+        if self.stage == Stage::Closed {
+            return Ok(());
+        }
+        // Відповідь сховища не є мовчанням співрозмовника, але час простою рахується окремо:
+        // сховище мусить вкластися в нього (`docs/plan-core.md`).
+        match reply {
+            Reply::Local(local) => {
+                if self.local.is_some() || self.hello_sent {
+                    return Err(SyncError::Protocol);
+                }
+                self.local = Some(local);
+                self.try_send_hello(rng);
+            }
+            Reply::Touched => {}
+            Reply::Proofs(proofs) => self.send_acks(&proofs),
+            Reply::AcksApplied { applied, result } => {
+                if let Some(quota) = &mut self.proofs
+                    && quota.record(applied, result.removed)
+                {
+                    self.add_violations(1);
+                }
+                self.events.push_back(Event::AcksApplied {
+                    removed: result.removed,
+                    own_acked: result.own_acked,
+                });
+            }
+            Reply::SeenIds(ids) => self.send_reconcile(&ids, rng),
+            Reply::RelayOffer(ids) => {
+                self.events
+                    .push_back(Event::RelayOffer { count: ids.len() });
+                self.relay_offer = ids;
+            }
+            Reply::Prophet(entries) => self.send_prophet(&entries),
+            Reply::Failed => self.fail(AbortReason::Internal, Outcome::Internal),
         }
         Ok(())
     }
@@ -288,7 +435,11 @@ impl Session {
             self.fail(AbortReason::Malformed, Outcome::Malformed);
             return;
         };
-        match (self.stage, decoded) {
+        self.on_decoded(decoded, rng);
+    }
+
+    fn on_decoded<R: CryptoRng + ?Sized>(&mut self, message: Message<'_>, rng: &mut R) {
+        match (self.stage, message) {
             (_, Message::Abort { reason }) => self.close(Outcome::PeerAborted(reason)),
             (Stage::Rekey, Message::PqInit { ek }) if self.role == Role::Responder => {
                 match self.link.answer_rekey(ek, rng) {
@@ -309,7 +460,14 @@ impl Session {
                 }
             }
             (Stage::Hello, Message::Hello(hello)) if self.peer_filter.is_none() => {
-                self.on_peer_hello(&hello);
+                self.on_peer_hello(&hello, rng);
+            }
+            (Stage::Reveal, Message::Reveal { slots }) => self.on_peer_reveal(slots),
+            (Stage::Exchange, Message::Contacts { prefixes }) => self.on_contacts(prefixes),
+            (Stage::Exchange, Message::Prophet { entries }) => self.on_prophet(entries),
+            (Stage::Exchange, Message::Acks { proofs }) => self.on_acks(proofs),
+            (Stage::Exchange, Message::Reconcile { salt, filter }) => {
+                self.on_reconcile(salt, filter);
             }
             _ => self.fail(AbortReason::Malformed, Outcome::Malformed),
         }
@@ -342,7 +500,7 @@ impl Session {
         Ok(())
     }
 
-    fn on_peer_hello(&mut self, hello: &Hello<'_>) {
+    fn on_peer_hello<R: CryptoRng + ?Sized>(&mut self, hello: &Hello<'_>, rng: &mut R) {
         let Ok(filter) = Filter::parse(hello.filter_salt, hello.filter, RECIPIENT_HASHES) else {
             self.fail(AbortReason::Malformed, Outcome::Malformed);
             return;
@@ -353,14 +511,19 @@ impl Session {
             newest_hour: hello.newest_hour,
             oldest_hour: hello.oldest_hour,
         });
-        self.maybe_established();
+        self.commands
+            .push_back(Command::TouchPeer { peer: self.peer });
+        self.maybe_hello_done(rng);
     }
 
-    fn maybe_established(&mut self) {
-        if let (true, Some(summary)) = (self.hello_sent, self.peer_summary) {
-            self.stage = Stage::Established;
-            self.events.push_back(Event::HelloDone(summary));
-        }
+    /// Обидва `Hello` є: надсилає `Reveal`.
+    fn maybe_hello_done<R: CryptoRng + ?Sized>(&mut self, rng: &mut R) {
+        let (true, Some(summary)) = (self.hello_sent, self.peer_summary) else {
+            return;
+        };
+        self.stage = Stage::Reveal;
+        self.events.push_back(Event::HelloDone(summary));
+        self.send_reveal(rng);
     }
 
     /// `Hello` іде одразу після rekey, не чекаючи на співрозмовника, якщо локальні дані вже є.
@@ -368,23 +531,25 @@ impl Session {
         if self.stage != Stage::Hello || self.hello_sent {
             return;
         }
-        let Some(mut local) = self.local.take() else {
+        let Some(local) = self.local.as_mut() else {
             return;
         };
-        if local.recipient_keys.len() > FilterClass::K4.capacity() {
-            local.recipient_keys.truncate(FilterClass::K4.capacity());
+        let capacity = FilterClass::K4.capacity();
+        if local.sessions.len() > capacity {
+            local.sessions.truncate(capacity);
             self.events.push_back(Event::FilterTruncated);
         }
-        let class = FilterClass::for_contacts(local.recipient_keys.len());
+        let class = FilterClass::for_contacts(local.sessions.len());
         let built = recipient_filter(
             class,
-            &local.recipient_keys,
-            &local.first_contact,
+            &local.sessions,
+            &self.first_contact,
             Epoch::from_unix(local.now),
             rng,
         );
+        let summary = local.summary;
         let encoded = built.and_then(|(filter, _)| {
-            let (count_log2, newest_hour, oldest_hour) = summary_fields(&local.summary);
+            let (count_log2, newest_hour, oldest_hour) = summary_fields(&summary);
             let plain = Message::Hello(Hello {
                 count_log2,
                 newest_hour,
@@ -399,8 +564,239 @@ impl Session {
             Ok(sealed) => {
                 self.push_sealed(&sealed, Phase::Hello);
                 self.hello_sent = true;
-                self.maybe_established();
+                self.maybe_hello_done(rng);
             }
+            Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
+        }
+    }
+
+    fn send_reveal<R: CryptoRng + ?Sized>(&mut self, rng: &mut R) {
+        let (Some(local), Some(filter), Some(binding)) =
+            (&self.local, &self.peer_filter, self.link.binding().copied())
+        else {
+            self.fail(AbortReason::Internal, Outcome::Internal);
+            return;
+        };
+        let chosen = candidates(&local.sessions, filter, Epoch::from_unix(local.now));
+        let slots = build_slots(&local.sessions, &chosen, &binding, self.role, rng);
+        self.reveal_sent = chosen;
+        self.seal_message(&Message::Reveal { slots: &slots }, Phase::Reveal);
+    }
+
+    fn on_peer_reveal(&mut self, slots: &[u8]) {
+        let (Some(local), Some(binding)) = (&self.local, self.link.binding().copied()) else {
+            self.fail(AbortReason::Internal, Outcome::Internal);
+            return;
+        };
+        let sender = match self.role {
+            Role::Initiator => Role::Responder,
+            Role::Responder => Role::Initiator,
+        };
+        let matched = find_match(&local.sessions, slots, &binding, sender)
+            // Взаємне: цей вузол теж надіслав слот цієї сесії, тому обидві сторони бачать те саме.
+            .filter(|index| self.reveal_sent.contains(index));
+        let node = matched.map(|index| local.sessions[index].peer);
+        self.stage = Stage::Exchange;
+        self.proofs = Some(ProofQuota::new(node.is_some()));
+        let send_limit = if node.is_some() {
+            self.class.contact_proofs_to_send()
+        } else {
+            STRANGER_PROOFS_TO_SEND
+        };
+        if let Some(node) = node {
+            self.events.push_back(Event::PeerRevealed { node });
+            self.send_contacts(node, &binding);
+        }
+        self.commands
+            .push_back(Command::AckedProofs { limit: send_limit });
+    }
+
+    fn send_contacts(&mut self, node: NodeId, binding: &[u8; 32]) {
+        let Some(local) = &self.local else {
+            return;
+        };
+        let sent: Vec<([u8; PREFIX_LEN], NodeId)> = local
+            .contacts
+            .iter()
+            .filter(|contact| **contact != node)
+            .take(self.class.max_contacts())
+            .map(|contact| (contact_prefix(binding, contact), *contact))
+            .collect();
+        let prefixes = sent
+            .iter()
+            .flat_map(|(prefix, _)| *prefix)
+            .collect::<Vec<u8>>();
+        self.revealed = Some(Revealed {
+            node,
+            sent,
+            contacts_received: false,
+            prophet_received: false,
+        });
+        self.seal_message(
+            &Message::Contacts {
+                prefixes: &prefixes,
+            },
+            Phase::Contacts,
+        );
+    }
+
+    /// Лише взаємно розкритий контакт, лише раз: спільні контакти визначає те, що знає цей вузол.
+    fn on_contacts(&mut self, prefixes: &[u8]) {
+        let (Some(revealed), Some(local), Some(binding)) = (
+            self.revealed.as_mut(),
+            self.local.as_ref(),
+            self.link.binding().copied(),
+        ) else {
+            self.fail(AbortReason::Malformed, Outcome::Malformed);
+            return;
+        };
+        let count = prefixes.len() / PREFIX_LEN;
+        if revealed.contacts_received || count > self.class.max_contacts() {
+            self.fail(AbortReason::Malformed, Outcome::Malformed);
+            return;
+        }
+        revealed.contacts_received = true;
+        let node = revealed.node;
+        let common: Vec<NodeId> = local
+            .contacts
+            .iter()
+            .filter(|contact| **contact != node)
+            .filter(|contact| {
+                let prefix = contact_prefix(&binding, contact);
+                prefixes.as_chunks::<PREFIX_LEN>().0.contains(&prefix)
+            })
+            .copied()
+            .collect();
+        self.commands.push_back(Command::ProphetShared { common });
+    }
+
+    fn send_prophet(&mut self, entries: &[(NodeId, f64)]) {
+        let Some(binding) = self.link.binding().copied() else {
+            self.fail(AbortReason::Internal, Outcome::Internal);
+            return;
+        };
+        let mut bytes = Vec::with_capacity(entries.len() * PROPHET_ENTRY_LEN);
+        for (node, p) in entries {
+            bytes.extend_from_slice(&contact_prefix(&binding, node));
+            #[allow(clippy::cast_possible_truncation)]
+            // Формат має `f32`, а значення лежить у [0, 1].
+            bytes.extend_from_slice(&(*p as f32).to_le_bytes());
+        }
+        self.seal_message(&Message::Prophet { entries: &bytes }, Phase::Contacts);
+    }
+
+    /// Лише на надіслані префікси, лише раз: чужий префікс означав би оцінку невідомого контакту.
+    fn on_prophet(&mut self, entries: &[u8]) {
+        let Some(revealed) = self.revealed.as_mut() else {
+            self.fail(AbortReason::Malformed, Outcome::Malformed);
+            return;
+        };
+        if revealed.prophet_received {
+            self.fail(AbortReason::Malformed, Outcome::Malformed);
+            return;
+        }
+        revealed.prophet_received = true;
+        let mut estimates = Vec::with_capacity(entries.len() / PROPHET_ENTRY_LEN);
+        for entry in entries.as_chunks::<PROPHET_ENTRY_LEN>().0 {
+            let known = revealed
+                .sent
+                .iter()
+                .find(|(prefix, _)| prefix[..] == entry[..PREFIX_LEN]);
+            let Some((_, node)) = known else {
+                self.fail(AbortReason::Malformed, Outcome::Malformed);
+                return;
+            };
+            let p = f32::from_le_bytes([entry[8], entry[9], entry[10], entry[11]]);
+            estimates.push((*node, p));
+        }
+        self.events.push_back(Event::ProphetReceived(estimates));
+    }
+
+    fn send_acks(&mut self, proofs: &[AckProof]) {
+        for batch in proofs.chunks(PROOFS_PER_MESSAGE) {
+            let bytes: Vec<u8> = batch.iter().flat_map(AckProof::to_bytes).collect();
+            self.seal_message(&Message::Acks { proofs: &bytes }, Phase::Acks);
+        }
+        // Порожнє сховище співрозмовника нічого не надішле: фільтр лише забрав би контакт.
+        if self
+            .peer_summary
+            .is_some_and(|summary| summary.count_log2 > 0)
+        {
+            self.commands.push_back(Command::SeenIds {
+                limit: reconcile_capacity(self.class.max_reconcile_log2()) as u32,
+            });
+        }
+    }
+
+    fn on_acks(&mut self, proofs: &[u8]) {
+        let Some(quota) = self.proofs.as_mut() else {
+            self.fail(AbortReason::Internal, Outcome::Internal);
+            return;
+        };
+        let admitted = quota.admit(proofs.len() / PROOF_LEN);
+        let parsed: Result<Vec<AckProof>, _> = proofs
+            .as_chunks::<PROOF_LEN>()
+            .0
+            .iter()
+            .take(admitted.count)
+            .map(|proof| AckProof::from_bytes(proof))
+            .collect();
+        match parsed {
+            Ok(parsed) if parsed.is_empty() => {}
+            Ok(parsed) => self
+                .commands
+                .push_back(Command::ApplyAcks { proofs: parsed }),
+            Err(_) => {
+                self.fail(AbortReason::Malformed, Outcome::Malformed);
+                return;
+            }
+        }
+        if admitted.violation {
+            self.add_violations(1);
+        }
+    }
+
+    fn send_reconcile<R: CryptoRng + ?Sized>(&mut self, ids: &[[u8; 32]], rng: &mut R) {
+        let log2_bytes = reconcile_log2(ids.len(), self.class.max_reconcile_log2());
+        let built = Filter::build(
+            1 << log2_bytes,
+            RECONCILE_HASHES,
+            ids.iter().map(<[u8; 32]>::as_slice),
+            rng,
+        );
+        let Ok((filter, _)) = built else {
+            self.fail(AbortReason::Internal, Outcome::Internal);
+            return;
+        };
+        self.seal_message(
+            &Message::Reconcile {
+                salt: filter.salt(),
+                filter: filter.bits(),
+            },
+            Phase::Reconcile,
+        );
+    }
+
+    fn on_reconcile(&mut self, salt: &[u8; 32], bits: &[u8]) {
+        if self.reconcile_received || bits.len() > 1 << self.class.max_reconcile_log2() {
+            self.fail(AbortReason::Malformed, Outcome::Malformed);
+            return;
+        }
+        let Ok(filter) = Filter::parse(salt, bits, RECONCILE_HASHES) else {
+            self.fail(AbortReason::Malformed, Outcome::Malformed);
+            return;
+        };
+        self.reconcile_received = true;
+        self.commands.push_back(Command::ScanRelay {
+            filter,
+            limit: self.class.relay_offer_limit(),
+        });
+    }
+
+    fn seal_message(&mut self, message: &Message<'_>, phase: Phase) {
+        let sealed = message.encode().and_then(|plain| self.link.seal(&plain));
+        match sealed {
+            Ok(sealed) => self.push_sealed(&sealed, phase),
             Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
         }
     }
@@ -412,17 +808,25 @@ impl Session {
         self.clock_ms = now_ms;
         let expired = self.deframer.expire(now_ms, self.class.stream_timeout_ms());
         self.add_violations(expired);
-        let timed_out = match self.stage {
+        let idle = now_ms.saturating_sub(self.last_activity_ms) >= self.class.idle_timeout_ms();
+        match self.stage {
             Stage::Handshake | Stage::Rekey => {
-                now_ms.saturating_sub(self.started_ms) >= self.class.handshake_timeout_ms()
+                if now_ms.saturating_sub(self.started_ms) >= self.class.handshake_timeout_ms() {
+                    self.fail(AbortReason::Internal, Outcome::TimedOut);
+                }
             }
-            Stage::Hello => {
-                now_ms.saturating_sub(self.last_activity_ms) >= self.class.idle_timeout_ms()
+            Stage::Hello | Stage::Reveal => {
+                if idle {
+                    self.fail(AbortReason::Internal, Outcome::TimedOut);
+                }
             }
-            Stage::Established | Stage::Closed => false,
-        };
-        if timed_out {
-            self.fail(AbortReason::Internal, Outcome::TimedOut);
+            // Простій обміну не є збоєм: усе записане лишається чинним (`docs/plan-sync.md` §14).
+            Stage::Exchange => {
+                if idle {
+                    self.close(Outcome::Idle);
+                }
+            }
+            Stage::Closed => {}
         }
     }
 
@@ -457,6 +861,7 @@ impl Session {
         if self.stage != Stage::Closed {
             self.stage = Stage::Closed;
             self.local = None;
+            self.commands.clear();
             self.events.push_back(Event::Closed(outcome));
         }
     }
@@ -472,12 +877,17 @@ impl Session {
     fn enqueue(&mut self, message: &[u8], phase: Phase) -> Result<(), SyncError> {
         let units = self.encoder.encode(message)?;
         let bytes: u64 = units.iter().map(|unit| unit.len() as u64).sum();
-        match phase {
-            Phase::Handshake => self.stats.handshake += bytes,
-            Phase::Rekey => self.stats.rekey += bytes,
-            Phase::Hello => self.stats.hello += bytes,
-            Phase::Other => self.stats.other += bytes,
-        }
+        let counter = match phase {
+            Phase::Handshake => &mut self.stats.handshake,
+            Phase::Rekey => &mut self.stats.rekey,
+            Phase::Hello => &mut self.stats.hello,
+            Phase::Reveal => &mut self.stats.reveal,
+            Phase::Contacts => &mut self.stats.contacts,
+            Phase::Acks => &mut self.stats.acks,
+            Phase::Reconcile => &mut self.stats.reconcile,
+            Phase::Other => &mut self.stats.other,
+        };
+        *counter += bytes;
         self.out.extend(units);
         Ok(())
     }
@@ -531,6 +941,12 @@ impl Session {
     #[must_use]
     pub const fn peer_filter(&self) -> Option<&Filter> {
         self.peer_filter.as_ref()
+    }
+
+    /// Bundle для ретрансляції, яких немає у фільтрі співрозмовника, найновіші першими.
+    #[must_use]
+    pub fn relay_offer(&self) -> &[[u8; 32]] {
+        &self.relay_offer
     }
 
     /// Надіслані байти за фазами: для бюджету контакту і симулятора.
@@ -606,5 +1022,14 @@ mod tests {
             summary_fields(&summary(1, Some(36_000), Some(3_600))),
             (1, 1, 1)
         );
+    }
+
+    #[test]
+    fn class_limits_are_as_published() {
+        assert_eq!(LinkClass::Low.max_reconcile_log2(), 12);
+        assert_eq!(LinkClass::High.max_reconcile_log2(), 15);
+        assert_eq!(LinkClass::Low.max_contacts(), 64);
+        assert_eq!(LinkClass::High.max_contacts(), 512);
+        assert_eq!(LOCAL_LIMIT, 454);
     }
 }

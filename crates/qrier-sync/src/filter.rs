@@ -9,9 +9,12 @@ use qrier_crypto::{Epoch, TagKey};
 use rand_core::CryptoRng;
 
 use crate::SyncError;
+use crate::command::SessionKeys;
 
 /// Кількість хеш-функцій фільтра адресата (ADR-0034).
 pub const RECIPIENT_HASHES: usize = 10;
+/// Кількість хеш-функцій фільтра звіряння: `0,5^11` хибних збігів (`docs/plan-sync.md` §8).
+pub const RECONCILE_HASHES: usize = 11;
 /// Скільки разів будується фільтр із новою сіллю, перш ніж здатися.
 pub const MAX_ATTEMPTS: u32 = 32;
 /// Найменший `log2` довжини фільтра звіряння в байтах.
@@ -229,16 +232,33 @@ fn fill_to_half<R: CryptoRng + ?Sized>(bits: &mut [u8], rng: &mut R) {
     }
 }
 
+/// Скільки `bundle_id` вміщує фільтр звіряння: `n ≤ m · ln 2 / k`.
+#[must_use]
+pub fn reconcile_capacity(log2_bytes: u8) -> usize {
+    let bits = (8usize << log2_bytes) as f64;
+    (bits * core::f64::consts::LN_2 / RECONCILE_HASHES as f64) as usize
+}
+
+/// Найменша довжина для такої кількості `bundle_id`, у межах класу лінка. Лише степені двійки: точну
+/// кількість сторонній не побачить.
+#[must_use]
+pub fn reconcile_log2(count: usize, max_log2: u8) -> u8 {
+    (MIN_RECONCILE_LOG2..max_log2)
+        .find(|log2| count <= reconcile_capacity(*log2))
+        .unwrap_or(max_log2)
+}
+
 /// Фільтр адресата: вікно тегів ±2 доби кожної сесії плюс власні теги першого контакту.
 pub(crate) fn recipient_filter<R: CryptoRng + ?Sized>(
     class: FilterClass,
-    keys: &[TagKey],
+    sessions: &[SessionKeys],
     first_contact: &TagKey,
     now: Epoch,
     rng: &mut R,
 ) -> Result<(Filter, u32), SyncError> {
-    let tags: Vec<[u8; 16]> = keys
+    let tags: Vec<[u8; 16]> = sessions
         .iter()
+        .map(|session| &session.recv_tag_key)
         .chain(core::iter::once(first_contact))
         .flat_map(|key| key.window(now))
         .map(|tag| *tag.as_bytes())
@@ -442,14 +462,66 @@ mod tests {
     }
 
     #[test]
+    fn reconcile_capacity_is_as_published() {
+        assert_eq!(reconcile_capacity(12), 2_064);
+        assert_eq!(reconcile_capacity(15), 16_518);
+        assert_eq!(reconcile_capacity(6), 32);
+    }
+
+    #[test]
+    fn reconcile_length_is_the_smallest_power_that_fits() {
+        assert_eq!(reconcile_log2(0, 12), 6);
+        assert_eq!(reconcile_log2(32, 12), 6);
+        assert_eq!(reconcile_log2(33, 12), 7);
+        assert_eq!(reconcile_log2(2_064, 12), 12);
+        assert_eq!(reconcile_log2(2_064, 15), 12);
+        assert_eq!(reconcile_log2(2_065, 15), 13);
+        // Понад межу класу довжина не росте: у фільтр ідуть лише найновіші.
+        assert_eq!(reconcile_log2(1_000_000, 12), 12);
+    }
+
+    #[test]
+    fn reconcile_false_positives_stay_at_half_to_the_power_of_k() {
+        let mut rng = TestRng::new(b"reconcile rate");
+        let list = items(reconcile_capacity(10) as u64);
+        let (filter, _) = Filter::build(
+            1 << 10,
+            RECONCILE_HASHES,
+            list.iter().map(<[u8; 16]>::as_slice),
+            &mut rng,
+        )
+        .unwrap();
+        assert!(list.iter().all(|one| filter.contains(one)));
+        let tries: u64 = 1 << 20;
+        let hits = (1_000_000..1_000_000 + tries)
+            .filter(|index| filter.contains(&item(*index)))
+            .count() as f64;
+        let expected = tries as f64 * 0.5f64.powi(11);
+        assert!(
+            (hits - expected).abs() < 4.0 * expected.sqrt(),
+            "{hits} проти {expected}"
+        );
+    }
+
+    #[test]
     fn recipient_filter_holds_the_whole_window_of_every_key() {
         let mut rng = TestRng::new(b"recipient");
-        let keys: Vec<TagKey> = (0..3).map(|_| TagKey::generate(&mut rng)).collect();
+        let keys: Vec<SessionKeys> = (0..3)
+            .map(|_| SessionKeys {
+                peer: qrier_crypto::NodeId::from_bytes([1; 32]),
+                send_tag_key: TagKey::generate(&mut rng),
+                recv_tag_key: TagKey::generate(&mut rng),
+            })
+            .collect();
         let own = TagKey::generate(&mut rng);
         let other = TagKey::generate(&mut rng);
         let now = Epoch::from_unix(1_800_000_000);
         let (filter, _) = recipient_filter(FilterClass::K2, &keys, &own, now, &mut rng).unwrap();
-        for key in keys.iter().chain(core::iter::once(&own)) {
+        for key in keys
+            .iter()
+            .map(|session| &session.recv_tag_key)
+            .chain(core::iter::once(&own))
+        {
             for tag in key.window(now) {
                 assert!(filter.contains(tag.as_bytes()));
             }

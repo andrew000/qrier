@@ -70,8 +70,6 @@ enum State {
     /// Rekey виконано.
     Rekeyed {
         transport: Box<NoiseTransport>,
-        // Читає розкриття контакту наступної зупинки; зараз лише тести.
-        #[cfg_attr(not(test), allow(dead_code))]
         binding: Zeroizing<[u8; 32]>,
     },
     /// Після збою Noise рукостискання продовжити неможливо.
@@ -120,7 +118,6 @@ impl Link {
     }
 
     /// Ключ прив'язки до лінка: є лише після rekey.
-    #[cfg(test)]
     pub(crate) fn binding(&self) -> Option<&[u8; 32]> {
         match &self.state {
             State::Rekeyed { binding, .. } => Some(binding),

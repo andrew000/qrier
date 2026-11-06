@@ -1,10 +1,11 @@
 //! Дві сесії разом: рукостискання, rekey, `Hello`, байти кожної фази, збої та розриви.
 
-use qrier_crypto::{Epoch, LinkKey, TagKey};
+use qrier_crypto::{Epoch, LinkKey, NodeId, TagKey};
+use qrier_store::PeerLabel;
 use qrier_sync::{
     AbortReason, Command, Event, Filter, FilterClass, Framing, Input, LOCAL_LIMIT, LinkCaps,
     LinkClass, Local, MAX_VIOLATIONS, Outcome, PeerSummary, PhaseStats, Reply, Role, Session,
-    Summary, SyncError,
+    SessionKeys, Summary, SyncError,
 };
 
 #[path = "../../qrier-crypto/src/test_rng.rs"]
@@ -29,8 +30,14 @@ const BLE: LinkCaps = LinkCaps {
 
 fn local(rng: &mut TestRng, contacts: usize) -> Local {
     Local {
-        recipient_keys: (0..contacts).map(|_| TagKey::generate(rng)).collect(),
-        first_contact: TagKey::generate(rng),
+        sessions: (0..contacts)
+            .map(|_| SessionKeys {
+                peer: NodeId::from_bytes([1; 32]),
+                send_tag_key: TagKey::generate(rng),
+                recv_tag_key: TagKey::generate(rng),
+            })
+            .collect(),
+        contacts: Vec::new(),
         summary: Summary {
             count: 5,
             oldest_created_at: Some(3_600 * 7),
@@ -40,8 +47,21 @@ fn local(rng: &mut TestRng, contacts: usize) -> Local {
     }
 }
 
+fn start_with(role: Role, link: LinkCaps, own: TagKey, rng: &mut TestRng) -> Session {
+    Session::new(
+        role,
+        link,
+        &LinkKey::generate(rng),
+        PeerLabel([7; 16]),
+        own,
+        0,
+    )
+    .unwrap()
+}
+
 fn start(role: Role, link: LinkCaps, rng: &mut TestRng) -> Session {
-    Session::new(role, link, &LinkKey::generate(rng), 0).unwrap()
+    let own = TagKey::generate(rng);
+    start_with(role, link, own, rng)
 }
 
 fn give_local(session: &mut Session, value: Local, rng: &mut TestRng) {
@@ -49,7 +69,6 @@ fn give_local(session: &mut Session, value: Local, rng: &mut TestRng) {
         session.poll_command(),
         Some(Command::LoadLocal { limit: LOCAL_LIMIT })
     );
-    assert_eq!(session.poll_command(), None);
     session
         .handle(Input::Reply(Reply::Local(value)), rng)
         .unwrap();
@@ -135,6 +154,7 @@ fn every_phase_costs_exactly_the_published_bytes() {
         assert_eq!(total(|s| s.handshake), handshake, "mtu {mtu}");
         assert_eq!(total(|s| s.rekey), rekey, "mtu {mtu}");
         assert_eq!(total(|s| s.hello), hello, "mtu {mtu}");
+        assert_eq!(total(|s| s.reveal), 304, "mtu {mtu}");
         assert_eq!(total(|s| s.other), 0, "mtu {mtu}");
     }
 }
@@ -164,15 +184,20 @@ fn large_node_sends_the_larger_filter() {
 #[test]
 fn filter_reaches_the_peer_and_holds_every_tag_of_the_window() {
     let mut rng = TestRng::new(b"tags");
-    let mut a = start(Role::Initiator, BLE, &mut rng);
+    let own = TagKey::generate(&mut rng);
+    let mut a = start_with(
+        Role::Initiator,
+        BLE,
+        TagKey::from_bytes(own.as_bytes()),
+        &mut rng,
+    );
     let mut b = start(Role::Responder, BLE, &mut rng);
     let data = local(&mut rng, 4);
     let keys: Vec<TagKey> = data
-        .recipient_keys
+        .sessions
         .iter()
-        .map(|key| TagKey::from_bytes(key.as_bytes()))
+        .map(|session| TagKey::from_bytes(session.recv_tag_key.as_bytes()))
         .collect();
-    let own = TagKey::from_bytes(data.first_contact.as_bytes());
     let other = local(&mut rng, 0);
     give_local(&mut a, data, &mut rng);
     give_local(&mut b, other, &mut rng);
@@ -193,9 +218,9 @@ fn sessions_beyond_the_class_limit_are_reported_and_left_out() {
     let mut b = start(Role::Responder, BLE, &mut rng);
     let data = local(&mut rng, LOCAL_LIMIT as usize);
     let keys: Vec<TagKey> = data
-        .recipient_keys
+        .sessions
         .iter()
-        .map(|key| TagKey::from_bytes(key.as_bytes()))
+        .map(|session| TagKey::from_bytes(session.recv_tag_key.as_bytes()))
         .collect();
     let other = local(&mut rng, 0);
     give_local(&mut a, data, &mut rng);
@@ -375,25 +400,21 @@ fn carry(from: &mut Session, to: &mut Session, left: &mut u32, rng: &mut TestRng
     moved
 }
 
-/// 1 + 1 + 1 кадр рукостискання, 3 + 3 rekey, 5 + 5 hello за `mtu = 509`.
-const FRAMES_UP_TO_HELLO: u32 = 19;
+/// 1 + 1 + 1 кадр рукостискання, 3 + 3 rekey, 5 + 5 hello, 1 + 1 reveal за `mtu = 509`.
+const FRAMES_UP_TO_EXCHANGE: u32 = 21;
 
 #[test]
 fn link_lost_after_every_frame_closes_without_panic() {
     let mut rng = TestRng::new(b"lost");
-    for stop in 0..=FRAMES_UP_TO_HELLO {
+    for stop in 0..=FRAMES_UP_TO_EXCHANGE {
         let (mut a, mut b) = pair(BLE, &mut rng);
         let mut left = stop;
         while carry(&mut a, &mut b, &mut left, &mut rng)
             | carry(&mut b, &mut a, &mut left, &mut rng)
         {}
         assert_eq!(left, 0, "зустріч закінчилася раніше за кадр {stop}");
-        let finished = a.peer_filter().is_some() && b.peer_filter().is_some();
-        assert_eq!(finished, stop == FRAMES_UP_TO_HELLO, "кадр {stop}");
-        assert_eq!(
-            a.poll_transmit(ROOM).is_none() && b.poll_transmit(ROOM).is_none(),
-            finished
-        );
+        let finished = a.poll_transmit(ROOM).is_none() && b.poll_transmit(ROOM).is_none();
+        assert_eq!(finished, stop == FRAMES_UP_TO_EXCHANGE, "кадр {stop}");
 
         a.handle(Input::LinkLost, &mut rng).unwrap();
         b.handle(Input::LinkLost, &mut rng).unwrap();
@@ -527,7 +548,14 @@ fn unusable_mtu_is_a_caller_error() {
     let mut rng = TestRng::new(b"mtu");
     let link = caps(Framing::Frames { mtu: 7 }, LinkClass::Low);
     assert!(matches!(
-        Session::new(Role::Initiator, link, &LinkKey::generate(&mut rng), 0),
+        Session::new(
+            Role::Initiator,
+            link,
+            &LinkKey::generate(&mut rng),
+            PeerLabel([7; 16]),
+            TagKey::generate(&mut rng),
+            0,
+        ),
         Err(SyncError::Protocol)
     ));
 }
