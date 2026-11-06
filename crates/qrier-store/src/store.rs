@@ -17,9 +17,10 @@ pub const SEEN_RETENTION_SECONDS: u64 = 30 * DAY;
 /// Частка `S`, яку можуть займати рядки `seen` і `acked` разом, відсотки (ADR-0033).
 pub const TOMBSTONE_PERCENT: u64 = 10;
 
-/// Місце на один рядок `seen` або `acked` для перерахунку частки `S` у рядки. Виміряно 96–98 байтів
-/// після вставки й до 104 після п'яти обертів таблиці (`docs/research/store-reconcile.md`).
-pub const TOMBSTONE_ROW_BYTES: u64 = 110;
+/// Місце на один рядок `seen` або `acked` для перерахунку частки `S` у рядки (рішення власника,
+/// ADR-0033). Виміряно 96–98 байтів після вставки й до 114 за довгого обороту таблиць великими
+/// порціями (`docs/research/store-reconcile.md`).
+pub const TOMBSTONE_ROW_BYTES: u64 = 115;
 
 /// Межі сховища. Обсяги виводяться з довжини файлу `S` під час відкриття.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -605,9 +605,13 @@ mutations() {
     mut store/accept "за рівності until першим acked" 's/if acked\.0 < seen\.0 =>/if acked.0 <= seen.0 =>/'
     mut store/accept "порожній seen зупиняє витіснення" 's/\(None, Some\(acked\)\) => \{\s*conn\.execute\("DELETE FROM acked WHERE ack_commit = \?1", \[acked\.1\]\)\?;\s*\}/(None, Some(_)) => break,/'
     mut store/store "частка рядків інша" 's/TOMBSTONE_PERCENT: u64 = 10;/TOMBSTONE_PERCENT: u64 = 20;/'
-    mut store/store "занижено місце на рядок" 's/TOMBSTONE_ROW_BYTES: u64 = 110;/TOMBSTONE_ROW_BYTES: u64 = 50;/'
+    mut store/store "занижено місце на рядок" 's/TOMBSTONE_ROW_BYTES: u64 = 115;/TOMBSTONE_ROW_BYTES: u64 = 50;/'
     mut store/store "межу рядків можна підняти" 's/Some\(rows\) if \(1\.\.=ceiling\)\.contains\(&rows\) => rows,/Some(rows) if rows >= 1 => rows,/'
     mut store/store "нульова межа рядків приймається" 's/Some\(rows\) if \(1\.\.=ceiling\)\.contains\(&rows\) => rows,/Some(rows) if rows <= ceiling => rows,/'
+
+    # qrier-store: шляхи, які знайшло покриття.
+    mut store/accept "ACK із чужим вмістом приймається" 's/Err\(_\) => return Ok\(Accepted::Invalid\),/Err(_) => None,/'
+    mut store/accept "вид group поза схемою" 's/Kind::Group => 1,/Kind::Group => 9,/'
 }
 
 # Окрема копія коду і окремий target на кожен робочий процес. Час файлів крейтів оновлюється: tar
