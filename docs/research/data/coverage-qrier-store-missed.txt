@@ -1,4 +1,4 @@
-# рядки crates/qrier-store/src, які не виконав жоден тест; commit=1f776bea97f362f5318e8fb67e542f992b92cbbd
+# рядки crates/qrier-store/src, які не виконав жоден тест; commit=3a76bd4594552441870845bbc3a93b2f9c3db202
 accept.rs|121|.optional()?)
 accept.rs|177|)?;
 accept.rs|241|)?;
@@ -88,21 +88,21 @@ session.rs|148|.optional()?;
 session.rs|171|.optional()?;
 session.rs|177|.map_err(|_| StoreError::Corrupt)?;
 session.rs|554|.collect::<Result<_, _>>()?;
-store.rs|160|return Err(StoreError::Corrupt);
-store.rs|348|other => Ok(format!("{other:?}")),
-store.rs|391|.collect::<Result<_, _>>()?;
-store.rs|397|.collect::<Result<_, _>>()?;
-store.rs|403|.collect::<Result<_, _>>()?;
-store.rs|416|.collect::<Result<_, _>>()?;
-store.rs|431|.collect::<Result<_, _>>()?;
-store.rs|445|.collect::<Result<_, _>>()?;
-store.rs|451|.collect::<Result<_, _>>()?;
-store.rs|459|.collect::<Result<_, _>>()?;
-store.rs|465|.collect::<Result<_, _>>()?;
-store.rs|490|.collect::<Result<_, _>>()?;
-store.rs|494|.optional()?;
-store.rs|519|return Ok(Some(format!("integrity_check: {integrity}")));
-store.rs|576|return Ok(Some(message.to_string()));
+store.rs|161|return Err(StoreError::Corrupt);
+store.rs|349|other => Ok(format!("{other:?}")),
+store.rs|392|.collect::<Result<_, _>>()?;
+store.rs|398|.collect::<Result<_, _>>()?;
+store.rs|404|.collect::<Result<_, _>>()?;
+store.rs|417|.collect::<Result<_, _>>()?;
+store.rs|432|.collect::<Result<_, _>>()?;
+store.rs|446|.collect::<Result<_, _>>()?;
+store.rs|452|.collect::<Result<_, _>>()?;
+store.rs|460|.collect::<Result<_, _>>()?;
+store.rs|466|.collect::<Result<_, _>>()?;
+store.rs|491|.collect::<Result<_, _>>()?;
+store.rs|495|.optional()?;
+store.rs|520|return Ok(Some(format!("integrity_check: {integrity}")));
+store.rs|577|return Ok(Some(message.to_string()));
 sweep.rs|68|.map_err(|_| StoreError::Corrupt)?;
 sweep.rs|74|.map_err(|_| StoreError::Corrupt)?;
 sweep.rs|80|.map_err(|_| StoreError::Corrupt)?;
