@@ -61,7 +61,7 @@ docker compose run --rm dev just test
 
 **Fuzz:** `sync_wire`: будь-які байти без паніки, прийняте кодується назад у той самий вхід. 60 с на зупинці, 1 година перед PR.
 
-**Мутації:** 46 мутацій зупинки 1, [дані](../research/data/mutation-qrier-sync.txt), [методика](../research/mutation-testing.md#qrier-sync).
+**Мутації:** 47 мутацій зупинки 1, 46 виявлено, 1 еквівалентна, [дані](../research/data/mutation-qrier-sync.txt), [методика](../research/mutation-testing.md#qrier-sync).
 
 **`proptest`:** зерно фіксоване, `cases` читається з `PROPTEST_CASES`, типове значення 256 задано в коді.
 
