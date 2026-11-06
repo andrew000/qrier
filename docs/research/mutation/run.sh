@@ -15,8 +15,8 @@
 #   notapplied шаблон не знайшов код (дефект цього списку)
 set -u
 
-WORKERS="${MUTATION_WORKERS:-4}"
-JOBS="${MUTATION_JOBS:-3}"
+WORKERS="${MUTATION_WORKERS:-6}"
+JOBS="${MUTATION_JOBS:-2}"
 export TEST_TIMEOUT="${MUTATION_TEST_TIMEOUT:-120}"
 export MODEL_TIMEOUT="${MUTATION_MODEL_TIMEOUT:-300}"
 # Позначка модельних тестів: послідовності proptest проти моделі, скорочення випадку після падіння
@@ -24,6 +24,15 @@ export MODEL_TIMEOUT="${MUTATION_MODEL_TIMEOUT:-300}"
 export MODEL_TESTS='^(store_follows_the_model|store_follows_the_model_with_tight_row_limits|model_k1|model_k2|model_k4|model_k8)$'
 # Збереження випадків proptest зробило б результат залежним від порядку тестів і мутацій.
 export PROPTEST_DISABLE_FAILURE_PERSISTENCE=1
+# Мутаційний режим (ADR-0035). PROPTEST_CASES діє лише на блоки без явного `cases`.
+export PROPTEST_CASES=32
+# Скорочення випадку йде вже після падіння, тож на стан мутації не впливає.
+export PROPTEST_MAX_SHRINK_ITERS=0
+# Файли тестів у пам'яті і synchronous=OFF: атомарність перевіряється через abort, а не через fsync.
+export QRIER_TEST_SYNC_OFF=1
+export MUTATION_TMP="${MUTATION_TMP:-/dev/shm/qrier-mutation}"
+# Ці тести читають значення PRAGMA назад, тому виконуються без перемикача.
+export DURABLE_TESTS='^every_setting_of_the_file_is_in_force$'
 BUILD_TIMEOUT="${MUTATION_BUILD_TIMEOUT:-1800}"
 TARGET_ROOT="${MUTATION_TARGET:-/mutation-target}"
 OUT="${1:-docs/research/data/mutation-all.txt}"
@@ -61,10 +70,17 @@ build_tests() {
 # Виконує кожен тест окремим процесом. Вивід: код виходу, секунди, назва тесту, його таймаут.
 run_tests() {
     local exe
+    # Перервані й аварійні тести не прибирають за собою, а тут вони займали б пам'ять.
+    rm -rf "$TEST_TMP"
+    mkdir -p "$TEST_TMP"
     (
         cd "crates/$1" || exit 1
+        export TMPDIR="$TEST_TMP"
         for exe in $EXES; do
-            "$exe" --list 2> /dev/null | sed -n 's/: test$//p' | sed "s|^|$exe |"
+            # Ігноровані тести є вимірами і породжувачами, вони запускаються лише окремо.
+            "$exe" --list 2> /dev/null | sed -n 's/: test$//p' \
+                | grep -vxFf <("$exe" --list --ignored 2> /dev/null | sed -n 's/: test$//p') \
+                | sed "s|^|$exe |"
         done | xargs -r -n 2 -P "$JOBS" bash -c '
             start=$SECONDS
             code=0
@@ -72,9 +88,14 @@ run_tests() {
             if [[ "${1##*::}" =~ $MODEL_TESTS ]]; then
                 limit=$MODEL_TIMEOUT
             fi
-            timeout -k 5 "$limit" "$0" --exact "$1" > /dev/null 2>&1 || code=$?
+            if [[ "${1##*::}" =~ $DURABLE_TESTS ]]; then
+                env -u QRIER_TEST_SYNC_OFF timeout -k 5 "$limit" "$0" --exact "$1" > /dev/null 2>&1 || code=$?
+            else
+                timeout -k 5 "$limit" "$0" --exact "$1" > /dev/null 2>&1 || code=$?
+            fi
             echo "$code $((SECONDS - start)) $1 $limit"'
     )
+    rm -rf "$TEST_TMP"
 }
 
 # Кожен робочий процес обробляє свою частину списку.
@@ -626,6 +647,7 @@ prepare_tree() {
     cd "$WORK/tree" || exit 1
     find crates -type f -exec touch {} +
     export CARGO_TARGET_DIR="$TARGET_ROOT/$WORKER"
+    TEST_TMP="$MUTATION_TMP/$WORKER"
     INDEX=0
 }
 
@@ -651,7 +673,7 @@ control() {
         failed="$(echo "$results" | awk '$1 != 0')"
         slowest="$(echo "$results" | sort -k2,2n | tail -1)"
         seconds="$(echo "$slowest" | cut -d' ' -f2)"
-        note "control $crate тестів=$(echo "$results" | wc -l) найповільніший=${seconds}s $(echo "$slowest" | cut -d' ' -f3)"
+        note "control $crate тестів=$(echo "$results" | wc -l) разом=$((SECONDS - start))s найповільніший=${seconds}s $(echo "$slowest" | cut -d' ' -f3)"
         if [ -n "$failed" ]; then
             note "control failed: $(echo "$failed" | tr '\n' ';')"
             return 1
@@ -666,6 +688,12 @@ control() {
 
 worker() {
     prepare_tree "$1"
+    # Прогрів: новий том збирає OpenSSL і SQLCipher, цей час не належить першій мутації процесу.
+    local crate start=$SECONDS
+    for crate in $CRATES; do
+        build_tests "$crate" || note "прогрів worker=$WORKER: $crate не зібрався"
+    done
+    note "прогрів worker=$WORKER $((SECONDS - start))s"
     mutations
 }
 
@@ -681,6 +709,20 @@ if [ "$TOTAL" -eq 0 ]; then
 fi
 : > "$PROGRESS"
 note "begin всього=$TOTAL commit=$COMMIT змінених=$DIRTY workers=$WORKERS jobs=$JOBS таймаут_тесту=${TEST_TIMEOUT}s результат=$OUT"
+# Найбільша зайнята пам'ять каталогу тестів: сталий розмір файлів помножено на кількість тестів.
+mkdir -p "$MUTATION_TMP"
+(
+    peak=0
+    while sleep 2; do
+        used="$(df -m --output=used "$MUTATION_TMP" | tail -1 | tr -d ' ')"
+        if [ "$used" -gt "$peak" ]; then
+            peak="$used"
+            echo "$peak" > /tmp/mutation-peak
+        fi
+    done
+) > /dev/null 2>&1 &
+SAMPLER=$!
+trap 'kill "$SAMPLER" 2> /dev/null' EXIT
 if ! (control); then
     echo "Контрольний прогін не пройшов, див. $PROGRESS" >&2
     exit 1
@@ -693,9 +735,8 @@ fi
     for id in $(seq 0 $((WORKERS - 1))); do
         worker "$id" &
     done | sort -t'|' -k1,1n
-    wait
 } > "$OUT"
-note "finished"
+note "finished найбільше_в_пам'яті=$(cat /tmp/mutation-peak 2> /dev/null)МіБ"
 
 echo "Результат: $OUT"
 cut -d'|' -f2,3 "$OUT" | grep -v '^#' | sort | uniq -c

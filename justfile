@@ -48,17 +48,20 @@ fuzz-coverage crate="crypto":
 store-coverage:
     bash docs/research/store-coverage.sh
 
-# Байти на рядок seen і acked за довгого обороту таблиць, близько пів години
-store-row-churn:
+# Усі виміри: байти на рядок seen і acked за довгого обороту (близько пів години) і бенчмарк звіряння.
+# Ці виміри не входять ні до check, ні до mutation.
+measure seed="1":
     #!/usr/bin/env bash
     set -euo pipefail
     {
         echo "# commit=$(git -c safe.directory=/workspace rev-parse --short HEAD) rustc=$(rustc --version)"
         cargo test -p qrier-store --release --locked --test evict -- --ignored --nocapture --exact row_bytes_under_long_churn | grep -E '^(#|[0-9]+\|)'
     } | tee docs/research/data/store-row-churn.txt
+    just bench-store {{ seed }}
 
 # Мутаційна перевірка в окремих target-томі й копії коду (AGENTS.md §8). Кожен тест має таймаут:
 # MUTATION_TEST_TIMEOUT 120 с, модельні MUTATION_MODEL_TIMEOUT 300 с. Стан: dist/mutation-progress.txt
+# Лише цей рецепт вмикає мутаційний режим: файли тестів у /dev/shm, synchronous = OFF (ADR-0035).
 mutation *args:
     bash docs/research/mutation/run.sh {{ args }}
 

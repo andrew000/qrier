@@ -11,6 +11,8 @@ services:
   dev:
     <<: *image
     working_dir: /workspace
+    # Лише верхня межа: мутаційний прогін тримає файли тестів у /dev/shm (ADR-0035).
+    shm_size: 8g
     environment:
       CARGO_TARGET_DIR: /cargo-target
     volumes:

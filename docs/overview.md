@@ -137,7 +137,7 @@ docker compose run --rm dev bash
 | `docker compose run --rm dev just mutation` | мутаційна перевірка всіх крейтів; стан у `dist/mutation-progress.txt`, [методика і результати](research/mutation-testing.md) | працює, близько 100 хвилин на 12 ядрах |
 | `just mutation-clean` | видаляє том мутаційних збірок | працює, запускається на хості |
 | `docker compose run --rm dev just bench-store` | бенчмарк звіряння сховища, дані в `docs/research/data`, [результати](research/store-reconcile.md) | працює |
-| `docker compose run --rm dev just store-row-churn` | байти на рядок `seen` і `acked` за довгого обороту таблиць, [результати](research/store-reconcile.md#байти-на-рядок-с10) | працює, близько пів години |
+| `docker compose run --rm dev just measure` | усі виміри: байти на рядок `seen` і `acked` за довгого обороту таблиць ([результати](research/store-reconcile.md#байти-на-рядок-с10)) і бенчмарк звіряння; до `check` і `mutation` не входять | працює, близько пів години |
 | `docker compose run --rm dev just store-coverage` | покриття `qrier-store` власними тестами, дані в `docs/research/data/coverage-qrier-store*.txt` | працює |
 | `docker compose run --rm dev just fuzz-coverage <крейт>` | покриття fuzz-цілями `qrier-crypto` або `qrier-bundle` | працює |
 | `docker compose run --rm dev just sim` | симулятор | недоступно: `tests/sim` ще немає |
