@@ -197,6 +197,86 @@ fn repeated_initiation_goes_to_the_session_before_the_pool() {
 }
 
 #[test]
+fn tag_keys_go_from_the_latest_move_and_cover_every_session() {
+    let mut w = world("tag-keys");
+    assert!(w.store.recv_tag_keys(10).unwrap().is_empty());
+    let mut rng = TestRng::new(b"tag keys");
+    let first = node_keys(b"first contact");
+    let second = node_keys(b"second contact");
+    let old = initiate(&w.keys.me, &first.last_resort_card, &mut rng);
+    // Одночасний початок: дві сесії з одним співрозмовником.
+    let twin = initiate(&w.keys.me, &first.one_time_card, &mut rng);
+    let new = initiate(&w.keys.me, &second.last_resort_card, &mut rng);
+    let old_sid = w.store.create_session(&old, NOW).unwrap();
+    let twin_sid = w.store.create_session(&twin, NOW).unwrap();
+    assert!(twin_sid > old_sid);
+    w.store.create_session(&new, NOW + 5).unwrap();
+
+    let all = w.store.recv_tag_keys(10).unwrap();
+    assert_eq!(all.len(), 3);
+    for (entry, session, time) in [
+        (&all[0], &new, NOW + 5),
+        (&all[1], &twin, NOW),
+        (&all[2], &old, NOW),
+    ] {
+        assert_eq!(entry.peer, session.peer());
+        assert_eq!(
+            entry.send_tag_key.as_bytes(),
+            session.send_tag_key().as_bytes()
+        );
+        assert_eq!(
+            entry.recv_tag_key.as_bytes(),
+            session.recv_tag_key().as_bytes()
+        );
+        assert_eq!(entry.updated_at, time);
+    }
+    assert_ne!(
+        all[0].send_tag_key.as_bytes(),
+        all[0].recv_tag_key.as_bytes()
+    );
+
+    let limited = w.store.recv_tag_keys(2).unwrap();
+    assert_eq!(limited.len(), 2);
+    assert_eq!(limited[0].updated_at, NOW + 5);
+    assert_eq!(
+        limited[1].recv_tag_key.as_bytes(),
+        twin.recv_tag_key().as_bytes()
+    );
+    assert!(w.store.recv_tag_keys(0).unwrap().is_empty());
+
+    // Надсилання є рухом: найстаріша сесія стає першою.
+    w.store
+        .send(old_sid, NOW + 9, |session, lamport| {
+            Ok::<_, StoreError>(own_outgoing(session, lamport, NOW + 9, 501, &mut rng))
+        })
+        .unwrap();
+    let moved = w.store.recv_tag_keys(1).unwrap();
+    assert_eq!(
+        moved[0].recv_tag_key.as_bytes(),
+        old.recv_tag_key().as_bytes()
+    );
+    assert_eq!(moved[0].updated_at, NOW + 9);
+}
+
+#[test]
+fn tag_keys_of_a_damaged_row_are_an_error() {
+    let mut w = world("tag-keys-damaged");
+    let mut rng = TestRng::new(b"damaged");
+    let other = node_keys(b"other");
+    let session = initiate(&w.keys.me, &other.last_resort_card, &mut rng);
+    w.store.create_session(&session, NOW).unwrap();
+
+    w.store
+        .execute_raw("UPDATE sessions SET updated_at = -1")
+        .unwrap();
+    assert!(matches!(w.store.recv_tag_keys(1), Err(StoreError::Corrupt)));
+    w.store
+        .execute_raw("UPDATE sessions SET updated_at = 1, state = x'00'")
+        .unwrap();
+    assert!(matches!(w.store.recv_tag_keys(1), Err(StoreError::Corrupt)));
+}
+
+#[test]
 fn initiator_sends_through_a_stored_session_and_the_state_survives_reopening() {
     let mut w = world("initiator");
     let bob = node_keys(b"other");

@@ -90,11 +90,6 @@ pub(crate) fn open_keyed(
     }
     set(&conn, "PRAGMA synchronous = FULL;")?;
     expect_int(&conn, "PRAGMA synchronous", 2)?;
-    // Лише мутаційний прогін (ADR-0035): поза фічею `test-support` цього коду не існує.
-    #[cfg(feature = "test-support")]
-    if std::env::var_os("QRIER_TEST_SYNC_OFF").is_some() {
-        set(&conn, "PRAGMA synchronous = OFF;")?;
-    }
     set(&conn, "PRAGMA secure_delete = ON;")?;
     expect_int(&conn, "PRAGMA secure_delete", 1)?;
     set(&conn, "PRAGMA temp_store = MEMORY;")?;

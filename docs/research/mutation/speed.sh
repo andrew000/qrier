@@ -1,51 +1,52 @@
 #!/usr/bin/env bash
-# Час усіх тестів qrier-store без мутацій за різних умов мутаційного режиму (ADR-0035).
+# Час кожного тесту qrier-store без мутацій в умовах одного процесу мутаційного прогону: файли в
+# пам'яті, кожен тест окремим процесом, два одночасно. Показує, що займає час однієї мутації.
 # Запуск у контейнері: docker compose run --rm -T dev bash docs/research/mutation/speed.sh
-# Результат: docs/research/data/mutation-speed.txt
+# Результат: docs/research/data/mutation-test-times.txt
+# Стан цього скрипта на c2f7d54 порівнював диск і пам'ять, FULL і OFF: дані в mutation-speed.txt.
 set -uo pipefail
 
-OUT=docs/research/data/mutation-speed.txt
+OUT="${SPEED_OUT:-docs/research/data/mutation-test-times.txt}"
 REPEATS="${SPEED_REPEATS:-2}"
 export CARGO_TARGET_DIR="${MUTATION_TARGET:-/mutation-target}/0"
 export PROPTEST_DISABLE_FAILURE_PERSISTENCE=1
-SHM=/dev/shm/qrier-speed
-DISK=/tmp/qrier-speed
+export PROPTEST_CASES=32
+export PROPTEST_MAX_SHRINK_ITERS=0
+export TMPDIR=/dev/shm/qrier-speed
 
-EXES="$(cargo test -p qrier-store --locked --lib --tests --no-run 2>&1 | sed -n 's/^ *Executable .*(\(.*\))$/\1/p')"
+# Як у run.sh; SPEED_OPT_DEPS=0 збирає залежності без оптимізації.
+ARGS=()
+[ "${SPEED_OPT_DEPS:-1}" = 1 ] && ARGS=(--config 'profile.dev.package."*".opt-level=2')
+EXES="$(cargo test "${ARGS[@]}" -p qrier-store --locked --lib --tests --no-run 2>&1 | sed -n 's/^ *Executable .*(\(.*\))$/\1/p')"
 [ -n "$EXES" ] || { echo "тести не зібрано" >&2; exit 1; }
 cd crates/qrier-store || exit 1
 
-# Усі тести двома потоками, як один процес мутаційного прогону. Вивід: секунди, кількість невдалих файлів.
+# Один повтор. Вивід: мілісекунди, код виходу, файл тестів, назва тесту.
 run_all() {
-    local tmp="$1" start=$SECONDS failed=0 exe
-    rm -rf "$tmp"
-    mkdir -p "$tmp"
+    local exe
     for exe in $EXES; do
-        TMPDIR="$tmp" "$exe" --test-threads=2 --skip every_setting_of_the_file_is_in_force > /dev/null 2>&1 || failed=$((failed + 1))
-    done
-    rm -rf "$tmp"
-    echo "$((SECONDS - start)) $failed"
+        "$exe" --list 2> /dev/null | sed -n 's/: test$//p' \
+            | grep -vxFf <("$exe" --list --ignored 2> /dev/null | sed -n 's/: test$//p') \
+            | sed "s|^|$exe |"
+    done | xargs -r -n 2 -P 2 bash -c '
+        start=$(date +%s%N)
+        code=0
+        "$0" --exact "$1" > /dev/null 2>&1 || code=$?
+        stem=${0##*/}
+        echo "$((($(date +%s%N) - start) / 1000000)) $code ${stem%-*} $1"'
 }
 
 {
     echo "# commit=$(git -c safe.directory='*' rev-parse --short HEAD) rustc=$(rustc --version) cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs) логічних=$(nproc)"
-    echo "# повтор|файли тестів|synchronous|секунд|невдалих файлів"
+    echo "# повтор|мс|код виходу|файл тестів|тест, за спаданням часу"
     for repeat in $(seq 1 "$REPEATS"); do
-        echo "$repeat|диск|FULL|$(unset QRIER_TEST_SYNC_OFF; run_all "$DISK" | tr ' ' '|')"
-        echo "$repeat|диск|OFF|$(export QRIER_TEST_SYNC_OFF=1; run_all "$DISK" | tr ' ' '|')"
-        echo "$repeat|пам'ять|FULL|$(unset QRIER_TEST_SYNC_OFF; run_all "$SHM" | tr ' ' '|')"
-        echo "$repeat|пам'ять|OFF|$(export QRIER_TEST_SYNC_OFF=1; run_all "$SHM" | tr ' ' '|')"
+        rm -rf "$TMPDIR"
+        mkdir -p "$TMPDIR"
+        started=$(date +%s%N)
+        results="$(run_all)"
+        wall=$((($(date +%s%N) - started) / 1000000))
+        rm -rf "$TMPDIR"
+        echo "$results" | sort -k1,1nr | sed "s/^/$repeat /" | tr ' ' '|'
+        echo "# повтор $repeat: тестів=$(echo "$results" | wc -l) невдалих=$(echo "$results" | awk '$2 != 0' | wc -l) стіна=${wall}мс сума=$(echo "$results" | awk '{ sum += $1 } END { print sum }')мс"
     done
-    # Перемикач справді діє: тест читання PRAGMA має впасти з ним і пройти без нього.
-    deniable="$(echo "$EXES" | grep '/deniable-')"
-    if QRIER_TEST_SYNC_OFF=1 TMPDIR=/tmp "$deniable" --exact every_setting_of_the_file_is_in_force > /dev/null 2>&1; then
-        echo "# перемикач: тест пройшов, перемикач НЕ діє"
-    else
-        echo "# перемикач: із QRIER_TEST_SYNC_OFF тест читання PRAGMA падає"
-    fi
-    if env -u QRIER_TEST_SYNC_OFF TMPDIR=/tmp "$deniable" --exact every_setting_of_the_file_is_in_force > /dev/null 2>&1; then
-        echo "# без перемикача: тест читання PRAGMA проходить"
-    else
-        echo "# без перемикача: тест упав"
-    fi
 } | tee "../../$OUT"

@@ -67,7 +67,7 @@ pub use prophet::PROPHET_GAMMA_PER_HOUR;
 pub use relay::{RelayEntry, StoreSummary, TagEntry};
 #[cfg(feature = "test-support")]
 pub use schema::{MIGRATIONS, Migration};
-pub use session::{Delivered, Delivery, Outgoing, OwnAck, Sent};
+pub use session::{Delivered, Delivery, Outgoing, OwnAck, Sent, SessionTags};
 #[cfg(feature = "test-support")]
 pub use store::{BundleRow, GapRow, InboxRow, PeerRow, SecretSnapshot, Snapshot};
 pub use store::{Limits, SEEN_RETENTION_SECONDS, Store, TOMBSTONE_PERCENT, TOMBSTONE_ROW_BYTES};
