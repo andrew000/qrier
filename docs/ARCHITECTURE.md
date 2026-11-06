@@ -267,7 +267,7 @@ conversations(peer PK, clock), inbox_gaps(peer, first_lamport, last_lamport, unt
 | 2 | Групи, де я або контакт учасник | далі |
 | 3 | Публічні канали, файли, інше | що лишилось |
 
-**Крейти**: `rusqlite` із `bundled-sqlcipher-vendored-openssl`, сирий SQL; `qrier-store` синхронний, `tokio` і `bytes` належать `qrier-sync`.
+**Крейти**: `rusqlite` із `bundled-sqlcipher-vendored-openssl`, сирий SQL; `qrier-store` синхронний; `qrier-sync` є sans-I/O стан-машиною без `tokio` і `bytes` (рішення власника), асинхронний рантайм належить транспортам.
 
 ## Групи, канали, CRDT
 

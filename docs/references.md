@@ -97,3 +97,10 @@
 ## Аудити
 
 - **[Ref 56]** Trail of Bits (M. Ammann, F. Dahlgren, S. Michaels, J. Miller). *OpenSSL Security Assessment.* Comprehensive report, 18 квітня 2024, організовано OSTIF. Файл у репозиторії автора, commit `cb3b192dc060b93221f0edb45c77d44422bbc0f2`, SHA-256 файлу `59f16d489078b61a74a1fe518264c74a63db3490d14380a07a018694cc387fec`. <https://github.com/trailofbits/publications/blob/cb3b192dc060b93221f0edb45c77d44422bbc0f2/reviews/2023-09-openssl-securityreview.pdf>. Копія OSTIF: <https://ostif.org/wp-content/uploads/2024/05/OSTIF-OpenSSL-Comprehensive-Report-1.pdf>.
+
+## Лінки й звіряння для `qrier-sync`
+
+- **[Ref 58]** M. Tosi, F. Taffoni, M. Santacatterina, R. Sannino, D. Formica. *Performance Evaluation of Bluetooth Low Energy: A Systematic Review.* Sensors 17(12):2898, 2017. DOI 10.3390/s17122898. Число близько 230 кбіт/с у теорії та близько 100 кбіт/с у застосунках взято з фрагмента пошукової видачі: повний текст під час написання плану не вдалося відкрити.
+- **[Ref 59]** hoytech. *Negentropy protocol v1.* `docs/negentropy-protocol-v1.md` у репозиторії `hoytech/negentropy`: SHA-256, відбиток 16 байтів, режими Skip, Fingerprint, IdList.
+- **[Ref 60]** V. F. Kolchin, B. A. Sevastyanov, V. P. Chistyakov. *Random Allocations.* Winston, 1978. Дисперсія кількості зайнятих комірок.
+- **[Ref 61]** Bluetooth SIG. *Bluetooth Core Specification:* том 3, частина F, §3.2.9 (значення атрибута до 512 октетів); том 6, частина B (корисне навантаження LL до 251 октета). PDF специфікації не прочитано, §3.2.9 підтверджено лише вторинним цитуванням.
