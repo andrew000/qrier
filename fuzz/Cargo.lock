@@ -676,7 +676,19 @@ dependencies = [
  "libfuzzer-sys",
  "qrier-bundle",
  "qrier-crypto",
+ "qrier-sync",
  "rand_core",
+]
+
+[[package]]
+name = "qrier-sync"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "qrier-bundle",
+ "qrier-crypto",
+ "rand_core",
+ "zeroize",
 ]
 
 [[package]]

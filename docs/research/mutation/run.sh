@@ -102,7 +102,7 @@ mut() {
     if [ -n "${MUTATION_ONLY:-}" ] && ! [[ "$module|$name" =~ $MUTATION_ONLY ]]; then
         return 0
     fi
-    # Модулі `bundle/x` і `store/x` належать крейтам qrier-bundle і qrier-store, решта qrier-crypto.
+    # Модулі `bundle/x`, `store/x` і `sync/x` належать крейтам qrier-bundle, qrier-store і qrier-sync, решта qrier-crypto.
     local crate=qrier-crypto stem="$module"
     case "$module" in
         bundle/*)
@@ -112,6 +112,10 @@ mut() {
         store/*)
             crate=qrier-store
             stem="${module#store/}"
+            ;;
+        sync/*)
+            crate=qrier-sync
+            stem="${module#sync/}"
             ;;
     esac
     if [ "$PLAN" -eq 1 ]; then
@@ -650,6 +654,55 @@ mutations() {
     mut store/session "ключі тегів: send замість recv" 's/recv_tag_key: TagKey::from_bytes\(session\.recv_tag_key\(\)\.as_bytes\(\)\)/recv_tag_key: TagKey::from_bytes(session.send_tag_key().as_bytes())/'
     mut store/session "ключі тегів: recv замість send" 's/send_tag_key: TagKey::from_bytes\(session\.send_tag_key\(\)\.as_bytes\(\)\)/send_tag_key: TagKey::from_bytes(session.recv_tag_key().as_bytes())/'
     mut store/session "ключі тегів: від'ємний час приймається" 's/u64::try_from\(row\.get::<_, i64>\(1\)\?\)\s*\.map_err\(\|_\| StoreError::Corrupt\)\?/row.get::<_, i64>(1)?.cast_unsigned()/'
+
+    # qrier-sync: лінк, rekey, фільтр, формат (зупинка 1).
+    mut sync/link "handshake_hash не входить до виведення" 's/let parts: \[&\[u8\]; 2\] = \[handshake_hash, ss\.as_bytes\(\)\];/let _ = handshake_hash; let parts: [\&[u8]; 1] = [ss.as_bytes()];/'
+    mut sync/link "ss не входить до виведення" 's/let parts: \[&\[u8\]; 2\] = \[handshake_hash, ss\.as_bytes\(\)\];/let _ = ss; let parts: [\&[u8]; 1] = [handshake_hash];/'
+    mut sync/link "контекст i2r змінено" 's/"qrier 2026-11-06 link-rekey i2r v1"/"qrier 2026-11-06 link-rekey i2r v2"/'
+    mut sync/link "контекст r2i змінено" 's/"qrier 2026-11-06 link-rekey r2i v1"/"qrier 2026-11-06 link-rekey r2i v2"/'
+    mut sync/link "контекст binding змінено" 's/"qrier 2026-11-06 link-binding v1"/"qrier 2026-11-06 link-binding v2"/'
+    mut sync/link "ключі напрямків переставлені" 's/transport\.rekey\(&keys\.initiator, &keys\.responder\);/transport.rekey(\&keys.responder, \&keys.initiator);/'
+    mut sync/link "відповідач міняє ключі до PqResp" 's/let sealed = self\.seal\(&plain\)\?;\n\s+self\.rekey\(&ss\)\?;/self.rekey(\&ss)?;\n        let sealed = self.seal(\&plain)?;/'
+    mut sync/link "rekey не виконується" 's/transport\.rekey\(&keys\.initiator, &keys\.responder\);//'
+    mut sync/link "payload рукостискання приймається" 's/Ok\(0\) => \{\n\s+\*turn \+= 1;\n\s+Ok\(\(\)\)\n\s+\}/Ok(_) => {\n                *turn += 1;\n                Ok(())\n            }/'
+    mut sync/link "версія не входить до prologue" 's/protocol_version: PROTOCOL_VERSION,/protocol_version: 2,/'
+    mut sync/link "транспорт не входить до prologue" 's/transport_id,\n\s+\};/transport_id: { let _ = transport_id; 0 },\n        };/'
+    mut sync/filter "сіль не входить до індексів" 's/blake3::Hasher::new_keyed\(salt\)/blake3::Hasher::new_keyed(\&[0u8; 32])/'
+    mut sync/filter "елемент не входить до індексів" 's/\.update\(item\)\n\s+\.finalize_xof/.update(\&item[..0])\n        .finalize_xof/'
+    mut sync/filter "доповнення не доводить вагу до половини" 's/fill_to_half\(&mut bits, rng\);//'
+    mut sync/filter "вага понад половину приймається при побудові" 's/if weight\(&bits\) <= \(total \/ 2\) as u64 \{/if true {/'
+    mut sync/filter "межа ваги при побудові зсунута" 's/if weight\(&bits\) <= \(total \/ 2\) as u64 \{/if weight(\&bits) < (total \/ 2) as u64 {/'
+    mut sync/filter "вага не перевіряється на прийомі" 's/weight\(bits\) == \(bits\.len\(\) as u64\) \* 4/weight(bits) != u64::MAX/'
+    mut sync/filter "вага перевіряється як не більша" 's/weight\(bits\) == \(bits\.len\(\) as u64\) \* 4/weight(bits) <= (bits.len() as u64) * 4/'
+    mut sync/filter "contains перевіряє лише перший індекс" 's/for &position in &positions\(&self\.salt, item, total, self\.hashes\)\[\.\.self\.hashes\] \{/for \&position in \&positions(\&self.salt, item, total, self.hashes)[..1] {/'
+    mut sync/filter "межа класу зсунута" 's/if contacts <= CAPACITY_K2 \{/if contacts < CAPACITY_K2 {/'
+    mut sync/filter "доповнення бере перші нулі" 's/let pick = taken \+ below\(rng, rest as u32\) as usize;/let _ = (\&rng, rest); let pick = taken;/'
+    mut sync/filter "власні теги не входять до фільтра" 's/\.chain\(core::iter::once\(first_contact\)\)/.chain(core::iter::once(first_contact).take(0))/'
+    mut sync/framing "довжина на потоці little-endian" 's/out\.extend_from_slice\(&len\.to_be_bytes\(\)\);/out.extend_from_slice(\&len.to_le_bytes());/'
+    mut sync/framing "нульова довжина приймається" 's/if len == 0 \{\n\s+return Err\(SyncError::Malformed\);\n\s+\}//'
+    mut sync/framing "номер потоку не росте" 's/self\.next_stream = self\.next_stream\.wrapping_add\(1\);//'
+    mut sync/framing "номер потоку не звільняється" 's/assembler\.reset\(stream_id\);\n\s+started\.remove\(&stream_id\);/let _ = (assembler, started, stream_id);/'
+    mut sync/framing "незавершений потік не завершується за часом" 's/assembler\.reset\(\*id\);//'
+    mut sync/framing "межа часу потоку зсунута" 's/now_ms\.saturating_sub\(\*\*since\) >= limit_ms/now_ms.saturating_sub(**since) > limit_ms/'
+    mut sync/session "Hello до rekey" 's/if self\.stage != Stage::Hello \|\| self\.hello_sent \{/if self.hello_sent {/'
+    mut sync/session "Hello приймається вдруге" 's/\(Stage::Hello, Message::Hello\(hello\)\) if self\.peer_filter\.is_none\(\) => \{/(Stage::Hello | Stage::Established, Message::Hello(hello)) => {/'
+    mut sync/session "межа порушень зсунута" 's/if self\.violations >= MAX_VIOLATIONS \{/if self.violations > MAX_VIOLATIONS {/'
+    mut sync/session "підробка не лічиться порушенням" 's/self\.deframer\.forget\(stream\);\n\s+\}\n\s+self\.add_violations\(1\);/self.deframer.forget(stream);\n            }/'
+    mut sync/session "порядок за часом до rekey" 's/now_ms\.saturating_sub\(self\.started_ms\) >= self\.class\.handshake_timeout_ms\(\)/now_ms.saturating_sub(self.started_ms) > self.class.handshake_timeout_ms()/'
+    mut sync/session "простій не закриває" 's/now_ms\.saturating_sub\(self\.last_activity_ms\) >= self\.class\.idle_timeout_ms\(\)/false/'
+    mut sync/session "усі сесії йдуть до фільтра" 's/if local\.recipient_keys\.len\(\) > FilterClass::K4\.capacity\(\) \{/if false {/'
+    mut sync/session "Abort не надсилається" 's/if self\.link\.has_transport\(\) \{/if false {/'
+    mut sync/session "зведення точне: час без округлення" 's/time\.unwrap_or\(0\) \/ 3_600/time.unwrap_or(0)/'
+    mut sync/wire "зайві байти приймаються" 's/reader\.finish\(\)\?;\n\s+Ok\(message\)/Ok(message)/'
+    mut sync/wire "порожнє сховище з ненульовими годинами" 's/let empty_is_exact = count_log2 != 0 \|\| \(newest_hour == 0 && oldest_hour == 0\);/let empty_is_exact = true;/'
+    mut sync/wire "порядок годин не перевіряється" 's/ \|\| oldest_hour > newest_hour//'
+    mut sync/wire "межа count_log2 зсунута" 's/if count_log2 > 63 /if count_log2 > 64 /'
+    mut sync/wire "вага Hello не перевіряється" 's/if !Filter::has_half_weight\(filter\) \{\n\s+return Err\(SyncError::Malformed\);\n\s+\}\n\s+Ok\(Self \{\n\s+count_log2/Ok(Self {\n            count_log2/'
+    mut sync/wire "NaN приймається" 's/\(0\.0\.\.=1\.0\)\.contains\(&value\) && value\.is_sign_positive\(\)/value.is_nan() || ((0.0..=1.0).contains(\&value) \&\& value.is_sign_positive())/'
+    mut sync/wire "від'ємний нуль приймається" 's/\(0\.0\.\.=1\.0\)\.contains\(&value\) && value\.is_sign_positive\(\)/(0.0..=1.0).contains(\&value)/'
+    mut sync/wire "зарезервований байт приймається" 's/\|\| reserved != 0\n//'
+    mut sync/wire "копії на першій частині без межі" 's/\(1\.\.=MAX_COPIES\)\.contains\(&copies\)/copies >= 1/'
+    mut sync/wire "порожні дані частини приймаються" 's/\|\| data\.is_empty\(\)\n//'
 }
 
 # Окрема копія коду і окремий target на кожен робочий процес. Час файлів крейтів оновлюється: tar

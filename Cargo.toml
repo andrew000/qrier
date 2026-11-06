@@ -3,7 +3,7 @@ resolver = "3"
 # Крейти етапу 0 додаються сюди по одному, у порядку з AGENTS.md §1:
 # crates/qrier-crypto, crates/qrier-bundle, crates/qrier-store, crates/qrier-sync,
 # crates/qrier-router, crates/qrier-cli, tests/sim.
-members = ["crates/qrier-crypto", "crates/qrier-bundle", "crates/qrier-store"]
+members = ["crates/qrier-crypto", "crates/qrier-bundle", "crates/qrier-store", "crates/qrier-sync"]
 # Fuzz-крейт збирається окремо через cargo-fuzz і не входить до workspace.
 exclude = ["fuzz"]
 
