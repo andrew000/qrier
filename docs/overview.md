@@ -134,7 +134,7 @@ docker compose run --rm dev bash
 | `docker compose run --rm ci just ci` | локальний прогін GitHub Actions через `act` | працює |
 | `just build-repro` | дві чисті збірки і порівняння sha256, результат у `dist/` | працює, запускається на хості |
 | `docker compose run --rm dev just fuzz <ціль>` | фаззинг на окремому nightly-компіляторі; цілі лежать у `fuzz/fuzz_targets` | працює |
-| `docker compose run --rm dev just mutation` | мутаційна перевірка всіх крейтів; стан у `dist/mutation-progress.txt`, [методика і результати](research/mutation-testing.md) | працює, близько 100 хвилин на 12 ядрах |
+| `docker compose run --rm dev just mutation` | мутаційна перевірка всіх крейтів; стан у `dist/mutation-progress.txt`, [методика і результати](research/mutation-testing.md) | працює; `qrier-store` окремо 25 хвилин на 12 логічних ядрах, весь список у цьому режимі не вимірювався |
 | `just mutation-clean` | видаляє том мутаційних збірок | працює, запускається на хості |
 | `docker compose run --rm dev just bench-store` | бенчмарк звіряння сховища, дані в `docs/research/data`, [результати](research/store-reconcile.md) | працює |
 | `docker compose run --rm dev just measure` | усі виміри: байти на рядок `seen` і `acked` за довгого обороту таблиць ([результати](research/store-reconcile.md#байти-на-рядок-с10)) і бенчмарк звіряння; до `check` і `mutation` не входять | працює, близько пів години |
