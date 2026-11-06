@@ -21,7 +21,6 @@ RUN rustup toolchain install
 RUN cargo install --locked --version 1.59.0 just \
     && cargo install --locked --version 0.20.2 cargo-deny \
     && cargo install --locked --version 0.13.2 cargo-fuzz \
-    && cargo install --locked --version 0.19.0 --no-default-features sccache \
     && rm -rf "$CARGO_HOME/registry" "$CARGO_HOME/git"
 
 # act: бінарний реліз із перевіркою SHA-256 з checksums.txt релізу v0.2.96.

@@ -135,7 +135,7 @@ docker compose run --rm dev bash
 | `just build-repro` | дві чисті збірки і порівняння sha256, результат у `dist/` | працює, запускається на хості |
 | `docker compose run --rm dev just fuzz <ціль>` | фаззинг на окремому nightly-компіляторі; цілі лежать у `fuzz/fuzz_targets` | працює |
 | `docker compose run --rm dev just mutation` | мутаційна перевірка всіх крейтів; стан у `dist/mutation-progress.txt`, [методика і результати](research/mutation-testing.md) | працює, близько 100 хвилин на 12 ядрах |
-| `just mutation-clean` | видаляє том мутаційних збірок; `just mutation-clean all` ще й кеш компілятора | працює, запускається на хості |
+| `just mutation-clean` | видаляє том мутаційних збірок | працює, запускається на хості |
 | `docker compose run --rm dev just bench-store` | бенчмарк звіряння сховища, дані в `docs/research/data`, [результати](research/store-reconcile.md) | працює |
 | `docker compose run --rm dev just store-row-churn` | байти на рядок `seen` і `acked` за довгого обороту таблиць, [результати](research/store-reconcile.md#байти-на-рядок-с10) | працює, близько пів години |
 | `docker compose run --rm dev just store-coverage` | покриття `qrier-store` власними тестами, дані в `docs/research/data/coverage-qrier-store*.txt` | працює |
@@ -167,4 +167,4 @@ docker compose run --rm repro just _repro-compare
 - **`Cannot connect to the Docker daemon`**: Docker не запущено.
 - **Помилки через символи кінця рядка на Windows**: файл `.gitattributes` задає LF для всіх текстових файлів; якщо репозиторій клоновано до його появи, виконайте `git add --renormalize .`.
 - **Після зміни `Dockerfile` або `rust-toolchain.toml`** образ слід зібрати повторно: `docker compose build dev`.
-- **Очищення кешів Cargo** (томи `cargo-registry`, `cargo-git`, `cargo-target`, `mutation-target`, `sccache`): `docker compose down -v`.
+- **Очищення кешів Cargo** (томи `cargo-registry`, `cargo-git`, `cargo-target`, `mutation-target`): `docker compose down -v`.

@@ -62,9 +62,9 @@ store-row-churn:
 mutation *args:
     bash docs/research/mutation/run.sh {{ args }}
 
-# Видаляє том мутаційних збірок; `just mutation-clean all` ще й кеш компілятора (запуск на хості)
-mutation-clean scope="target":
-    docker volume rm {{ if scope == "all" { "qrier_mutation-target qrier_sccache" } else { "qrier_mutation-target" } }}
+# Видаляє том мутаційних збірок (запуск на хості)
+mutation-clean:
+    docker volume rm qrier_mutation-target
 
 # Бенчмарк звіряння qrier-store: дані в docs/research/data із комітом і seed (docs/research/store-reconcile.md)
 bench-store seed="1":

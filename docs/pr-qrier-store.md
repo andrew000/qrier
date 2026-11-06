@@ -54,7 +54,7 @@ docker compose run --rm -T dev just store-row-churn
 | `prophet` | збереження оцінок, згасання, обмін лише за списком спільних контактів | 0032 |
 | `relay`, `peers`, `sweep` | читання для `qrier-sync`, мітки peer, очищення за бюджетом | 0027 |
 
-Інфраструктура: `rusqlite` окремим комітом, сервіс `dev` із томами `mutation-target` і `sccache`, `name: qrier` у compose, рецепти `mutation`, `mutation-clean`, `bench-store`, `store-coverage`, `store-row-churn`, таймаути на тест, файл стану прогону і контрольний прогін у `run.sh`, фіксовані зерна `proptest` у всіх трьох крейтах.
+Інфраструктура: `rusqlite` окремим комітом, сервіс `dev` із томом `mutation-target`, `name: qrier` у compose, рецепти `mutation`, `mutation-clean`, `bench-store`, `store-coverage`, `store-row-churn`, таймаути на тест, файл стану прогону і контрольний прогін у `run.sh`, фіксовані зерна `proptest` у всіх трьох крейтах.
 
 Документація: `crates/qrier-store.md`, `plan-store.md`, ADR-0024…ADR-0034, `research/store-reconcile.md`, `research/store-spike/`, оновлені `research/mutation-testing.md`, `plan-sync.md`, `plan-core.md`, `overview.md`, `glossary.md`, `references.md`. `ARCHITECTURE.md` змінено за рішеннями власника: стале `S` і квота як частка, межа `seen` і `acked`, `k = 10`.
 
@@ -163,7 +163,7 @@ Fuzz-цілей немає за рішенням власника: файл ба
 | Мутації `origin` в індексі | мутація індексу | умову `origin = 0` мутовано в запитах | текст схеми звіряється побайтово, тож мутація індексу падала б лише на цій перевірці |
 | `rusqlite` | 0.41.1 у запиті | 0.40.2 | найновіша версія, де SQLCipher вендорить сам `libsqlite3-sys`, як вимагав власник (ADR-0024) |
 | `test-support` | | фіча для малих файлів і сирих ключів | симулятор на 100 вузлів не вмістився б на диск; `length_allowed` за нею приймає будь-яку довжину |
-| `sccache` | | лише в сервісі `dev` | вимога власника; виграшу на мутації немає, після очищення тому 114 с із 363 с ([виміри](research/mutation-testing.md#sccache)). Перелік інструментів в `AGENTS.md` §4 його не згадує, а файл не змінено |
+| `sccache` | випробувати за вимогою власника | прибрано з образу й сервісів рішенням власника | виграшу на мутації немає, після очищення тому 114 с із 363 с ([виміри](research/mutation-testing.md#sccache)) |
 | `just mutation` | без аргументу писав дані `qrier-crypto` | пише `mutation-all.txt` | список тепер спільний |
 | Тести `qrier-crypto`, `qrier-bundle` | | фіксовані зерна і закомічені файли regression | рішення власника; робочий код цих крейтів не змінено |
 
