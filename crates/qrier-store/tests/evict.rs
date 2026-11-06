@@ -940,6 +940,179 @@ fn anonymous_bucket_counts_as_a_peer_for_eviction() {
     );
 }
 
+/// Той самий набір bundle на окремому сховищі: чужі, їхній варіант і власні.
+fn store_for_acks(name: &str, limits: Limits) -> (TempDir, Store) {
+    let (temp, mut store) = store_with(limits, name);
+    for seed in [1, 2, 3] {
+        push(&mut store, &item(seed), 1, 2, 2, NOW);
+    }
+    // Варіант другого: той самий секрет ACK, інший `bundle_id`.
+    push(&mut store, &bundle(Spec::new(20, 2)), 1, 2, 2, NOW);
+    for seed in [11, 12] {
+        assert!(store.queue_own(&item(seed), 2, NOW).unwrap());
+    }
+    (temp, store)
+}
+
+#[test]
+fn apply_acks_ends_in_the_same_state_as_applying_one_by_one() {
+    // Невідомий доказ, повтор і порядок, за якого власні надходять за спаданням `bundle_id`.
+    let (high, low) = if item(11).id() > item(12).id() {
+        (11, 12)
+    } else {
+        (12, 11)
+    };
+    let proofs = [
+        proof(high),
+        proof(2),
+        proof(99),
+        proof(low),
+        proof(2),
+        proof(3),
+    ];
+    let (_one, mut one_by_one) = store_for_acks("acks-one", Limits::default());
+    let (_all, mut together) = store_for_acks("acks-all", Limits::default());
+
+    let mut removed = 0;
+    let mut own = Vec::new();
+    for proof in &proofs {
+        let result = one_by_one.apply_ack(proof, NOW).unwrap();
+        removed += result.removed;
+        own.extend(result.own_acked);
+    }
+    own.sort_unstable();
+
+    let result = together.apply_acks(&proofs, NOW).unwrap();
+    assert_eq!(result.removed, removed);
+    assert_eq!(result.removed, 5);
+    assert_eq!(result.own_acked, own);
+    assert!(result.own_acked.is_sorted());
+    assert_eq!(result.own_acked.len(), 2);
+    assert_eq!(together.snapshot().unwrap(), one_by_one.snapshot().unwrap());
+    assert_eq!(together.check_invariants().unwrap(), None);
+}
+
+#[test]
+fn apply_acks_keeps_the_row_limit() {
+    let limits = Limits {
+        tombstone_rows: Some(4),
+        ..Limits::default()
+    };
+    let (_temp, mut store) = store_with(limits, "acks-limit");
+    let proofs: Vec<_> = (1..=9).map(proof).collect();
+    store.apply_acks(&proofs, NOW).unwrap();
+    assert_eq!(store.snapshot().unwrap().acked.len(), 4);
+    assert_eq!(store.check_invariants().unwrap(), None);
+}
+
+#[test]
+fn apply_acks_without_proofs_changes_nothing() {
+    let (_temp, mut store) = store_for_acks("acks-empty", Limits::default());
+    let before = store.snapshot().unwrap();
+    let result = store.apply_acks(&[], NOW).unwrap();
+    assert_eq!(result, qrier_store::AckResult::default());
+    assert_eq!(store.snapshot().unwrap(), before);
+}
+
+#[test]
+fn set_copies_batch_writes_every_item() {
+    let (_temp, mut store) = store_quota(32, 32, "copies-batch");
+    let (first, second, third) = (item(1), item(2), item(3));
+    for bundle in [&first, &second, &third] {
+        push(&mut store, bundle, 1, 3, 8, NOW);
+    }
+    store
+        .set_copies_batch(&[
+            (*first.id(), 3),
+            (*second.id(), 0),
+            ([9u8; 32], 5),
+            (*third.id(), 7),
+            (*third.id(), 200),
+        ])
+        .unwrap();
+    assert_eq!(store.copies_left(first.id()).unwrap(), Some(3));
+    assert_eq!(store.copies_left(second.id()).unwrap(), Some(1));
+    assert_eq!(store.copies_left(third.id()).unwrap(), Some(16));
+    assert_eq!(store.copies_left(&[9u8; 32]).unwrap(), None);
+
+    let before = store.snapshot().unwrap();
+    store.set_copies_batch(&[]).unwrap();
+    assert_eq!(store.snapshot().unwrap(), before);
+}
+
+/// Bundle із заданим строком життя: `until` у `seen` дорівнює `first_seen + ttl + 30 діб`.
+fn with_ttl(seed: u64, days: u32) -> Bundle {
+    let mut spec = Spec::new(seed, seed);
+    spec.ttl = days * 86_400;
+    bundle(spec)
+}
+
+fn seen_newest(store: &Store) -> Vec<[u8; 32]> {
+    let mut ids = Vec::new();
+    store
+        .for_each_seen_newest(|id| {
+            ids.push(id);
+            ControlFlow::Continue(())
+        })
+        .unwrap();
+    ids
+}
+
+#[test]
+fn seen_is_walked_from_the_latest_until() {
+    let (_temp, mut store) = store_quota(32, 32, "seen-order");
+    assert!(seen_newest(&store).is_empty());
+    let (short, long, middle) = (with_ttl(1, 1), with_ttl(2, 9), with_ttl(3, 4));
+    for bundle in [&short, &long, &middle] {
+        push(&mut store, bundle, 1, 3, 1, NOW);
+    }
+    // Рядок переживає тіло: доставлений і видалений bundle теж входить до фільтра.
+    assert_eq!(store.apply_ack(&proof(3), NOW).unwrap().removed, 1);
+    assert!(store.bundle(middle.id()).unwrap().is_none());
+    assert_eq!(seen_newest(&store), [*long.id(), *middle.id(), *short.id()]);
+}
+
+#[test]
+fn seen_with_the_same_until_is_walked_by_descending_id() {
+    let (_temp, mut store) = store_quota(32, 32, "seen-ties");
+    let mut ids: Vec<[u8; 32]> = (1..=4).map(|seed| *item(seed).id()).collect();
+    for seed in 1..=4 {
+        push(&mut store, &item(seed), 1, 3, 1, NOW);
+    }
+    ids.sort_unstable();
+    ids.reverse();
+    assert_eq!(seen_newest(&store), ids);
+}
+
+#[test]
+fn seen_walk_stops_when_asked() {
+    let (_temp, mut store) = store_quota(32, 32, "seen-stop");
+    for seed in 1..=4 {
+        push(&mut store, &item(seed), 1, 3, 1, NOW);
+    }
+    let mut visited = 0;
+    store
+        .for_each_seen_newest(|_| {
+            visited += 1;
+            if visited == 2 {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        })
+        .unwrap();
+    assert_eq!(visited, 2);
+}
+
+/// Вузол зупиняє обхід на межі фільтра, тому порядок має давати індекс, а не сортування всієї таблиці.
+#[test]
+fn seen_walk_reads_the_index_without_sorting() {
+    let (_temp, store) = store_quota(32, 32, "seen-plan");
+    let plan = store.seen_newest_plan().unwrap().join("; ");
+    assert!(plan.contains("COVERING INDEX seen_until"), "{plan}");
+    assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+}
+
 #[test]
 fn copies_are_clamped_and_priority_is_checked() {
     let (_temp, mut store) = store_quota(32, 32, "copies");

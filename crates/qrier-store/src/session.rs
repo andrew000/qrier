@@ -10,7 +10,7 @@ use core::fmt;
 use qrier_bundle::{AckProof, Bundle};
 use qrier_crypto::{
     FirstMessage, IdentityKeys, IdentityPublic, NodeId, PreKeyBundle, PreKeyKind, PreKeyPool,
-    Session, SessionConfig,
+    Session, SessionConfig, TagKey,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use zeroize::Zeroizing;
@@ -21,6 +21,18 @@ use crate::{Store, StoreError, ack, failpoint, inbox};
 
 // Стовпець `identity.seed` у схемі має ту саму довжину.
 const _: () = assert!(IdentityKeys::SEED_LEN == 160);
+
+/// Ключі тегів однієї сесії: фільтр адресата бере `recv_tag_key`, а розкриття контакту обидва.
+pub struct SessionTags {
+    /// Співрозмовник.
+    pub peer: NodeId,
+    /// Ключ тегів напрямку до співрозмовника.
+    pub send_tag_key: TagKey,
+    /// Ключ тегів напрямку до цього вузла.
+    pub recv_tag_key: TagKey,
+    /// Час останнього запису стану сесії.
+    pub updated_at: u64,
+}
 
 /// Власний ACK, який створює доставка.
 pub struct OwnAck {
@@ -257,6 +269,34 @@ impl Store {
                 row.get(0)?,
                 Session::from_bytes(&state).map_err(|_| StoreError::Corrupt)?,
             ));
+        }
+        Ok(out)
+    }
+
+    /// Ключі тегів усіх сесій від останнього руху до найдавнішого, щонайбільше `limit`, для фільтра
+    /// адресата і розкриття контакту. Сесія, а не контакт: за одночасного початку співрозмовник
+    /// має дві (ADR-0007). Кожен рядок розбирає весь стан сесії, а порядок сортує таблицю, бо
+    /// індексу за `updated_at` немає.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`], [`StoreError::Corrupt`].
+    pub fn recv_tag_keys(&self, limit: u32) -> Result<Vec<SessionTags>, StoreError> {
+        let mut statement = self.conn.prepare(
+            "SELECT state, updated_at FROM sessions ORDER BY updated_at DESC, sid DESC LIMIT ?1",
+        )?;
+        let mut rows = statement.query([limit])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            let state = Zeroizing::new(row.get::<_, Vec<u8>>(0)?);
+            let session = Session::from_bytes(&state).map_err(|_| StoreError::Corrupt)?;
+            out.push(SessionTags {
+                peer: session.peer(),
+                send_tag_key: TagKey::from_bytes(session.send_tag_key().as_bytes()),
+                recv_tag_key: TagKey::from_bytes(session.recv_tag_key().as_bytes()),
+                updated_at: u64::try_from(row.get::<_, i64>(1)?)
+                    .map_err(|_| StoreError::Corrupt)?,
+            });
         }
         Ok(out)
     }

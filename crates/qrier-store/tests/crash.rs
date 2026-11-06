@@ -116,6 +116,14 @@ fn child_operations() {
         "ack" => {
             store.apply_ack(&proof(1), NOW).unwrap();
         }
+        "acks" => {
+            store.apply_acks(&[proof(1), proof(2)], NOW).unwrap();
+        }
+        "copies" => {
+            store
+                .set_copies_batch(&[(*item(1).id(), 5), (*item(2).id(), 6)])
+                .unwrap();
+        }
         "own" => {
             store.queue_own(&item(70), 2, NOW).unwrap();
         }
@@ -181,6 +189,12 @@ const CASES: &[(&str, &str, bool)] = &[
     ("ack", "ack:after_delete", false),
     ("ack", "ack:before_commit", false),
     ("ack", "ack:after_commit", true),
+    ("acks", "acks:between_items", false),
+    ("acks", "ack:before_commit", false),
+    ("acks", "ack:after_commit", true),
+    ("copies", "copies:between_items", false),
+    ("copies", "copies:before_commit", false),
+    ("copies", "copies:after_commit", true),
     ("own", "own:before_commit", false),
     ("own", "own:after_commit", true),
     ("sweep", "sweep:before_commit", false),
@@ -269,13 +283,26 @@ fn prepare_sessions(path: &Path) {
     store.close(NOW).unwrap();
 }
 
+fn copy_profile(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+    }
+}
+
 #[test]
 fn every_point_keeps_the_transaction_atomic() {
+    // Один підготовлений профіль на всі випадки: кожен отримує власну побайтову копію. Підготовка
+    // займала більше половини часу цього тесту, а випадків близько сорока.
+    let master = TempDir::new("master");
+    let master_path = master.path().join("profile");
+    prepare(&master_path);
+    prepare_sessions(&master_path);
     for (operation, failpoint, changes) in CASES {
         let temp = TempDir::new("point");
         let path = temp.path().join("profile");
-        prepare(&path);
-        prepare_sessions(&path);
+        copy_profile(&master_path, &path);
         let (_, store) = open(&path);
         let before = (store.snapshot().unwrap(), store.secret_snapshot().unwrap());
         store.close(NOW).unwrap();

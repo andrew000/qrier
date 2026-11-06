@@ -4,10 +4,10 @@ use core::ops::ControlFlow;
 
 use qrier_bundle::Bundle;
 use qrier_crypto::tags::DestTag;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
 
 use crate::accept::MAX_COPIES;
-use crate::{Store, StoreError};
+use crate::{Store, StoreError, failpoint};
 
 /// Зведення для `store_summary` у hello.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +41,9 @@ pub struct TagEntry {
     /// Байтів класу.
     pub size: u32,
 }
+
+/// `seen` не має rowid, тому `seen_until` містить `id`, а обхід індексу навпаки дає саме цей порядок.
+const SEEN_NEWEST: &str = "SELECT id FROM seen ORDER BY until DESC, id DESC";
 
 fn to_u64(value: i64) -> Result<u64, StoreError> {
     u64::try_from(value).map_err(|_| StoreError::Corrupt)
@@ -211,10 +214,71 @@ impl Store {
     ///
     /// [`StoreError::Sql`].
     pub fn set_copies(&mut self, id: &[u8; 32], copies: u8) -> Result<(), StoreError> {
-        self.conn.execute(
-            "UPDATE bundles SET copies_left = ?1 WHERE id = ?2",
-            params![copies.clamp(1, MAX_COPIES), &id[..]],
-        )?;
+        self.set_copies_batch(&[(*id, copies)])
+    }
+
+    /// Те саме для кількох bundle однією транзакцією: один fsync на повідомлення лінка
+    /// (ADR-0029). Невідомий `bundle_id` пропускається, за повтору діє останнє значення.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`].
+    pub fn set_copies_batch(&mut self, items: &[([u8; 32], u8)]) -> Result<(), StoreError> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for (id, copies) in items {
+            tx.execute(
+                "UPDATE bundles SET copies_left = ?1 WHERE id = ?2",
+                params![(*copies).clamp(1, MAX_COPIES), &id[..]],
+            )?;
+            failpoint::hit("copies:between_items");
+        }
+        failpoint::hit("copies:before_commit");
+        tx.commit()?;
+        failpoint::hit("copies:after_commit");
         Ok(())
+    }
+
+    /// Обходить `seen` від найпізнішого кінця вікна дедуплікації, для фільтра звіряння. «Новий»
+    /// тут означає більший `until`, тобто `expires_at + 30 діб`: часу першого бачення таблиця не
+    /// зберігає. Рядки живуть довше за тіла, тому обхід бачить і вже видалені bundle. Порядок дає
+    /// покривний індекс `seen_until`, тож зупинка коштує лише прочитаних рядків.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`], [`StoreError::Corrupt`].
+    pub fn for_each_seen_newest(
+        &self,
+        mut visit: impl FnMut([u8; 32]) -> ControlFlow<()>,
+    ) -> Result<(), StoreError> {
+        let mut statement = self.conn.prepare(SEEN_NEWEST)?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let id = row
+                .get_ref(0)?
+                .as_blob()
+                .map_err(|_| StoreError::Corrupt)?
+                .try_into()
+                .map_err(|_| StoreError::Corrupt)?;
+            if visit(id).is_break() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// План запиту [`Self::for_each_seen_newest`]: зупинка обходу дешева лише без сортування.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`].
+    #[cfg(feature = "test-support")]
+    pub fn seen_newest_plan(&self) -> Result<Vec<String>, StoreError> {
+        let mut statement = self
+            .conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {SEEN_NEWEST}"))?;
+        let rows = statement.query_map([], |row| row.get(3))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 }
