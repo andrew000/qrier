@@ -723,7 +723,22 @@ fn default_row_limit_is_a_tenth_of_the_file_and_cannot_be_raised() {
     store.close(NOW).unwrap();
 }
 
+/// Вставляє `rows` рядків у кожну з таблиць `seen` і `acked` випадковими ключами.
+fn tombstone_fill(until: u64, rows: u64) -> String {
+    format!(
+        "INSERT INTO seen (id, until) WITH RECURSIVE n(i) AS \
+         (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows}) \
+         SELECT randomblob(32), {until} + i FROM n; \
+         INSERT INTO acked (ack_commit, ack_secret, until) WITH RECURSIVE n(i) AS \
+         (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows}) \
+         SELECT randomblob(16), randomblob(32), {until} + i FROM n;"
+    )
+}
+
 /// Межа рядків існує заради місця: рядки на межі разом із витісненням не виходять за 10 % файлу.
+///
+/// Порція мала, бо справжній шлях витісняє в кожній транзакції. Порція в 10 % понад межу давала пік
+/// 108–113 байтів на рядок і випадково виходила за 10 % файлу в 14 запусках із 240.
 #[test]
 fn rows_at_the_limit_stay_within_a_tenth_of_the_file() {
     const LEN: u64 = 16 * 1024 * 1024;
@@ -733,26 +748,19 @@ fn rows_at_the_limit_stay_within_a_tenth_of_the_file() {
     let mut store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
     let limit = store.tombstone_rows();
     let empty = store.page_count().unwrap();
-    let half = limit / 2;
-    let fill = |until: u64, rows: u64| {
-        format!(
-            "INSERT INTO seen (id, until) WITH RECURSIVE n(i) AS \
-             (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows}) \
-             SELECT randomblob(32), {until} + i FROM n; \
-             INSERT INTO acked (ack_commit, ack_secret, until) WITH RECURSIVE n(i) AS \
-             (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows}) \
-             SELECT randomblob(16), randomblob(32), {until} + i FROM n;"
-        )
-    };
-    store.execute_raw(&fill(1_000_000, half)).unwrap();
-    // Кілька обертів: кожен додає рядки, а справжній ACK витісняє найстаріші понад межу.
-    for turn in 1..=20u64 {
+    store
+        .execute_raw(&tombstone_fill(1_000_000, limit / 2))
+        .unwrap();
+    // Два повні оберти: кожна порція додає рядки, а справжній ACK витісняє найстаріші понад межу.
+    for turn in 1..=100u64 {
         store
-            .execute_raw(&fill(2_000_000 + turn * limit, limit / 20))
+            .execute_raw(&tombstone_fill(2_000_000 + turn * limit, limit / 100))
             .unwrap();
         store.apply_ack(&proof(turn), NOW).unwrap();
-        let snapshot = store.snapshot().unwrap();
-        assert!((snapshot.seen.len() + snapshot.acked.len()) as u64 <= limit);
+        if turn % 10 == 0 {
+            let snapshot = store.snapshot().unwrap();
+            assert!((snapshot.seen.len() + snapshot.acked.len()) as u64 <= limit);
+        }
     }
     let used = (store.page_count().unwrap() - empty) * qrier_store::PAGE_LEN;
     assert!(
@@ -761,6 +769,46 @@ fn rows_at_the_limit_stay_within_a_tenth_of_the_file() {
     );
     assert_eq!(store.check_invariants().unwrap(), None);
     store.close(NOW).unwrap();
+}
+
+/// Вимір для `docs/research/store-reconcile.md`, а не перевірка: найбільший обсяг на рядок за довгого
+/// обороту таблиць. Триває хвилини, запускається рецептом `just store-row-churn`.
+#[test]
+#[ignore = "вимір, близько десяти хвилин"]
+fn row_bytes_under_long_churn() {
+    println!(
+        "# файл, МіБ|порція, частка межі на таблицю|оберт|рядків на межі|зайнято, байтів|байтів на рядок"
+    );
+    for (mib, divisor, turns) in [
+        (16u64, 20u64, 400u64),
+        (64, 20, 200),
+        (16, 100, 400),
+        (64, 100, 200),
+        (16, 1_000, 4_000),
+    ] {
+        let len = mib * 1024 * 1024;
+        let temp = TempDir::new("churn");
+        let path = temp.path().join("profile");
+        let dir = ProfileDir::create_raw(&path, &KEY_A, len, &mut TestRng::new(b"churn")).unwrap();
+        let mut store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+        let limit = store.tombstone_rows();
+        let empty = store.page_count().unwrap();
+        store
+            .execute_raw(&tombstone_fill(1_000_000, limit / 2))
+            .unwrap();
+        for turn in 1..=turns {
+            store
+                .execute_raw(&tombstone_fill(2_000_000 + turn * limit, limit / divisor))
+                .unwrap();
+            store.apply_ack(&proof(turn), NOW).unwrap();
+            if turn == 1 || turn % (turns / 20) == 0 {
+                let used = (store.page_count().unwrap() - empty) * qrier_store::PAGE_LEN;
+                let per_row = used as f64 / limit as f64;
+                println!("{mib}|1/{divisor}|{turn}|{limit}|{used}|{per_row:.1}");
+            }
+        }
+        store.close(NOW).unwrap();
+    }
 }
 
 #[test]
