@@ -1,4 +1,4 @@
-# рядки crates/qrier-store/src, які не виконав жоден тест; commit=c2f7d54ca478a97a42f7df1ea5cb9aec2696ec2e
+# рядки crates/qrier-store/src, які не виконав жоден тест; commit=ecf1ce6b8aa69c2d2043c301927b918400361b33
 accept.rs|121|.optional()?)
 accept.rs|177|)?;
 accept.rs|241|)?;
@@ -16,9 +16,8 @@ conn.rs|56|Err(StoreError::Pragma(query))
 conn.rs|76|.map_err(|_| StoreError::Pragma("PRAGMA key"))?;
 conn.rs|87|.map_err(|_| StoreError::Pragma("PRAGMA journal_mode"))?;
 conn.rs|89|return Err(StoreError::Pragma("PRAGMA journal_mode"));
-conn.rs|96|set(&conn, "PRAGMA synchronous = OFF;")?;
-conn.rs|118|.map_err(|_| StoreError::Pragma("PRAGMA max_page_count"))?;
-conn.rs|123|Err(StoreError::Pragma("PRAGMA max_page_count"))
+conn.rs|113|.map_err(|_| StoreError::Pragma("PRAGMA max_page_count"))?;
+conn.rs|118|Err(StoreError::Pragma("PRAGMA max_page_count"))
 error.rs|43|fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 error.rs|44|match self {
 error.rs|45|Self::NoProfile => f.write_str("немає файлу профілю для цього ключа"),
@@ -40,7 +39,7 @@ error.rs|77|}
 error.rs|87|fn from(error: BundleError) -> Self {
 error.rs|88|Self::Bundle(error)
 error.rs|89|}
-failpoint.rs|42|std::process::abort();
+failpoint.rs|46|std::process::abort();
 inbox.rs|41|fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 inbox.rs|42|f.debug_struct("InboxEntry")
 inbox.rs|43|.field("mid", &self.mid)
@@ -65,30 +64,32 @@ profile.rs|453|])?;
 profile.rs|464|.map_err(|_| StoreError::Corrupt)?
 profile.rs|465|])?;
 prophet.rs|43|.optional()?)
-relay.rs|63|)?;
-relay.rs|68|)?;
-relay.rs|95|.map_err(|_| StoreError::Corrupt)?
-relay.rs|97|.map_err(|_| StoreError::Corrupt)?;
-relay.rs|123|.map_err(|_| StoreError::Corrupt)?
-relay.rs|125|.map_err(|_| StoreError::Corrupt)?;
-relay.rs|133|break;
-relay.rs|152|.optional()?;
-relay.rs|171|.optional()?;
-relay.rs|187|)?)
-relay.rs|202|.optional()?
+relay.rs|66|)?;
+relay.rs|71|)?;
+relay.rs|98|.map_err(|_| StoreError::Corrupt)?
+relay.rs|100|.map_err(|_| StoreError::Corrupt)?;
+relay.rs|126|.map_err(|_| StoreError::Corrupt)?
+relay.rs|128|.map_err(|_| StoreError::Corrupt)?;
+relay.rs|136|break;
+relay.rs|155|.optional()?;
+relay.rs|174|.optional()?;
+relay.rs|190|)?)
+relay.rs|205|.optional()?
+relay.rs|261|.map_err(|_| StoreError::Corrupt)?
+relay.rs|263|.map_err(|_| StoreError::Corrupt)?;
 schema.rs|40|return Err(StoreError::Corrupt);
-session.rs|48|fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-session.rs|49|f.debug_struct("Delivered")
-session.rs|50|.field("lamport", &self.lamport)
-session.rs|51|.finish_non_exhaustive()
-session.rs|52|}
-session.rs|91|.optional()?;
-session.rs|106|.optional()?;
-session.rs|140|)?)
-session.rs|148|.optional()?;
-session.rs|171|.optional()?;
-session.rs|177|.map_err(|_| StoreError::Corrupt)?;
-session.rs|554|.collect::<Result<_, _>>()?;
+session.rs|60|fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+session.rs|61|f.debug_struct("Delivered")
+session.rs|62|.field("lamport", &self.lamport)
+session.rs|63|.finish_non_exhaustive()
+session.rs|64|}
+session.rs|103|.optional()?;
+session.rs|118|.optional()?;
+session.rs|152|)?)
+session.rs|160|.optional()?;
+session.rs|183|.optional()?;
+session.rs|189|.map_err(|_| StoreError::Corrupt)?;
+session.rs|594|.collect::<Result<_, _>>()?;
 store.rs|161|return Err(StoreError::Corrupt);
 store.rs|349|other => Ok(format!("{other:?}")),
 store.rs|392|.collect::<Result<_, _>>()?;
