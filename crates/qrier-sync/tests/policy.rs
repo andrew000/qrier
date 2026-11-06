@@ -294,26 +294,66 @@ fn session_tells_the_store_whether_the_peer_is_a_contact() {
     )));
 }
 
-/// Контакт і чужий мають різні межі за заголовком навіть за однакових сховищ.
-#[test]
-fn tag_scan_stops_at_its_limits_and_takes_only_matches() {
-    let mut a = node("tags");
-    let matching = [1u8; 16];
+/// Фільтр отримувача із сіллю, за якої перший тег проходить, а другий ні.
+fn tag_filter(matching: [u8; 16], other: [u8; 16]) -> Filter {
     let mut salt = [0u8; 32];
-    // Сіль, за якої тег проходить, а інший ні.
-    let other = [2u8; 16];
     let mut bits = vec![0u8; 2_048];
     bits[..1_024].fill(0xff);
-    let filter = loop {
+    loop {
         let filter = Filter::parse(&salt, &bits, RECIPIENT_HASHES).unwrap();
         if filter.contains(&matching) && !filter.contains(&other) {
-            break filter;
+            return filter;
         }
         salt[0] = salt[0].wrapping_add(1);
         if salt[0] == 0 {
             salt[1] += 1;
         }
+    }
+}
+
+/// Великі bundle не витрачають бюджету вибору: дрібні нижчого пріоритету йдуть за ними.
+#[test]
+fn large_matches_do_not_spend_the_tag_scan_budget() {
+    let mut a = node("tag budget");
+    let matching = [1u8; 16];
+    let filter = tag_filter(matching, [2u8; 16]);
+    hold(&mut a, &tagged_bundle(1, 1, matching, SizeClass::K64), 0, 8);
+    // Рівно межа великого класу теж не лічиться.
+    hold(&mut a, &tagged_bundle(2, 2, matching, SizeClass::K16), 1, 8);
+    for seed in 3..=5 {
+        hold(
+            &mut a,
+            &tagged_bundle(seed, seed, matching, SizeClass::K1),
+            2,
+            8,
+        );
+    }
+    let reply = execute(
+        &mut a.store,
+        Command::ScanTags {
+            filter,
+            byte_budget: 2_048,
+            limit: 100,
+        },
+        &EvenSpray::default(),
+        NOW,
+    )
+    .unwrap();
+    let Reply::Tags(offers) = reply else {
+        panic!("очікувано Tags");
     };
+    // Обидва великі й два дрібні: третій дрібний уже за бюджетом, який лічить лише дрібні.
+    let sizes: Vec<u32> = offers.iter().map(|offer| offer.size).collect();
+    assert_eq!(sizes, [64 * 1024, 16 * 1024, 1_024, 1_024]);
+}
+
+/// Контакт і чужий мають різні межі за заголовком навіть за однакових сховищ.
+#[test]
+fn tag_scan_stops_at_its_limits_and_takes_only_matches() {
+    let mut a = node("tags");
+    let matching = [1u8; 16];
+    let other = [2u8; 16];
+    let filter = tag_filter(matching, other);
     for seed in 1..=4 {
         hold(
             &mut a,
