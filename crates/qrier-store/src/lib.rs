@@ -64,7 +64,7 @@ pub use inbox::{InboxEntry, InboxItem, MAX_LAMPORT};
 pub use peers::{PEER_RETENTION_SECONDS, PeerLabel};
 pub use profile::{ProfileDir, ProfileSize};
 pub use prophet::PROPHET_GAMMA_PER_HOUR;
-pub use relay::{RelayEntry, StoreSummary, TagEntry};
+pub use relay::{RelayEntry, RelayMeta, StoreSummary, TagEntry};
 #[cfg(feature = "test-support")]
 pub use schema::{MIGRATIONS, Migration};
 pub use session::{Delivered, Delivery, Outgoing, OwnAck, Sent, SessionTags};
