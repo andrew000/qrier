@@ -262,6 +262,47 @@ fn abort_writes_what_is_already_complete_and_then_closes() {
     assert!(events(&mut session).contains(&Event::Closed(Outcome::Malformed)));
 }
 
+/// `Abort` співрозмовника теж не скасовує завершеного, і закриття показує його причину.
+#[test]
+fn peer_abort_writes_what_is_already_complete() {
+    let (mut session, mut peer) = stranger(STREAM, b"peer abort flush", 0);
+    peer.send(&mut session, &whole(0, &k1(1)));
+    let mut rng = TestRng::new(b"serve");
+    FakeStore::default().serve(&mut session, &mut rng);
+    peer.send(&mut session, &[0x51, 0]);
+    let list = core::iter::from_fn(|| session.poll_command()).collect::<Vec<_>>();
+    assert!(matches!(&list[..], [Command::AcceptBatch { .. }]));
+    assert!(!session.is_closed());
+    peer.reply(
+        &mut session,
+        Reply::Accepted(vec![qrier_store::Accepted::Stored { evicted: 0 }]),
+    );
+    assert!(
+        events(&mut session)
+            .iter()
+            .any(|event| matches!(event, Event::Closed(Outcome::PeerAborted(_))))
+    );
+}
+
+/// Кінець обміну прибирає читання, що ще не виконані, а запис лишає.
+#[test]
+fn end_of_exchange_cancels_reads_and_keeps_writes() {
+    let (mut session, mut peer) = stranger(STREAM, b"cancel writes", 0);
+    peer.send(&mut session, &whole(0, &k1(1)));
+    session
+        .handle(Input::LinkLost, &mut TestRng::new(b"serve"))
+        .unwrap();
+    let list = core::iter::from_fn(|| session.poll_command()).collect::<Vec<_>>();
+    assert!(
+        list.iter()
+            .any(|command| matches!(command, Command::Admit { .. }))
+    );
+    assert!(!list.iter().any(|command| matches!(
+        command,
+        Command::AckedProofs { .. } | Command::ScanTags { .. }
+    )));
+}
+
 /// Сховище не відповідає на останній запис: сесія закривається збоєм, а не висить.
 #[test]
 fn store_that_never_answers_the_last_write_closes_the_session() {

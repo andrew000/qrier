@@ -183,7 +183,76 @@ fn declined_transfer_may_stop_anywhere() {
     peer.send(&mut session, &chunk_of(0, 1, false, &item[200..300]));
     peer.send(&mut session, &whole(1, &k1(2)));
     assert_eq!(session.violations(), 0);
-    assert!(!session.is_closed());
+    assert!(
+        !events(&mut session)
+            .iter()
+            .any(|event| matches!(event, Event::Closed(_)))
+    );
+    // Наступну передачу прийнято, а не лише не помічено.
+    assert!(
+        commands(&mut session)
+            .iter()
+            .any(|command| matches!(command, Command::Admit { transfer_id: 1, .. }))
+    );
+}
+
+/// Межа peer, яку сховище побачило вже під час запису, теж порушення.
+#[test]
+fn store_quota_at_the_write_is_a_violation() {
+    let (mut session, mut peer) = stranger(STREAM, b"quota write", 0);
+    let mut store = FakeStore {
+        accepted: Some(Accepted::PeerQuota),
+        ..FakeStore::default()
+    };
+    peer.send(&mut session, &whole(0, &k1(1)));
+    peer.send(&mut session, &[0x50]);
+    store.serve(&mut session, &mut TestRng::new(b"serve"));
+    assert_eq!(session.violations(), 1);
+    assert!(drain_plain(&mut session, &mut peer).contains(&decline(0, DeclineReason::PeerQuota)));
+}
+
+/// Опубліковані межі окремо від коду: решта тестів бере їх зі сталих, тому помилка в самій сталій
+/// там непомітна (`docs/plan-sync.md` §13, ADR-0044, ADR-0045).
+#[test]
+fn published_limits_are_what_the_documents_say() {
+    let limits: [(&str, u64, u64); 17] = [
+        ("докази чужого", u64::from(qrier_sync::STRANGER_PROOFS), 256),
+        (
+            "докази контакту",
+            u64::from(qrier_sync::CONTACT_PROOFS),
+            4_096,
+        ),
+        (
+            "без дії чужий",
+            u64::from(qrier_sync::STRANGER_IDLE_PROOFS),
+            64,
+        ),
+        (
+            "без дії контакт",
+            u64::from(qrier_sync::CONTACT_IDLE_PROOFS),
+            1_024,
+        ),
+        ("варіанти чужого", u64::from(STRANGER_VARIANTS), 2),
+        ("варіанти контакту", u64::from(CONTACT_VARIANTS), 8),
+        ("тег чужого", u64::from(STRANGER_TAG_BUNDLES), 50),
+        ("тег контакту", u64::from(CONTACT_TAG_BUNDLES), 500),
+        ("перші повідомлення", u64::from(qrier_sync::INITIATIONS), 8),
+        ("доказ роботи Low", u64::from(POW_CHECKS_LOW), 8),
+        ("доказ роботи High", u64::from(POW_CHECKS_HIGH), 64),
+        ("порушення", u64::from(MAX_VIOLATIONS), 8),
+        ("пакет bundle", qrier_sync::BATCH_BUNDLES as u64, 16),
+        ("пакет мс", qrier_sync::BATCH_MS, 250),
+        ("незаписане", MAX_UNWRITTEN as u64, 4 * 1024 * 1024),
+        ("контакт", u64::from(qrier_sync::LOW_CONTACT_BYTES), 62_500),
+        (
+            "великий bundle",
+            u64::from(qrier_sync::LARGE_BUNDLE),
+            16_384,
+        ),
+    ];
+    for (name, value, published) in limits {
+        assert_eq!(value, published, "{name}");
+    }
 }
 
 #[test]
@@ -732,4 +801,126 @@ fn transfer_messages_are_malformed_before_the_exchange() {
         expect_abort(&mut session, &mut peer, AbortReason::Malformed);
     }
     let _ = reveal_message;
+}
+
+/// Bundle підтвердження мають власну межу: понад неї відмова без порушення, бо чесний кур'єр лише
+/// ретранслює їх і докази `Acks` цієї межі не витрачають.
+#[test]
+fn ack_bundles_stop_at_their_limit_without_a_violation() {
+    let (mut session, mut peer) = stranger(STREAM, b"ack quota", 0);
+    let mut store = FakeStore::default();
+    let mut rng = TestRng::new(b"serve");
+    // Докази не витрачають цієї межі.
+    let mut acks = vec![0x20, 255];
+    for index in 0..255 {
+        acks.extend_from_slice(&common::proof(50_000 + index).to_bytes());
+    }
+    peer.send(&mut session, &acks);
+    store.serve(&mut session, &mut rng);
+    let before = session.violations();
+    for index in 0..u64::from(qrier_sync::STRANGER_PROOFS) {
+        let item = common::store_common::ack_bundle(index + 1, common::NOW);
+        peer.send(&mut session, &whole(index as u16, &item));
+        store.serve(&mut session, &mut rng);
+    }
+    assert_eq!(session.violations(), before);
+    let admits = store.count(|command| matches!(command, Command::Admit { .. }));
+    assert_eq!(admits, qrier_sync::STRANGER_PROOFS as usize);
+    let over = u16::try_from(qrier_sync::STRANGER_PROOFS).unwrap();
+    let item = common::store_common::ack_bundle(9_999, common::NOW);
+    peer.send(&mut session, &whole(over, &item));
+    assert_eq!(session.violations(), before);
+    assert!(
+        drain_plain(&mut session, &mut peer).contains(&decline(over, DeclineReason::RateLimit))
+    );
+}
+
+/// Чесний кур'єр із доказами й bundle підтвердження не дістає порушень від чужого.
+#[test]
+fn honest_courier_with_proofs_and_ack_bundles_gets_no_violation() {
+    let (mut a, mut b) = (
+        common::node("acks courier a"),
+        common::node("acks courier b"),
+    );
+    let proofs: Vec<_> = (1..=300).map(common::proof).collect();
+    a.store.apply_acks(&proofs, common::NOW).unwrap();
+    for seed in 1_000..1_020 {
+        let item = common::store_common::ack_bundle(seed, common::NOW);
+        let incoming = qrier_store::Incoming {
+            bundle: &item,
+            priority: 3,
+            copies: 8,
+            source: common::label(77),
+        };
+        assert!(matches!(
+            a.store.accept(&incoming, common::NOW).unwrap(),
+            Accepted::Ack { stored: true, .. }
+        ));
+    }
+    let mut meeting = common::Meeting::new(&a, &b, BLE);
+    meeting.run(&mut a, &mut b);
+    assert_eq!(common::outcome(&meeting.events_b), Some(Outcome::Completed));
+    assert_eq!(b.store.summary().unwrap().count, 20);
+    assert_eq!(meeting.a.violations(), 0);
+    // Лише межа доказів без дії, а не bundle підтвердження: 255 доказів із 300 не видалили нічого.
+    assert_eq!(meeting.b.violations(), 1);
+}
+
+/// Адресат отримує все своє: ліміт тега стримує лише чужі пакети, інакше чесний кур'єр із чергою
+/// для цього вузла дістав би бан.
+#[test]
+fn my_own_tag_is_not_limited() {
+    let mut rng = TestRng::new(b"own tag");
+    let keys = common::session_keys(&mut rng, 0x70);
+    let tag = *keys
+        .recv_tag_key
+        .dest_tag(qrier_crypto::Epoch::from_unix(common::NOW))
+        .as_bytes();
+    let local = local_with(vec![keys], Vec::new());
+    let Established {
+        mut session,
+        mut peer,
+        ..
+    } = up_to_reveal(STREAM, b"own tag", local, &[], 0);
+    let reveal = reveal_message(&mut peer.rng, &[]);
+    peer.send(&mut session, &reveal);
+    let mut store = FakeStore::default();
+    for index in 0..=STRANGER_TAG_BUNDLES {
+        let seed = u64::from(index) + 1;
+        peer.send(
+            &mut session,
+            &whole(index as u16, &tagged_bundle(seed, seed, tag, SizeClass::K1)),
+        );
+        store.serve(&mut session, &mut rng);
+    }
+    assert_eq!(session.violations(), 0);
+    let mine = events(&mut session)
+        .iter()
+        .filter(|event| matches!(event, Event::Mine { .. }))
+        .count();
+    assert_eq!(mine, STRANGER_TAG_BUNDLES as usize + 1);
+}
+
+/// Чесний кур'єр із понад 50 bundle одного тега не дістає бану: він зупиняє ретрансляцію раніше.
+#[test]
+fn honest_courier_stops_relay_before_a_ban_for_one_tag() {
+    let (mut a, mut b) = (common::node("rate a"), common::node("rate b"));
+    for seed in 1..=70 {
+        common::hold(
+            &mut a,
+            &tagged_bundle(seed, seed, [7; 16], SizeClass::K1),
+            3,
+            8,
+        );
+    }
+    let mut meeting = common::Meeting::new(&a, &b, STREAM);
+    meeting.run(&mut a, &mut b);
+    assert_eq!(common::outcome(&meeting.events_b), Some(Outcome::Completed));
+    assert_eq!(
+        b.store.summary().unwrap().count,
+        u64::from(STRANGER_TAG_BUNDLES)
+    );
+    assert!(!meeting.events_b.contains(&Event::PeerBanned));
+    // Ще одна передача могла бути в дорозі, коли кур'єр отримав четверту відмову.
+    assert!(meeting.b.violations() < MAX_VIOLATIONS);
 }

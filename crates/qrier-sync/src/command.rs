@@ -13,7 +13,7 @@ use qrier_store::{
 
 use crate::filter::Filter;
 use crate::policy::{Policy, RelayCandidate, RelayClass};
-use crate::schedule::{Offer, OfferClass};
+use crate::schedule::{LARGE_BUNDLE, Offer, OfferClass};
 use crate::wire::DeclineReason;
 
 /// Зведення сховища для `Hello`. Сесія заокруглює його перед надсиланням (ADR-0043).
@@ -316,7 +316,11 @@ fn scan_tags(
             if offers.len() == limit as usize || bytes >= byte_budget {
                 return ControlFlow::Break(());
             }
-            bytes += u64::from(entry.size);
+            // Бюджет лічить лише дрібні: великий bundle може не початися взагалі й не має ховати
+            // дрібних нижчого пріоритету, що йдуть за ним у порядку обходу.
+            if entry.size < LARGE_BUNDLE {
+                bytes += u64::from(entry.size);
+            }
             // Збіг може бути хибним, тому він не витрачає копій.
             offers.push(Offer {
                 rid: entry.rid,

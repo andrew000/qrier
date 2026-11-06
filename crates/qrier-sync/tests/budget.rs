@@ -502,3 +502,30 @@ fn high_link_has_no_large_bundle_rule() {
     assert_eq!(common::outcome(&meeting.events_a), Some(Outcome::Completed));
     let _ = (KEY_A, TestRng::new(b"unused"));
 }
+
+/// Великий збіг фільтра з найвищим пріоритетом не ховає дрібних: бюджет сканування лічить лише їх.
+#[test]
+fn large_match_does_not_hide_small_matches_from_the_scan() {
+    let (mut a, mut b) = (node("hide a"), node("hide b"));
+    let epoch = qrier_crypto::Epoch::from_unix(NOW);
+    let tag = *b.keys.tag_key.first_contact_tag(epoch).as_bytes();
+    let large = common::tagged_bundle(1, 1, tag, SizeClass::K64);
+    hold(&mut a, &large, 0, 8);
+    let small: Vec<Bundle> = (2..=4)
+        .map(|seed| common::tagged_bundle(seed, seed, tag, SizeClass::K1))
+        .collect();
+    for item in &small {
+        hold(&mut a, item, 1, 8);
+    }
+    let mut meeting = Meeting::new(&a, &b, caps(509, 62_500));
+    meeting.run(&mut a, &mut b);
+    for item in &small {
+        assert!(holds(&b, item));
+    }
+    assert!(!holds(&b, &large));
+    assert!(
+        meeting
+            .events_a
+            .contains(&Event::LargeDeferred { count: 1 })
+    );
+}

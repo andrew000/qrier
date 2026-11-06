@@ -67,6 +67,34 @@
 | | Збій сесії, якщо сховище не відповіло за час простою, прийнято як вимогу до `qrier-core` ([plan-core.md](plan-core.md)) |
 | | `just ci` на кожній зупинці |
 
+### 1.5. Рішення власника після зупинки 2
+
+| № | Рішення |
+| --- | --- |
+| Д1 | Невідомий `AckProof` лишає рядок `acked` за ADR-0021 |
+| Д2 | Межу про відомий `node_id` записано в security; PSI або обмін лише оцінками є відкритим дослідженням, не етапом 0 |
+| Д3 | Попередження `MIGRATIONS`, причина в `just clippy` і `relay_meta` зроблено окремою гілкою `store-relay-meta` ([опис](pr-store-relay-meta.md)) |
+| | Рішення автора понад план після зупинки 2 прийнято: одне порушення на сесію для доказів без дії, межі надсилання, відбір для ретрансляції, фільтр у сесії, порожнє сховище без фільтра, порядок контактів, випадкові місця слотів, порівняння через `blake3::Hash`, `Idle` після `Reveal` |
+
+### 1.6. Рішення автора на зупинці 3
+
+| Рішення | Чому |
+| --- | --- |
+| Політику викликає `execute`, а не сесія ([ADR-0047](decisions/ADR-0047-policy-in-execute.md)) | усі три рішення приймаються там, де вже є сховище; це змінює сигнатури [§15](#15-api) |
+| Частка доказів на `Low` становить 5 % на напрямок, на `High` 10 % надісланого | лінк спільний, тому разом це 10 % архітектури; на `High` контакт невідомий |
+| Межі 1 МіБ на пакет немає окремо | 16 bundle 64 KiB становлять рівно 1 МіБ, тому вона нічого не додала б |
+| Незаписане обмежено 4 МіБ, відмова `Decline(2)` без порушення | сховище може відставати, і це не провина співрозмовника |
+| `Decline(1)` і `Decline(2)` скасовують ретрансляцію цієї зустрічі | чесний кур'єр інакше дістав би бан за повну квоту отримувача |
+| Bundle із моїм тегом, що не розшифрувався, лишається чужим: `Reply::NotMine` | хибний збіг фільтра або підробка не повинні зникати безслідно |
+| Рух на лінку скидає час простою | bundle 64 KiB за 12,5 КБ/с займає 5,4 с, а межа 3 с |
+| `Stage::Flush` окремим станом | кінець обміну мусить дочекатися запису завершеного, а читання вже нікому не потрібні |
+| `transfer.rs` окремо від сесії, `tests/transfer.rs` і `tests/policy.rs` окремо від `flow.rs` | збирання перевіряється без Noise, а `flow.rs` не потребує сховища |
+| Лічильник перевірок розриву йде за кадрами, а не за байтами | кадр атомарний на такому лінку; довільні розриви потоку перевіряє `model.rs` |
+| Бюджет `ScanTags` на `Low` лічить лише дрібні bundle | великий збіг може не початися взагалі, тому не має ховати дрібних |
+| Bundle підтвердження мають власний лічильник, понад нього `Decline(4)` без порушення | кур'єр лише ретранслює їх і не знає чужих доказів, тому спільний із `Acks` лічильник забанив би чесного |
+| Ліміт `dest_tag` не діє на власні теги сесій цього вузла | адресат хоче все своє, а кур'єр із чергою для нього інакше дістав би бан |
+| Кур'єр зупиняє ретрансляцію зустрічі після 4 відмов `Decline(4)` | він не знає лімітів отримувача наперед, а 4 є половиною межі бану |
+
 ## 2. Залежності
 
 Нових крейтів ззовні workspace немає, тому запиту `REQUEST` немає.
@@ -427,7 +455,7 @@ bit x : byte[x / 8], маска 1 << (x % 8)
 | `Acks` | `ApplyAcks` | одна на повідомлення | видалення збігів, `acked`, межа рядків | доказ ідемпотентний, можна повторити |
 | `Received` | `SetCopiesBatch` | одна на повідомлення | `copies_left` | **копій більше, ніж треба, а не менше** |
 
-**Межа пакета.** `AcceptBatch` виконується, коли накопичилось 16 bundle, минуло 250 мс, настав `Done` або `LinkLost`. `accept_batch` дає один fsync на пакет (ADR-0029): один прийом коштує 5,8 мс, а пакет 16 коштує 33 мс (настільний бенчмарк, [store-reconcile.md](research/store-reconcile.md)). За 70 bundle на контакт по одному це 400 мс сховища; за пакетами близько 150 мс. `Received` надсилається лише після `Reply`, тому не бреше.
+**Межа пакета.** `AcceptBatch` виконується, коли накопичилось 16 bundle, минуло 250 мс, настав `Done` або кінець зустрічі. `accept_batch` дає один fsync на пакет (ADR-0029): один прийом коштує 5,8 мс, а пакет 16 коштує 33 мс (настільний бенчмарк, [store-reconcile.md](research/store-reconcile.md)). За 70 bundle на контакт по одному це 400 мс сховища; за пакетами близько 150 мс. `Received` надсилається лише після `Reply`, тому не бреше.
 
 **Копії.** Відправник зменшує `copies_left` лише за `Received`. Обрив між фіксацією і `Received` залишає у відправника старе значення, тобто на одну половину копій більше. Це обмежено L ≤ 16 і не втрачає доставки.
 
@@ -465,6 +493,8 @@ Bundle `no_relay` ідуть лише за збігом фільтра. Копі
 | `set_copies_batch(&[(id, copies)])` | те саме для `Received` | те саме |
 | `for_each_seen_newest(visit)` | фільтр звіряння | `seen` недоступний для обходу, індекс `seen_until` вже є |
 | `recv_tag_keys(limit)` | фільтр адресата, `Reveal` | `sessions_with` на кожен контакт зайвий; поля читаються разом із `updated_at` |
+
+`relay_meta(id)` додано пізніше, у гілці `store-relay-meta` разом із рішенням Д3: розкладу потрібні локальні пріоритет, клас і копії, а обхід `for_each_relay` читає лише покривний індекс.
 
 Схема не змінюється. **Виконано в гілці `store-sync-api`,** зокрема повний прогін мутацій: [опис](pr-store-sync-api.md). `recv_tag_keys` повертає `SessionTags`: співрозмовника, обидва ключі тегів і `updated_at`, бо розкриттю контакту потрібні обидва.
 
@@ -535,8 +565,9 @@ Bundle 64 KiB на 12,5 КБ/с і 5 с не вміщується взагалі
 | --- | --- | --- | --- | --- |
 | Обсяг bundle | квота peer сховища: 1/8 квоти чужих, 16 МіБ на 256 МіБ | `PeerLabel` окремий | `PeerHasRoom`, потім `AcceptBatch` | `Decline(1)`, порушення |
 | Варіанти: той самий `ack_commit` за сесію | 2 | 8 | до `AcceptBatch`, за заголовком | `Decline(4)`, порушення |
-| Той самий `dest_tag` за сесію | 50 (архітектура: 50 за годину) | 500 | за заголовком | `Decline(4)`, порушення |
+| Той самий `dest_tag` за сесію, крім власних тегів сесій цього вузла | 50 (архітектура: 50 за годину) | 500 | за заголовком | `Decline(4)`, порушення |
 | `AckProof` за сесію | 256 | 4 096 | до `ApplyAcks` | решта відкидається, порушення |
+| Bundle підтвердження за сесію | 256 | 4 096 | за заголовком | `Decline(4)` |
 | Доказів без дії: застосовано мінус видалено | 64 | 1 024 | за `Reply` | одне порушення на сесію, далі докази цієї сесії не застосовуються |
 | Перевірки PoW за сесію | 8 на `Low`, 64 на `High` | ті самі | до `VerifyPow` | `Decline(4)` |
 | `Initiation` за сесію (ADR-0007) | 8 | 8 | перед `Event::Mine` | bundle лишається як чужий |
@@ -544,7 +575,7 @@ Bundle 64 KiB на 12,5 КБ/с і 5 с не вміщується взагалі
 | Незавершений потік кадрів | 2 с на `Low`, 5 с на `High` | ті самі | `Tick` | `reset`, порушення |
 | Помилка автентифікації Noise | 8 за сесію | ті самі | `read_message` | `reset`, порушення |
 | Незібраний bundle | 1, ≤ 65 536 байтів | той самий | `Chunk` | формат: `Abort` |
-| Пам'ять незаписаних bundle | 16 або 1 МіБ | те саме | до `AcceptBatch` | команда записати раніше |
+| Пам'ять незаписаних bundle | 16 у пакеті, 4 МіБ разом | те саме | до `AcceptBatch` | пакет пишеться раніше, понад 4 МіБ `Decline(2)` |
 
 **Порушення.** 8 порушень за сесію дають `Abort(1)` і подію `PeerBanned`: викликач не приймає нових сесій цього `ephemeral_id` 15 хвилин, поки ID не зміниться (архітектура: «тимчасовий бан»).
 
@@ -581,7 +612,7 @@ pub const MAX_PLAINTEXT: usize = 65_519;
 pub enum Role { Initiator, Responder }
 pub enum Framing { Stream, Frames { mtu: u16 } }
 pub const LOW_CONTACT_BYTES: u32 = 62_500;
-pub enum LinkClass { Low { contact_bytes: u32 }, High }     // зупинка 1: Low без поля, правило §10 додає зупинка 3
+pub enum LinkClass { Low { contact_bytes: u32 }, High }
 pub struct LinkCaps { pub framing: Framing, pub class: LinkClass, pub transport_id: u16 }
 pub struct Limits { /* таблиця §13 */ }
 impl Limits { pub const fn for_class(class: LinkClass) -> Self; }
@@ -591,18 +622,19 @@ impl Limits { pub const fn for_class(class: LinkClass) -> Self; }
 pub struct Local { pub sessions: Vec<SessionKeys>, pub contacts: Vec<NodeId>, pub summary: Summary, pub now: u64 }
 
 pub trait Policy {
-    fn rank(&self, entry: &RelayCandidate) -> Option<Class>;     // None: не віддавати
+    fn rank(&self, candidate: &RelayCandidate) -> Option<RelayClass>;     // None: не віддавати
     fn copies_to_give(&self, left: u8) -> u8;
     fn priority_of(&self, bundle: &Bundle, from_contact: bool) -> u8;
+    fn pow_params(&self) -> PowParams;
 }
 
 pub struct Session;
 impl Session {
     pub fn new(role: Role, caps: LinkCaps, link_key: &LinkKey, peer: PeerLabel, first_contact: TagKey, now_ms: u64) -> Result<Self, SyncError>;
     /// Подає подію; нічого не блокує.
-    pub fn handle<R: CryptoRng + ?Sized>(&mut self, input: Input<'_>, policy: &dyn Policy, rng: &mut R) -> Result<(), SyncError>;
+    pub fn handle<R: CryptoRng + ?Sized>(&mut self, input: Input<'_>, rng: &mut R) -> Result<(), SyncError>;
     /// Наступні байти на лінк, якщо вміщується `room`. Шифрування відбувається тут: порядок визначає Noise.
-    pub fn poll_transmit<R: CryptoRng + ?Sized>(&mut self, room: usize, policy: &dyn Policy, rng: &mut R) -> Option<Vec<u8>>;
+    pub fn poll_transmit(&mut self, room: usize) -> Option<Vec<u8>>;
     pub fn poll_command(&mut self) -> Option<Command>;
     pub fn poll_event(&mut self) -> Option<Event>;
     pub fn is_closed(&self) -> bool;
@@ -610,29 +642,28 @@ impl Session {
     pub fn stats(&self) -> &PhaseStats;
 }
 
-pub enum Input<'a> { Link(&'a [u8]), LinkLost, Tick { now_ms: u64, now: u64 }, Reply(Reply) }
-pub enum Event { HelloDone(PeerSummary), Mine(Bundle), PeerRevealed { node: NodeId }, ProphetReceived(Vec<(NodeId, f32)>), AcksApplied { removed: u32, own_acked: Vec<[u8; 32]> }, RelayOffer { count: usize }, FilterTruncated, PeerBanned, Closed(Outcome) }
+pub enum Input<'a> { Link(&'a [u8]), LinkLost, Tick { now_ms: u64 }, Reply(Reply) }
+pub enum Event { HelloDone(PeerSummary), Mine { transfer_id: u16, bundle: Box<Bundle> }, PeerRevealed { node: NodeId }, ProphetReceived(Vec<(NodeId, f32)>), AcksApplied { removed: u32, own_acked: Vec<[u8; 32]> }, RelayOffer { count: usize }, LargeDeferred { count: u32 }, FilterTruncated, PeerBanned, Closed(Outcome) }
 
 pub enum Command {
     LoadLocal { limit: u32 },
     TouchPeer { peer: PeerLabel },
-    ScanTags { filter: Bloom, class_budget: u64 },
-    ScanRelay { filter: Filter, limit: u32 },              // найновіші лишаються
-    SeenIds { limit: u32 },                                // фільтр будує сесія: тут є сіль і повторні спроби
-    ReadBundle { rid: i64 },
-    HasSeen { id: [u8; 32] },
-    PeerHasRoom { size: u32 },
-    VerifyPow { id: [u8; 32], bundle: Bundle },
-    AcceptBatch { items: Vec<IncomingOwned> },
-    ApplyAcks { proofs: Vec<AckProof> },
     AckedProofs { limit: u32 },
+    ApplyAcks { proofs: Vec<AckProof> },
+    SeenIds { limit: u32 },                                // фільтр будує сесія: тут є сіль і повторні спроби
+    ScanRelay { filter: Filter, limit: u32, peer_is_contact: bool },   // найновіші лишаються
+    ScanTags { filter: Filter, byte_budget: u64, limit: u32 },
+    ReadBundle { rid: i64 },
+    Admit { transfer_id: u16, id: [u8; 32], size: u32, peer: PeerLabel },   // seen і квота peer разом
+    VerifyPow { transfer_id: u16, bundle: Box<Bundle> },
+    AcceptBatch { items: Vec<IncomingBundle>, source: PeerLabel },
     SetCopiesBatch { items: Vec<([u8; 32], u8)> },
     ProphetShared { common: Vec<NodeId> },
 }
-pub enum Reply { /* по одному на команду, разом зі StoreError */ }
+pub enum Reply { /* по одному на команду; Delivered і NotMine на Event::Mine; Failed за збою сховища */ }
 
-/// Для симулятора і CLI: виконує команду на сховищі.
-pub fn execute(store: &mut Store, command: Command, now: u64) -> Result<Reply, StoreError>;
+/// Для симулятора і CLI: виконує команду на сховищі. Рішення про ретрансляцію приймає `policy` (ADR-0047).
+pub fn execute(store: &mut Store, command: Command, policy: &dyn Policy, now: u64) -> Result<Reply, StoreError>;
 
 pub enum SyncError { Crypto(CryptoError), Malformed, Protocol, Store(StoreError) }
 ```
@@ -652,10 +683,12 @@ pub enum SyncError { Crypto(CryptoError), Malformed, Protocol, Store(StoreError)
 | **Оцінки** | `tests/prophet.rs` | лише спільні контакти, чужий нічого не дістає, префікс іншого лінка нічого не дає, межа про відомий `node_id` |
 | **Докази** | `tests/acks.rs` | невідомий доказ змінює лише свій рядок `acked`, квоти чужого й контакту, докази без дії |
 | **Звіряння** | `tests/reconcile.rs` | доставлене й витіснене не пропонується, кожна неправильна вага, межі довжини, `k` за визначенням |
-| **Зустріч** | `tests/flow.rs` | дві сесії на двох справжніх `Store`, усі класи bundle, 64 KiB ділиться, усі види, адресат отримує своє першим, квитанція йде лише після запису, `copies` |
+| **Зустріч** | `tests/flow.rs` | дві сесії без сховища: фільтри, таймаути, збої, розриви до обміну |
 | **Бюджет** | `tests/budget.rs` | `PhaseStats` дорівнює таблиці §12 побайтово для обох `mtu`, частка `Acks` не перевищена |
-| **Розрив** | `tests/drop.rs` | `LinkLost` на кожному байті повної зустрічі: сховища цілі, копій не менше, ніж було, повторна зустріч досягає того самого стану |
-| **Падіння** | `tests/drop.rs` | `abort` між фіксацією і `Received` через точки падіння `qrier-store` |
+| **Розрив** | `tests/drop.rs`, `tests/model.rs` | `LinkLost` після кожного кадру повної зустрічі, довільні розриви потоку в моделі: сховища цілі, копій не менше, ніж було, повторна зустріч досягає того самого стану |
+| **Падіння** | `tests/drop.rs` | `abort` усередині пакета, до і після фіксації, під час запису копій через точки падіння `qrier-store` |
+| **Передача** | `tests/transfer.rs` | дві сесії на двох справжніх `Store`, усі класи bundle, 64 KiB ділиться, адресат отримує своє першим, квитанція йде лише після запису, `copies`, межі пакета |
+| **Політика** | `tests/policy.rs` | класи, межі копій, ознака контакту, локальний пріоритет, відбір за тегами, доказ роботи |
 | **Вороже** | `tests/hostile.rs` | кожен рядок таблиці §13: межа і перевищення окремо, бан після 8 порушень; неочікуваний тип у кожному стані |
 | **Великі bundle** | `tests/budget.rs` | правило §10: кожна межа 1,5 вартості окремо для 16 і 64 KiB, дрібний пріоритету 0–2 пропускається вперед, дрібний пріоритету 3 не заважає, пропущений bundle не губиться і йде на наступній зустрічі, на `High` правила немає |
 | **Модельний** | `tests/model.rs` | `proptest`, зафіксоване зерно, явні випадки: випадкове чергування подій двох сесій проти моделі: множини bundle, `acked`, копії, квоти |
@@ -672,7 +705,7 @@ pub enum SyncError { Crypto(CryptoError), Malformed, Protocol, Store(StoreError)
 
 **`proptest`:** зерно фіксоване, а `cases` читається з `PROPTEST_CASES` із типовим значенням у коді (рішення власника, [методика](research/mutation-testing.md#метод)), тому мутаційний режим знижує кількість випадків, а `just check` виконує повну.
 
-**Відтворюваний бюджет.** Числа §12 переносяться в `docs/research/sync-budget.md` разом із тестом; симулятор далі дає частку дублікатів, хибних збігів і незавершених bundle.
+**Відтворюваний бюджет.** Вимір є в [research/sync-budget.md](research/sync-budget.md), тест звіряє його з кодом; симулятор далі дає частку дублікатів, хибних збігів і незавершених bundle.
 
 ## 17. Порядок реалізації
 
@@ -681,12 +714,12 @@ pub enum SyncError { Crypto(CryptoError), Malformed, Protocol, Store(StoreError)
 1. Гілка `store-sync-api` (С11): чотири функції §11, тести, мутації `qrier-store`, злиття. **Виконано.**
 2. Каркас, `wire`, `framing`, `link`, рукостискання, PQ-rekey, `filter`, `Hello`, вектори Noise, KAT на rekey, `sync_wire`. **Зупинка 1 за вказівкою власника: рукостискання, rekey, hello.**
 3. `Reveal`, `Contacts`, `Prophet`, `Acks`, `Reconcile`, `command` зі сховищем, `execute`. **Зупинка 2 за вказівкою власника: розкриття, докази, звіряння.**
-4. `Chunk`, `Received`, `Decline`, `schedule` із правилом великих bundle, `quota`, транзакції, `flow`, `budget`, `drop`, `hostile`, `model`, `sync_filter`, `sync_session`, `just ci`. **Зупинка 3: повна зустріч.**
-5. Мутації, покриття, 1 година fuzz-цілей, `protocol/sync.md`, `research/sync-budget.md`, `overview.md`, `glossary.md`, `docs/pr-qrier-sync.md`. **Зупинка 4: перед PR.**
+4. `Chunk`, `Received`, `Decline`, `schedule` із правилом великих bundle, `quota`, транзакції, `budget`, `drop`, `hostile`, `model`, `sync_filter`, `sync_session`, `just ci`. **Зупинка 3: повна зустріч.** Виконано.
+5. Покриття, 1 година fuzz-цілей, `overview.md`, `glossary.md`, `docs/pr-qrier-sync.md`. **Зупинка 4: перед PR.** Мутації й специфікацію виконано на зупинці 3.
 
 ## 18. ADR, що виникнуть
 
-ADR-0036: sans-I/O стан-машина і команди до сховища (В1). ADR-0037: один обмін KEM, момент і виведення rekey (С6). ADR-0038: кодування повідомлень. ADR-0039: фільтр: індекси, повторна сіль, відмова від запасу. ADR-0040: розкриття контакту через MAC (С4). ADR-0041: PRoPHET лише між контактами (С5). ADR-0042: звіряння Bloom за `seen` (С1). ADR-0043: фази як класи, порядок ACK, відмова від Request/Offer (С2, С3). ADR-0044: квоти й порушення. ADR-0045: поділ bundle і межа пакета сховища.
+ADR-0036: sans-I/O стан-машина і команди до сховища (В1). ADR-0037: один обмін KEM, момент і виведення rekey (С6). ADR-0038: кодування повідомлень. ADR-0039: фільтр: індекси, повторна сіль, відмова від запасу. ADR-0040: розкриття контакту через MAC (С4). ADR-0041: PRoPHET лише між контактами (С5). ADR-0042: звіряння Bloom за `seen` (С1). ADR-0043: фази як класи, порядок ACK, відмова від Request/Offer (С2, С3). ADR-0044: квоти й порушення. ADR-0045: поділ bundle і межа пакета сховища. ADR-0046: два проходи clippy. ADR-0047: політику викликає `execute`.
 
 ## 19. Відомі обмеження після завершення
 
@@ -697,7 +730,8 @@ ADR-0036: sans-I/O стан-машина і команди до сховища (
 - Відновлення передачі посеред bundle немає: розрив на bundle 64 KiB втрачає все передане.
 - Bundle 64 KiB не починається на контакті, коротшому за 116 070 байтів ([§12](#наслідок-правила-великих-bundle)): файли не рухатимуться між вузлами, що зустрічаються лише так.
 - Кола web-of-trust 60/30/10, шлюз і курсор ретроспективної зустрічі поза етапом 0.
-- Бюджет є розрахунком; пропускна здатність BLE взята з огляду й архітектури, а не з вимірювань на телефонах. Вартість KEM на телефоні невідома.
+- Бюджет виміряно лише в процесі; пропускна здатність BLE взята з огляду й архітектури, а не з вимірювань на телефонах. Вартість KEM на телефоні невідома.
+- Перше повідомлення нової розмови займає 16 KiB і підпадає під правило великих bundle ([sync-budget.md](research/sync-budget.md)).
 - `verify_pow` на кур'єрі стосується лише `Channel`, параметри PoW усе ще не зафіксовано (ADR-0011).
 - Формального доказу для PQ-rekey і для `Reveal` немає.
 

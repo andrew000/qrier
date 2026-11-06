@@ -385,6 +385,205 @@ fn session_closes_only_after_everything_is_answered() {
     );
 }
 
+fn offer(rid: i64, class: qrier_sync::OfferClass) -> qrier_sync::Offer {
+    qrier_sync::Offer {
+        rid,
+        class,
+        priority: 3,
+        size: 1_024,
+        give: 1,
+        keep: None,
+    }
+}
+
+fn read_requests(session: &mut qrier_sync::Session) -> Vec<i64> {
+    common::commands(session)
+        .iter()
+        .filter_map(|command| match command {
+            Command::ReadBundle { rid } => Some(*rid),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Нестача місця скасовує ретрансляцію цієї зустрічі, а збіги фільтра лишаються: адресат усе ще
+/// хоче своє. Інші відмови стосуються лише одного bundle.
+#[test]
+fn refusal_for_room_stops_only_the_relay() {
+    use qrier_sync::OfferClass::{Match, Rest};
+    for (reason, stops) in [
+        (DeclineReason::PeerQuota, true),
+        (DeclineReason::NoRoom, true),
+        (DeclineReason::Known, false),
+        (DeclineReason::RateLimit, false),
+    ] {
+        let (mut session, mut peer) = stranger(STREAM, b"refusal", 0);
+        peer.reply(&mut session, Reply::Proofs(Vec::new()));
+        peer.reply(
+            &mut session,
+            Reply::RelayOffer(vec![offer(1, Rest), offer(2, Rest), offer(3, Rest)]),
+        );
+        assert_eq!(session.poll_transmit(common::ROOM), None);
+        assert_eq!(read_requests(&mut session), [1], "{reason:?}");
+        peer.reply(
+            &mut session,
+            Reply::Bundle(Some(Box::new(bundle(Spec::new(1, 1))))),
+        );
+        assert_eq!(drain_plain(&mut session, &mut peer).len(), 1);
+        // Наступне читання вже почалося, коли приходить відмова: зупиняється те, що після нього.
+        assert_eq!(read_requests(&mut session), [2], "{reason:?}");
+        let refusal = Message::Decline {
+            transfer_id: 0,
+            reason,
+        }
+        .encode()
+        .unwrap();
+        peer.send(&mut session, &refusal);
+        peer.reply(&mut session, Reply::Bundle(None));
+        assert_eq!(session.poll_transmit(common::ROOM), None);
+        let next = read_requests(&mut session);
+        if stops {
+            assert!(next.is_empty(), "{reason:?}");
+            peer.reply(&mut session, Reply::Tags(vec![offer(4, Match)]));
+            assert_eq!(session.poll_transmit(common::ROOM), None);
+            assert_eq!(read_requests(&mut session), [4], "{reason:?}");
+        } else {
+            assert_eq!(next, [3], "{reason:?}");
+        }
+    }
+}
+
+/// `Done` не випереджає сканування власних збігів: він означає кінець усього, крім квитанцій.
+#[test]
+fn done_waits_for_the_tag_scan() {
+    let (mut session, mut peer) = stranger(STREAM, b"done tags", 0);
+    peer.reply(&mut session, Reply::Proofs(Vec::new()));
+    assert_eq!(drain_plain(&mut session, &mut peer), [] as [Vec<u8>; 0]);
+    peer.reply(&mut session, Reply::Tags(Vec::new()));
+    assert_eq!(drain_plain(&mut session, &mut peer), [vec![0x50]]);
+}
+
+/// Непорожнє сховище співрозмовника чекає на власний `Reconcile`, тож `Done` іде лише після нього.
+#[test]
+fn done_waits_for_the_own_filter() {
+    let (mut session, mut peer) = stranger(STREAM, b"done filter", 3);
+    peer.reply(&mut session, Reply::Proofs(Vec::new()));
+    peer.reply(&mut session, Reply::Tags(Vec::new()));
+    assert_eq!(drain_plain(&mut session, &mut peer), [] as [Vec<u8>; 0]);
+    peer.reply(&mut session, Reply::SeenIds(Vec::new()));
+    let plain = drain_plain(&mut session, &mut peer);
+    assert_eq!(plain.len(), 2);
+    assert!(matches!(
+        Message::decode(&plain[0]),
+        Ok(Message::Reconcile { .. })
+    ));
+    assert_eq!(plain[1], [0x50]);
+}
+
+/// Контакт чекає на власні оцінки: після `Done` вони вже заборонені.
+#[test]
+fn done_waits_for_the_own_estimates() {
+    let (mut session, mut peer, _) = common::revealed_contact(STREAM, b"done prophet", Vec::new());
+    peer.reply(&mut session, Reply::Proofs(Vec::new()));
+    peer.reply(&mut session, Reply::Tags(Vec::new()));
+    let plain = drain_plain(&mut session, &mut peer);
+    assert!(plain.iter().all(|message| message[0] != 0x50));
+    let contacts = Message::Contacts { prefixes: &[] }.encode().unwrap();
+    peer.send(&mut session, &contacts);
+    peer.reply(&mut session, Reply::Prophet(Vec::new()));
+    let plain = drain_plain(&mut session, &mut peer);
+    assert!(matches!(
+        Message::decode(&plain[0]),
+        Ok(Message::Prophet { .. })
+    ));
+    assert_eq!(plain.last().unwrap(), &[0x50]);
+}
+
+/// Докази випереджають передачу, тому читати bundle не можна, поки їх не завантажено.
+#[test]
+fn reading_waits_for_the_proofs() {
+    let (mut session, mut peer) = stranger(STREAM, b"read waits", 0);
+    peer.reply(
+        &mut session,
+        Reply::Tags(vec![offer(7, qrier_sync::OfferClass::Match)]),
+    );
+    assert_eq!(session.poll_transmit(common::ROOM), None);
+    assert_eq!(read_requests(&mut session), [] as [i64; 0]);
+    peer.reply(&mut session, Reply::Proofs(vec![proof(1)]));
+    let plain = drain_plain(&mut session, &mut peer);
+    assert_eq!(plain[0][0], 0x20);
+    assert_eq!(read_requests(&mut session), [7]);
+}
+
+/// `Admit` просить місце під усе, що ще не записано, а записане звільняє його.
+#[test]
+fn admit_asks_for_room_of_everything_unwritten() {
+    let (mut session, mut peer) = stranger(STREAM, b"unwritten", 0);
+    let mut store = FakeStore::default();
+    let mut rng = TestRng::new(b"serve");
+    for index in 0..2 {
+        peer.send(
+            &mut session,
+            &whole(
+                index,
+                &bundle(Spec::new(u64::from(index) + 1, u64::from(index) + 1)),
+            ),
+        );
+        store.serve(&mut session, &mut rng);
+    }
+    session
+        .handle(Input::Tick { now_ms: BATCH_MS }, &mut rng)
+        .unwrap();
+    store.serve(&mut session, &mut rng);
+    peer.send(&mut session, &whole(2, &bundle(Spec::new(3, 3))));
+    store.serve(&mut session, &mut rng);
+    let sizes: Vec<u32> = store
+        .seen
+        .iter()
+        .filter_map(|command| match command {
+            Command::Admit { size, .. } => Some(*size),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sizes, [1_024, 2_048, 1_024]);
+}
+
+/// Сесія читає заголовок за зміщеннями ще до перевірки bundle, тому вони мають збігатися зі
+/// справжнім форматом (`docs/protocol/bundle.md`).
+#[test]
+fn header_offsets_match_a_real_bundle() {
+    for (class, code) in [
+        (SizeClass::K1, 0u8),
+        (SizeClass::K4, 1),
+        (SizeClass::K16, 2),
+        (SizeClass::K64, 3),
+    ] {
+        let mut spec = Spec::new(1, 1);
+        spec.class = class;
+        let item = bundle(spec);
+        let bytes = item.to_bytes();
+        assert_eq!(&bytes[1..33], &item.id()[..]);
+        assert_ne!(bytes[33], 3);
+        assert_eq!(&bytes[35..51], &item.dest_tag().as_bytes()[..]);
+        assert_eq!(&bytes[67..83], &item.ack_commit().as_bytes()[..]);
+        assert_eq!(bytes[105], code);
+    }
+    assert_eq!(common::store_common::ack_bundle(1, NOW).to_bytes()[33], 3);
+
+    // І сховище запитують саме про цей bundle.
+    let item = bundle(Spec::new(2, 2));
+    let (mut session, mut peer) = stranger(STREAM, b"admit id", 0);
+    peer.send(&mut session, &whole(0, &item));
+    assert!(
+        common::commands(&mut session)
+            .iter()
+            .any(|command| matches!(
+                command,
+                Command::Admit { id, size: 1_024, .. } if id == item.id()
+            ))
+    );
+}
+
 /// Відмова за квотою зупиняє ретрансляцію цієї зустрічі, а не лише один bundle.
 #[test]
 fn peer_quota_refusal_stops_the_relay_of_this_meeting() {

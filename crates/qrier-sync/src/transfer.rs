@@ -12,7 +12,6 @@ const DEST_TAG_AT: usize = 35;
 const ACK_COMMIT_AT: usize = 67;
 const SIZE_CLASS_AT: usize = 105;
 const KIND_ACK: u8 = 3;
-const KIND_CHANNEL: u8 = 2;
 
 /// Поля заголовка, які потрібні до кінця передачі: сам bundle ще не перевірено, тому їм не можна
 /// вірити далі, ніж на рішення про відмову. `Bundle::from_bytes` перевіряє все на цілому.
@@ -23,7 +22,6 @@ pub(crate) struct HeaderView {
     pub(crate) ack_commit: [u8; 16],
     pub(crate) size: u32,
     pub(crate) is_ack: bool,
-    pub(crate) is_channel: bool,
 }
 
 impl HeaderView {
@@ -43,7 +41,6 @@ impl HeaderView {
             ack_commit: header[ACK_COMMIT_AT..ACK_COMMIT_AT + 16].try_into().ok()?,
             size: u32::try_from(size.bytes()).ok()?,
             is_ack: header[KIND_AT] == KIND_ACK,
-            is_channel: header[KIND_AT] == KIND_CHANNEL,
         })
     }
 }
@@ -179,14 +176,18 @@ impl Assembly {
 mod tests {
     use super::*;
 
-    /// Частини bundle класу 1 KiB із цим номером.
+    /// Заголовок зі зміщеннями за `docs/protocol/bundle.md`: числа навмисно не через сталі коду, а
+    /// `tests/transfer.rs` звіряє ті самі числа зі справжнім bundle.
     fn header(class: u8) -> Vec<u8> {
         let mut bytes = vec![0u8; HEADER_LEN];
-        bytes[ID_AT] = 0xaa;
-        bytes[KIND_AT] = KIND_CHANNEL;
-        bytes[DEST_TAG_AT] = 0xbb;
-        bytes[ACK_COMMIT_AT] = 0xcc;
-        bytes[SIZE_CLASS_AT] = class;
+        bytes[1] = 0xaa;
+        bytes[32] = 0xab;
+        bytes[33] = 2;
+        bytes[35] = 0xbb;
+        bytes[50] = 0xbc;
+        bytes[67] = 0xcc;
+        bytes[82] = 0xcd;
+        bytes[105] = class;
         bytes
     }
 
@@ -207,12 +208,14 @@ mod tests {
     #[test]
     fn header_fields_are_read_from_their_offsets() {
         let view = HeaderView::parse(&header(1)).unwrap();
-        assert_eq!(view.id[0], 0xaa);
-        assert_eq!(view.dest_tag[0], 0xbb);
-        assert_eq!(view.ack_commit[0], 0xcc);
+        assert_eq!((view.id[0], view.id[31]), (0xaa, 0xab));
+        assert_eq!((view.dest_tag[0], view.dest_tag[15]), (0xbb, 0xbc));
+        assert_eq!((view.ack_commit[0], view.ack_commit[15]), (0xcc, 0xcd));
         assert_eq!(view.size, 4_096);
-        assert!(view.is_channel);
         assert!(!view.is_ack);
+        let mut ack = header(1);
+        ack[33] = 3;
+        assert!(HeaderView::parse(&ack).unwrap().is_ack);
         assert_eq!(HeaderView::parse(&header(0)).unwrap().size, 1_024);
         assert_eq!(HeaderView::parse(&header(2)).unwrap().size, 16_384);
         assert_eq!(HeaderView::parse(&header(3)).unwrap().size, 65_536);

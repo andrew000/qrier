@@ -117,6 +117,71 @@ fn policy_chooses_the_class_of_a_candidate() {
     assert_eq!(offers[0].class, OfferClass::Rest);
 }
 
+/// Нікого не віддає, хоч копій і вистачає.
+struct Refuses;
+
+impl Policy for Refuses {
+    fn rank(&self, _candidate: &RelayCandidate) -> Option<RelayClass> {
+        None
+    }
+
+    fn copies_to_give(&self, _left: u8) -> u8 {
+        2
+    }
+
+    fn priority_of(&self, _bundle: &Bundle, _from_contact: bool) -> u8 {
+        3
+    }
+
+    fn pow_params(&self) -> PowParams {
+        EvenSpray::default().pow
+    }
+}
+
+#[test]
+fn policy_may_refuse_a_candidate() {
+    let mut a = node("refuses policy");
+    let item = bundle(Spec::new(1, 1));
+    hold(&mut a, &item, 3, 8);
+    assert!(scan(&mut a, &[*item.id()], &Refuses, false).is_empty());
+}
+
+/// Правила тестової політики окремо: на них спираються симулятор і решта тестів.
+#[test]
+fn even_spray_keeps_its_rules() {
+    let policy = EvenSpray::default();
+    let candidate = |copies_left| RelayCandidate {
+        id: [1; 32],
+        created_at: NOW,
+        priority: 3,
+        size: 1_024,
+        copies_left,
+        peer_is_contact: false,
+    };
+    assert_eq!(policy.rank(&candidate(1)), None);
+    assert_eq!(policy.rank(&candidate(2)), Some(RelayClass::Rest));
+    assert_eq!(policy.copies_to_give(8), 4);
+    for priority in 0..=3 {
+        let mut rng = TestRng::new(&[priority]);
+        let prepared = BundleParams {
+            kind: Kind::Direct,
+            flags: Flags::NONE,
+            dest_tag: DestTag::from_bytes([priority; 16]),
+            route_hint: None,
+            ack_commit: Some(common::store_common::secret(1).commit()),
+            created_at: NOW,
+            ttl: 86_400,
+            priority,
+            size_class: SizeClass::K1,
+        }
+        .prepare(&mut rng)
+        .unwrap();
+        let payload = vec![0u8; prepared.payload_capacity()];
+        let item = prepared.seal(payload, &mut rng).unwrap();
+        assert_eq!(policy.priority_of(&item, false), priority);
+    }
+}
+
 /// Вузол лишає собі хоча б одну копію, а передає хоча б одну, що б не сказала політика.
 #[test]
 fn copies_are_bounded_on_both_sides() {

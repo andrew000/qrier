@@ -46,6 +46,8 @@ const ACK_SHARE_DIVISOR: u64 = 20;
 /// На `High` докази посеред передачі не перевищують 1/10 надісланого.
 const ACK_RATIO: u64 = 10;
 const RECEIVED_PER_MESSAGE: usize = 255;
+/// Після скількох відмов через ліміт частоти кур'єр зупиняє ретрансляцію: половина межі бану.
+const RATE_REFUSALS_TO_STOP: u32 = MAX_VIOLATIONS / 2;
 /// Частина на `Low`: між частинами можна вставити квитанцію чи докази.
 const LOW_CHUNK_LEN: usize = 4_088;
 
@@ -356,6 +358,7 @@ struct Outbound {
     reading: Option<Offer>,
     sending: Option<Sending>,
     next_transfer: u32,
+    rate_refusals: u32,
     /// Передачі без відповіді.
     in_flight: BTreeMap<u16, InFlight>,
     done: bool,
@@ -1196,9 +1199,18 @@ impl Session {
             return false;
         }
         let commit = (!header.is_ack).then_some(&header.ack_commit);
-        if !self.bundles.admit_header(commit, &header.dest_tag) {
+        // Адресат хоче все своє: ліміт тега стримує лише чужі пакети для цього сховища.
+        let tag =
+            (!self.inbound.session_tags.contains(&header.dest_tag)).then_some(&header.dest_tag);
+        if !self.bundles.admit_header(commit, tag) {
             self.refuse(transfer_id, DeclineReason::RateLimit);
             self.add_violations(1);
+            return false;
+        }
+        // Bundle підтвердження несе `AckProof`, тому його кількість теж обмежено (ADR-0033). Чесний
+        // кур'єр їх просто ретранслює і не знає чужих доказів, тому межа не є порушенням.
+        if header.is_ack && !self.bundles.admit_ack_bundle() {
+            self.refuse(transfer_id, DeclineReason::RateLimit);
             return false;
         }
         self.inbound.admitting.insert(transfer_id, None);
@@ -1436,7 +1448,13 @@ impl Session {
         {
             self.outbound.sending = None;
         }
-        if matches!(reason, DeclineReason::PeerQuota | DeclineReason::NoRoom) {
+        if reason == DeclineReason::RateLimit {
+            self.outbound.rate_refusals += 1;
+        }
+        // Чесний кур'єр не знає лімітів отримувача наперед і зупиняє ретрансляцію раніше за бан.
+        if matches!(reason, DeclineReason::PeerQuota | DeclineReason::NoRoom)
+            || self.outbound.rate_refusals >= RATE_REFUSALS_TO_STOP
+        {
             self.outbound.queue.refuse_foreign();
         }
     }
@@ -1613,7 +1631,7 @@ impl Session {
         if matches!(self.stage, Stage::Closed | Stage::Flush) {
             return;
         }
-        if self.link.has_transport() && self.link_alive {
+        if self.link.has_transport() {
             let sealed = Message::Abort { reason }
                 .encode()
                 .and_then(|plain| self.link.seal(&plain));
