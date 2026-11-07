@@ -1,0 +1,13 @@
+2026-11-07T16:15:22Z begin всього=1 commit=1d959fcbb357be4487f94cef03ac658b463709a0 змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=dist/x.txt
+2026-11-07T16:15:23Z control start qrier-store
+2026-11-07T16:15:25Z control qrier-store збірка=2s
+2026-11-07T16:15:47Z control qrier-store тестів=131 разом=24s найповільніший=12s store_follows_the_model_with_tight_row_limits
+2026-11-07T16:15:50Z прогрів worker=0 2s
+2026-11-07T16:15:58Z прогрів worker=1 10s
+2026-11-07T16:15:58Z start worker=1 store/relay | одна копія теж видаляє
+2026-11-07T16:15:59Z прогрів worker=4 11s
+2026-11-07T16:15:59Z прогрів worker=5 11s
+2026-11-07T16:15:59Z прогрів worker=3 11s
+2026-11-07T16:16:00Z прогрів worker=2 12s
+2026-11-07T16:16:44Z done=1/1 worker=1 caught 46s (збірка 21s, найдовший тест 12s store_follows_the_model_with_tight_row_limits) store/relay | одна копія теж видаляє
+2026-11-07T16:16:44Z finished найбільше_в_пам'яті=98МіБ

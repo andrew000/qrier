@@ -1,0 +1,15 @@
+2026-11-07T16:17:02Z begin всього=2 commit=1d959fcbb357be4487f94cef03ac658b463709a0 змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=dist/x.txt
+2026-11-07T16:17:02Z control start qrier-sync
+2026-11-07T16:17:07Z control qrier-sync збірка=5s
+2026-11-07T16:17:40Z control qrier-sync тестів=327 разом=38s найповільніший=15s published_table_is_current
+2026-11-07T16:17:45Z прогрів worker=0 5s
+2026-11-07T16:18:23Z прогрів worker=1 43s
+2026-11-07T16:18:23Z start worker=1 sync/session | Done не пише пакет
+2026-11-07T16:18:23Z прогрів worker=4 43s
+2026-11-07T16:18:24Z прогрів worker=2 44s
+2026-11-07T16:18:24Z start worker=2 sync/session | лінк сесії не передається у сканування
+2026-11-07T16:18:39Z прогрів worker=5 59s
+2026-11-07T16:18:47Z прогрів worker=3 67s
+2026-11-07T16:19:28Z done=1/2 worker=1 caught 65s (збірка 31s, найдовший тест 17s published_table_is_current) sync/session | Done не пише пакет
+2026-11-07T16:19:31Z done=2/2 worker=2 caught 67s (збірка 30s, найдовший тест 17s published_table_is_current) sync/session | лінк сесії не передається у сканування
+2026-11-07T16:19:31Z finished найбільше_в_пам'яті=158МіБ
