@@ -314,6 +314,57 @@ fn end_of_exchange_cancels_reads_and_keeps_writes() {
     )));
 }
 
+fn late_offer() -> qrier_sync::Offer {
+    qrier_sync::Offer {
+        rid: 1,
+        class: qrier_sync::OfferClass::Match,
+        priority: 3,
+        size: 1_024,
+        give: 1,
+        keep: None,
+    }
+}
+
+/// Відповідь на читання, що прийшла вже під час запису завершеного, нічого не запускає.
+#[test]
+fn read_answered_while_flushing_is_ignored() {
+    let (mut session, mut peer) = stranger(STREAM, b"late read", 0);
+    peer.send(&mut session, &whole(0, &k1(1)));
+    session
+        .handle(Input::LinkLost, &mut TestRng::new(b"serve"))
+        .unwrap();
+    assert!(!session.is_closed());
+    peer.reply(&mut session, Reply::Proofs(Vec::new()));
+    peer.reply(&mut session, Reply::Tags(vec![late_offer()]));
+    let list = core::iter::from_fn(|| session.poll_command()).collect::<Vec<_>>();
+    assert!(
+        !list
+            .iter()
+            .any(|command| matches!(command, Command::ReadBundle { .. }))
+    );
+    assert!(session.poll_transmit(ROOM).is_none());
+    assert!(!session.is_closed());
+}
+
+/// Закрита сесія мовчить, що б їй не прийшло.
+#[test]
+fn answers_and_time_after_the_close_change_nothing() {
+    let (mut session, mut peer) = stranger(STREAM, b"after close", 0);
+    let mut rng = TestRng::new(b"serve");
+    session.handle(Input::LinkLost, &mut rng).unwrap();
+    FakeStore::default().serve(&mut session, &mut rng);
+    assert!(session.is_closed());
+    assert!(events(&mut session).contains(&Event::Closed(Outcome::LinkLost)));
+
+    peer.reply(&mut session, Reply::Tags(vec![late_offer()]));
+    session
+        .handle(Input::Tick { now_ms: 60_000 }, &mut rng)
+        .unwrap();
+    assert!(session.poll_command().is_none());
+    assert!(session.poll_transmit(ROOM).is_none());
+    assert!(events(&mut session).is_empty());
+}
+
 /// Сховище не відповідає на останній запис: сесія закривається збоєм, а не висить.
 #[test]
 fn store_that_never_answers_the_last_write_closes_the_session() {

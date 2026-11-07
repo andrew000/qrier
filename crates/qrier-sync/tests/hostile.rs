@@ -211,6 +211,86 @@ fn store_quota_at_the_write_is_a_violation() {
     assert!(drain_plain(&mut session, &mut peer).contains(&decline(0, DeclineReason::PeerQuota)));
 }
 
+/// Місце скінчилося вже під час запису. Співрозмовник цього не міг знати, тому порушення немає.
+#[test]
+fn store_without_room_at_the_write_is_not_a_violation() {
+    let (mut session, mut peer) = stranger(STREAM, b"room write", 0);
+    let mut store = FakeStore {
+        accepted: Some(Accepted::NoRoom),
+        ..FakeStore::default()
+    };
+    peer.send(&mut session, &whole(0, &k1(1)));
+    peer.send(&mut session, &[0x50]);
+    store.serve(&mut session, &mut TestRng::new(b"serve"));
+    assert_eq!(session.violations(), 0);
+    assert!(drain_plain(&mut session, &mut peer).contains(&decline(0, DeclineReason::NoRoom)));
+}
+
+/// Сховище відхилило сам bundle: відмова «неправильний», а не квитанція.
+#[test]
+fn bundle_refused_by_the_store_is_declined_as_invalid() {
+    for refusal in [Accepted::TooOld, Accepted::Invalid] {
+        let (mut session, mut peer) = stranger(STREAM, b"refused write", 0);
+        let mut store = FakeStore {
+            accepted: Some(refusal),
+            ..FakeStore::default()
+        };
+        peer.send(&mut session, &whole(0, &k1(1)));
+        peer.send(&mut session, &[0x50]);
+        store.serve(&mut session, &mut TestRng::new(b"serve"));
+        let sent = drain_plain(&mut session, &mut peer);
+        assert!(sent.contains(&decline(0, DeclineReason::Invalid)));
+        assert!(sent.iter().all(|plain| plain[0] != 0x41), "квитанції немає");
+    }
+}
+
+/// Відповідь без відповідної передачі нічого не змінює: її може дати лише власний виконавець.
+#[test]
+fn answers_for_an_unknown_transfer_change_nothing() {
+    let (mut session, mut peer) = stranger(STREAM, b"unknown answer", 0);
+    drain_plain(&mut session, &mut peer);
+    commands(&mut session);
+    let replies = [
+        Reply::Delivered { transfer_id: 9 },
+        Reply::NotMine {
+            transfer_id: 9,
+            bundle: Box::new(k1(1)),
+        },
+        Reply::Pow {
+            transfer_id: 9,
+            valid: true,
+        },
+    ];
+    for reply in replies {
+        peer.reply(&mut session, reply);
+        assert!(drain_plain(&mut session, &mut peer).is_empty());
+        assert!(commands(&mut session).is_empty());
+        assert!(events(&mut session).is_empty());
+        assert_eq!(session.violations(), 0);
+    }
+}
+
+/// Кілька повідомлень в одному читанні: те, що йде за закриттям, уже не обробляється.
+#[test]
+fn messages_after_the_closing_one_in_the_same_read_are_ignored() {
+    let (mut session, mut peer) = stranger(STREAM, b"same read", 0);
+    let mut wire = Vec::new();
+    let late = whole(0, &k1(1));
+    for plain in [&[0x51u8, 0][..], &late[..]] {
+        let mut sealed = vec![0u8; plain.len() + 16];
+        let written = peer.transport.write_message(plain, &mut sealed).unwrap();
+        wire.extend_from_slice(&common::framed(&sealed[..written]));
+    }
+    session.handle(Input::Link(&wire), &mut peer.rng).unwrap();
+    assert!(session.is_closed());
+    assert!(
+        events(&mut session)
+            .iter()
+            .any(|event| matches!(event, Event::Closed(Outcome::PeerAborted(_))))
+    );
+    assert!(commands(&mut session).is_empty());
+}
+
 /// Опубліковані межі окремо від коду: решта тестів бере їх зі сталих, тому помилка в самій сталій
 /// там непомітна (`docs/plan-sync.md` §13, ADR-0044, ADR-0045).
 #[test]
@@ -539,6 +619,22 @@ fn copies_change_only_on_a_receipt_and_only_once() {
     peer.send(&mut session, &received(&[0]));
     assert_eq!(session.violations(), 1);
     assert!(commands(&mut session).is_empty());
+}
+
+/// Восьме порушення посеред квитанції закриває сесію: решта списку вже не лічиться.
+#[test]
+fn ban_in_the_middle_of_a_receipt_stops_the_list() {
+    let (mut session, mut peer, _) = sending(b"ban in receipt");
+    drain_plain(&mut session, &mut peer);
+    peer.send(&mut session, &received(&[0]));
+    peer.reply(&mut session, Reply::CopiesSet);
+    for _ in 1..MAX_VIOLATIONS {
+        peer.send(&mut session, &received(&[0]));
+    }
+    assert_eq!(session.violations(), MAX_VIOLATIONS - 1);
+    peer.send(&mut session, &received(&[0, 0, 0]));
+    assert_eq!(session.violations(), MAX_VIOLATIONS);
+    assert!(events(&mut session).contains(&Event::PeerBanned));
 }
 
 #[test]

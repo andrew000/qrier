@@ -20,7 +20,7 @@ sync) OTHERS='crypto|bundle|store' ;;
     exit 2
     ;;
 esac
-IGNORE="(/usr/local/|/rustc/|/\\.cargo/|/tests/|/examples/|crates/qrier-($OTHERS)/)"
+IGNORE="(/usr/local/|/rustc/|/\\.cargo/|/tests/|/examples/|test_rng|crates/qrier-($OTHERS)/)"
 TRIPLE="$(rustc +"$NIGHTLY" -vV | sed -n 's/^host: //p')"
 SYSROOT="$(rustc +"$NIGHTLY" --print sysroot)"
 LLVM_COV="$SYSROOT/lib/rustlib/$TRIPLE/bin/llvm-cov"

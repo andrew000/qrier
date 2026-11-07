@@ -113,6 +113,18 @@ fn initiator_refuses_a_second_pq_init() {
     expect_abort(&mut session, &mut peer, AbortReason::Malformed);
 }
 
+/// Збій гібридного KEM на нульовому X25519 закриває зустріч: запасного режиму немає.
+#[test]
+fn invalid_kem_ciphertext_is_malformed() {
+    let vector = vector();
+    let (mut session, mut peer) = meet_initiator(&vector, b"bad ct");
+    let _ = peer.read(&next_message(&mut session));
+    let mut plain = vec![0x02];
+    plain.resize(1 + 1120, 0);
+    peer.send(&mut session, &plain);
+    expect_abort(&mut session, &mut peer, AbortReason::Malformed);
+}
+
 #[test]
 fn invalid_kem_key_is_malformed() {
     let vector = vector();
