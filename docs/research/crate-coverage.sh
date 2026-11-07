@@ -69,8 +69,8 @@ done
 } > "$OUT"
 cat "$OUT"
 
-# Те саме без функцій модулів `tests`. Рахує coverage-no-tests.pl, бо `llvm-cov report` ігнорує фільтри за
-# іменем функції; без фільтра результат скрипту мусить збігтися із цим звітом, інакше прогін падає.
+# Те саме без функцій модулів `tests`. Рахує coverage-no-tests.pl, бо підсумок `llvm-cov report` за файлами не
+# застосовує фільтрів за іменем функції; без фільтра результат скрипту мусить збігтися із цим звітом, інакше прогін падає.
 NO_TESTS="${OUT%.txt}-no-tests.txt"
 # shellcheck disable=SC2086
 "$LLVM_COV" export $OBJECTS -format=text \

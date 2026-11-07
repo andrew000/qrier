@@ -157,7 +157,7 @@ pub fn gc_due(last_sweep: u64, now: u64, in_meeting: bool, params: &Gc) -> Optio
 
 ### 6.2. Tokio і pipe
 
-Шар над `Node`: `run_meeting(&mut Node, impl AsyncRead + AsyncWrite)` і `tokio::io::duplex` як єдиний транспорт. Трейту `Transport` немає: це скелет транспортів, заборонений `AGENTS.md` §1. Команди сховища виконуються прямо в задачі зустрічі, бо у вузла одна зустріч за раз; блокування runtime тут не проблема одного процесу, але для справжнього вузла винесено у вимогу до `qrier-core`.
+Шар над `Node`: `run_meeting(&mut Node, impl AsyncRead + AsyncWrite, PipeConfig, &mut rng)` і `tokio::io::duplex` як єдиний транспорт. Трейту `Transport` немає: це скелет транспортів, заборонений `AGENTS.md` §1. Команди сховища виконуються прямо в задачі зустрічі, бо у вузла одна зустріч за раз; блокування runtime тут не проблема одного процесу, але для справжнього вузла винесено у вимогу до `qrier-core`.
 
 ### 6.3. Команди
 
