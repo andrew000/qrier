@@ -1,4 +1,4 @@
-# рядки crates/qrier-sync/src, які не виконав жоден тест; commit=823ca2e538e9f029b90e9e10a931d0a34d81637f
+# рядки crates/qrier-sync/src, які не виконав жоден тест; commit=dd9a376d7dcc485682de0dc32c57ade0302c5174
 command.rs|383|continue;
 command.rs|429|}
 framing.rs|163|}
