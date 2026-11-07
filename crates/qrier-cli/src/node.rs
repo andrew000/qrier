@@ -34,8 +34,6 @@ pub const LINK_ROTATION_SECONDS: u64 = 900;
 /// Скільки не приймати співрозмовника після бану (ADR-0044), секунди.
 pub const BAN_SECONDS: u64 = 900;
 
-const SECONDS_PER_HOUR: u64 = 3_600;
-
 /// Параметри вузла. Значення, які є припущеннями автора, симулятор задає на прогін.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NodeParams {
@@ -385,7 +383,6 @@ impl Node {
             return Err(NodeError::Banned);
         }
         self.refresh_contacts(config.now)?;
-        let own = self.own_estimates(config.now)?;
         let session = Meet::new(
             config.role,
             config.caps,
@@ -397,7 +394,13 @@ impl Node {
         self.in_meeting = true;
         Ok(Meeting {
             session,
-            policy: MeetingPolicy::new(self.hints.clone(), own, config.now, self.params.pow),
+            // Власні оцінки потрібні лише разом з оцінками співрозмовника, тому приходять разом із ними.
+            policy: MeetingPolicy::new(
+                self.hints.clone(),
+                Estimates::default(),
+                config.now,
+                self.params.pow,
+            ),
             label: config.peer,
             now: config.now,
             report: MeetingReport::default(),
@@ -719,8 +722,7 @@ fn keep_foreign(result: Result<Delivery, NodeError>) -> Result<Option<Delivery>,
     match result {
         Ok(delivery) => Ok(Some(delivery)),
         Err(
-            NodeError::Crypto(_)
-            | NodeError::Bundle(_)
+            NodeError::Bundle(_)
             | NodeError::Malformed
             | NodeError::Store(
                 StoreError::Crypto(_) | StoreError::Bundle(_) | StoreError::InvalidArgument(_),
@@ -728,10 +730,6 @@ fn keep_foreign(result: Result<Delivery, NodeError>) -> Result<Option<Delivery>,
         ) => Ok(None),
         Err(error) => Err(error),
     }
-}
-
-const fn floor_hour(now: u64) -> u64 {
-    now - now % SECONDS_PER_HOUR
 }
 
 struct SealSpec<'a> {
@@ -770,7 +768,8 @@ fn seal<R: CryptoRng + ?Sized>(
             dest_tag,
             route_hint: spec.contact_key.map(|key| key.route_hint(epoch)),
             ack_commit: Some(commit),
-            created_at: floor_hour(spec.now),
+            // `prepare` сам округлює вниз до години, як вимагає формат.
+            created_at: spec.now,
             ttl: spec.ttl,
             // Заголовок лише може знизити пріоритет, а локальний задає кожен вузол сам.
             priority: 0,
@@ -813,7 +812,7 @@ fn open_message<R: CryptoRng + ?Sized>(
     let proof = AckProof::from_secret(&envelope.ack_secret);
     let bundle = proof.to_bundle(
         session.send_tag_key().dest_tag(Epoch::from_unix(spec.now)),
-        floor_hour(spec.now),
+        spec.now,
         spec.ack_ttl,
         rng,
     )?;

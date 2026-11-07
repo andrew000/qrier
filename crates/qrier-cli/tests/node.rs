@@ -246,6 +246,25 @@ fn simultaneous_first_messages_converge_on_the_answered_session() {
     meet(&mut a, &mut b, NOW + 60);
     assert!(b.bodies().contains(&b"next".to_vec()));
     assert_eq!(a.node.store().sessions_with(&b.id()).unwrap().len(), 2);
+
+    // B відповідає своєю сесією, тож тепер відповіли на обидві сесії A: береться новіша.
+    b.send(&a.id(), b"back", NOW + 120);
+    meet(&mut a, &mut b, NOW + 120);
+    let sessions = a.node.store().sessions_with(&b.id()).unwrap();
+    assert!(
+        sessions
+            .iter()
+            .all(|(_, session)| !session.awaiting_reply())
+    );
+    let at = NOW + 180;
+    let last = a.send(&b.id(), b"last", at);
+    let bundle = a.node.store().bundle(&last).unwrap().unwrap();
+    let newest = &sessions.last().unwrap().1;
+    assert_eq!(
+        bundle.dest_tag(),
+        newest.send_tag_key().dest_tag(Epoch::from_unix(at)),
+        "серед сесій із відповіддю обрано новішу"
+    );
 }
 
 // -----------------------------------------------------------------------------------------------

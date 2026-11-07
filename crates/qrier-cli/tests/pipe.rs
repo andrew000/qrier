@@ -489,6 +489,33 @@ fn peer_that_hangs_up_at_once_is_a_lost_link() {
     a.assert_consistent();
 }
 
+/// Співрозмовник закриває свій бік і далі читає: кінець потоку є втратою лінка, хоч запис і вдається.
+#[test]
+fn peer_that_closes_its_side_is_a_lost_link() {
+    let mut a = party("half a");
+    let report = runtime().block_on(async {
+        let (side_a, mut side_b) = tokio::io::duplex(1 << 16);
+        let peer = tokio::spawn(async move {
+            use tokio::io::AsyncWriteExt;
+            side_b.shutdown().await.unwrap();
+            let mut rest = Vec::new();
+            let _ = side_b.read_to_end(&mut rest).await;
+        });
+        let report = run_meeting(
+            &mut a.node,
+            side_a,
+            config(Role::Initiator, PeerLabel([1; 16])),
+            &mut a.rng,
+        )
+        .await
+        .unwrap();
+        peer.await.unwrap();
+        report
+    });
+    assert_eq!(report.outcome, Some(Outcome::LinkLost));
+    a.assert_consistent();
+}
+
 /// Співрозмовник тримає потік відкритим і мовчить: сесія закривається за часом, а не висить.
 #[test]
 fn silent_peer_times_out() {
