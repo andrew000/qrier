@@ -44,6 +44,7 @@ mod ack;
 mod conn;
 mod error;
 mod failpoint;
+mod handoff;
 mod inbox;
 mod peers;
 mod profile;
@@ -60,6 +61,7 @@ pub use conn::PAGE_LEN;
 pub use error::StoreError;
 #[cfg(feature = "test-support")]
 pub use failpoint::FAILPOINTS;
+pub use handoff::{ContactStats, HANDOFF_PERCENT, HANDOFF_RETENTION_SECONDS, HANDOFF_ROW_BYTES};
 pub use inbox::{InboxEntry, InboxItem, MAX_LAMPORT};
 pub use peers::{PEER_RETENTION_SECONDS, PeerLabel};
 pub use profile::{ProfileDir, ProfileSize};

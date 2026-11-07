@@ -3,11 +3,13 @@
 use core::ops::ControlFlow;
 
 use qrier_bundle::Bundle;
+use qrier_crypto::NodeId;
 use qrier_crypto::tags::{DestTag, RouteHint};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 
-use crate::accept::MAX_COPIES;
-use crate::{Store, StoreError, failpoint};
+use crate::accept::{MAX_COPIES, floor_hour};
+use crate::store::to_i64;
+use crate::{Store, StoreError, failpoint, handoff};
 
 /// Зведення для `store_summary` у hello.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -282,10 +284,39 @@ impl Store {
     ///
     /// [`StoreError::Sql`].
     pub fn set_copies_batch(&mut self, items: &[([u8; 32], u8)]) -> Result<(), StoreError> {
+        self.write_copies(items, None)
+    }
+
+    /// Те саме для передачі взаємно розкритому контакту: тією самою транзакцією пише, кому передано,
+    /// для ACK-статистики (ADR-0058). Запис робиться раніше за видалення останньої копії, бо лише рядок
+    /// bundle знає його `ack_commit`.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::InvalidArgument`] за `now` поза межами `i64`, [`StoreError::Sql`].
+    pub fn hand_over_batch(
+        &mut self,
+        items: &[([u8; 32], u8)],
+        contact: &NodeId,
+        now: u64,
+    ) -> Result<(), StoreError> {
+        let at = floor_hour(to_i64(now, "now")?);
+        self.write_copies(items, Some((contact, at)))
+    }
+
+    fn write_copies(
+        &mut self,
+        items: &[([u8; 32], u8)],
+        to: Option<(&NodeId, i64)>,
+    ) -> Result<(), StoreError> {
+        let limits = self.limits;
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         for (id, copies) in items {
+            if let Some((contact, at)) = to {
+                handoff::record_in(&tx, id, contact, at)?;
+            }
             if *copies == 0 {
                 tx.execute(
                     "DELETE FROM bundles WHERE id = ?1 AND origin = 0",
@@ -297,6 +328,9 @@ impl Store {
                 params![(*copies).clamp(1, MAX_COPIES), &id[..]],
             )?;
             failpoint::hit("copies:between_items");
+        }
+        if to.is_some() {
+            handoff::trim_in(&tx, &limits)?;
         }
         failpoint::hit("copies:before_commit");
         tx.commit()?;

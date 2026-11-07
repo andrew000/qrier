@@ -356,7 +356,7 @@ fn is_acked(conn: &Connection, bundle: &Bundle) -> Result<bool, StoreError> {
 }
 
 /// Час першого бачення: вниз до години, щоб час зустрічей не лишався в базі точно.
-const fn floor_hour(now: i64) -> i64 {
+pub(crate) const fn floor_hour(now: i64) -> i64 {
     now - now.rem_euclid(HOUR)
 }
 

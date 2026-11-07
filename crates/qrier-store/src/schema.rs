@@ -20,10 +20,16 @@ pub struct Migration {
 }
 
 /// Усі кроки в порядку зростання версії.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    to: 1,
-    sql: include_str!("schema_v1.sql"),
-}];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        to: 1,
+        sql: include_str!("schema_v1.sql"),
+    },
+    Migration {
+        to: 2,
+        sql: include_str!("schema_v2.sql"),
+    },
+];
 
 /// Доводить базу до останньої версії списку `steps`. База новіша за нього не змінюється.
 pub(crate) fn migrate(conn: &mut Connection, steps: &[Migration]) -> Result<(), StoreError> {

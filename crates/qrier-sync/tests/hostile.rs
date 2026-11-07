@@ -612,7 +612,8 @@ fn copies_change_only_on_a_receipt_and_only_once() {
     assert_eq!(
         list,
         [Command::SetCopiesBatch {
-            items: vec![(*item.id(), 3)]
+            items: vec![(*item.id(), 3)],
+            to: None,
         }]
     );
     peer.reply(&mut session, Reply::CopiesSet);
@@ -705,7 +706,8 @@ fn transfer_numbers_run_out_after_65536_transfers() {
     assert_eq!(
         commands(&mut session),
         [Command::SetCopiesBatch {
-            items: vec![(*item.id(), 3)]
+            items: vec![(*item.id(), 3)],
+            to: None,
         }]
     );
 }
