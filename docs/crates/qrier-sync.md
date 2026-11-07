@@ -90,7 +90,7 @@ docker compose run --rm dev just test
 
 **Мутації:** 269 мутацій, 267 виявлено, 2 еквівалентні, таймаутів немає, [дані](../research/data/mutation-qrier-sync.txt), [методика](../research/mutation-testing.md#qrier-sync). Цикли сесії в тестах падають після 10 000 кроків (`common::Steps`): сесія, що не зупиняється, виявляється за секунди.
 
-**Покриття власними тестами:** рядки 97,93 %, функції 99,46 %, області 96,86 % ([таблиця](../research/data/coverage-qrier-sync.txt), [непокриті рядки](../research/data/coverage-qrier-sync-missed.txt), `just sync-coverage`).
+**Покриття власними тестами:** рядки 98,04 %, функції 99,73 %, області 96,94 % ([таблиця](../research/data/coverage-qrier-sync.txt), [непокриті рядки](../research/data/coverage-qrier-sync-missed.txt), `just sync-coverage`).
 
 **`proptest`:** зерно фіксоване, `cases` читається з `PROPTEST_CASES`, типове значення 256 задано в коді.
 

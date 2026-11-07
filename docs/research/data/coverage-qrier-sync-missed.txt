@@ -1,4 +1,4 @@
-# рядки crates/qrier-sync/src, які не виконав жоден тест; commit=b64b2b89989c37eaa639530fd3d4cf8145301f15
+# рядки crates/qrier-sync/src, які не виконав жоден тест; commit=b878cb064d6caf0fe974acec4a3cfafdb7b9729b
 command.rs|360|continue;
 command.rs|402|}
 framing.rs|163|}
@@ -16,9 +16,6 @@ link.rs|417|panic!("не PqInit");
 link.rs|439|panic!("не PqInit");
 link.rs|444|panic!("не PqResp");
 link.rs|465|panic!("не PqInit");
-schedule.rs|116|pub(crate) fn clear(&mut self) {
-schedule.rs|117|self.items.clear();
-schedule.rs|118|}
 session.rs|730|self.fail(AbortReason::Internal, Outcome::Internal);
 session.rs|752|self.fail(AbortReason::Malformed, Outcome::Malformed);
 session.rs|753|return;
@@ -33,7 +30,6 @@ session.rs|949|self.fail(AbortReason::Internal, Outcome::Internal);
 session.rs|950|return;
 session.rs|962|}
 session.rs|1059|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
-session.rs|1071|self.outbound.queue.clear();
 session.rs|1134|return;
 session.rs|1152|return;
 session.rs|1171|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
