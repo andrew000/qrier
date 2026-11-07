@@ -621,20 +621,41 @@ fn copies_change_only_on_a_receipt_and_only_once() {
     assert!(commands(&mut session).is_empty());
 }
 
-/// Восьме порушення посеред квитанції закриває сесію: решта списку вже не лічиться.
+/// Восьме порушення посеред квитанції закриває сесію: решта списку вже не змінює копій.
 #[test]
 fn ban_in_the_middle_of_a_receipt_stops_the_list() {
-    let (mut session, mut peer, _) = sending(b"ban in receipt");
-    drain_plain(&mut session, &mut peer);
+    let (mut session, mut peer) = stranger(STREAM, b"ban in receipt", 0);
+    peer.reply(&mut session, Reply::Proofs(Vec::new()));
+    let offer = |rid| Offer {
+        rid,
+        class: OfferClass::Match,
+        priority: 3,
+        size: 1_024,
+        give: 1,
+        keep: Some(3),
+    };
+    peer.reply(&mut session, Reply::Tags(vec![offer(1), offer(2)]));
+    for item in [k1(1), k1(2)] {
+        assert!(session.poll_transmit(ROOM).is_none());
+        commands(&mut session);
+        peer.reply(&mut session, Reply::Bundle(Some(Box::new(item))));
+        drain_plain(&mut session, &mut peer);
+    }
     peer.send(&mut session, &received(&[0]));
+    assert_eq!(commands(&mut session).len(), 1);
     peer.reply(&mut session, Reply::CopiesSet);
     for _ in 1..MAX_VIOLATIONS {
         peer.send(&mut session, &received(&[0]));
     }
     assert_eq!(session.violations(), MAX_VIOLATIONS - 1);
-    peer.send(&mut session, &received(&[0, 0, 0]));
+    peer.send(&mut session, &received(&[0, 1]));
     assert_eq!(session.violations(), MAX_VIOLATIONS);
     assert!(events(&mut session).contains(&Event::PeerBanned));
+    assert!(
+        !commands(&mut session)
+            .iter()
+            .any(|command| matches!(command, Command::SetCopiesBatch { .. }))
+    );
 }
 
 #[test]

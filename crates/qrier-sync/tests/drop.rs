@@ -8,8 +8,8 @@ use std::process::Command as Process;
 
 use common::{
     BLE, FakeStore, Meeting, NOW, Node, ROOM, STREAM, Spec, TempDir, TestRng, assert_consistent,
-    bundle, chunk_of, copy_profile, events, hold, holds, link_nodes, node, node_keys, open_at,
-    outcome, prepared, proof, send_text, stranger, whole,
+    bundle, chunk_of, copy_profile, drain_plain, events, hold, holds, link_nodes, node, node_keys,
+    open_at, outcome, prepared, proof, send_text, stranger, whole,
 };
 use qrier_bundle::{Bundle, SizeClass};
 use qrier_store::{Limits, Snapshot};
@@ -325,24 +325,25 @@ fn late_offer() -> qrier_sync::Offer {
     }
 }
 
-/// Відповідь на читання, що прийшла вже під час запису завершеного, нічого не запускає.
+/// Відповідь на читання, що прийшла вже під час запису завершеного, нічого не запускає. Лінк ще
+/// живий, тому оцінки пішли б співрозмовнику, який уже закінчив.
 #[test]
 fn read_answered_while_flushing_is_ignored() {
     let (mut session, mut peer) = stranger(STREAM, b"late read", 0);
     peer.send(&mut session, &whole(0, &k1(1)));
-    session
-        .handle(Input::LinkLost, &mut TestRng::new(b"serve"))
-        .unwrap();
+    peer.send(&mut session, &[0x51, 0]);
     assert!(!session.is_closed());
+    drain_plain(&mut session, &mut peer);
     peer.reply(&mut session, Reply::Proofs(Vec::new()));
     peer.reply(&mut session, Reply::Tags(vec![late_offer()]));
+    peer.reply(&mut session, Reply::Prophet(Vec::new()));
     let list = core::iter::from_fn(|| session.poll_command()).collect::<Vec<_>>();
     assert!(
         !list
             .iter()
             .any(|command| matches!(command, Command::ReadBundle { .. }))
     );
-    assert!(session.poll_transmit(ROOM).is_none());
+    assert!(drain_plain(&mut session, &mut peer).is_empty());
     assert!(!session.is_closed());
 }
 
@@ -350,15 +351,17 @@ fn read_answered_while_flushing_is_ignored() {
 #[test]
 fn answers_and_time_after_the_close_change_nothing() {
     let (mut session, mut peer) = stranger(STREAM, b"after close", 0);
-    let mut rng = TestRng::new(b"serve");
-    session.handle(Input::LinkLost, &mut rng).unwrap();
-    FakeStore::default().serve(&mut session, &mut rng);
+    peer.send(&mut session, &[0x51, 0]);
     assert!(session.is_closed());
-    assert!(events(&mut session).contains(&Event::Closed(Outcome::LinkLost)));
-
+    assert!(
+        events(&mut session)
+            .iter()
+            .any(|event| matches!(event, Event::Closed(Outcome::PeerAborted(_))))
+    );
     peer.reply(&mut session, Reply::Tags(vec![late_offer()]));
+    peer.reply(&mut session, Reply::Prophet(Vec::new()));
     session
-        .handle(Input::Tick { now_ms: 60_000 }, &mut rng)
+        .handle(Input::Tick { now_ms: 60_000 }, &mut peer.rng)
         .unwrap();
     assert!(session.poll_command().is_none());
     assert!(session.poll_transmit(ROOM).is_none());
