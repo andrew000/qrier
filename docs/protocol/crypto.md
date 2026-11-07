@@ -317,7 +317,7 @@ ack_commit             = BLAKE3(ack_secret (32))[0..16]
 | `dest_tag`, перший контакт (`first_contact_tag`) | `first_contact_tag_key` із картки адресата | повідомлення ініціатора, доки `Session::awaiting_reply()` |
 | `route_hint` | `first_contact_tag_key` із картки адресата | опційна підказка для контактів адресата |
 
-Адресат перевіряє вікно ±2 доби: `TagKey::window` повертає 5 тегів, `TagKey::route_hint_window` 5 підказок. Мітки `dest_tag` і `route_hint` різні, тому значення одного ключа в одній епосі не збігаються, і кур'єр не може зіставити `route_hint` із тегом першого повідомлення (ADR-0009). `AckSecret::verify` порівнює зобов'язання за сталий час і не потребує ключів.
+`TagKey::window` повертає 5 тегів вікна ±2 доби, `TagKey::route_hint_window` 5 підказок. Вікно впізнавання протоколу зустрічі ширше й асиметричне, його задає `qrier-sync` (ADR-0059). Мітки `dest_tag` і `route_hint` різні, тому значення одного ключа в одній епосі не збігаються, і кур'єр не може зіставити `route_hint` із тегом першого повідомлення (ADR-0009). `AckSecret::verify` порівнює зобов'язання за сталий час і не потребує ключів.
 
 Випадок 0 у [`qrier-tags-v1.json`](../../crates/qrier-crypto/tests/vectors/qrier-tags-v1.json):
 

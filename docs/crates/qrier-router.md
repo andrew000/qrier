@@ -13,7 +13,7 @@
 | `initial_copies`, `ttl_of` | L і TTL за видом; `None`, якщо значення не задано ([ADR-0052](../decisions/ADR-0052-prophet-parameters.md)) |
 | `Prophet`, `on_encounter`, `on_transitive` | рівняння 1 і 3 RFC 6693 [Ref 4]; згасання застосовує сховище (ADR-0032) |
 | `peer_estimate`, `Estimates` | перевірка чужої оцінки; оцінки за контактами |
-| `Hints` | `route_hint` контактів вікна ±2 доби → `NodeId` |
+| `Hints` | `route_hint` контактів → `NodeId`; підказка рахується від епохи `created_at` bundle (ADR-0059) |
 | `MeetingPolicy` | реалізація `qrier_sync::Policy` на одну зустріч |
 | `split_copies` | binary spray [Ref 2] |
 | `order_of` | порядок усередині класу й пріоритету ([ADR-0053](../decisions/ADR-0053-contact-budget-order.md)) |
