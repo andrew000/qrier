@@ -628,6 +628,7 @@ fn longest_noise_message_is_the_limit() {
 fn after_rekey(a: &mut common::Node, b: &mut common::Node) -> common::Meeting {
     let mut meeting = common::Meeting::new(a, b, BLE);
     while meeting.b.stats().hello == 0 {
+        meeting.steps.step();
         meeting.serve(a, b);
         if let Some(bytes) = meeting.a.poll_transmit(ROOM) {
             meeting

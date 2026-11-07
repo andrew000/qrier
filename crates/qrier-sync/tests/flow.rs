@@ -1,5 +1,8 @@
 //! Дві сесії разом: рукостискання, rekey, `Hello`, байти кожної фази, збої та розриви.
 
+mod common;
+
+use common::TestRng;
 use qrier_crypto::{Epoch, LinkKey, NodeId, TagKey};
 use qrier_store::PeerLabel;
 use qrier_sync::{
@@ -7,10 +10,6 @@ use qrier_sync::{
     LOW_CONTACT_BYTES, LinkCaps, LinkClass, Local, MAX_VIOLATIONS, Outcome, PeerSummary,
     PhaseStats, Reply, Role, Session, SessionKeys, Summary, SyncError,
 };
-
-#[path = "../../qrier-crypto/src/test_rng.rs"]
-mod test_rng;
-use test_rng::TestRng;
 
 const NOW: u64 = 1_800_000_000;
 
@@ -89,13 +88,16 @@ const ROOM: usize = 65_537;
 
 /// Переносить усе, що готове, в обидва боки, поки є що переносити.
 fn pump(a: &mut Session, b: &mut Session, rng: &mut TestRng) {
+    let mut steps = common::Steps::default();
     loop {
         let mut moved = false;
         while let Some(bytes) = a.poll_transmit(ROOM) {
+            steps.step();
             b.handle(Input::Link(&bytes), rng).unwrap();
             moved = true;
         }
         while let Some(bytes) = b.poll_transmit(ROOM) {
+            steps.step();
             a.handle(Input::Link(&bytes), rng).unwrap();
             moved = true;
         }
@@ -305,14 +307,17 @@ fn stream_framing_delivers_through_a_small_window() {
     let mut rng = TestRng::new(b"small room");
     let (mut a, mut b) = pair(caps(Framing::Stream, LinkClass::High), &mut rng);
     assert_eq!(a.poll_transmit(0), None);
+    let mut steps = common::Steps::default();
     loop {
         let mut moved = false;
         while let Some(bytes) = a.poll_transmit(3) {
+            steps.step();
             assert!(bytes.len() <= 3);
             b.handle(Input::Link(&bytes), &mut rng).unwrap();
             moved = true;
         }
         while let Some(bytes) = b.poll_transmit(3) {
+            steps.step();
             a.handle(Input::Link(&bytes), &mut rng).unwrap();
             moved = true;
         }

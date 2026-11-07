@@ -1038,5 +1038,18 @@ fi
 } > "$OUT"
 note "finished найбільше_в_пам'яті=$(cat /tmp/mutation-peak 2> /dev/null)МіБ"
 
+# Кожен прогін лишає свої файли, навіть проміжний (mutation-testing.md, «Збереження прогонів»).
+# Прогін із клону задає MUTATION_ARCHIVE у каталог, що переживе контейнер.
+ARCHIVE="${MUTATION_ARCHIVE:-$ROOT/docs/research/data}"
+RUN_NAME="${MUTATION_RUN_NAME:-all}"
+mkdir -p "$ARCHIVE"
+RUN=1
+while [ -e "$ARCHIVE/mutation-$RUN_NAME-${COMMIT:0:7}-run$RUN.txt" ]; do
+    RUN=$((RUN + 1))
+done
+cp "$OUT" "$ARCHIVE/mutation-$RUN_NAME-${COMMIT:0:7}-run$RUN.txt"
+cp "$PROGRESS" "$ARCHIVE/mutation-$RUN_NAME-${COMMIT:0:7}-run$RUN-progress.txt"
+echo "Збережено: $ARCHIVE/mutation-$RUN_NAME-${COMMIT:0:7}-run$RUN.txt"
+
 echo "Результат: $OUT"
 cut -d'|' -f2,3 "$OUT" | grep -v '^#' | sort | uniq -c

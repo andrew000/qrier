@@ -83,6 +83,7 @@ fn run_until(meeting: &mut Meeting, a: &mut Node, b: &mut Node, limit: usize) ->
     let mut sent = 0;
     let mut quiet = 0;
     while quiet < 2 {
+        meeting.steps.step();
         let mut moved = meeting.serve(a, b);
         if sent < limit
             && let Some(bytes) = meeting.a.poll_transmit(ROOM)
@@ -107,6 +108,16 @@ fn run_until(meeting: &mut Meeting, a: &mut Node, b: &mut Node, limit: usize) ->
         quiet = if moved && sent < limit { 0 } else { quiet + 1 };
     }
     sent
+}
+
+/// Сесія, що не зупиняється, валить тест на межі кроків, а не висить до таймауту.
+#[test]
+#[should_panic(expected = "межу кроків")]
+fn a_loop_that_never_ends_fails_at_the_step_limit() {
+    let mut steps = common::Steps::default();
+    loop {
+        steps.step();
+    }
 }
 
 /// Те, чого вимагає розрив у будь-який момент.

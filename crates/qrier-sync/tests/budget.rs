@@ -151,6 +151,7 @@ fn run_contact(a: &mut Node, b: &mut Node, link: LinkCaps, budget: u64) -> Measu
     let mut quiet = 0;
     let mut out_of_contact = false;
     while quiet < 2 && !out_of_contact {
+        meeting.steps.step();
         let mut moved = meeting.serve(a, b);
         for from_a in [true, false] {
             let (from, to) = if from_a {
@@ -487,10 +488,12 @@ fn spent_before_choice(class: SizeClass) -> u32 {
     let mut meeting = Meeting::new(&a, &b, caps(509, u32::MAX));
     let mut quiet = 0;
     while quiet < 2 {
+        meeting.steps.step();
         let mut moved = meeting.serve(&mut a, &mut b);
         while meeting.a.stats().transfer == 0
             && let Some(bytes) = meeting.a.poll_transmit(ROOM)
         {
+            meeting.steps.step();
             meeting
                 .b
                 .handle(Input::Link(&bytes), &mut meeting.rng)
@@ -503,6 +506,7 @@ fn spent_before_choice(class: SizeClass) -> u32 {
             return u32::try_from(stats.sent() + stats.received - chunk).unwrap();
         }
         while let Some(bytes) = meeting.b.poll_transmit(ROOM) {
+            meeting.steps.step();
             meeting
                 .a
                 .handle(Input::Link(&bytes), &mut meeting.rng)
@@ -532,9 +536,11 @@ fn high_link_has_no_large_bundle_rule() {
     let _ = (KEY_A, TestRng::new(b"unused"));
 }
 
-/// Великий збіг фільтра з найвищим пріоритетом не ховає дрібних: бюджет сканування лічить лише їх.
+/// Великий збіг фільтра відкладається, а дрібні доходять. Яким шляхом вони прийшли, тест не
+/// розрізняє: дрібні йдуть і через ретрансляцію. Бюджет сканування перевіряє
+/// `largest_matches_do_not_spend_the_tag_scan_budget`.
 #[test]
-fn large_match_does_not_hide_small_matches_from_the_scan() {
+fn large_match_is_deferred_while_small_bundles_arrive() {
     let (mut a, mut b) = (node("hide a"), node("hide b"));
     let epoch = qrier_crypto::Epoch::from_unix(NOW);
     let tag = *b.keys.tag_key.first_contact_tag(epoch).as_bytes();

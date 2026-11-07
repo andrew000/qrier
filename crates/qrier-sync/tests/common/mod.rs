@@ -430,6 +430,25 @@ pub fn commands(session: &mut Session) -> Vec<Command> {
     core::iter::from_fn(|| session.poll_command()).collect()
 }
 
+/// Межа кроків одного циклу сесії в тестах: кадрів, команд і проходів разом.
+pub const MAX_STEPS: u32 = 10_000;
+
+/// Лічильник кроків: сесія, що не зупиняється, валить тест за секунди, а не за таймаутом.
+#[derive(Debug, Default)]
+pub struct Steps(u32);
+
+impl Steps {
+    /// Рахує крок. Панікує, якщо цикл перевищив [`MAX_STEPS`].
+    #[track_caller]
+    pub fn step(&mut self) {
+        self.0 += 1;
+        assert!(
+            self.0 <= MAX_STEPS,
+            "цикл сесії перевищив межу кроків {MAX_STEPS}"
+        );
+    }
+}
+
 /// Читає повідомлення сесії, поки не трапиться `Abort`, і перевіряє причину.
 pub fn expect_abort(session: &mut Session, peer: &mut Peer, reason: qrier_sync::AbortReason) {
     assert!(
@@ -438,7 +457,9 @@ pub fn expect_abort(session: &mut Session, peer: &mut Peer, reason: qrier_sync::
             .any(|event| matches!(event, Event::Closed(_))),
         "сесія мала закритися"
     );
+    let mut steps = Steps::default();
     loop {
+        steps.step();
         let plain = peer.receive(session);
         if let Ok(Message::Abort { reason: got }) = Message::decode(&plain) {
             assert_eq!(got, reason);
@@ -675,6 +696,8 @@ pub struct Meeting {
     pub events_b: Vec<Event>,
     pub policy: EvenSpray,
     pub rng: TestRng,
+    /// Кроки всієї зустрічі: кожен цикл над нею має їх лічити.
+    pub steps: Steps,
 }
 
 impl Meeting {
@@ -711,6 +734,7 @@ impl Meeting {
             events_b: Vec::new(),
             policy: EvenSpray::default(),
             rng,
+            steps: Steps::default(),
         }
     }
 
@@ -718,11 +742,13 @@ impl Meeting {
     pub fn serve(&mut self, a: &mut Node, b: &mut Node) -> bool {
         let mut moved = false;
         while let Some(command) = self.a.poll_command() {
+            self.steps.step();
             let reply = execute(&mut a.store, command, &self.policy, NOW).unwrap();
             self.a.handle(Input::Reply(reply), &mut self.rng).unwrap();
             moved = true;
         }
         while let Some(command) = self.b.poll_command() {
+            self.steps.step();
             let reply = execute(&mut b.store, command, &self.policy, NOW).unwrap();
             self.b.handle(Input::Reply(reply), &mut self.rng).unwrap();
             moved = true;
@@ -736,12 +762,15 @@ impl Meeting {
         // Розклад лише ставить команду читання, тому один прохід без руху ще нічого не значить.
         let mut quiet = 0;
         while quiet < 2 {
+            self.steps.step();
             let mut moved = self.serve(a, b);
             while let Some(bytes) = self.a.poll_transmit(ROOM) {
+                self.steps.step();
                 self.b.handle(Input::Link(&bytes), &mut self.rng).unwrap();
                 moved = true;
             }
             while let Some(bytes) = self.b.poll_transmit(ROOM) {
+                self.steps.step();
                 self.a.handle(Input::Link(&bytes), &mut self.rng).unwrap();
                 moved = true;
             }
@@ -757,7 +786,9 @@ impl Meeting {
         self.a.handle(Input::LinkLost, &mut self.rng).unwrap();
         self.b.handle(Input::LinkLost, &mut self.rng).unwrap();
         // Запис завершеного лишається: сховище ще працює.
-        while self.serve(a, b) {}
+        while self.serve(a, b) {
+            self.steps.step();
+        }
     }
 }
 
@@ -917,7 +948,9 @@ pub fn whole(transfer_id: u16, item: &Bundle) -> Vec<u8> {
 pub fn drain_plain(session: &mut Session, peer: &mut Peer) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     let mut buffer = Vec::new();
+    let mut steps = Steps::default();
     while let Some(bytes) = session.poll_transmit(ROOM) {
+        steps.step();
         buffer.extend_from_slice(&bytes);
         while buffer.len() >= 2 {
             let len = usize::from(u16::from_be_bytes([buffer[0], buffer[1]]));
@@ -946,7 +979,9 @@ pub struct FakeStore {
 
 impl FakeStore {
     pub fn serve(&mut self, session: &mut Session, rng: &mut TestRng) {
+        let mut steps = Steps::default();
         while let Some(command) = session.poll_command() {
+            steps.step();
             self.seen.push(command.clone());
             let reply = match command {
                 Command::LoadLocal { .. } => continue,

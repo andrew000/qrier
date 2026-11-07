@@ -602,6 +602,7 @@ fn proofs_on_a_wide_link_follow_their_ratio() {
     let mut order = Vec::new();
     let mut quiet = 0;
     while quiet < 2 {
+        meeting.steps.step();
         let mut moved = meeting.serve(&mut a, &mut b);
         let before = (meeting.a.stats().acks, meeting.a.stats().transfer);
         if let Some(bytes) = meeting.a.poll_transmit(common::ROOM) {
