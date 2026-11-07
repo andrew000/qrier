@@ -14,6 +14,7 @@ use qrier_store::{
 use crate::filter::Filter;
 use crate::policy::{Policy, RelayCandidate, RelayClass};
 use crate::schedule::{LARGE_BUNDLE, Offer, OfferClass};
+use crate::session::LinkClass;
 use crate::wire::DeclineReason;
 
 /// Зведення сховища для `Hello`. Сесія заокруглює його перед надсиланням (ADR-0043).
@@ -98,6 +99,8 @@ pub enum Command {
         limit: u32,
         /// Чи співрозмовник є контактом.
         peer_is_contact: bool,
+        /// Клас лінка: політика бачить бюджет контакту.
+        link: LinkClass,
     },
     /// Вибрати bundle, чиї теги проходять фільтр адресата, за локальним пріоритетом.
     ScanTags {
@@ -249,7 +252,14 @@ pub fn execute(
             filter,
             limit,
             peer_is_contact,
-        } => Reply::RelayOffer(scan_relay(store, &filter, limit, peer_is_contact, policy)?),
+            link,
+        } => {
+            let meeting = Meeting {
+                peer_is_contact,
+                link,
+            };
+            Reply::RelayOffer(scan_relay(store, &filter, limit, meeting, policy)?)
+        }
         Command::ScanTags {
             filter,
             byte_budget,
@@ -329,6 +339,7 @@ fn scan_tags(
                 size: entry.size,
                 give: 1,
                 keep: None,
+                order: 0,
             });
         }
         ControlFlow::Continue(())
@@ -336,11 +347,18 @@ fn scan_tags(
     Ok(offers)
 }
 
+/// Що про зустріч знає політика, окрім самого кандидата.
+#[derive(Clone, Copy)]
+struct Meeting {
+    peer_is_contact: bool,
+    link: LinkClass,
+}
+
 fn scan_relay(
     store: &Store,
     filter: &Filter,
     limit: u32,
-    peer_is_contact: bool,
+    meeting: Meeting,
     policy: &dyn Policy,
 ) -> Result<Vec<Offer>, StoreError> {
     let mut newest = VecDeque::new();
@@ -359,33 +377,37 @@ fn scan_relay(
         let Some(meta) = store.relay_meta(&entry.id)? else {
             continue;
         };
-        let class = policy.rank(&RelayCandidate {
+        let Some(decision) = policy.decide(&RelayCandidate {
             id: entry.id,
             created_at: entry.created_at,
             priority: meta.priority,
             size: meta.size,
             copies_left: meta.copies_left,
-            peer_is_contact,
-        });
-        let class = match class {
-            Some(RelayClass::Contact) => OfferClass::Contact,
-            Some(RelayClass::Rest) => OfferClass::Rest,
-            None => continue,
+            peer_is_contact: meeting.peer_is_contact,
+            route_hint: meta.route_hint,
+            own: meta.own,
+            link: meeting.link,
+        }) else {
+            continue;
         };
-        // Собі лишається хоча б одна копія, а передається хоча б одна.
-        let give = policy
-            .copies_to_give(meta.copies_left)
-            .min(meta.copies_left.saturating_sub(1));
-        if give == 0 {
+        // Власний bundle лишається до ACK, тому останню його копію не віддати (ADR-0049).
+        if decision.give == 0 || (meta.own && decision.keep == 0) {
             continue;
         }
+        let class = match decision.class {
+            RelayClass::Contact => OfferClass::Contact,
+            RelayClass::Rest => OfferClass::Rest,
+        };
+        // Ні віддати, ні лишити більше, ніж є, не можна. За суму відповідає політика: спрей її зберігає,
+        // а епідемічна база для порівняння лишає все й віддає копію (`docs/plan-router-sim.md` §7.5).
         offers.push(Offer {
             rid: meta.rid,
             class,
             priority: meta.priority,
             size: meta.size,
-            give,
-            keep: Some(meta.copies_left - give),
+            give: decision.give.min(meta.copies_left),
+            keep: Some(decision.keep.min(meta.copies_left)),
+            order: decision.order,
         });
     }
     Ok(offers)

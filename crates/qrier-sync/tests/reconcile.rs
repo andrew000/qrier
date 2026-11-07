@@ -8,8 +8,8 @@ use common::{
 };
 use qrier_store::{Incoming, Limits, Store};
 use qrier_sync::{
-    AbortReason, Command, EvenSpray, Event, Filter, Offer, OfferClass, RECONCILE_HASHES, Reply,
-    execute, reconcile_capacity,
+    AbortReason, Command, EvenSpray, Event, Filter, LinkClass, Offer, OfferClass, RECONCILE_HASHES,
+    Reply, execute, reconcile_capacity,
 };
 
 fn accept(store: &mut Store, seed: u64) -> qrier_bundle::Bundle {
@@ -165,6 +165,7 @@ fn no_relay_bundles_are_not_offered() {
             filter,
             limit: 10,
             peer_is_contact: false,
+            link: LinkClass::High,
         },
         &EvenSpray::default(),
         NOW,
@@ -216,6 +217,7 @@ fn offer_keeps_the_newest_up_to_its_limit() {
             filter,
             limit: 2,
             peer_is_contact: false,
+            link: LinkClass::High,
         },
         &EvenSpray::default(),
         NOW,
@@ -286,7 +288,11 @@ fn right_weight_is_scanned() {
     let list = commands(&mut session);
     assert!(matches!(
         &list[..],
-        [Command::ScanRelay { limit: 16_384, .. }]
+        [Command::ScanRelay {
+            limit: 16_384,
+            link: LinkClass::High,
+            ..
+        }]
     ));
     assert_eq!(session.violations(), 0);
 }
@@ -343,6 +349,7 @@ fn offer_is_kept_and_reported() {
         size: 1_024,
         give: 1,
         keep: Some(1),
+        order: 0,
     };
     peer.reply(&mut session, Reply::RelayOffer(vec![offer(1), offer(2)]));
     assert_eq!(events(&mut session), [Event::RelayOffer { count: 2 }]);
@@ -431,4 +438,74 @@ fn hello_filter_reads_all_ten_indices() {
     message.extend_from_slice(&bits);
     peer.send(&mut session, &message);
     assert!(!session.peer_filter().unwrap().contains(&tag));
+}
+
+/// Сканування контакта чекає його оцінок: інакше політика рішала б без цієї зустрічі (ADR-0051).
+#[test]
+fn relay_scan_of_a_contact_waits_for_the_estimates() {
+    let (mut session, mut peer, _) = common::revealed_contact(STREAM, b"wait", Vec::new());
+    commands(&mut session);
+    peer.send(&mut session, &reconcile(6, &half(64)));
+    assert!(
+        !commands(&mut session)
+            .iter()
+            .any(|command| matches!(command, Command::ScanRelay { .. }))
+    );
+    peer.send(&mut session, &[0x13, 0, 0]);
+    assert!(events(&mut session).contains(&Event::ProphetReceived(Vec::new())));
+    assert!(commands(&mut session).iter().any(|command| matches!(
+        command,
+        Command::ScanRelay {
+            peer_is_contact: true,
+            ..
+        }
+    )));
+}
+
+/// Оцінки вже є: чекати нічого.
+#[test]
+fn relay_scan_after_the_estimates_goes_at_once() {
+    let (mut session, mut peer, _) = common::revealed_contact(STREAM, b"no wait", Vec::new());
+    commands(&mut session);
+    peer.send(&mut session, &[0x13, 0, 0]);
+    peer.send(&mut session, &reconcile(6, &half(64)));
+    assert!(
+        commands(&mut session)
+            .iter()
+            .any(|command| matches!(command, Command::ScanRelay { .. }))
+    );
+}
+
+/// `Done` без оцінок: їх уже не буде, тому сканування не чекає вічно.
+#[test]
+fn done_without_estimates_releases_the_relay_scan() {
+    let (mut session, mut peer, _) = common::revealed_contact(STREAM, b"done wait", Vec::new());
+    commands(&mut session);
+    peer.send(&mut session, &reconcile(6, &half(64)));
+    assert!(
+        !commands(&mut session)
+            .iter()
+            .any(|command| matches!(command, Command::ScanRelay { .. }))
+    );
+    peer.send(&mut session, &[0x50]);
+    assert!(
+        commands(&mut session)
+            .iter()
+            .any(|command| matches!(command, Command::ScanRelay { .. }))
+    );
+}
+
+/// Чужий не надсилає оцінок, тому його сканування не чекає.
+#[test]
+fn relay_scan_of_a_stranger_does_not_wait() {
+    let (mut session, mut peer) = stranger(STREAM, b"stranger scan", 0);
+    commands(&mut session);
+    peer.send(&mut session, &reconcile(6, &half(64)));
+    assert!(commands(&mut session).iter().any(|command| matches!(
+        command,
+        Command::ScanRelay {
+            peer_is_contact: false,
+            ..
+        }
+    )));
 }

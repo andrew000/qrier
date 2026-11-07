@@ -215,6 +215,9 @@ pub enum Event {
         node: NodeId,
     },
     /// Оцінки співрозмовника для спільних контактів: транзитивне оновлення рахує `qrier-router`.
+    ///
+    /// Виконавець забирає події раніше за команди: [`Command::ScanRelay`] іде вже після цієї події, і
+    /// політика має бачити ці оцінки (ADR-0051).
     ProphetReceived(Vec<(NodeId, f32)>),
     /// Докази застосовано.
     AcksApplied {
@@ -288,15 +291,22 @@ impl PhaseStats {
     }
 }
 
+/// Стан сесії: дозволені команди й повідомлення залежать від нього.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Stage {
+pub enum Stage {
+    /// Рукостискання Noise.
     Handshake,
+    /// Постквантове оновлення ключів.
     Rekey,
+    /// Обмін `Hello`.
     Hello,
+    /// Обмін `Reveal`.
     Reveal,
+    /// Докази, звіряння, передача.
     Exchange,
     /// Обмін закінчено, чекає лише запис уже завершеного.
     Flush,
+    /// Сесію завершено.
     Closed,
 }
 
@@ -361,6 +371,8 @@ struct Outbound {
     rate_refusals: u32,
     /// Передачі без відповіді.
     in_flight: BTreeMap<u16, InFlight>,
+    /// Фільтр співрозмовника чекає його оцінок.
+    relay_waiting: Option<Filter>,
     done: bool,
 }
 
@@ -987,6 +999,9 @@ impl Session {
             estimates.push((*node, p));
         }
         self.events.push_back(Event::ProphetReceived(estimates));
+        if let Some(filter) = self.outbound.relay_waiting.take() {
+            self.push_relay_scan(filter);
+        }
     }
 
     /// Докази надсилає розклад: [`Self::pump`]. Тут лише наступні команди.
@@ -1465,6 +1480,10 @@ impl Session {
             return;
         }
         self.inbound.peer_done = true;
+        // `Done` без оцінок: їх уже не буде, тому сканування не чекає (ADR-0051).
+        if let Some(filter) = self.outbound.relay_waiting.take() {
+            self.push_relay_scan(filter);
+        }
         self.emit_batch();
     }
 
@@ -1555,10 +1574,24 @@ impl Session {
             return;
         };
         self.reconcile_received = true;
+        // Оцінки цієї зустрічі мають бути в політики раніше за сканування (ADR-0051).
+        if self
+            .revealed
+            .as_ref()
+            .is_some_and(|revealed| !revealed.prophet_received)
+        {
+            self.outbound.relay_waiting = Some(filter);
+            return;
+        }
+        self.push_relay_scan(filter);
+    }
+
+    fn push_relay_scan(&mut self, filter: Filter) {
         self.commands.push_back(Command::ScanRelay {
             filter,
             limit: self.class.relay_offer_limit(),
             peer_is_contact: self.revealed.is_some(),
+            link: self.class,
         });
     }
 
@@ -1756,6 +1789,12 @@ impl Session {
     /// Наступна подія.
     pub fn poll_event(&mut self) -> Option<Event> {
         self.events.pop_front()
+    }
+
+    /// Поточний стан.
+    #[must_use]
+    pub const fn stage(&self) -> Stage {
+        self.stage
     }
 
     /// Чи сесія закрита і все надіслане вже віддано.

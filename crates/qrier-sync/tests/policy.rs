@@ -8,11 +8,11 @@ use common::{
 };
 use core::cell::Cell;
 use qrier_bundle::{Bundle, BundleParams, Flags, Kind, SizeClass};
-use qrier_crypto::tags::DestTag;
+use qrier_crypto::tags::{DestTag, RouteHint};
 use qrier_crypto::{Epoch, PowParams};
 use qrier_sync::{
-    Command, EvenSpray, Event, Filter, Input, Offer, OfferClass, Outcome, Policy, RECIPIENT_HASHES,
-    RECONCILE_HASHES, RelayCandidate, RelayClass, Reply, execute,
+    Command, EvenSpray, Event, Filter, Input, LinkClass, Offer, OfferClass, Outcome, Policy,
+    RECIPIENT_HASHES, RECONCILE_HASHES, RelayCandidate, RelayClass, RelayDecision, Reply, execute,
 };
 
 /// Усі кандидати в заданому класі, щедра на копії, а пріоритет показує, чи співрозмовник контакт.
@@ -35,15 +35,16 @@ impl Greedy {
 }
 
 impl Policy for Greedy {
-    fn rank(&self, candidate: &RelayCandidate) -> Option<RelayClass> {
+    fn decide(&self, candidate: &RelayCandidate) -> Option<RelayDecision> {
         if candidate.peer_is_contact {
             self.contact_seen.set(true);
         }
-        Some(self.class)
-    }
-
-    fn copies_to_give(&self, _left: u8) -> u8 {
-        self.gives
+        Some(RelayDecision {
+            class: self.class,
+            give: self.gives,
+            keep: candidate.copies_left.saturating_sub(self.gives),
+            order: 0,
+        })
     }
 
     fn priority_of(&self, _bundle: &Bundle, from_contact: bool) -> u8 {
@@ -85,6 +86,7 @@ fn scan(
             filter,
             limit: 100,
             peer_is_contact: contact,
+            link: LinkClass::High,
         },
         policy,
         NOW,
@@ -121,12 +123,8 @@ fn policy_chooses_the_class_of_a_candidate() {
 struct Refuses;
 
 impl Policy for Refuses {
-    fn rank(&self, _candidate: &RelayCandidate) -> Option<RelayClass> {
+    fn decide(&self, _candidate: &RelayCandidate) -> Option<RelayDecision> {
         None
-    }
-
-    fn copies_to_give(&self, _left: u8) -> u8 {
-        2
     }
 
     fn priority_of(&self, _bundle: &Bundle, _from_contact: bool) -> u8 {
@@ -157,10 +155,22 @@ fn even_spray_keeps_its_rules() {
         size: 1_024,
         copies_left,
         peer_is_contact: false,
+        route_hint: RouteHint::from_bytes([1; 16]),
+        own: false,
+        link: LinkClass::High,
     };
-    assert_eq!(policy.rank(&candidate(1)), None);
-    assert_eq!(policy.rank(&candidate(2)), Some(RelayClass::Rest));
-    assert_eq!(policy.copies_to_give(8), 4);
+    assert_eq!(policy.decide(&candidate(1)), None);
+    assert_eq!(
+        policy.decide(&candidate(2)),
+        Some(RelayDecision {
+            class: RelayClass::Rest,
+            give: 1,
+            keep: 1,
+            order: 0
+        })
+    );
+    let spray = policy.decide(&candidate(9)).unwrap();
+    assert_eq!((spray.give, spray.keep), (4, 5));
     for priority in 0..=3 {
         let mut rng = TestRng::new(&[priority]);
         let prepared = BundleParams {
@@ -182,7 +192,7 @@ fn even_spray_keeps_its_rules() {
     }
 }
 
-/// Вузол лишає собі хоча б одну копію, а передає хоча б одну, що б не сказала політика.
+/// Ні віддати, ні лишити більше, ніж є, політика не може, а нуль копій не передається.
 #[test]
 fn copies_are_bounded_on_both_sides() {
     let mut a = node("bounds policy");
@@ -190,16 +200,118 @@ fn copies_are_bounded_on_both_sides() {
     hold(&mut a, &item, 3, 5);
     let ids = [*item.id()];
     let offers = scan(&mut a, &ids, &Greedy::new(RelayClass::Rest, 200), false);
-    assert_eq!((offers[0].give, offers[0].keep), (4, Some(1)));
+    assert_eq!((offers[0].give, offers[0].keep), (5, Some(0)));
     let offers = scan(&mut a, &ids, &Greedy::new(RelayClass::Rest, 2), false);
     assert_eq!((offers[0].give, offers[0].keep), (2, Some(3)));
     assert!(scan(&mut a, &ids, &Greedy::new(RelayClass::Rest, 0), false).is_empty());
+    let offers = scan(&mut a, &ids, &Decides::new(1, 200, 0), false);
+    assert_eq!((offers[0].give, offers[0].keep), (1, Some(5)));
+}
 
-    let mut last = node("last policy");
-    let single = bundle(Spec::new(2, 2));
-    hold(&mut last, &single, 3, 1);
-    let ids = [*single.id()];
-    assert!(scan(&mut last, &ids, &Greedy::new(RelayClass::Rest, 200), false).is_empty());
+/// Рішення незмінне: те, що сказала політика, без підправлень на межах.
+struct Decides {
+    give: u8,
+    keep: u8,
+    order: u16,
+    seen: Cell<Option<RelayCandidate>>,
+}
+
+impl Decides {
+    const fn new(give: u8, keep: u8, order: u16) -> Self {
+        Self {
+            give,
+            keep,
+            order,
+            seen: Cell::new(None),
+        }
+    }
+}
+
+impl Policy for Decides {
+    fn decide(&self, candidate: &RelayCandidate) -> Option<RelayDecision> {
+        self.seen.set(Some(*candidate));
+        Some(RelayDecision {
+            class: RelayClass::Rest,
+            give: self.give,
+            keep: self.keep,
+            order: self.order,
+        })
+    }
+
+    fn priority_of(&self, _bundle: &Bundle, _from_contact: bool) -> u8 {
+        3
+    }
+
+    fn pow_params(&self) -> PowParams {
+        EvenSpray::default().pow
+    }
+}
+
+/// Останню копію чужого bundle можна передати, а власного ні: він лишається до ACK (ADR-0049).
+#[test]
+fn last_copy_leaves_only_when_it_is_foreign() {
+    let mut a = node("last copy");
+    let foreign = bundle(Spec::new(1, 1));
+    hold(&mut a, &foreign, 3, 1);
+    let offers = scan(&mut a, &[*foreign.id()], &Decides::new(1, 0, 0), false);
+    assert_eq!((offers[0].give, offers[0].keep), (1, Some(0)));
+
+    let own = bundle(Spec::new(2, 2));
+    assert!(a.store.queue_own(&own, 1, NOW).unwrap());
+    let ids = [*foreign.id(), *own.id()];
+    let offers = scan(&mut a, &ids, &Decides::new(1, 0, 0), false);
+    assert_eq!(offers.len(), 1);
+    assert_eq!(
+        offers[0].rid,
+        a.store.relay_meta(foreign.id()).unwrap().unwrap().rid
+    );
+    // Із залишком власний іде.
+    let offers = scan(&mut a, &ids, &Decides::new(1, 1, 0), false);
+    assert_eq!(offers.len(), 2);
+}
+
+/// Політика бачить усе, що обіцяє `RelayCandidate`, а порядок доходить до пропозиції.
+#[test]
+fn candidate_carries_the_hint_the_owner_and_the_link() {
+    let mut a = node("candidate");
+    let foreign = bundle(Spec::new(1, 1));
+    hold(&mut a, &foreign, 2, 4);
+    let policy = Decides::new(1, 3, 77);
+    let link = LinkClass::Low {
+        contact_bytes: 12_345,
+    };
+    let filter = filter_without(&[*foreign.id()], RECONCILE_HASHES);
+    let reply = execute(
+        &mut a.store,
+        Command::ScanRelay {
+            filter,
+            limit: 100,
+            peer_is_contact: true,
+            link,
+        },
+        &policy,
+        NOW,
+    )
+    .unwrap();
+    let Reply::RelayOffer(offers) = reply else {
+        panic!("очікувано RelayOffer");
+    };
+    assert_eq!(offers[0].order, 77);
+    let seen = policy.seen.get().unwrap();
+    assert_eq!(seen.route_hint, foreign.route_hint());
+    assert!(!seen.own);
+    assert!(seen.peer_is_contact);
+    assert_eq!(seen.link, link);
+    assert_eq!(seen.copies_left, 4);
+    assert_eq!(seen.priority, 2);
+
+    let mut mine = node("own candidate");
+    let own = bundle(Spec::new(2, 2));
+    assert!(mine.store.queue_own(&own, 4, NOW).unwrap());
+    scan(&mut mine, &[*own.id()], &policy, false);
+    let seen = policy.seen.get().unwrap();
+    assert!(seen.own);
+    assert_eq!(seen.route_hint, own.route_hint());
 }
 
 #[test]
@@ -265,6 +377,7 @@ fn session_tells_the_store_whether_the_peer_is_a_contact() {
     bits[..32].fill(0xff);
     reconcile.extend_from_slice(&bits);
     peer.send(&mut session, &reconcile);
+    peer.send(&mut session, &[0x13, 0, 0]);
     assert!(commands(&mut session).iter().any(|command| matches!(
         command,
         Command::ScanRelay {
@@ -534,6 +647,7 @@ fn sending_keeps_a_silent_link_alive() {
             size: 16_384,
             give: 1,
             keep: None,
+            order: 0,
         }]),
     );
     assert_eq!(session.poll_transmit(common::ROOM), None);

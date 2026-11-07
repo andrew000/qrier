@@ -322,6 +322,7 @@ fn late_offer() -> qrier_sync::Offer {
         size: 1_024,
         give: 1,
         keep: None,
+        order: 0,
     }
 }
 
