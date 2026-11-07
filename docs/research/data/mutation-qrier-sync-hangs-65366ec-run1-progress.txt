@@ -1,0 +1,19 @@
+2026-11-07T08:24:05Z begin всього=4 commit=65366eccdb7c5fc4f0d125b9c6a6709ed16c6cc0 змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=dist/hangs.txt
+2026-11-07T08:24:05Z control start qrier-sync
+2026-11-07T08:24:10Z control qrier-sync збірка=5s
+2026-11-07T08:24:43Z control qrier-sync тестів=307 разом=38s найповільніший=15s published_table_is_current
+2026-11-07T08:24:46Z прогрів worker=0 3s
+2026-11-07T08:24:46Z start worker=0 sync/framing | номер потоку не росте
+2026-11-07T08:25:29Z прогрів worker=4 46s
+2026-11-07T08:25:29Z прогрів worker=1 46s
+2026-11-07T08:25:29Z прогрів worker=3 46s
+2026-11-07T08:25:29Z прогрів worker=5 46s
+2026-11-07T08:25:29Z start worker=4 sync/session | Hello до rekey
+2026-11-07T08:25:29Z прогрів worker=2 46s
+2026-11-07T08:25:29Z start worker=1 sync/filter | доповнення не доводить вагу до половини
+2026-11-07T08:25:29Z start worker=5 sync/session | Done двічі
+2026-11-07T08:25:31Z done=1/4 worker=0 caught 45s (збірка 5s, найдовший тест 17s published_table_is_current) sync/framing | номер потоку не росте
+2026-11-07T08:26:00Z done=2/4 worker=1 caught 31s (збірка 15s, найдовший тест 12s published_table_is_current) sync/filter | доповнення не доводить вагу до половини
+2026-11-07T08:26:03Z done=3/4 worker=4 caught 34s (збірка 18s, найдовший тест 11s published_table_is_current) sync/session | Hello до rekey
+2026-11-07T08:26:07Z done=4/4 worker=5 caught 38s (збірка 17s, найдовший тест 17s published_table_is_current) sync/session | Done двічі
+2026-11-07T08:26:07Z finished найбільше_в_пам'яті=155МіБ

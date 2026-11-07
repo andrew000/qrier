@@ -48,7 +48,11 @@ fuzz-coverage crate="crypto":
 
 # Покриття qrier-store власними тестами: fuzz-цілей у крейта немає (docs/research/data/coverage-qrier-store.txt)
 store-coverage:
-    bash docs/research/store-coverage.sh
+    bash docs/research/crate-coverage.sh store
+
+# Покриття qrier-sync власними тестами; покриття fuzz-цілями дає fuzz-coverage (docs/research/data/coverage-qrier-sync.txt)
+sync-coverage:
+    bash docs/research/crate-coverage.sh sync
 
 # Усі виміри: байти на рядок seen і acked за довгого обороту (близько пів години) і бенчмарк звіряння.
 # Ці виміри не входять ні до check, ні до mutation.
@@ -84,6 +88,15 @@ bench-store seed="1":
         echo "# rustc=$(rustc --version) cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)"
         QRIER_COMMIT="$commit" QRIER_TREE="$tree" "${CARGO_TARGET_DIR:-target}/release/examples/bench_reconcile" {{ seed }}
     } | tee "$out"
+
+# Бюджет контакту: побайтова таблиця для docs/research/sync-budget.md. Тест звіряє її з даними.
+sync-budget:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    {
+        echo "# commit=$(git -c safe.directory=/workspace rev-parse --short HEAD) rustc=$(rustc --version)"
+        cargo test -p qrier-sync --locked --test budget -- --ignored --nocapture budget_table | grep '|'
+    } | tee docs/research/data/sync-budget.txt
 
 # Симулятор із параметрами за замовчуванням (крейт tests/sim, поки відсутній)
 sim:

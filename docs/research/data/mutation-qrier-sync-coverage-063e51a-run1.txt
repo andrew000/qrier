@@ -1,0 +1,10 @@
+# мутаційна перевірка
+# commit=063e51aa76773f1f1aa23e97f37dcb407b43f0bc змінених файлів у crates=0 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+619|sync/session|caught|немає місця під час запису є неправильним|1|store_without_room_at_the_write_is_not_a_violation
+620|sync/session|caught|відхилений сховищем без відмови|1|bundle_refused_by_the_store_is_declined_as_invalid
+621|sync/session|survived|читання під час закриття виконується|0|
+622|sync/session|notapplied|закрита сесія приймає відповіді|0|
+623|sync/session|survived|повідомлення після закриття обробляються|0|
+624|sync/session|survived|бан посеред квитанції не зупиняє список|0|
+625|sync/session|caught|збій KEM у PqResp приймається|1|invalid_kem_ciphertext_is_malformed

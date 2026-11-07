@@ -1,0 +1,43 @@
+# qrier-sync: покриття за рядками на мінімізованому корпусі fuzz/corpus
+# commit=ed19f1f563f1dc6acf1fedf539cf14a57840292d rustc=rustc 1.101.0-nightly (f9ceb4a4d 2026-10-31)
+# корпус: fuzz/corpus після години посиленої sync_session і just fuzz-cmin, закомічено наступним комітом; ці дані виміряно на ньому, код цілі й крейта той самий. Попередній вимір до посилення: coverage-qrier-sync-fuzz-b64b2b8.txt
+# ціль|файл|рядків|пропущено|покрито, %
+sync_wire|command.rs|167|167|0.00%
+sync_wire|error.rs|7|7|0.00%
+sync_wire|filter.rs|151|113|25.17%
+sync_wire|framing.rs|89|89|0.00%
+sync_wire|link.rs|150|150|0.00%
+sync_wire|policy.rs|21|21|0.00%
+sync_wire|quota.rs|94|94|0.00%
+sync_wire|reveal.rs|101|101|0.00%
+sync_wire|schedule.rs|77|77|0.00%
+sync_wire|session.rs|1124|1124|0.00%
+sync_wire|transfer.rs|78|78|0.00%
+sync_wire|wire.rs|234|8|96.58%
+sync_wire|TOTAL|2293|2029|11.51%
+sync_filter|command.rs|167|167|0.00%
+sync_filter|error.rs|7|7|0.00%
+sync_filter|filter.rs|151|106|29.80%
+sync_filter|framing.rs|89|89|0.00%
+sync_filter|link.rs|150|150|0.00%
+sync_filter|policy.rs|21|21|0.00%
+sync_filter|quota.rs|94|94|0.00%
+sync_filter|reveal.rs|101|101|0.00%
+sync_filter|schedule.rs|77|77|0.00%
+sync_filter|session.rs|1124|1124|0.00%
+sync_filter|transfer.rs|78|78|0.00%
+sync_filter|wire.rs|234|234|0.00%
+sync_filter|TOTAL|2293|2248|1.96%
+sync_session|command.rs|167|167|0.00%
+sync_session|error.rs|7|7|0.00%
+sync_session|filter.rs|151|17|88.74%
+sync_session|framing.rs|89|5|94.38%
+sync_session|link.rs|150|15|90.00%
+sync_session|policy.rs|21|21|0.00%
+sync_session|quota.rs|94|47|50.00%
+sync_session|reveal.rs|101|65|35.64%
+sync_session|schedule.rs|77|10|87.01%
+sync_session|session.rs|1124|250|77.76%
+sync_session|transfer.rs|78|8|89.74%
+sync_session|wire.rs|234|22|90.60%
+sync_session|TOTAL|2293|634|72.35%

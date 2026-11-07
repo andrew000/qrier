@@ -1,0 +1,13 @@
+2026-11-07T10:00:23Z begin всього=1 commit=31b6d8d11963f63b6c8bd22744de7c5e16df705a змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=dist/cov.txt
+2026-11-07T10:00:23Z control start qrier-sync
+2026-11-07T10:00:29Z control qrier-sync збірка=6s
+2026-11-07T10:01:07Z control qrier-sync тестів=315 разом=44s найповільніший=17s published_table_is_current
+2026-11-07T10:01:20Z прогрів worker=0 12s
+2026-11-07T10:02:06Z прогрів worker=1 58s
+2026-11-07T10:02:06Z прогрів worker=5 58s
+2026-11-07T10:02:08Z прогрів worker=4 60s
+2026-11-07T10:02:08Z start worker=4 sync/session | закрита сесія приймає відповіді
+2026-11-07T10:02:14Z прогрів worker=2 66s
+2026-11-07T10:02:18Z прогрів worker=3 70s
+2026-11-07T10:03:02Z done=1/1 worker=4 caught 54s (збірка 14s, найдовший тест 18s published_table_is_current) sync/session | закрита сесія приймає відповіді
+2026-11-07T10:03:02Z finished найбільше_в_пам'яті=123МіБ

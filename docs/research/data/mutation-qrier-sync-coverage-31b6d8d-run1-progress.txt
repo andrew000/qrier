@@ -1,0 +1,25 @@
+2026-11-07T09:54:08Z begin всього=7 commit=31b6d8d11963f63b6c8bd22744de7c5e16df705a змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=dist/cov.txt
+2026-11-07T09:54:08Z control start qrier-sync
+2026-11-07T09:54:12Z control qrier-sync збірка=4s
+2026-11-07T09:54:50Z control qrier-sync тестів=315 разом=42s найповільніший=17s published_table_is_current
+2026-11-07T09:55:17Z прогрів worker=0 27s
+2026-11-07T09:55:17Z прогрів worker=1 27s
+2026-11-07T09:55:17Z start worker=0 sync/session | бан посеред квитанції не зупиняє список
+2026-11-07T09:55:17Z start worker=1 sync/session | немає місця під час запису є неправильним
+2026-11-07T09:55:24Z прогрів worker=4 34s
+2026-11-07T09:55:24Z прогрів worker=5 34s
+2026-11-07T09:55:24Z start worker=5 sync/session | повідомлення після закриття обробляються
+2026-11-07T09:55:24Z start worker=4 sync/session | закрита сесія приймає відповіді
+2026-11-07T09:55:29Z done=1/7 worker=4 notapplied 5s (збірка 0s, найдовший тест немає) sync/session | закрита сесія приймає відповіді
+2026-11-07T09:55:39Z прогрів worker=3 49s
+2026-11-07T09:55:39Z start worker=3 sync/session | читання під час закриття виконується
+2026-11-07T09:55:59Z прогрів worker=2 69s
+2026-11-07T09:56:00Z start worker=2 sync/session | відхилений сховищем без відмови
+2026-11-07T09:57:03Z done=2/7 worker=0 caught 106s (збірка 39s, найдовший тест 28s published_table_is_current) sync/session | бан посеред квитанції не зупиняє список
+2026-11-07T09:57:03Z done=3/7 worker=1 caught 106s (збірка 40s, найдовший тест 29s published_table_is_current) sync/session | немає місця під час запису є неправильним
+2026-11-07T09:57:03Z start worker=1 sync/session | збій KEM у PqResp приймається
+2026-11-07T09:57:07Z done=4/7 worker=5 survived 103s (збірка 40s, найдовший тест 29s published_table_is_current) sync/session | повідомлення після закриття обробляються
+2026-11-07T09:57:15Z done=5/7 worker=3 caught 96s (збірка 38s, найдовший тест 28s published_table_is_current) sync/session | читання під час закриття виконується
+2026-11-07T09:57:20Z done=6/7 worker=2 caught 80s (збірка 25s, найдовший тест 27s published_table_is_current) sync/session | відхилений сховищем без відмови
+2026-11-07T09:57:45Z done=7/7 worker=1 caught 42s (збірка 3s, найдовший тест 18s published_table_is_current) sync/session | збій KEM у PqResp приймається
+2026-11-07T09:57:45Z finished найбільше_в_пам'яті=353МіБ

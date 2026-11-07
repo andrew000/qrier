@@ -1,15 +1,26 @@
 #!/usr/bin/env bash
-# Покриття коду qrier-store власними тестами крейта. Fuzz-цілей у крейта немає (рішення власника),
-# тому docs/research/fuzz/coverage.sh тут не підходить.
+# Покриття коду крейта власними тестами. Для qrier-store це єдиний вимір, бо fuzz-цілей у крейта немає
+# (рішення власника), а docs/research/fuzz/coverage.sh міряє лише корпус fuzz-цілей.
 # Запуск у контейнері: docker compose run --rm -T dev just store-coverage
+#                      docker compose run --rm -T dev just sync-coverage
 #
 # Формат рядка результату: файл|рядків|пропущено рядків|рядків, %|функцій|пропущено функцій|функцій, %|областей|пропущено областей|областей, %
-# Лише файли crates/qrier-store/src. Збірка йде nightly, бо llvm-tools є лише в нього (ADR-0004), і в
+# Лише файли crates/qrier-<крейт>/src. Збірка йде nightly, бо llvm-tools є лише в нього (ADR-0004), і в
 # окремому target: інструментовані бінарні файли не мають змішуватися зі звичайними.
 set -eu
 
 NIGHTLY=nightly-2026-11-01
-OUT="${1:-docs/research/data/coverage-qrier-store.txt}"
+CRATE="${1:?крейт: store або sync}"
+OUT="${2:-docs/research/data/coverage-qrier-$CRATE.txt}"
+case "$CRATE" in
+store) OTHERS='crypto|bundle' ;;
+sync) OTHERS='crypto|bundle|store' ;;
+*)
+    echo "невідомий крейт: $CRATE" >&2
+    exit 2
+    ;;
+esac
+IGNORE="(/usr/local/|/rustc/|/\\.cargo/|/tests/|/examples/|test_rng|crates/qrier-($OTHERS)/)"
 TRIPLE="$(rustc +"$NIGHTLY" -vV | sed -n 's/^host: //p')"
 SYSROOT="$(rustc +"$NIGHTLY" --print sysroot)"
 LLVM_COV="$SYSROOT/lib/rustlib/$TRIPLE/bin/llvm-cov"
@@ -25,9 +36,9 @@ mkdir -p "$PROFILES" "$(dirname "$OUT")"
 
 # Тести, що вбивають дочірній процес, теж пишуть профіль до вбивства лише частково, тому результат
 # може бути трохи заниженим, але не завищеним.
-cargo +"$NIGHTLY" test -p qrier-store --locked --lib --tests
+cargo +"$NIGHTLY" test -p "qrier-$CRATE" --locked --lib --tests
 
-BINARIES="$(cargo +"$NIGHTLY" test -p qrier-store --locked --lib --tests --no-run --message-format=json 2> /dev/null |
+BINARIES="$(cargo +"$NIGHTLY" test -p "qrier-$CRATE" --locked --lib --tests --no-run --message-format=json 2> /dev/null |
     sed -n 's/.*"executable":"\([^"]*\)".*"fresh":.*/\1/p')"
 OBJECTS=""
 for binary in $BINARIES; do
@@ -37,13 +48,13 @@ done
 "$LLVM_PROFDATA" merge -sparse "$PROFILES"/*.profraw -o "$PROFILES/merged.profdata"
 
 {
-    echo "# qrier-store: покриття власними тестами крейта (--lib --tests), разом із модельним і аварійним"
+    echo "# qrier-$CRATE: покриття власними тестами крейта (--lib --tests), разом із модельним і аварійним"
     echo "# commit=$(git -c safe.directory='*' rev-parse HEAD) rustc=$(rustc +"$NIGHTLY" --version) профілів=$(ls "$PROFILES" | grep -c profraw)"
     echo "# файл|рядків|пропущено|рядків, %|функцій|пропущено|функцій, %|областей|пропущено|областей, %"
     # shellcheck disable=SC2086
     "$LLVM_COV" report $OBJECTS \
         -instr-profile="$PROFILES/merged.profdata" \
-        -ignore-filename-regex='(/usr/local/|/rustc/|/\.cargo/|/tests/|/examples/|crates/qrier-(crypto|bundle)/)' |
+        -ignore-filename-regex="$IGNORE" |
         awk '
             /^-+$/ || /^Filename/ { next }
             /^TOTAL/ { printf "TOTAL|%s|%s|%s|%s|%s|%s|%s|%s|%s\n", $8, $9, $10, $5, $6, $7, $2, $3, $4; next }
@@ -55,11 +66,11 @@ cat "$OUT"
 # Непокриті рядки разом із текстом: файл|рядок|текст. Поруч із таблицею, щоб причини можна було перевірити.
 MISSED="${OUT%.txt}-missed.txt"
 {
-    echo "# рядки crates/qrier-store/src, які не виконав жоден тест; commit=$(git -c safe.directory='*' rev-parse HEAD)"
+    echo "# рядки crates/qrier-$CRATE/src, які не виконав жоден тест; commit=$(git -c safe.directory='*' rev-parse HEAD)"
     # shellcheck disable=SC2086
     "$LLVM_COV" export $OBJECTS -format=lcov \
         -instr-profile="$PROFILES/merged.profdata" \
-        -ignore-filename-regex='(/usr/local/|/rustc/|/\.cargo/|/tests/|/examples/|crates/qrier-(crypto|bundle)/)' |
+        -ignore-filename-regex="$IGNORE" |
         awk -F'[:,]' '
             /^SF:/ { file = $2; next }
             /^DA:/ && $3 == 0 {

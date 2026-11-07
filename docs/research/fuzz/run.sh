@@ -3,12 +3,13 @@
 # Запуск у контейнері з кореня репозиторію:
 #   docker compose run --rm -T dev bash docs/research/fuzz/run.sh crypto > docs/research/data/fuzz-qrier-crypto.txt
 #   docker compose run --rm -T dev bash docs/research/fuzz/run.sh bundle > docs/research/data/fuzz-qrier-bundle.txt
+#   docker compose run --rm -T dev bash docs/research/fuzz/run.sh sync > docs/research/data/fuzz-qrier-sync.txt
 #
 # Цілі виконуються паралельно й продовжують корпус із fuzz/corpus. Мінімізована версія корпусу
 # зберігається в репозиторії (just fuzz-cmin <ціль>).
 set -u
 
-crate="${1:?крейт: crypto або bundle}"
+crate="${1:?крейт: crypto, bundle або sync}"
 logs="$(mktemp -d)"
 
 run() {
@@ -42,6 +43,16 @@ bundle)
     for target in bundle_parse bundle_envelope bundle_chunk bundle_frame; do
         run "$target" 3600 &
     done
+    ;;
+sync)
+    # Година для sync_session є вимогою власника; решта цілей іде поруч той самий час.
+    for target in sync_session sync_filter sync_wire; do
+        run "$target" 3600 &
+    done
+    ;;
+sync_session)
+    # Лише ця ціль: повтор після посилення, решта цілей не змінилася.
+    run sync_session 3600 &
     ;;
 *)
     echo "невідомий крейт: $crate" >&2
