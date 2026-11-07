@@ -1,6 +1,6 @@
 //! Headless-вузол Qrier. Модуль [`node`] тримає логіку застосунку без `tokio` і без лінка: сховище,
 //! зустріч, маршрутизацію, надсилання і доставку. На етапі 1 цей модуль переїде в `qrier-core`
-//! (`docs/plan-core.md`, вимога 25).
+//! (`docs/plan-core.md`, вимога 25). Модуль [`pipe`] веде зустріч через потік `tokio`.
 //!
 //! Текст повідомлення лежить у зашифрованому `Envelope`:
 //!
@@ -18,6 +18,7 @@
 mod error;
 pub mod message;
 pub mod node;
+pub mod pipe;
 
 pub use error::NodeError;
 pub use node::{Meeting, MeetingConfig, MeetingReport, Node, NodeParams, Received};
