@@ -30,6 +30,18 @@ deny:
 doc:
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 
+# Межі залежностей AGENTS.md §2: tokio є лише в qrier-cli, ядро чисте
+boundaries:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for crate in qrier-crypto qrier-bundle qrier-store qrier-sync qrier-router; do
+        if cargo tree -p "$crate" -e normal --locked --prefix none | grep -E '^tokio( |$)'; then
+            echo "$crate тягне tokio" >&2
+            exit 1
+        fi
+    done
+    cargo tree -p qrier-cli -e normal --locked --prefix none | grep -qE '^tokio '
+
 # Фаззинг цілі t; типова тривалість — 1 година. Nightly лише тут (ADR-0004)
 fuzz t seconds="3600":
     cargo +nightly-2026-11-01 fuzz run {{ t }} -- -max_total_time={{ seconds }}
@@ -107,7 +119,7 @@ sim:
     cargo run --release --locked -p qrier-sim
 
 # Повна перевірка перед злиттям
-check: fmt clippy test deny doc fuzz-build
+check: fmt clippy boundaries test deny doc fuzz-build
 
 # Локальний прогін GitHub Actions у тому самому образі: docker compose run --rm ci just ci
 ci:
