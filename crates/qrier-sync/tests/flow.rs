@@ -178,7 +178,7 @@ fn large_node_sends_the_larger_filter() {
     let mut rng = TestRng::new(b"large");
     let mut a = start(Role::Initiator, BLE, &mut rng);
     let mut b = start(Role::Responder, BLE, &mut rng);
-    let (small, large) = (local(&mut rng, 226), local(&mut rng, 227));
+    let (small, large) = (local(&mut rng, 93), local(&mut rng, 94));
     give_local(&mut a, small, &mut rng);
     give_local(&mut b, large, &mut rng);
     pump(&mut a, &mut b, &mut rng);
@@ -218,7 +218,7 @@ fn filter_reaches_the_peer_and_holds_every_tag_of_the_window() {
     pump(&mut a, &mut b, &mut rng);
     let filter: &Filter = b.peer_filter().unwrap();
     for key in keys.iter().chain([&own]) {
-        for tag in key.window(Epoch::from_unix(NOW)) {
+        for tag in qrier_sync::recognition_window(key, Epoch::from_unix(NOW)) {
             assert!(filter.contains(tag.as_bytes()));
         }
     }
@@ -248,21 +248,19 @@ fn sessions_beyond_the_class_limit_are_reported_and_left_out() {
     assert_eq!(filter.bits().len(), FilterClass::K4.bytes());
     // Найсвіжіші входять, останній у списку ні.
     let now = Epoch::from_unix(NOW);
+    let window = |key: &TagKey| qrier_sync::recognition_window(key, now);
     assert!(
-        keys[0]
-            .window(now)
+        window(&keys[0])
             .iter()
             .all(|tag| filter.contains(tag.as_bytes()))
     );
     assert!(
-        keys[452]
-            .window(now)
+        window(&keys[187])
             .iter()
             .all(|tag| filter.contains(tag.as_bytes()))
     );
     assert!(
-        !keys[453]
-            .window(now)
+        !window(&keys[188])
             .iter()
             .all(|tag| filter.contains(tag.as_bytes()))
     );

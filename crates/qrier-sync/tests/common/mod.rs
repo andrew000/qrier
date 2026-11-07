@@ -418,7 +418,7 @@ pub fn hello_with(rng: &mut TestRng, count_log2: u8, tags: &[[u8; 16]]) -> Vec<u
 }
 
 pub fn window_tags(key: &TagKey) -> Vec<[u8; 16]> {
-    key.window(Epoch::from_unix(NOW))
+    qrier_sync::recognition_window(key, Epoch::from_unix(NOW))
         .iter()
         .map(|tag| *tag.as_bytes())
         .collect()
@@ -849,6 +849,17 @@ pub const WIDE_BLE: LinkCaps = ble(u32::MAX);
 
 /// Bundle із заданим тегом адресата, класом і випадковим вмістом.
 pub fn tagged_bundle(seed: u64, secret_seed: u64, tag: [u8; 16], class: SizeClass) -> Bundle {
+    tagged_bundle_at(seed, secret_seed, tag, class, NOW)
+}
+
+/// Те саме з заданим часом створення.
+pub fn tagged_bundle_at(
+    seed: u64,
+    secret_seed: u64,
+    tag: [u8; 16],
+    class: SizeClass,
+    created_at: u64,
+) -> Bundle {
     let mut rng = TestRng::new(&seed.to_le_bytes());
     let prepared = BundleParams {
         kind: Kind::Direct,
@@ -856,7 +867,7 @@ pub fn tagged_bundle(seed: u64, secret_seed: u64, tag: [u8; 16], class: SizeClas
         dest_tag: DestTag::from_bytes(tag),
         route_hint: None,
         ack_commit: Some(store_common::secret(secret_seed).commit()),
-        created_at: NOW,
+        created_at,
         ttl: 7 * 86_400,
         priority: 3,
         size_class: class,

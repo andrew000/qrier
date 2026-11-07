@@ -666,26 +666,38 @@ fn without_the_rule_the_statistics_do_not_matter() {
 // Вікно тегів
 // -----------------------------------------------------------------------------------------------
 
-/// Поточна поведінка, а не вимога: адресат упізнає лише теги вікна ±2 доби, а TTL direct становить
-/// 7 діб. Повідомлення, старше за вікно, кур'єр везе дарма. Питання винесено власнику, [`docs/pr-qrier-cli.md`].
+/// Знахідка зупинки К-А: адресат упізнавав лише теги вікна ±2 доби, а TTL direct становить 7 діб, тож
+/// повідомлення, старше за вікно, кур'єр віз дарма. Тепер фільтр адресата має вікно від `now − 9 діб`, а
+/// bundle у руках перевіряється за епохою свого `created_at` (ADR-0059).
 #[test]
-fn message_older_than_the_tag_window_is_not_recognised() {
-    for (days, recognised) in [(2, true), (3, false)] {
+fn message_is_recognised_for_its_whole_ttl() {
+    for days in [2, 3, 6] {
         let (mut a, mut b) = (
             party(&format!("window a {days}")),
             party(&format!("window b {days}")),
         );
         befriend(&mut a, &mut b);
         let id = a.send(&b.id(), b"old", message_time());
-        let (_, report) = meet(&mut a, &mut b, message_time() + days * DAY);
-        assert_eq!(report.received.len(), usize::from(recognised), "{days}");
-        assert_eq!(!b.bodies().is_empty(), recognised, "{days}");
-        if !recognised {
-            assert!(b.holds(&id), "bundle лежить як чужий");
-            let row = b.node.store().snapshot().unwrap().bundles;
-            assert_eq!(row[0].origin, 0);
-        }
+        let at = message_time() + days * DAY;
+        a.node.maintain(at).unwrap();
+        assert!(a.holds(&id), "TTL ще не вийшов, {days}");
+        let (_, report) = meet(&mut a, &mut b, at);
+        assert_eq!(report.received.len(), 1, "{days}");
+        assert_eq!(b.bodies(), [b"old".as_slice()], "{days}");
     }
+}
+
+/// Кур'єр везе повідомлення шість діб, і адресат його впізнає: шлях через `Mine`, а не через фільтр.
+#[test]
+fn courier_delivers_a_message_six_days_old() {
+    let (mut a, mut courier, mut c) = (party("old a"), party("old courier"), party("old c"));
+    befriend(&mut a, &mut c);
+    let id = a.send(&c.id(), b"late", message_time());
+    meet(&mut a, &mut courier, message_time());
+    assert!(courier.holds(&id));
+    let (_, report) = meet(&mut courier, &mut c, message_time() + 6 * DAY);
+    assert_eq!(report.received.len(), 1);
+    assert_eq!(c.bodies(), [b"late".as_slice()]);
 }
 
 // -----------------------------------------------------------------------------------------------

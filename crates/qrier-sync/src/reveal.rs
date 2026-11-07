@@ -9,7 +9,7 @@ use qrier_crypto::{Epoch, NodeId};
 use rand_core::CryptoRng;
 
 use crate::command::SessionKeys;
-use crate::filter::Filter;
+use crate::filter::{Filter, recognition_window};
 use crate::link::Role;
 use crate::wire::{PREFIX_LEN, REVEAL_SLOT_LEN, REVEAL_SLOTS};
 
@@ -54,7 +54,7 @@ pub fn contact_prefix(binding: &[u8; 32], node: &NodeId) -> [u8; PREFIX_LEN] {
     prefix
 }
 
-/// Сесії, для яких варто надіслати слот: усі 5 тегів напрямку до співрозмовника проходять його
+/// Сесії, для яких варто надіслати слот: усі теги вікна впізнавання напрямку до співрозмовника проходять його
 /// фільтр. Від останнього руху, щонайбільше [`REVEAL_SLOTS`].
 pub(crate) fn candidates(sessions: &[SessionKeys], filter: &Filter, now: Epoch) -> Vec<usize> {
     let mut chosen = Vec::new();
@@ -63,7 +63,7 @@ pub(crate) fn candidates(sessions: &[SessionKeys], filter: &Filter, now: Epoch) 
             break;
         }
         let mut all = true;
-        for tag in session.send_tag_key.window(now) {
+        for tag in recognition_window(&session.send_tag_key, now) {
             all &= filter.contains(tag.as_bytes());
         }
         if all {

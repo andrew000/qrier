@@ -5,6 +5,7 @@
 //! якщо самі елементи вже дали більше половини, будується новий фільтр із новою сіллю (ADR-0034,
 //! ADR-0039). Звідси стала частка хибних збігів `0,5^k`, яка не залежить від кількості елементів.
 
+use qrier_crypto::tags::{DestTag, SECONDS_PER_EPOCH};
 use qrier_crypto::{Epoch, TagKey};
 use rand_core::CryptoRng;
 
@@ -24,15 +25,36 @@ pub const MAX_RECONCILE_LOG2: u8 = 15;
 
 /// Найбільша кількість хеш-функцій серед усіх фільтрів протоколу.
 const MAX_HASHES: usize = 11;
-const CAPACITY_K2: usize = 226;
-const CAPACITY_K4: usize = 453;
+const CAPACITY_K2: usize = 93;
+const CAPACITY_K4: usize = 188;
+
+/// Найбільший TTL bundle, якого адресат шукає за тегом: direct і група, 7 діб (ADR-0059).
+pub const RECOGNITION_TTL_DAYS: u64 = 7;
+/// Запас на збитий годинник, діб: лише назад разом із TTL і вперед.
+pub const CLOCK_SKEW_DAYS: u64 = 2;
+/// Епох у вікні впізнавання: від `now − TTL − 2 доби` до `now + 2 доби` включно.
+pub const RECOGNITION_EPOCHS: usize = (RECOGNITION_TTL_DAYS + 2 * CLOCK_SKEW_DAYS + 1) as usize;
+
+/// Теги ключа за вікном впізнавання, від найстарішої епохи до найновішої (ADR-0059). Вікно асиметричне:
+/// bundle, створений до 7 діб тому, ще живий, а вперед вікно сягає лише на збитий годинник. Поблизу
+/// нульової епохи ранні позиції повторюють нульову.
+#[must_use]
+pub fn recognition_window(key: &TagKey, now: Epoch) -> [DestTag; RECOGNITION_EPOCHS] {
+    let first = now
+        .index()
+        .saturating_sub(RECOGNITION_TTL_DAYS + CLOCK_SKEW_DAYS);
+    core::array::from_fn(|position| {
+        let index = first + position as u64;
+        key.dest_tag(Epoch::from_unix(index.saturating_mul(SECONDS_PER_EPOCH)))
+    })
+}
 
 /// Клас фільтра адресата: розмір видно на лінку, тому класів лише два.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FilterClass {
-    /// 2 KiB, до 226 контактів.
+    /// 2 KiB, до 93 сесій.
     K2,
-    /// 4 KiB, до 453 контактів.
+    /// 4 KiB, до 188 сесій.
     K4,
 }
 
@@ -46,8 +68,8 @@ impl FilterClass {
         }
     }
 
-    /// Найбільша кількість контактів: `n ≤ m · ln 2 / k` елементів при 5 елементах на контакт і
-    /// ще 5 власних тегах першого контакту.
+    /// Найбільша кількість сесій: `n ≤ m · ln 2 / k` елементів при [`RECOGNITION_EPOCHS`] тегах на сесію
+    /// і стільки ж власних тегах першого контакту (ADR-0034, ADR-0059).
     #[must_use]
     pub const fn capacity(self) -> usize {
         match self {
@@ -248,7 +270,7 @@ pub fn reconcile_log2(count: usize, max_log2: u8) -> u8 {
         .unwrap_or(max_log2)
 }
 
-/// Фільтр адресата: вікно тегів ±2 доби кожної сесії плюс власні теги першого контакту.
+/// Фільтр адресата: вікно впізнавання кожної сесії плюс власні теги першого контакту за тим самим вікном.
 pub(crate) fn recipient_filter<R: CryptoRng + ?Sized>(
     class: FilterClass,
     sessions: &[SessionKeys],
@@ -260,7 +282,7 @@ pub(crate) fn recipient_filter<R: CryptoRng + ?Sized>(
         .iter()
         .map(|session| &session.recv_tag_key)
         .chain(core::iter::once(first_contact))
-        .flat_map(|key| key.window(now))
+        .flat_map(|key| recognition_window(key, now))
         .map(|tag| *tag.as_bytes())
         .collect();
     Filter::build(
@@ -301,25 +323,28 @@ mod tests {
 
     /// Елементів рівно стільки, скільки дає межа класу.
     fn at_capacity(class: FilterClass) -> Vec<[u8; 16]> {
-        items(5 * (class.capacity() as u64 + 1))
+        items(RECOGNITION_EPOCHS as u64 * (class.capacity() as u64 + 1))
     }
 
     #[test]
     fn capacity_follows_from_the_half_weight_bound() {
-        // n = m · ln 2 / k, по 5 елементів на контакт і ще 5 власних.
+        // n = m · ln 2 / k, по 12 елементів на сесію і ще 12 власних.
         for class in [FilterClass::K2, FilterClass::K4] {
             let bound = (class.bytes() * 8) as f64 * core::f64::consts::LN_2 / 10.0;
             let contacts = class.capacity() + 1;
-            assert!((contacts * 5) as f64 <= bound, "{class:?}");
-            assert!(((contacts + 1) * 5) as f64 > bound, "{class:?}");
+            assert!((contacts * RECOGNITION_EPOCHS) as f64 <= bound, "{class:?}");
+            assert!(
+                ((contacts + 1) * RECOGNITION_EPOCHS) as f64 > bound,
+                "{class:?}"
+            );
         }
     }
 
     #[test]
     fn class_changes_exactly_after_its_capacity() {
         assert_eq!(FilterClass::for_contacts(0), FilterClass::K2);
-        assert_eq!(FilterClass::for_contacts(226), FilterClass::K2);
-        assert_eq!(FilterClass::for_contacts(227), FilterClass::K4);
+        assert_eq!(FilterClass::for_contacts(93), FilterClass::K2);
+        assert_eq!(FilterClass::for_contacts(94), FilterClass::K4);
         assert_eq!(FilterClass::for_contacts(10_000), FilterClass::K4);
         assert_eq!(FilterClass::K2.bytes(), 2048);
         assert_eq!(FilterClass::K4.bytes(), 4096);
@@ -522,16 +547,50 @@ mod tests {
             .map(|session| &session.recv_tag_key)
             .chain(core::iter::once(&own))
         {
-            for tag in key.window(now) {
+            for tag in recognition_window(key, now) {
                 assert!(filter.contains(tag.as_bytes()));
             }
         }
-        // Поза вікном елементів немає: 5 тегів чужого ключа разом проходять із імовірністю 2^-50.
+        // Чужого ключа у фільтрі немає: 12 його тегів разом проходять із імовірністю 2^-120.
         assert!(
-            !other
-                .window(now)
+            !recognition_window(&other, now)
                 .iter()
                 .all(|tag| filter.contains(tag.as_bytes()))
         );
+    }
+
+    /// Вікно від `now − 9 діб` до `now + 2 діб`: bundle direct живе 7 діб, а годинник може бути збитий
+    /// на 2 доби в обидва боки.
+    #[test]
+    fn recognition_window_is_asymmetric_and_twelve_epochs_long() {
+        let key = TagKey::generate(&mut TestRng::new(b"window"));
+        let day = 86_400;
+        let now = 1_800_000_000;
+        let window = recognition_window(&key, Epoch::from_unix(now));
+        assert_eq!(window.len(), 12);
+        assert_eq!(window[0], key.dest_tag(Epoch::from_unix(now - 9 * day)));
+        assert_eq!(window[9], key.dest_tag(Epoch::from_unix(now)));
+        assert_eq!(window[11], key.dest_tag(Epoch::from_unix(now + 2 * day)));
+        for outside in [now - 10 * day, now + 3 * day] {
+            assert!(!window.contains(&key.dest_tag(Epoch::from_unix(outside))));
+        }
+        // Біля нульової епохи вікно не переходить через нуль.
+        let early = recognition_window(&key, Epoch::from_unix(day));
+        assert_eq!(early[0], key.dest_tag(Epoch::from_unix(0)));
+        assert_eq!(early[1], key.dest_tag(Epoch::from_unix(day)));
+    }
+
+    /// Ємність класу з формули ADR-0034 за 12 тегів на сесію й 12 власних тегів першого контакту.
+    #[test]
+    fn capacities_follow_the_formula() {
+        for class in [FilterClass::K2, FilterClass::K4] {
+            let bits = class.bytes() as f64 * 8.0;
+            let elements =
+                (bits * core::f64::consts::LN_2 / RECIPIENT_HASHES as f64).floor() as usize;
+            let expected = (elements - RECOGNITION_EPOCHS) / RECOGNITION_EPOCHS;
+            assert_eq!(class.capacity(), expected, "{class:?}");
+        }
+        assert_eq!(FilterClass::K2.capacity(), 93);
+        assert_eq!(FilterClass::K4.capacity(), 188);
     }
 }

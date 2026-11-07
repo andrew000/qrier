@@ -2,7 +2,7 @@
 //! сховища й подіями. Часу, потоків і таймерів тут немає: час приходить через [`Input::Tick`],
 //! випадковість через параметр `rng`, кожен виклик завершується негайно (ADR-0036).
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 
 use qrier_bundle::{AckProof, Bundle, Kind};
 use qrier_crypto::{Epoch, LinkKey, NodeId, TagKey};
@@ -393,10 +393,13 @@ struct Inbound {
     batches: VecDeque<Vec<(u16, usize)>>,
     /// Завершені байти, ще не записані.
     unwritten: usize,
-    /// Теги цього вузла за вікном: сесії.
-    session_tags: BTreeSet<[u8; 16]>,
-    /// Теги цього вузла за вікном: перший контакт.
-    first_tags: BTreeSet<[u8; 16]>,
+}
+
+/// Чий тег у bundle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TagOwner {
+    Session,
+    FirstContact,
 }
 
 /// Одна зустріч. `handle` і `poll_*` не панікують на жодному вході.
@@ -855,19 +858,6 @@ impl Session {
             // Взаємне: цей вузол теж надіслав слот цієї сесії, тому обидві сторони бачать те саме.
             .filter(|index| self.reveal_sent.contains(index));
         let node = matched.map(|index| local.sessions[index].peer);
-        let epoch = Epoch::from_unix(local.now);
-        self.inbound.session_tags = local
-            .sessions
-            .iter()
-            .flat_map(|session| session.recv_tag_key.window(epoch))
-            .map(|tag| *tag.as_bytes())
-            .collect();
-        self.inbound.first_tags = self
-            .first_contact
-            .window(epoch)
-            .iter()
-            .map(|tag| *tag.as_bytes())
-            .collect();
         self.stage = Stage::Exchange;
         self.exchange_base = self.link_bytes();
         self.proofs = Some(ProofQuota::new(node.is_some()));
@@ -1215,8 +1205,10 @@ impl Session {
         }
         let commit = (!header.is_ack).then_some(&header.ack_commit);
         // Адресат хоче все своє: ліміт тега стримує лише чужі пакети для цього сховища.
-        let tag =
-            (!self.inbound.session_tags.contains(&header.dest_tag)).then_some(&header.dest_tag);
+        let tag = self
+            .tag_owner(&header.dest_tag, header.created_at)
+            .is_none()
+            .then_some(&header.dest_tag);
         if !self.bundles.admit_header(commit, tag) {
             self.refuse(transfer_id, DeclineReason::RateLimit);
             self.add_violations(1);
@@ -1273,6 +1265,22 @@ impl Session {
         }
     }
 
+    /// Чий це тег. Тег рахується від епохи `created_at` із заголовка для кожної сесії й першого контакту:
+    /// це стільки обчислень, скільки сесій, і вікно тут не перебирається (ADR-0059). До розкриття
+    /// локальних даних немає, тож і своїх тегів немає.
+    fn tag_owner(&self, tag: &[u8; 16], created_at: u64) -> Option<TagOwner> {
+        let local = self.local.as_ref()?;
+        let epoch = Epoch::from_unix(created_at);
+        if self.first_contact.dest_tag(epoch).as_bytes() == tag {
+            return Some(TagOwner::FirstContact);
+        }
+        local
+            .sessions
+            .iter()
+            .any(|session| session.recv_tag_key.dest_tag(epoch).as_bytes() == tag)
+            .then_some(TagOwner::Session)
+    }
+
     /// Цілий bundle: перевірка, далі свій чи чужий.
     fn on_completed(&mut self, completed: Completed) {
         let Completed {
@@ -1288,8 +1296,9 @@ impl Session {
             return;
         };
         let tag = *bundle.dest_tag().as_bytes();
-        let first = self.inbound.first_tags.contains(&tag);
-        let mine = self.inbound.session_tags.contains(&tag) || first;
+        let owner = self.tag_owner(&tag, bundle.created_at());
+        let first = owner == Some(TagOwner::FirstContact);
+        let mine = owner.is_some();
         // Перше повідомлення змушує рахувати гібридний KEM, тому їх обмежено (ADR-0007).
         if mine && (!first || self.bundles.admit_initiation()) {
             self.inbound.mine.insert(transfer_id, (copies, len));
@@ -1919,7 +1928,7 @@ mod tests {
         assert_eq!(LinkClass::High.max_contacts(), 512);
         assert_eq!(low.chunk_len(), 4_088);
         assert_eq!(LinkClass::High.chunk_len(), 65_511);
-        assert_eq!(LOCAL_LIMIT, 454);
+        assert_eq!(LOCAL_LIMIT, 189);
         assert_eq!(LOW_CONTACT_BYTES, 62_500);
     }
 }

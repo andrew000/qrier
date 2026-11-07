@@ -77,7 +77,9 @@ impl MeetingPolicy {
 
 impl Policy for MeetingPolicy {
     fn decide(&self, candidate: &RelayCandidate) -> Option<RelayDecision> {
-        let destination = self.hints.contact_of(&candidate.route_hint);
+        let destination = self
+            .hints
+            .contact_of(&candidate.route_hint, candidate.created_at);
         let class = if destination.is_some() {
             RelayClass::Contact
         } else {
@@ -115,7 +117,11 @@ impl Policy for MeetingPolicy {
     /// Таблиця пріоритетів архітектури. Значення заголовка лише дорадче: відправник може знизити
     /// пріоритет свого bundle, а підняти ні.
     fn priority_of(&self, bundle: &Bundle, from_contact: bool) -> u8 {
-        let related = from_contact || self.hints.contact_of(&bundle.route_hint()).is_some();
+        let related = from_contact
+            || self
+                .hints
+                .contact_of(&bundle.route_hint(), bundle.created_at())
+                .is_some();
         let local = match bundle.kind() {
             Kind::Ack | Kind::Control | Kind::PreKeyBundle => 0,
             Kind::Direct if related => 1,

@@ -201,26 +201,20 @@ fn clean_statistics_keep_the_last_copy_rule() {
     assert!(policy.decide(&candidate(1, dest.hint)).is_some());
 }
 
-/// Підказка діє на всьому вікні ±2 доби, а за ним уже не впізнається.
+/// Підказка рахується від епохи створення bundle: будь-який вік упізнається, а чужий ключ ні (ADR-0059).
 #[test]
-fn hints_cover_the_window_of_two_days_around_now() {
+fn hints_follow_the_creation_epoch_of_the_bundle() {
     let key = TagKey::generate(&mut common::TestRng::new(b"window"));
     let node = NodeId::from_bytes([1; 32]);
-    let hints = Hints::new([(node, &key)], NOW);
+    let hints = Hints::new([(node, &key)]);
     let day = 86_400;
-    for offset in [0, day, 2 * day] {
-        for time in [NOW + offset, NOW - offset] {
-            let hint = key.route_hint(Epoch::from_unix(time));
-            assert_eq!(hints.contact_of(&hint), Some(node));
-        }
+    for created_at in [NOW, NOW - 3 * day, NOW - 9 * day, NOW + 2 * day] {
+        let hint = key.route_hint(Epoch::from_unix(created_at));
+        assert_eq!(hints.contact_of(&hint, created_at), Some(node));
+        // Підказка іншої епохи не відповідає цьому часу створення.
+        assert_eq!(hints.contact_of(&hint, created_at + day), None);
     }
-    for time in [NOW + 3 * day, NOW - 3 * day] {
-        assert_eq!(
-            hints.contact_of(&key.route_hint(Epoch::from_unix(time))),
-            None
-        );
-    }
-    assert_eq!(hints.contact_of(&stranger_hint()), None);
+    assert_eq!(hints.contact_of(&stranger_hint(), NOW), None);
 }
 
 #[test]
@@ -230,10 +224,10 @@ fn hints_tell_contacts_apart() {
         TagKey::generate(&mut common::TestRng::new(b"two")),
     );
     let (first, second) = (NodeId::from_bytes([1; 32]), NodeId::from_bytes([2; 32]));
-    let hints = Hints::new([(first, &one), (second, &two)], NOW);
+    let hints = Hints::new([(first, &one), (second, &two)]);
     let epoch = Epoch::from_unix(NOW);
-    assert_eq!(hints.contact_of(&one.route_hint(epoch)), Some(first));
-    assert_eq!(hints.contact_of(&two.route_hint(epoch)), Some(second));
+    assert_eq!(hints.contact_of(&one.route_hint(epoch), NOW), Some(first));
+    assert_eq!(hints.contact_of(&two.route_hint(epoch), NOW), Some(second));
 }
 
 /// Справжня картка: той самий ключ, що й у відправника, веде до власника картки.
@@ -243,9 +237,9 @@ fn verified_card_gives_the_key_of_the_route_hint() {
     let node = keys.last_resort_card.node_id();
     let verified = keys.last_resort_card.clone().verify(NOW).unwrap();
     let key = verified.first_contact_tag_key();
-    let hints = Hints::new([(node, &key)], NOW);
+    let hints = Hints::new([(node, &key)]);
     let sender = keys.tag_key.route_hint(Epoch::from_unix(NOW));
-    assert_eq!(hints.contact_of(&sender), Some(node));
+    assert_eq!(hints.contact_of(&sender, NOW), Some(node));
 }
 
 /// Таблиця пріоритетів архітектури: службове 0, direct для контактів 1, групи 2, решта 3.

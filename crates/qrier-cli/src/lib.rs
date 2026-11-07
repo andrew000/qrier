@@ -20,5 +20,9 @@ pub mod message;
 pub mod node;
 pub mod pipe;
 
+#[cfg(test)]
+#[path = "../../qrier-crypto/src/test_rng.rs"]
+mod test_rng;
+
 pub use error::NodeError;
 pub use node::{Meeting, MeetingConfig, MeetingReport, Node, NodeParams, Received};

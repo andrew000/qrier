@@ -199,6 +199,9 @@ pub struct Node {
     me: IdentityKeys,
     first_contact: TagKey,
     link_key: LinkKey,
+    /// Окремі випадкові байти, а не частина ключа лінка: статичний ключ Noise розкривається лише в
+    /// рукостисканні (ADR-0060).
+    ephemeral: [u8; 16],
     link_rotated_at: u64,
     params: NodeParams,
     contact_keys: BTreeMap<[u8; 32], TagKey>,
@@ -246,10 +249,11 @@ impl Node {
             me,
             first_contact,
             link_key: LinkKey::generate(rng),
+            ephemeral: random_label(rng),
             link_rotated_at: now,
             params,
             contact_keys: BTreeMap::new(),
-            hints: Hints::new([], now),
+            hints: Hints::default(),
             hints_epoch: None,
             encounters: BTreeMap::new(),
             banned_until: BTreeMap::new(),
@@ -319,16 +323,15 @@ impl Node {
         Ok(())
     }
 
-    /// Поточний `ephemeral_id`: співрозмовник використовує його як мітку. Ротація змінює і статичний
-    /// ключ лінка (ADR-0015).
+    /// Поточний `ephemeral_id`: співрозмовник використовує його як мітку. Значення випадкове й не
+    /// пов'язане з ключем лінка, а ротація змінює обидва разом (ADR-0015, ADR-0060).
     pub fn ephemeral_id<R: CryptoRng + ?Sized>(&mut self, now: u64, rng: &mut R) -> PeerLabel {
         if now.saturating_sub(self.link_rotated_at) >= LINK_ROTATION_SECONDS {
             self.link_key = LinkKey::generate(rng);
+            self.ephemeral = random_label(rng);
             self.link_rotated_at = now;
         }
-        let mut label = [0; 16];
-        label.copy_from_slice(&self.link_key.public()[..16]);
-        PeerLabel(label)
+        PeerLabel(self.ephemeral)
     }
 
     /// Шифрує повідомлення контакту й кладе його у сховище для передачі. Без наявної сесії починає нову
@@ -513,7 +516,6 @@ impl Node {
             self.contact_keys
                 .iter()
                 .map(|(node, key)| (NodeId::from_bytes(*node), key)),
-            now,
         );
         self.hints_epoch = Some(epoch);
         Ok(())
@@ -675,7 +677,8 @@ impl Node {
         now: u64,
         rng: &mut R,
     ) -> Result<Option<Delivery>, NodeError> {
-        let epoch = Epoch::from_unix(now);
+        // Тег рахується від епохи створення з заголовка, без перебору вікна (ADR-0059).
+        let epoch = Epoch::from_unix(bundle.created_at());
         let tag = bundle.dest_tag();
         let spec = OpenSpec {
             ack_copies: self.params.ack_copies,
@@ -689,7 +692,7 @@ impl Node {
             }
             tried.push(*tags.peer.as_bytes());
             for (sid, session) in self.store.sessions_with(&tags.peer)? {
-                if !session.recv_tag_key().window(epoch).contains(&tag) {
+                if session.recv_tag_key().dest_tag(epoch) != tag {
                     continue;
                 }
                 let result = self.store.deliver(bundle, sid, now, |session, plain| {
@@ -700,7 +703,7 @@ impl Node {
                 }
             }
         }
-        if !self.first_contact.window(epoch).contains(&tag) {
+        if self.first_contact.dest_tag(epoch) != tag {
             return Ok(None);
         }
         let Ok(first) = FirstMessage::open(bundle.payload(), &self.first_contact) else {
@@ -715,6 +718,12 @@ impl Node {
         );
         keep_foreign(result)
     }
+}
+
+fn random_label<R: CryptoRng + ?Sized>(rng: &mut R) -> [u8; 16] {
+    let mut label = [0; 16];
+    rng.fill_bytes(&mut label);
+    label
 }
 
 /// Помилка, після якої bundle лишається чужим: це не збій цього вузла. Сховище нічого не змінило.
@@ -826,4 +835,48 @@ fn open_message<R: CryptoRng + ?Sized>(
             copies: spec.ack_copies,
         }),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_rng;
+    use qrier_store::{Limits, ProfileDir};
+
+    /// `ephemeral_id` не містить жодних 16 байтів поспіль із публічного ключа лінка, у будь-якому зсуві й
+    /// на кожній ротації, а змінюється разом із ключем (ADR-0060).
+    #[test]
+    fn ephemeral_id_does_not_come_from_the_link_key() {
+        let temp = std::env::temp_dir().join(format!("qrier-eph-{}", std::process::id()));
+        let mut rng = test_rng::TestRng::new(b"ephemeral");
+        let dir = ProfileDir::create_raw(&temp, &[7; 32], 4 * 1024 * 1024, &mut rng).unwrap();
+        let mut store = dir.open_store_raw(&[7; 32], Limits::default(), 0).unwrap();
+        let first_contact = provision(&mut store, &mut rng).unwrap();
+        let params = NodeParams::new(PowParams {
+            mem_kib: 8,
+            iterations: 1,
+            difficulty_bits: 4,
+        });
+        let mut node = Node::new(store, first_contact, params, 0, &mut rng).unwrap();
+        let mut seen = Vec::new();
+        for rotation in 0..50 {
+            let now = rotation * LINK_ROTATION_SECONDS;
+            let label = node.ephemeral_id(now, &mut rng).0;
+            let public = *node.link_key.public();
+            assert!(
+                public.windows(16).all(|part| part != label),
+                "мітка повторює ключ, ротація {rotation}"
+            );
+            assert!(!seen.contains(&(label, public)));
+            assert!(
+                seen.iter()
+                    .all(|(old, key)| *old != label && *key != public)
+            );
+            seen.push((label, public));
+            // Між ротаціями мітка стала.
+            assert_eq!(node.ephemeral_id(now + 1, &mut rng).0, label);
+        }
+        drop(node);
+        let _ = std::fs::remove_dir_all(&temp);
+    }
 }

@@ -10,6 +10,7 @@ const ID_AT: usize = 1;
 const KIND_AT: usize = 33;
 const DEST_TAG_AT: usize = 35;
 const ACK_COMMIT_AT: usize = 67;
+const CREATED_AT_AT: usize = 83;
 const SIZE_CLASS_AT: usize = 105;
 const KIND_ACK: u8 = 3;
 
@@ -20,6 +21,8 @@ pub(crate) struct HeaderView {
     pub(crate) id: [u8; 32],
     pub(crate) dest_tag: [u8; 16],
     pub(crate) ack_commit: [u8; 16],
+    /// Час створення з заголовка: від його епохи рахується тег.
+    pub(crate) created_at: u64,
     pub(crate) size: u32,
     pub(crate) is_ack: bool,
 }
@@ -39,6 +42,9 @@ impl HeaderView {
             id: header[ID_AT..ID_AT + 32].try_into().ok()?,
             dest_tag: header[DEST_TAG_AT..DEST_TAG_AT + 16].try_into().ok()?,
             ack_commit: header[ACK_COMMIT_AT..ACK_COMMIT_AT + 16].try_into().ok()?,
+            created_at: u64::from_le_bytes(
+                header[CREATED_AT_AT..CREATED_AT_AT + 8].try_into().ok()?,
+            ),
             size: u32::try_from(size.bytes()).ok()?,
             is_ack: header[KIND_AT] == KIND_ACK,
         })
@@ -187,6 +193,8 @@ mod tests {
         bytes[50] = 0xbc;
         bytes[67] = 0xcc;
         bytes[82] = 0xcd;
+        bytes[83] = 0x11;
+        bytes[90] = 0x22;
         bytes[105] = class;
         bytes
     }
@@ -211,6 +219,7 @@ mod tests {
         assert_eq!((view.id[0], view.id[31]), (0xaa, 0xab));
         assert_eq!((view.dest_tag[0], view.dest_tag[15]), (0xbb, 0xbc));
         assert_eq!((view.ack_commit[0], view.ack_commit[15]), (0xcc, 0xcd));
+        assert_eq!(view.created_at, 0x2200_0000_0000_0011);
         assert_eq!(view.size, 4_096);
         assert!(!view.is_ack);
         let mut ack = header(1);
