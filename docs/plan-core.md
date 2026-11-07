@@ -29,6 +29,8 @@
 
 25. **`Node` переїде сюди на етапі 1 (рішення власника).** На етапі 0 логіка застосунку живе в модулі `node` крейта `qrier-cli`, бо `qrier-core` ще не створено. У `qrier-core` переїдуть: виконання `Command` і відповіді на `Event` (`Mine`, `ProphetReceived`, `AcksApplied`, `LargeDeferred`); надсилання, форма першого повідомлення, `route_hint`; статус доставки; оновлення оцінок і планування `sweep`; ротація `ephemeral_id`. У `qrier-cli` лишаться розбір аргументів, цикл tokio і pipe. Виконання команд сховища в окремому завданні, щоб вони не блокували runtime, належить уже `qrier-core`.
 
+26. **Порядок викликів `qrier-router` у `Node`.** `Hints::new` раз на добу, бо перевірка картки дорога; `set_peer_stats` після розкриття контакта; за `Event::ProphetReceived` спершу `on_transitive`, потім `set_own_estimates` і `set_peer_estimates`, бо ця подія приходить раніше за `Command::ScanRelay` (ADR-0051, [qrier-router](crates/qrier-router.md#використання)).
+
 ## Вимоги з `qrier-store`
 
 6. **Лише один профіль `Duress`** (ADR-0025): другий файл один, тому другий виклик `prepare_duress` знищує попередній профіль, а сесія `Normal` цього не бачить.

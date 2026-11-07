@@ -145,6 +145,8 @@ pub enum Command {
     SetCopiesBatch {
         /// `bundle_id` і нове значення.
         items: Vec<([u8; 32], u8)>,
+        /// Взаємно розкритий контакт, що прийняв ці bundle: для ACK-статистики (ADR-0058).
+        to: Option<NodeId>,
     },
     /// Прочитати оцінки лише для цих спільних контактів.
     ProphetShared {
@@ -303,8 +305,11 @@ pub fn execute(
                 .collect();
             Reply::Accepted(store.accept_batch(&incoming, now)?)
         }
-        Command::SetCopiesBatch { items } => {
-            store.set_copies_batch(&items)?;
+        Command::SetCopiesBatch { items, to } => {
+            match to {
+                Some(contact) => store.hand_over_batch(&items, &contact, now)?,
+                None => store.set_copies_batch(&items)?,
+            }
             Reply::CopiesSet
         }
         Command::ProphetShared { common } => {

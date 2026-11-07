@@ -124,6 +124,15 @@ fn child_operations() {
                 .set_copies_batch(&[(*item(1).id(), 5), (*item(2).id(), 0)])
                 .unwrap();
         }
+        "handoff" => {
+            store
+                .hand_over_batch(
+                    &[(*item(1).id(), 5), (*item(2).id(), 0)],
+                    &qrier_crypto::NodeId::from_bytes([9; 32]),
+                    NOW,
+                )
+                .unwrap();
+        }
         "own" => {
             store.queue_own(&item(70), 2, NOW).unwrap();
         }
@@ -195,6 +204,9 @@ const CASES: &[(&str, &str, bool)] = &[
     ("copies", "copies:between_items", false),
     ("copies", "copies:before_commit", false),
     ("copies", "copies:after_commit", true),
+    ("handoff", "copies:between_items", false),
+    ("handoff", "copies:before_commit", false),
+    ("handoff", "copies:after_commit", true),
     ("own", "own:before_commit", false),
     ("own", "own:after_commit", true),
     ("sweep", "sweep:before_commit", false),

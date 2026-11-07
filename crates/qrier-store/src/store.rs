@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 use rusqlite::Connection;
 
 use crate::schema::{Migration, migrate};
-use crate::{StoreError, conn};
+use crate::{StoreError, conn, handoff};
 
 const DAY: u64 = 86_400;
 
@@ -50,6 +50,7 @@ pub(crate) struct Resolved {
     pub(crate) foreign_bytes: i64,
     pub(crate) peer_bytes: i64,
     pub(crate) tombstone_rows: i64,
+    pub(crate) handoff_rows: i64,
 }
 
 impl Limits {
@@ -72,6 +73,7 @@ impl Limits {
             foreign_bytes: to_i64(foreign, "foreign_bytes")?,
             peer_bytes: to_i64(peer, "peer_bytes")?,
             tombstone_rows: to_i64(tombstones, "tombstone_rows")?,
+            handoff_rows: to_i64(handoff::row_limit(file_len), "handoff_rows")?,
         })
     }
 }
@@ -551,6 +553,16 @@ mod support {
                 (
                     "лічильник acked не дорівнює кількості рядків",
                     "SELECT (SELECT rows FROM tombstones WHERE id = 1) != (SELECT count(*) FROM acked)",
+                ),
+                (
+                    "відкриті передачі контакта не дорівнюють лічильникам",
+                    "SELECT count(*) FROM contact_stats s WHERE s.handed - s.confirmed - s.expired != \
+                     (SELECT count(*) FROM handoffs h WHERE h.contact_node_id = s.contact_node_id)",
+                ),
+                (
+                    "передача без лічильників контакта",
+                    "SELECT count(*) FROM handoffs h WHERE NOT EXISTS (SELECT 1 FROM contact_stats s \
+                     WHERE s.contact_node_id = h.contact_node_id)",
                 ),
                 (
                     "порушено зовнішній ключ",

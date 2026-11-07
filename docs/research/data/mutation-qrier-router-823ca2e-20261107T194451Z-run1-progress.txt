@@ -1,0 +1,193 @@
+2026-11-07T19:44:51Z begin всього=91 commit=823ca2e538e9f029b90e9e10a931d0a34d81637f змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=dist/x.txt
+2026-11-07T19:44:52Z control start qrier-router
+2026-11-07T19:44:54Z control qrier-router збірка=2s
+2026-11-07T19:44:54Z control qrier-router тестів=62 разом=2s найповільніший=0s verified_card_gives_the_key_of_the_route_hint
+2026-11-07T19:44:56Z прогрів worker=0 2s
+2026-11-07T19:44:57Z start worker=0 router/params | TTL групи окремо
+2026-11-07T19:44:59Z прогрів worker=4 5s
+2026-11-07T19:44:59Z start worker=4 router/params | канал дістає копії
+2026-11-07T19:44:59Z прогрів worker=3 5s
+2026-11-07T19:44:59Z прогрів worker=2 5s
+2026-11-07T19:44:59Z start worker=3 router/params | L групи 15
+2026-11-07T19:44:59Z прогрів worker=5 5s
+2026-11-07T19:44:59Z прогрів worker=1 5s
+2026-11-07T19:44:59Z start worker=2 router/params | L ACK окремо
+2026-11-07T19:44:59Z start worker=5 router/params | TTL direct 6 діб
+2026-11-07T19:44:59Z start worker=1 router/params | L direct 9
+2026-11-07T19:44:59Z done=1/91 worker=0 caught 2s (збірка 2s, найдовший тест 0s params::tests::ttl_follows_the_architecture) router/params | TTL групи окремо
+2026-11-07T19:44:59Z start worker=0 router/prophet | beta 0,25
+2026-11-07T19:45:01Z done=2/91 worker=3 caught 2s (збірка 2s, найдовший тест 0s params::tests::copies_follow_the_architecture) router/params | L групи 15
+2026-11-07T19:45:01Z start worker=3 router/params | TTL картки вигадано
+2026-11-07T19:45:01Z done=3/91 worker=2 caught 2s (збірка 2s, найдовший тест 0s params::tests::copies_follow_the_architecture) router/params | L ACK окремо
+2026-11-07T19:45:01Z start worker=2 router/params | TTL ACK 3 доби
+2026-11-07T19:45:01Z done=4/91 worker=5 caught 2s (збірка 2s, найдовший тест 0s params::tests::ttl_follows_the_architecture) router/params | TTL direct 6 діб
+2026-11-07T19:45:01Z start worker=5 router/prophet | delta 0,02
+2026-11-07T19:45:01Z done=5/91 worker=1 caught 2s (збірка 2s, найдовший тест 0s real_stores_keep_l_through_spray_and_hand_off) router/params | L direct 9
+2026-11-07T19:45:01Z start worker=1 router/params | TTL каналу 7 діб
+2026-11-07T19:45:01Z done=6/91 worker=4 caught 2s (збірка 2s, найдовший тест 0s params::tests::copies_follow_the_architecture) router/params | канал дістає копії
+2026-11-07T19:45:01Z start worker=4 router/prophet | P_encounter 0,6
+2026-11-07T19:45:01Z done=7/91 worker=0 caught 2s (збірка 2s, найдовший тест 0s prophet::tests::transitive_follows_equation_three) router/prophet | beta 0,25
+2026-11-07T19:45:01Z start worker=0 router/prophet | транзитивність зменшує
+2026-11-07T19:45:03Z done=8/91 worker=3 caught 2s (збірка 2s, найдовший тест 0s params::tests::ttl_follows_the_architecture) router/params | TTL картки вигадано
+2026-11-07T19:45:03Z start worker=3 router/prophet | межа частоти нестрога
+2026-11-07T19:45:03Z done=9/91 worker=2 caught 2s (збірка 2s, найдовший тест 0s params::tests::ttl_follows_the_architecture) router/params | TTL ACK 3 доби
+2026-11-07T19:45:03Z start worker=2 router/prophet | оновлення без межі частоти
+2026-11-07T19:45:04Z done=10/91 worker=0 caught 3s (збірка 2s, найдовший тест 0s prophet::tests::transitive_follows_equation_three) router/prophet | транзитивність зменшує
+2026-11-07T19:45:04Z start worker=0 router/prophet | NaN приймається
+2026-11-07T19:45:04Z done=11/91 worker=5 caught 3s (збірка 2s, найдовший тест 0s prophet::tests::parameters_are_the_decided_ones) router/prophet | delta 0,02
+2026-11-07T19:45:04Z start worker=5 router/prophet | рівняння 1 без P_encounter
+2026-11-07T19:45:13Z done=12/91 worker=1 caught 12s (збірка 11s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/params | TTL каналу 7 діб
+2026-11-07T19:45:13Z start worker=1 router/prophet | проміжок 15 хв
+2026-11-07T19:45:13Z done=13/91 worker=4 caught 12s (збірка 11s, найдовший тест 0s prophet::tests::parameters_are_the_decided_ones) router/prophet | P_encounter 0,6
+2026-11-07T19:45:13Z start worker=4 router/prophet | рівняння 1 без delta
+2026-11-07T19:45:14Z done=14/91 worker=3 caught 11s (збірка 10s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/prophet | межа частоти нестрога
+2026-11-07T19:45:14Z start worker=3 router/prophet | чужа оцінка понад 1
+2026-11-07T19:45:14Z done=15/91 worker=0 caught 10s (збірка 9s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/prophet | NaN приймається
+2026-11-07T19:45:14Z start worker=0 router/order | залишок не за годинами
+2026-11-07T19:45:14Z done=16/91 worker=2 caught 11s (збірка 10s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/prophet | оновлення без межі частоти
+2026-11-07T19:45:14Z start worker=2 router/prophet | транзитивність без оцінки співрозмовника
+2026-11-07T19:45:14Z done=17/91 worker=5 caught 10s (збірка 9s, найдовший тест 1s prophet::tests::encounter_follows_equation_one) router/prophet | рівняння 1 без P_encounter
+2026-11-07T19:45:14Z start worker=5 router/prophet | чужа оцінка нижче нуля
+2026-11-07T19:45:15Z done=18/91 worker=1 caught 2s (збірка 1s, найдовший тест 1s order::tests::class_ranks_are_exact) router/prophet | проміжок 15 хв
+2026-11-07T19:45:15Z start worker=1 router/prophet | транзитивність без beta
+2026-11-07T19:45:16Z done=19/91 worker=4 caught 3s (збірка 2s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/prophet | рівняння 1 без delta
+2026-11-07T19:45:16Z start worker=4 router/prophet | чужа оцінка 1 відкидається
+2026-11-07T19:45:16Z done=20/91 worker=0 caught 2s (збірка 1s, найдовший тест 1s order::tests::narrow_link_sends_smaller_classes_first) router/order | залишок не за годинами
+2026-11-07T19:45:16Z start worker=0 router/link | широкий не найкращий
+2026-11-07T19:45:16Z done=21/91 worker=3 caught 2s (збірка 1s, найдовший тест 1s link::tests::larger_mtu_breaks_the_tie_and_a_stream_beats_frames) router/prophet | чужа оцінка понад 1
+2026-11-07T19:45:16Z start worker=3 router/order | широкий лінк за класом
+2026-11-07T19:45:16Z done=22/91 worker=2 caught 2s (збірка 2s, найдовший тест 0s prophet::tests::transitive_follows_equation_three) router/prophet | транзитивність без оцінки співрозмовника
+2026-11-07T19:45:16Z start worker=2 router/order | вузький лінк без класу
+2026-11-07T19:45:16Z done=23/91 worker=5 caught 2s (збірка 2s, найдовший тест 0s prophet::tests::peer_estimate_takes_only_the_range) router/prophet | чужа оцінка нижче нуля
+2026-11-07T19:45:16Z start worker=5 router/order | залишок без межі поля
+2026-11-07T19:45:18Z done=24/91 worker=1 caught 3s (збірка 2s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/prophet | транзитивність без beta
+2026-11-07T19:45:18Z start worker=1 router/hints | лише поточна доба
+2026-11-07T19:45:18Z done=25/91 worker=4 caught 2s (збірка 1s, найдовший тест 1s suspicion::tests::defaults_are_the_decided_ones) router/prophet | чужа оцінка 1 відкидається
+2026-11-07T19:45:18Z start worker=4 router/order | більший залишок раніше
+2026-11-07T19:45:18Z done=26/91 worker=3 caught 2s (збірка 2s, найдовший тест 0s order::tests::wide_link_ignores_the_class) router/order | широкий лінк за класом
+2026-11-07T19:45:18Z start worker=3 router/order | межа 1 KiB
+2026-11-07T19:45:18Z done=27/91 worker=0 caught 2s (збірка 2s, найдовший тест 0s link::tests::high_beats_low_with_the_same_budget_and_a_larger_mtu) router/link | широкий не найкращий
+2026-11-07T19:45:18Z start worker=0 router/link | найгірший
+2026-11-07T19:45:18Z done=28/91 worker=2 caught 2s (збірка 2s, найдовший тест 0s order::tests::narrow_link_sends_smaller_classes_first) router/order | вузький лінк без класу
+2026-11-07T19:45:19Z start worker=2 router/order | клас зливається із залишком
+2026-11-07T19:45:19Z done=29/91 worker=5 caught 3s (збірка 2s, найдовший тест 0s order::tests::creation_time_from_the_future_stays_within_its_field) router/order | залишок без межі поля
+2026-11-07T19:45:19Z start worker=5 router/order | межа 16 KiB
+2026-11-07T19:45:20Z done=30/91 worker=1 caught 2s (збірка 1s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/hints | лише поточна доба
+2026-11-07T19:45:20Z start worker=1 router/order | залишок від нуля
+2026-11-07T19:45:20Z done=31/91 worker=4 caught 2s (збірка 2s, найдовший тест 0s order::tests::within_a_class_the_shorter_ttl_goes_first) router/order | більший залишок раніше
+2026-11-07T19:45:20Z start worker=4 router/order | межа 4 KiB
+2026-11-07T19:45:20Z done=32/91 worker=0 caught 2s (збірка 2s, найдовший тест 0s link::tests::larger_mtu_breaks_the_tie_and_a_stream_beats_frames) router/link | найгірший
+2026-11-07T19:45:20Z start worker=0 router/gc | типовий бюджет
+2026-11-07T19:45:20Z done=33/91 worker=3 caught 2s (збірка 2s, найдовший тест 0s order::tests::narrow_link_sends_smaller_classes_first) router/order | межа 1 KiB
+2026-11-07T19:45:20Z start worker=3 router/link | mtu не важить
+2026-11-07T19:45:21Z done=34/91 worker=5 caught 2s (збірка 1s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/order | межа 16 KiB
+2026-11-07T19:45:21Z start worker=5 router/link | за рівності останній
+2026-11-07T19:45:21Z done=35/91 worker=2 caught 2s (збірка 1s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/order | клас зливається із залишком
+2026-11-07T19:45:21Z start worker=2 router/link | бюджет не важить
+2026-11-07T19:45:22Z done=36/91 worker=1 caught 2s (збірка 2s, найдовший тест 0s order::tests::within_a_class_the_shorter_ttl_goes_first) router/order | залишок від нуля
+2026-11-07T19:45:22Z start worker=1 router/link | вузький на рівні широкого
+2026-11-07T19:45:23Z done=37/91 worker=4 caught 2s (збірка 2s, найдовший тест 0s order::tests::narrow_link_sends_smaller_classes_first) router/order | межа 4 KiB
+2026-11-07T19:45:23Z start worker=4 router/link | потік гірший за кадри
+2026-11-07T19:45:23Z done=38/91 worker=3 caught 3s (збірка 2s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/link | mtu не важить
+2026-11-07T19:45:23Z start worker=3 router/gc | годинник назад очищає
+2026-11-07T19:45:23Z done=39/91 worker=0 caught 3s (збірка 2s, найдовший тест 1s route_hint_of_the_store_reaches_the_policy) router/gc | типовий бюджет
+2026-11-07T19:45:23Z start worker=0 router/suspicion | переповнення суми
+2026-11-07T19:45:23Z done=40/91 worker=5 caught 2s (збірка 1s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/link | за рівності останній
+2026-11-07T19:45:23Z start worker=5 router/gc | типовий проміжок
+2026-11-07T19:45:23Z done=41/91 worker=2 caught 2s (збірка 1s, найдовший тест 1s order::tests::within_a_class_the_shorter_ttl_goes_first) router/link | бюджет не важить
+2026-11-07T19:45:23Z start worker=2 router/gc | межа проміжку строга
+2026-11-07T19:45:25Z done=42/91 worker=1 caught 3s (збірка 2s, найдовший тест 1s route_hint_of_the_store_reaches_the_policy) router/link | вузький на рівні широкого
+2026-11-07T19:45:25Z start worker=1 router/gc | очищення під час зустрічі
+2026-11-07T19:45:25Z done=43/91 worker=4 caught 2s (збірка 1s, найдовший тест 1s suspicion::tests::too_few_settled_says_nothing) router/link | потік гірший за кадри
+2026-11-07T19:45:25Z start worker=4 router/gc | інший бюджет
+2026-11-07T19:45:25Z done=44/91 worker=3 caught 2s (збірка 2s, найдовший тест 0s gc::tests::clock_going_back_does_not_sweep) router/gc | годинник назад очищає
+2026-11-07T19:45:25Z start worker=3 router/suspicion | межа частки нестрога
+2026-11-07T19:45:25Z done=45/91 worker=0 caught 2s (збірка 2s, найдовший тест 0s suspicion::tests::huge_counters_do_not_wrap) router/suspicion | переповнення суми
+2026-11-07T19:45:25Z start worker=0 router/decide | остання копія як спрей
+2026-11-07T19:45:25Z done=46/91 worker=5 caught 2s (збірка 2s, найдовший тест 0s gc::tests::defaults_are_the_decided_ones) router/gc | типовий проміжок
+2026-11-07T19:45:25Z start worker=5 router/suspicion | відкриті лічаться закритими
+2026-11-07T19:45:25Z done=47/91 worker=2 caught 2s (збірка 2s, найдовший тест 0s gc::tests::interval_boundary_is_exact) router/gc | межа проміжку строга
+2026-11-07T19:45:25Z start worker=2 router/suspicion | судить без закритих
+2026-11-07T19:45:26Z done=48/91 worker=1 caught 1s (збірка 0s, найдовший тест 0s gc::tests::no_sweep_during_a_meeting) router/gc | очищення під час зустрічі
+2026-11-07T19:45:26Z start worker=1 router/suspicion | судить надто рано
+2026-11-07T19:45:31Z done=49/91 worker=3 caught 6s (збірка 2s, найдовший тест 1s every_decision_keeps_the_sum) router/suspicion | межа частки нестрога
+2026-11-07T19:45:31Z start worker=3 router/suspicion | типова частка
+2026-11-07T19:45:31Z done=50/91 worker=2 caught 6s (збірка 2s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/suspicion | судить без закритих
+2026-11-07T19:45:31Z start worker=2 router/suspicion | типова кількість
+2026-11-07T19:45:31Z done=51/91 worker=0 caught 6s (збірка 4s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/decide | остання копія як спрей
+2026-11-07T19:45:31Z start worker=0 router/decide | порядок ігнорує вік
+2026-11-07T19:45:32Z done=52/91 worker=5 caught 7s (збірка 6s, найдовший тест 0s suspicion::tests::too_few_settled_says_nothing) router/suspicion | відкриті лічаться закритими
+2026-11-07T19:45:32Z start worker=5 router/decide | спрей лишає все
+2026-11-07T19:45:32Z done=53/91 worker=4 caught 7s (збірка 6s, найдовший тест 1s order::tests::narrow_link_prefers_the_class_over_the_age) router/gc | інший бюджет
+2026-11-07T19:45:32Z start worker=4 router/suspicion | підтверджені не лічаться закритими
+2026-11-07T19:45:33Z done=54/91 worker=1 caught 7s (збірка 6s, найдовший тест 1s no_copies_means_nothing_to_give) router/suspicion | судить надто рано
+2026-11-07T19:45:33Z start worker=1 router/suspicion | переповнення частки
+2026-11-07T19:45:33Z done=55/91 worker=2 caught 2s (збірка 1s, найдовший тест 1s link::tests::full_tie_keeps_the_first) router/suspicion | типова кількість
+2026-11-07T19:45:33Z done=56/91 worker=3 caught 2s (збірка 1s, найдовший тест 0s suspicion::tests::defaults_are_the_decided_ones) router/suspicion | типова частка
+2026-11-07T19:45:33Z start worker=3 router/decide | усе в решті
+2026-11-07T19:45:33Z start worker=2 router/decide | усе в класі контакта
+2026-11-07T19:45:33Z done=57/91 worker=0 caught 2s (збірка 1s, найдовший тест 0s order_comes_from_the_link_size_and_age) router/decide | порядок ігнорує вік
+2026-11-07T19:45:33Z start worker=0 router/decide | підозра не важить
+2026-11-07T19:45:34Z done=58/91 worker=4 caught 2s (збірка 2s, найдовший тест 0s suspicion::tests::share_boundary_is_exact) router/suspicion | підтверджені не лічаться закритими
+2026-11-07T19:45:35Z start worker=4 router/decide | спрей віддає більшість
+2026-11-07T19:45:35Z done=59/91 worker=5 caught 3s (збірка 2s, найдовший тест 0s spray_gives_half_and_keeps_the_rest) router/decide | спрей лишає все
+2026-11-07T19:45:35Z start worker=5 router/decide | порядок ігнорує розмір
+2026-11-07T19:45:35Z done=60/91 worker=1 caught 2s (збірка 1s, найдовший тест 1s split_is_binary_for_the_whole_range) router/suspicion | переповнення частки
+2026-11-07T19:45:35Z start worker=1 router/decide | дві копії як остання
+2026-11-07T19:45:35Z done=61/91 worker=3 caught 2s (збірка 2s, найдовший тест 0s last_copy_goes_to_a_contact_that_knows_better) router/decide | усе в решті
+2026-11-07T19:45:35Z start worker=3 router/decide | порожній запас іде
+2026-11-07T19:45:35Z done=62/91 worker=2 caught 2s (збірка 2s, найдовший тест 0s class_is_contact_only_for_my_contact) router/decide | усе в класі контакта
+2026-11-07T19:45:35Z start worker=2 router/decide | остання копія без порядку
+2026-11-07T19:45:36Z done=63/91 worker=0 caught 3s (збірка 2s, найдовший тест 0s suspect_contact_gets_no_last_copy_but_still_gets_spray) router/decide | підозра не важить
+2026-11-07T19:45:36Z start worker=0 router/decide | оновлена своя оцінка губиться
+2026-11-07T19:45:37Z done=64/91 worker=5 caught 2s (збірка 1s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/decide | порядок ігнорує розмір
+2026-11-07T19:45:37Z start worker=5 router/decide | остання копія чужому
+2026-11-07T19:45:37Z done=65/91 worker=4 caught 3s (збірка 2s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/decide | спрей віддає більшість
+2026-11-07T19:45:37Z start worker=4 router/decide | порядок ігнорує лінк
+2026-11-07T19:45:37Z done=66/91 worker=1 caught 2s (збірка 1s, найдовший тест 1s suspicion::tests::confirmed_count_towards_the_settled) router/decide | дві копії як остання
+2026-11-07T19:45:37Z start worker=1 router/decide | спрей без порядку
+2026-11-07T19:45:38Z done=67/91 worker=2 caught 3s (збірка 2s, найдовший тест 1s suspect_contact_gets_no_last_copy_but_still_gets_spray) router/decide | остання копія без порядку
+2026-11-07T19:45:38Z done=68/91 worker=3 caught 3s (збірка 2s, найдовший тест 1s proof_of_work_parameters_are_the_given_ones) router/decide | порожній запас іде
+2026-11-07T19:45:38Z start worker=2 router/decide | без оцінки співрозмовника йде
+2026-11-07T19:45:38Z start worker=3 router/decide | своя відсутня оцінка найвища
+2026-11-07T19:45:38Z done=69/91 worker=0 caught 2s (збірка 1s, найдовший тест 1s last_copy_goes_to_a_contact_that_knows_better) router/decide | оновлена своя оцінка губиться
+2026-11-07T19:45:38Z start worker=0 router/decide | direct завжди контактний
+2026-11-07T19:45:39Z done=70/91 worker=5 caught 2s (збірка 1s, найдовший тест 1s prophet::tests::transitive_follows_equation_three) router/decide | остання копія чужому
+2026-11-07T19:45:39Z start worker=5 router/decide | хибна оцінка приймається
+2026-11-07T19:45:39Z done=71/91 worker=4 caught 2s (збірка 1s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/decide | порядок ігнорує лінк
+2026-11-07T19:45:39Z start worker=4 router/decide | власна остання йде
+2026-11-07T19:45:40Z done=72/91 worker=1 caught 3s (збірка 1s, найдовший тест 1s link::tests::larger_budget_goes_before_larger_mtu) router/decide | спрей без порядку
+2026-11-07T19:45:40Z start worker=1 router/decide | однакова оцінка йде
+2026-11-07T19:45:40Z done=73/91 worker=2 caught 2s (збірка 2s, найдовший тест 0s last_copy_stays_without_the_peer_estimate) router/decide | без оцінки співрозмовника йде
+2026-11-07T19:45:40Z start worker=2 router/decide | вимкнене правило все одно діє
+2026-11-07T19:45:40Z done=74/91 worker=3 caught 2s (збірка 2s, найдовший тест 0s missing_own_estimate_counts_as_zero) router/decide | своя відсутня оцінка найвища
+2026-11-07T19:45:41Z start worker=3 router/decide | пріоритет службових
+2026-11-07T19:45:41Z done=75/91 worker=0 caught 3s (збірка 2s, найдовший тест 0s priority_follows_the_table) router/decide | direct завжди контактний
+2026-11-07T19:45:41Z start worker=0 router/decide | заголовок не важить
+2026-11-07T19:45:41Z done=76/91 worker=4 caught 2s (збірка 2s, найдовший тест 0s last_copy_of_an_own_bundle_stays_until_the_ack) router/decide | власна остання йде
+2026-11-07T19:45:41Z start worker=4 router/decide | остання копія лишається
+2026-11-07T19:45:41Z done=77/91 worker=5 caught 2s (збірка 2s, найдовший тест 0s estimates_outside_the_range_are_ignored) router/decide | хибна оцінка приймається
+2026-11-07T19:45:41Z start worker=5 router/decide | група контакта як direct
+2026-11-07T19:45:41Z done=78/91 worker=1 caught 1s (збірка 1s, найдовший тест 0s missing_own_estimate_counts_as_zero) router/decide | однакова оцінка йде
+2026-11-07T19:45:41Z start worker=1 router/decide | статистика не читається
+2026-11-07T19:45:43Z done=79/91 worker=2 caught 3s (збірка 2s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/decide | вимкнене правило все одно діє
+2026-11-07T19:45:43Z start worker=2 router/decide | канал не найнижчий
+2026-11-07T19:45:44Z done=80/91 worker=4 caught 3s (збірка 2s, найдовший тест 0s real_stores_keep_l_through_spray_and_hand_off) router/decide | остання копія лишається
+2026-11-07T19:45:44Z start worker=4 router/decide | direct контакта як група
+2026-11-07T19:45:44Z done=81/91 worker=3 caught 4s (збірка 3s, найдовший тест 1s verified_card_gives_the_key_of_the_route_hint) router/decide | пріоритет службових
+2026-11-07T19:45:44Z start worker=3 router/decide | співрозмовник-контакт не важить
+2026-11-07T19:45:44Z done=82/91 worker=0 caught 3s (збірка 2s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/decide | заголовок не важить
+2026-11-07T19:45:44Z done=83/91 worker=1 caught 3s (збірка 2s, найдовший тест 1s route_hint_of_the_store_reaches_the_policy) router/decide | статистика не читається
+2026-11-07T19:45:44Z start worker=1 router/decide | група завжди контактна
+2026-11-07T19:45:44Z done=84/91 worker=5 caught 3s (збірка 2s, найдовший тест 1s real_store_keeps_the_last_copy_of_an_own_bundle) router/decide | група контакта як direct
+2026-11-07T19:45:44Z start worker=5 router/decide | заголовок піднімає пріоритет
+2026-11-07T19:45:45Z done=85/91 worker=2 caught 2s (збірка 1s, найдовший тест 1s order::tests::within_a_class_the_shorter_ttl_goes_first) router/decide | канал не найнижчий
+2026-11-07T19:45:46Z done=86/91 worker=3 caught 2s (збірка 1s, найдовший тест 1s verified_card_gives_the_key_of_the_route_hint) router/decide | співрозмовник-контакт не важить
+2026-11-07T19:45:46Z done=87/91 worker=4 caught 2s (збірка 1s, найдовший тест 1s suspicion_rule_can_be_switched_off) router/decide | direct контакта як група
+2026-11-07T19:45:46Z start worker=4 router/decide | підказка не важить
+2026-11-07T19:45:46Z done=88/91 worker=1 caught 2s (збірка 1s, найдовший тест 1s route_hint_of_the_store_reaches_the_policy) router/decide | група завжди контактна
+2026-11-07T19:45:46Z start worker=1 router/decide | доказ роботи сталий
+2026-11-07T19:45:46Z done=89/91 worker=5 caught 2s (збірка 1s, найдовший тест 1s suspicion::tests::defaults_are_the_decided_ones) router/decide | заголовок піднімає пріоритет
+2026-11-07T19:45:47Z done=90/91 worker=4 caught 1s (збірка 0s, найдовший тест 1s real_stores_keep_l_through_spray_and_hand_off) router/decide | підказка не важить
+2026-11-07T19:45:47Z done=91/91 worker=1 caught 1s (збірка 0s, найдовший тест 0s proof_of_work_parameters_are_the_given_ones) router/decide | доказ роботи сталий
+2026-11-07T19:45:47Z finished найбільше_в_пам'яті=69МіБ

@@ -11,7 +11,7 @@ use rusqlite::{Connection, TransactionBehavior, params};
 
 use crate::accept::trim_tombstones;
 use crate::store::{Resolved, SEEN_RETENTION_SECONDS, to_i64};
-use crate::{Store, StoreError, failpoint};
+use crate::{Store, StoreError, failpoint, handoff};
 
 /// Скільки зберігається запис `acked`. Bundle із цим зобов'язанням не може надійти після стелі
 /// `created_at + ttl + 30 діб`, тому ця тривалість закриває повторний прийом.
@@ -69,6 +69,7 @@ pub(crate) fn apply_in(
                 .push(id.try_into().map_err(|_| StoreError::Corrupt)?);
         }
     }
+    handoff::confirm_in(conn, &commit, now)?;
     failpoint::hit("ack:after_delete");
 
     let until = now.saturating_add(to_i64(ACK_RETENTION_SECONDS, "retention")?);

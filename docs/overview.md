@@ -47,8 +47,9 @@ Qrier не обіцяє анонімності від глобального с�
 | `qrier-crypto` | готово: KDF, AEAD, гібридні KEM і підпис, ідентичність, контактна картка, сесії, PQ Double Ratchet, теги, Sender Keys, PoW, PIN-слоти, Noise ([опис](crates/qrier-crypto.md)) |
 | `qrier-bundle` | готово: заголовок, класи розміру, padding, конверт, ACK, фрагменти файлів із деревом Меркла, транспортний кадр ([опис](crates/qrier-bundle.md), [формат](protocol/bundle.md)) |
 | `qrier-store` | готово: файли профілів однакового розміру, шифрована база SQLCipher, квоти, витіснення, ACK, сесії, pre-key, `inbox`, оцінки PRoPHET, доставка, надсилання ([опис](crates/qrier-store.md)) |
-| `qrier-sync` | очікує рев'ю: уся зустріч двох вузлів як стан-машина без вводу-виводу ([опис](crates/qrier-sync.md), [протокол](protocol/sync.md)) |
-| `qrier-router`, `qrier-cli` | ще не написано |
+| `qrier-sync` | готово: уся зустріч двох вузлів як стан-машина без вводу-виводу ([опис](crates/qrier-sync.md), [протокол](protocol/sync.md)) |
+| `qrier-router` | очікує рев'ю: spray-and-wait, PRoPHET, порядок передачі, вибір лінка, планування очищення, ACK-статистика ([опис](crates/qrier-router.md)) |
+| `qrier-cli` | ще не написано |
 | Симулятор `tests/sim` | ще не написано |
 
 Транспорти (LAN, BLE тощо), групи, інтерфейс користувача й Android належать до наступних етапів. Наразі можна зібрати проєкт і запустити тести; застосунку ще немає.
@@ -65,7 +66,7 @@ qrier/
 ├── justfile             усі команди проєкту
 ├── deny.toml            правила перевірки залежностей
 ├── .github/workflows/   CI: job check
-├── crates/              код: qrier-crypto, qrier-bundle, qrier-store, qrier-sync
+├── crates/              код: qrier-crypto, qrier-bundle, qrier-store, qrier-sync, qrier-router
 ├── fuzz/                цілі фаззингу, окремо від workspace
 └── docs/
     ├── overview.md      цей документ
@@ -78,7 +79,7 @@ qrier/
     └── references.md    список літератури
 ```
 
-З'являться в ході етапу 0: `crates/qrier-*/` для `qrier-router` і `qrier-cli`, а також `tests/sim/` (симулятор).
+З'являться в ході етапу 0: `crates/qrier-cli/`, а також `tests/sim/` (симулятор).
 
 Залежності спрямовані зверху вниз, що показано на [схемі шарів](ARCHITECTURE.md#загальна-схема-шарів). `qrier-crypto` і `qrier-bundle` не залежать від асинхронного рантайму та сховища, тому їх можна тестувати і фаззити окремо. `qrier-store` також синхронний і не містить годинника: час передає викликач. `qrier-sync` не містить вводу-виводу, годинника й потоків: це стан-машина, яку ганяють і транспорти, і симулятор. Ядро нічого не знає про радіо.
 
@@ -90,6 +91,7 @@ qrier/
 4. [protocol/crypto.md](protocol/crypto.md), [protocol/bundle.md](protocol/bundle.md) і [protocol/sync.md](protocol/sync.md) — специфікації криптографії, формату bundle і зустрічі, байт-у-байт.
 5. [crates/qrier-store.md](crates/qrier-store.md) і [plan-store.md](plan-store.md) — сховище: що воно гарантує і чому.
 6. [crates/qrier-sync.md](crates/qrier-sync.md) і [research/sync-budget.md](research/sync-budget.md) — зустріч: її межі й вимір того, скільки тексту проходить за контакт. Рішення з обґрунтуванням лежать у [decisions/](decisions/).
+7. [crates/qrier-router.md](crates/qrier-router.md) — маршрутизація: кому віддати bundle, скільки копій і в якому порядку.
 
 ## Як прочитати формат bundle
 
@@ -164,6 +166,7 @@ docker compose run --rm dev bash
 | `docker compose run --rm dev just sync-budget` | побайтовий бюджет контакту, [результати](research/sync-budget.md) | працює |
 | `docker compose run --rm dev just store-coverage` | покриття `qrier-store` власними тестами, дані в `docs/research/data/coverage-qrier-store*.txt` | працює |
 | `docker compose run --rm dev just sync-coverage` | покриття `qrier-sync` власними тестами, дані в `docs/research/data/coverage-qrier-sync*.txt` | працює |
+| `docker compose run --rm dev just router-coverage` | покриття `qrier-router` власними тестами, дані в `docs/research/data/coverage-qrier-router*.txt` | працює |
 | `docker compose run --rm dev just fuzz-coverage <крейт>` | покриття fuzz-цілями `qrier-crypto`, `qrier-bundle` або `qrier-sync` | працює |
 | `docker compose run --rm dev just sim` | симулятор | недоступно: `tests/sim` ще немає |
 

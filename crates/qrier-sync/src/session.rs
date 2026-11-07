@@ -1442,7 +1442,10 @@ impl Session {
             }
         }
         if !copies.is_empty() {
-            self.push_write(Command::SetCopiesBatch { items: copies });
+            self.push_write(Command::SetCopiesBatch {
+                items: copies,
+                to: self.revealed.as_ref().map(|revealed| revealed.node),
+            });
         }
     }
 

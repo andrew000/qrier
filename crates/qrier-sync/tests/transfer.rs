@@ -751,6 +751,28 @@ fn last_copy_moves_to_the_peer_and_leaves_here() {
     assert!(a.store.bundle(item.id()).unwrap().is_none());
     assert!(a.store.has_seen(item.id()).unwrap());
     assert_eq!(b.store.copies_left(item.id()).unwrap(), Some(1));
+    // Чужому вузлу історії немає: статистика лічить лише контактів (ADR-0058).
+    let peer = b.keys.last_resort_card.node_id();
+    assert_eq!(
+        a.store.contact_stats(&peer).unwrap(),
+        qrier_store::ContactStats::default()
+    );
+}
+
+/// Передачу контакту записано для ACK-статистики разом зі зміною копій (ADR-0058).
+#[test]
+fn hand_off_to_a_contact_is_recorded_for_the_statistics() {
+    let (mut a, mut b) = (node("stats a"), node("stats b"));
+    link_nodes(&mut a, &mut b);
+    let item = bundle(Spec::new(1, 1));
+    hold(&mut a, &item, 3, 1);
+    let mut meeting = Meeting::new(&a, &b, STREAM);
+    meeting.policy = &HAND_OFF;
+    meeting.run(&mut a, &mut b);
+    assert!(a.store.bundle(item.id()).unwrap().is_none());
+    let peer = b.keys.last_resort_card.node_id();
+    assert_eq!(a.store.contact_stats(&peer).unwrap().handed, 1);
+    assert_eq!(a.store.check_invariants().unwrap(), None);
 }
 
 /// Без квитанції копія лишається тут: обрив не втрачає єдиної копії.
@@ -785,7 +807,8 @@ fn last_copy_stays_until_the_receipt() {
     assert_eq!(
         common::commands(&mut session),
         [Command::SetCopiesBatch {
-            items: vec![(*item.id(), 0)]
+            items: vec![(*item.id(), 0)],
+            to: None,
         }]
     );
 }

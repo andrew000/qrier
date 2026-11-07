@@ -12,6 +12,7 @@ use qrier_store::{
 const FILE_LEN: u64 = 1024 * 1024;
 const FIXTURE_V1: &[u8] = include_bytes!("fixtures/profile-v1.qdb");
 const SCHEMA_V1: &str = include_str!("fixtures/schema-v1.sql");
+const SCHEMA_V2: &str = include_str!("fixtures/schema-v2.sql");
 /// Лише для фікстури: ключ відомий кожному.
 const FIXTURE_KEY: [u8; 32] = [0x5a; 32];
 
@@ -42,6 +43,12 @@ fn create_statements(text: &str) -> Vec<String> {
     statements
 }
 
+fn all_statements() -> Vec<String> {
+    let mut statements = create_statements(SCHEMA_V1);
+    statements.extend(create_statements(SCHEMA_V2));
+    statements
+}
+
 fn fresh(label: &str) -> (TempDir, ProfileDir) {
     let temp = TempDir::new(label);
     let dir = ProfileDir::create_raw(
@@ -58,8 +65,9 @@ fn fresh(label: &str) -> (TempDir, ProfileDir) {
 fn schema_matches_the_frozen_text_byte_for_byte() {
     let (_temp, dir) = fresh("schema");
     let store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
-    assert_eq!(store.schema_text().unwrap(), create_statements(SCHEMA_V1));
-    assert_eq!(MIGRATIONS.last().unwrap().sql, SCHEMA_V1);
+    assert_eq!(store.schema_text().unwrap(), all_statements());
+    assert_eq!(MIGRATIONS[0].sql, SCHEMA_V1);
+    assert_eq!(MIGRATIONS[1].sql, SCHEMA_V2);
     assert_eq!(store.query_text("SELECT cast(1 AS TEXT)").unwrap(), "1");
     assert_eq!(
         store.query_text("PRAGMA cipher_provider").unwrap(),
@@ -74,7 +82,7 @@ fn fixture_of_version_one_opens_and_reads() {
     std::fs::write(&path, FIXTURE_V1).unwrap();
     let store = Store::open_file(&path, None, &FIXTURE_KEY, Limits::default(), NOW).unwrap();
     assert_eq!(store.check_invariants().unwrap(), None);
-    assert_eq!(store.schema_text().unwrap(), create_statements(SCHEMA_V1));
+    assert_eq!(store.schema_text().unwrap(), all_statements());
     let expected = bundle(Spec::new(1, 1));
     let read = store.bundle(expected.id()).unwrap().unwrap();
     assert_eq!(read.to_bytes(), expected.to_bytes());
@@ -122,8 +130,8 @@ fn generate_fixture() {
 
 #[test]
 fn step_from_version_one_keeps_the_data() {
-    const V2: &str = "ALTER TABLE bundles ADD COLUMN extra INTEGER NOT NULL DEFAULT 7;";
-    let steps = [MIGRATIONS[0], Migration { to: 2, sql: V2 }];
+    const NEXT: &str = "ALTER TABLE bundles ADD COLUMN extra INTEGER NOT NULL DEFAULT 7;";
+    let steps = [MIGRATIONS[0], MIGRATIONS[1], Migration { to: 3, sql: NEXT }];
     let temp = TempDir::new("step");
     let path = temp.path().join("v1.qdb");
     std::fs::write(&path, FIXTURE_V1).unwrap();
@@ -139,7 +147,7 @@ fn step_from_version_one_keeps_the_data() {
         store
             .query_text("SELECT cast(user_version AS TEXT) FROM pragma_user_version")
             .unwrap(),
-        "2"
+        "3"
     );
     let expected = bundle(Spec::new(1, 1));
     assert!(store.bundle(expected.id()).unwrap().is_some());
@@ -152,8 +160,8 @@ fn step_from_version_one_keeps_the_data() {
 
 #[test]
 fn newer_database_is_refused_and_not_changed() {
-    const V2: &str = "CREATE TABLE future (x INTEGER) STRICT;";
-    let steps = [MIGRATIONS[0], Migration { to: 2, sql: V2 }];
+    const NEXT: &str = "CREATE TABLE future (x INTEGER) STRICT;";
+    let steps = [MIGRATIONS[0], MIGRATIONS[1], Migration { to: 3, sql: NEXT }];
     let temp = TempDir::new("newer");
     let path = temp.path().join("v2.qdb");
     std::fs::write(&path, FIXTURE_V1).unwrap();
@@ -164,7 +172,7 @@ fn newer_database_is_refused_and_not_changed() {
     let error = Store::open_file(&path, None, &FIXTURE_KEY, Limits::default(), NOW).unwrap_err();
     assert!(matches!(
         error,
-        StoreError::SchemaTooNew { found: 2, known: 1 }
+        StoreError::SchemaTooNew { found: 3, known: 2 }
     ));
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
@@ -224,8 +232,14 @@ fn crash_during_migration_leaves_the_old_version() {
     assert!(!status.success());
     assert_eq!(status.code(), None, "процес мав упасти через abort");
 
-    let store = Store::open_file(&path, None, &FIXTURE_KEY, Limits::default(), NOW).unwrap();
-    assert_eq!(store.check_invariants().unwrap(), None);
+    let store = Store::open_file_with(
+        &path,
+        &FIXTURE_KEY,
+        Limits::default(),
+        &MIGRATIONS[..1],
+        NOW,
+    )
+    .unwrap();
     assert_eq!(
         store
             .query_text("SELECT cast(user_version AS TEXT) FROM pragma_user_version")
@@ -240,4 +254,10 @@ fn crash_during_migration_leaves_the_old_version() {
     );
     let expected = bundle(Spec::new(1, 1));
     assert!(store.bundle(expected.id()).unwrap().is_some());
+    store.close(NOW).unwrap();
+
+    // Справжні кроки після падіння доводять базу до останньої версії.
+    let store = Store::open_file(&path, None, &FIXTURE_KEY, Limits::default(), NOW).unwrap();
+    assert_eq!(store.check_invariants().unwrap(), None);
+    assert_eq!(store.schema_text().unwrap(), all_statements());
 }

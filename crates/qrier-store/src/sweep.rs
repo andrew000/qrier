@@ -1,11 +1,11 @@
-//! Очищення за часом: прострочені bundle, рядки `seen` і `acked`, peer старші за 24 години, дірки,
-//! після яких bundle прийти вже не може, і прострочені ключі пропущених повідомлень у сесіях без руху.
+//! Очищення за часом: прострочені bundle, рядки `seen` і `acked`, peer і записи про передачі старші
+//! за 24 години, дірки, після яких bundle прийти вже не може, і прострочені ключі пропущених повідомлень у сесіях без руху.
 
 use rusqlite::{TransactionBehavior, params};
 
 use crate::peers::PEER_RETENTION_SECONDS;
 use crate::store::to_i64;
-use crate::{Store, StoreError, failpoint, session};
+use crate::{Store, StoreError, failpoint, handoff, session};
 
 /// Результат однієї порції очищення.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -87,6 +87,8 @@ impl Store {
         )?)
         .map_err(|_| StoreError::Corrupt)?;
 
+        left -= handoff::expire_in(&tx, now, left)?;
+
         result.removed =
             u32::try_from(i64::from(budget) - left).map_err(|_| StoreError::Corrupt)?;
         // Рядків не видаляє, а лише витрачає залишок бюджету.
@@ -99,8 +101,8 @@ impl Store {
                  OR EXISTS (SELECT 1 FROM inbox_gaps WHERE until <= ?1) \
                  OR EXISTS (SELECT 1 FROM sessions WHERE updated_at <= ?3)",
             params![now, peer_limit, session::idle_cutoff(now)?],
-            |row| row.get(0),
-        )?;
+            |row| row.get::<_, bool>(0),
+        )? || handoff::any_expired(&tx, now)?;
         result.own_expired.sort_unstable();
         failpoint::hit("sweep:before_commit");
         tx.commit()?;
