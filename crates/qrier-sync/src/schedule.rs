@@ -6,8 +6,8 @@ use qrier_bundle::Frame;
 
 use crate::framing::Framing;
 
-/// Менші за це bundle вважаються дрібними: класи 1 і 4 KiB.
-pub const LARGE_BUNDLE: u32 = 16 * 1024;
+/// Менші за це bundle вважаються дрібними: класи 1, 4 і 16 KiB (ADR-0048).
+pub const LARGE_BUNDLE: u32 = 64 * 1024;
 /// Найвищий локальний пріоритет, що вважається терміновим для правила великих bundle.
 const URGENT_PRIORITY: u8 = 2;
 
@@ -188,7 +188,7 @@ mod tests {
         assert_eq!(cost(4_096), 4_214);
         assert_eq!(cost(16_384), 16_763);
         assert_eq!(cost(65_536), 66_959);
-        assert_eq!(start_threshold(cost(16_384)), 25_145);
+
         assert_eq!(start_threshold(cost(65_536)), 100_439);
     }
 
@@ -273,28 +273,53 @@ mod tests {
     }
 
     #[test]
-    fn large_bundles_do_not_count_as_urgent_small_ones() {
+    fn large_bundle_does_not_count_as_urgent_for_itself() {
         let mut queue = Queue::default();
-        queue.extend([
-            offer(1, OfferClass::Match, 3, 16_384),
-            offer(2, OfferClass::Match, 3, 65_536),
-        ]);
+        queue.extend([offer(1, OfferClass::Match, 0, 65_536)]);
         assert_eq!(queue.next(Some(1_000_000), cost).unwrap().rid, 1);
     }
 
+    /// Клас 16 KiB не має порога й залишку: він іде за звичайним порядком навіть за порожнього контакту.
     #[test]
-    fn each_threshold_is_exact_for_each_large_class() {
-        for (size, threshold) in [(16_384, 25_145), (65_536, 100_439)] {
-            let mut queue = Queue::default();
-            queue.extend([offer(1, OfferClass::Match, 0, size)]);
-            assert_eq!(queue.next(Some(threshold), cost).unwrap().rid, 1);
+    fn sixteen_kib_follows_the_order_of_priorities_without_a_threshold() {
+        let mut queue = Queue::default();
+        queue.extend([
+            offer(1, OfferClass::Match, 3, 1_024),
+            offer(2, OfferClass::Match, 1, 16_384),
+            offer(3, OfferClass::Match, 0, 1_024),
+        ]);
+        assert_eq!(queue.next(Some(0), cost).unwrap().rid, 3);
+        assert_eq!(queue.next(Some(0), cost).unwrap().rid, 2);
+        assert_eq!(queue.next(Some(0), cost).unwrap().rid, 1);
+        assert_eq!(queue.deferred(), 0);
+    }
 
-            let mut queue = Queue::default();
-            queue.extend([offer(1, OfferClass::Match, 0, size)]);
-            assert_eq!(queue.next(Some(threshold - 1), cost), None);
-            assert_eq!(queue.deferred(), 1);
-            assert!(queue.is_empty());
-        }
+    /// Bundle 16 KiB пріоритетів 0–2 терміновий для правила так само, як менші.
+    #[test]
+    fn urgent_sixteen_kib_goes_before_the_largest_class() {
+        let mut queue = Queue::default();
+        queue.extend([
+            offer(1, OfferClass::Match, 0, 65_536),
+            offer(2, OfferClass::Rest, 2, 16_384),
+        ]);
+        let room = Some(1_000_000);
+        assert_eq!(queue.next(room, cost).unwrap().rid, 2);
+        assert_eq!(queue.next(room, cost).unwrap().rid, 1);
+        assert_eq!(queue.deferred(), 0);
+    }
+
+    #[test]
+    fn threshold_is_exact_for_the_largest_class() {
+        let threshold = 100_439;
+        let mut queue = Queue::default();
+        queue.extend([offer(1, OfferClass::Match, 0, 65_536)]);
+        assert_eq!(queue.next(Some(threshold), cost).unwrap().rid, 1);
+
+        let mut queue = Queue::default();
+        queue.extend([offer(1, OfferClass::Match, 0, 65_536)]);
+        assert_eq!(queue.next(Some(threshold - 1), cost), None);
+        assert_eq!(queue.deferred(), 1);
+        assert!(queue.is_empty());
     }
 
     #[test]

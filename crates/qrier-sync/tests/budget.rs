@@ -362,6 +362,9 @@ fn text_room_of_a_bundle_is_measured() {
     assert_eq!(initiating, 5_610);
     assert_eq!(room(initiating, SizeClass::K4), None);
     assert_eq!(room(initiating, SizeClass::K16), Some(10_604));
+    // Форма `NodeIdOnly` без `IdentityPublic` уміщується у 4 KiB.
+    assert_eq!(room(2_442, SizeClass::K1), None);
+    assert_eq!(room(2_442, SizeClass::K4), Some(1_484));
     // Крок KEM додає ключ ML-KEM-768, шифротекст або обидва: такий текст іде у 4 KiB.
     assert_eq!(room(ordinary + 1_184, SizeClass::K1), None);
     assert_eq!(room(ordinary + 1_088, SizeClass::K1), None);
@@ -432,23 +435,49 @@ fn skipped_large_bundle_goes_on_a_better_link() {
 /// Залишок рахується від надісланого й отриманого: той, хто чує співрозмовника, теж це бачить.
 #[test]
 fn threshold_is_exact_on_the_remaining_contact() {
-    for (class, cost) in [(SizeClass::K16, 25_145u32), (SizeClass::K64, 100_439)] {
-        // Витрати до першого вибору: 7 213 байтів постійної частини за порожнього сховища.
-        let spent = spent_before_choice(class);
-        for (extra, starts) in [(0u32, true), (0, false)] {
-            let contact = if starts {
-                cost + spent + extra
-            } else {
-                cost + spent - 1
-            };
-            let (mut a, mut b) = (node("exact a"), node("exact b"));
-            let large = k(1, class);
-            hold(&mut a, &large, 0, 8);
-            let mut meeting = Meeting::new(&a, &b, caps(509, contact));
-            meeting.run(&mut a, &mut b);
-            assert_eq!(holds(&b, &large), starts, "{class:?} {contact}");
-        }
+    // Витрати до першого вибору: 7 213 байтів постійної частини за порожнього сховища.
+    let spent = spent_before_choice(SizeClass::K64);
+    for (contact, starts) in [(100_439 + spent, true), (100_438 + spent, false)] {
+        let (mut a, mut b) = (node("exact a"), node("exact b"));
+        let large = k(1, SizeClass::K64);
+        hold(&mut a, &large, 0, 8);
+        let mut meeting = Meeting::new(&a, &b, caps(509, contact));
+        meeting.run(&mut a, &mut b);
+        assert_eq!(holds(&b, &large), starts, "{contact}");
     }
+}
+
+/// Перше повідомлення `FullIdentity` пріоритету 1 стартує й доходить на найгіршому контакті:
+/// 12,5 КБ/с × 5 с, разом із кінцем контакту на лінку.
+#[test]
+fn sixteen_kib_of_priority_one_starts_on_the_shortest_ble_contact() {
+    let (mut a, mut b) = (node("first a"), node("first b"));
+    let first = k(1, SizeClass::K16);
+    hold(&mut a, &first, 1, 8);
+    let measured = run_contact(&mut a, &mut b, caps(509, 62_500), 62_500);
+    assert!(holds(&b, &first));
+    assert_eq!(measured.a_to_b, 1);
+    assert!(measured.a.transfer >= 16_763, "{}", measured.a.transfer);
+    assert!(measured.used <= 62_500, "{}", measured.used);
+}
+
+/// Попереднє правило вимагало б 25 145 байтів залишку, а цього вистачає й на вартість із запасом.
+#[test]
+fn sixteen_kib_has_no_threshold_of_remaining_contact() {
+    let spent = spent_before_choice(SizeClass::K16);
+    let contact = spent + 20_000;
+    let (mut a, mut b) = (node("no limit a"), node("no limit b"));
+    let first = k(1, SizeClass::K16);
+    hold(&mut a, &first, 3, 8);
+    let mut meeting = Meeting::new(&a, &b, caps(509, contact));
+    meeting.run(&mut a, &mut b);
+    assert!(holds(&b, &first));
+    assert!(
+        !meeting
+            .events_a
+            .iter()
+            .any(|event| matches!(event, Event::LargeDeferred { .. }))
+    );
 }
 
 /// Скільки байтів лінка бачить A на момент вибору першого bundle.

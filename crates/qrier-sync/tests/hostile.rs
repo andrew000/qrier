@@ -247,7 +247,7 @@ fn published_limits_are_what_the_documents_say() {
         (
             "великий bundle",
             u64::from(qrier_sync::LARGE_BUNDLE),
-            16_384,
+            65_536,
         ),
     ];
     for (name, value, published) in limits {

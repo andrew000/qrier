@@ -316,8 +316,8 @@ fn scan_tags(
             if offers.len() == limit as usize || bytes >= byte_budget {
                 return ControlFlow::Break(());
             }
-            // Бюджет лічить лише дрібні: великий bundle може не початися взагалі й не має ховати
-            // дрібних нижчого пріоритету, що йдуть за ним у порядку обходу.
+            // Бюджет не лічить класу 64 KiB: такий bundle може не початися взагалі й не має ховати
+            // менших нижчого пріоритету, що йдуть за ним у порядку обходу.
             if entry.size < LARGE_BUNDLE {
                 bytes += u64::from(entry.size);
             }

@@ -311,25 +311,10 @@ fn tag_filter(matching: [u8; 16], other: [u8; 16]) -> Filter {
     }
 }
 
-/// Великі bundle не витрачають бюджету вибору: дрібні нижчого пріоритету йдуть за ними.
-#[test]
-fn large_matches_do_not_spend_the_tag_scan_budget() {
-    let mut a = node("tag budget");
-    let matching = [1u8; 16];
-    let filter = tag_filter(matching, [2u8; 16]);
-    hold(&mut a, &tagged_bundle(1, 1, matching, SizeClass::K64), 0, 8);
-    // Рівно межа великого класу теж не лічиться.
-    hold(&mut a, &tagged_bundle(2, 2, matching, SizeClass::K16), 1, 8);
-    for seed in 3..=5 {
-        hold(
-            &mut a,
-            &tagged_bundle(seed, seed, matching, SizeClass::K1),
-            2,
-            8,
-        );
-    }
+/// Розміри вибраних за тегами bundle з бюджетом 2 048 байтів.
+fn sizes_within_small_budget(node: &mut common::Node, filter: Filter) -> Vec<u32> {
     let reply = execute(
-        &mut a.store,
+        &mut node.store,
         Command::ScanTags {
             filter,
             byte_budget: 2_048,
@@ -342,9 +327,40 @@ fn large_matches_do_not_spend_the_tag_scan_budget() {
     let Reply::Tags(offers) = reply else {
         panic!("очікувано Tags");
     };
-    // Обидва великі й два дрібні: третій дрібний уже за бюджетом, який лічить лише дрібні.
-    let sizes: Vec<u32> = offers.iter().map(|offer| offer.size).collect();
-    assert_eq!(sizes, [64 * 1024, 16 * 1024, 1_024, 1_024]);
+    offers.iter().map(|offer| offer.size).collect()
+}
+
+/// Клас 64 KiB не витрачає бюджету вибору: менші нижчого пріоритету йдуть за ним.
+#[test]
+fn largest_matches_do_not_spend_the_tag_scan_budget() {
+    let mut a = node("tag budget");
+    let matching = [1u8; 16];
+    let filter = tag_filter(matching, [2u8; 16]);
+    hold(&mut a, &tagged_bundle(1, 1, matching, SizeClass::K64), 0, 8);
+    for seed in 2..=4 {
+        hold(
+            &mut a,
+            &tagged_bundle(seed, seed, matching, SizeClass::K1),
+            2,
+            8,
+        );
+    }
+    // Третій дрібний уже за бюджетом, тож дрібні він лічить.
+    assert_eq!(
+        sizes_within_small_budget(&mut a, filter),
+        [64 * 1024, 1_024, 1_024]
+    );
+}
+
+/// Клас 16 KiB лічиться, як менші: він іде за звичайним порядком і справді займає контакт.
+#[test]
+fn sixteen_kib_matches_spend_the_tag_scan_budget() {
+    let mut a = node("tag budget 16");
+    let matching = [1u8; 16];
+    let filter = tag_filter(matching, [2u8; 16]);
+    hold(&mut a, &tagged_bundle(1, 1, matching, SizeClass::K16), 1, 8);
+    hold(&mut a, &tagged_bundle(2, 2, matching, SizeClass::K1), 2, 8);
+    assert_eq!(sizes_within_small_budget(&mut a, filter), [16 * 1024]);
 }
 
 /// Контакт і чужий мають різні межі за заголовком навіть за однакових сховищ.
