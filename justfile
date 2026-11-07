@@ -48,7 +48,11 @@ fuzz-coverage crate="crypto":
 
 # Покриття qrier-store власними тестами: fuzz-цілей у крейта немає (docs/research/data/coverage-qrier-store.txt)
 store-coverage:
-    bash docs/research/store-coverage.sh
+    bash docs/research/crate-coverage.sh store
+
+# Покриття qrier-sync власними тестами; покриття fuzz-цілями дає fuzz-coverage (docs/research/data/coverage-qrier-sync.txt)
+sync-coverage:
+    bash docs/research/crate-coverage.sh sync
 
 # Усі виміри: байти на рядок seen і acked за довгого обороту (близько пів години) і бенчмарк звіряння.
 # Ці виміри не входять ні до check, ні до mutation.
