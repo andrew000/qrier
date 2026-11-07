@@ -263,3 +263,11 @@
 697|sync/policy|caught|розсів віддає все|7|any_interleaving_without_loss_finishes even_spray_keeps_its_rules link_lost_after_every_frame_leaves_both_stores_correct_and_the_next_meeting_finishes process_abort_in_the_middle_of_receiving_keeps_the_transaction_whole relay_gives_half_of_the_copies_and_keeps_the_rest skipped_large_bundle_goes_on_a_better_link sync_follows_the_model
 698|sync/policy|caught|остання копія кандидат|1|even_spray_keeps_its_rules
 699|sync/policy|caught|пріоритет без заголовка|1|even_spray_keeps_its_rules
+# рядки нижче: commit=31b6d8d мутації для тестів покриття, контрольний прогін разом із ними, файли mutation-qrier-sync-coverage-31b6d8d-run1.txt і -run3.txt
+619|sync/session|caught|немає місця під час запису є неправильним|1|store_without_room_at_the_write_is_not_a_violation
+620|sync/session|caught|відхилений сховищем без відмови|1|bundle_refused_by_the_store_is_declined_as_invalid
+621|sync/session|caught|читання під час закриття виконується|1|read_answered_while_flushing_is_ignored
+623|sync/session|survived|повідомлення після закриття обробляються|0|
+624|sync/session|caught|бан посеред квитанції не зупиняє список|1|ban_in_the_middle_of_a_receipt_stops_the_list
+625|sync/session|caught|збій KEM у PqResp приймається|1|invalid_kem_ciphertext_is_malformed
+622|sync/session|caught|закрита сесія приймає відповіді|1|answers_and_time_after_the_close_change_nothing

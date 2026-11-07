@@ -851,7 +851,7 @@ mutations() {
     mut sync/session "немає місця під час запису є неправильним" 's/Accepted::NoRoom => self\.refuse\(transfer_id, DeclineReason::NoRoom\),/Accepted::NoRoom => self.refuse(transfer_id, DeclineReason::Invalid),/'
     mut sync/session "відхилений сховищем без відмови" 's/_ => self\.refuse\(transfer_id, DeclineReason::Invalid\),/_ => {}/'
     mut sync/session "читання під час закриття виконується" 's/if self\.stage == Stage::Flush\n\s+&& matches!\(/if false\n            \&\& matches!(/'
-    mut sync/session "закрита сесія приймає відповіді" 's/if self\.stage == Stage::Closed \{\n\s+return Ok\(\(\));\n\s+\}\n(\s+\/\/ [^\n]*\n\s+if self\.stage == Stage::Flush)/$1/'
+    mut sync/session "закрита сесія приймає відповіді" 's/if self\.stage == Stage::Closed \{\n\s+return Ok\(\(\)\);\n\s+\}\n(\s+\/\/ [^\n]*\n\s+if self\.stage == Stage::Flush)/$1/'
     mut sync/session "повідомлення після закриття обробляються" 's/for inbound in read\.messages \{\n\s+if matches!\(self\.stage, Stage::Closed \| Stage::Flush\) \{\n\s+return;\n\s+\}/for inbound in read.messages {/'
     mut sync/session "бан посеред квитанції не зупиняє список" 's/self\.add_violations\(1\);\n\s+if self\.stage != Stage::Exchange \{\n\s+return;\n\s+\}/self.add_violations(1);/'
     mut sync/session "збій KEM у PqResp приймається" 's/if self\.link\.finish_rekey\(ct\)\.is_ok\(\) \{/if self.link.finish_rekey(ct).is_ok() || true {/'
