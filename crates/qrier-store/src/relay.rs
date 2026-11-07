@@ -3,7 +3,7 @@
 use core::ops::ControlFlow;
 
 use qrier_bundle::Bundle;
-use qrier_crypto::tags::DestTag;
+use qrier_crypto::tags::{DestTag, RouteHint};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 
 use crate::accept::MAX_COPIES;
@@ -53,6 +53,10 @@ pub struct RelayMeta {
     pub size: u32,
     /// Лишилося копій.
     pub copies_left: u8,
+    /// Підказка для контактів адресата з заголовка.
+    pub route_hint: RouteHint,
+    /// Чи це власний bundle вузла.
+    pub own: bool,
 }
 
 /// `seen` не має rowid, тому `seen_until` містить `id`, а обхід індексу навпаки дає саме цей порядок.
@@ -227,20 +231,33 @@ impl Store {
     ///
     /// [`StoreError::Sql`], [`StoreError::Corrupt`].
     pub fn relay_meta(&self, id: &[u8; 32]) -> Result<Option<RelayMeta>, StoreError> {
-        let row: Option<(i64, i64, i64, i64)> = self
+        let row: Option<(i64, i64, i64, i64, Vec<u8>, i64)> = self
             .conn
             .query_row(
-                "SELECT rid, priority, size, copies_left FROM bundles WHERE id = ?1",
+                "SELECT rid, priority, size, copies_left, route_hint, origin FROM bundles WHERE id = ?1",
                 [&id[..]],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                    ))
+                },
             )
             .optional()?;
-        row.map(|(rid, priority, size, copies_left)| {
+        row.map(|(rid, priority, size, copies_left, route_hint, origin)| {
             Ok(RelayMeta {
                 rid,
                 priority: u8::try_from(priority).map_err(|_| StoreError::Corrupt)?,
                 size: u32::try_from(size).map_err(|_| StoreError::Corrupt)?,
                 copies_left: u8::try_from(copies_left).map_err(|_| StoreError::Corrupt)?,
+                route_hint: RouteHint::from_bytes(
+                    route_hint.try_into().map_err(|_| StoreError::Corrupt)?,
+                ),
+                own: origin != 0,
             })
         })
         .transpose()
@@ -256,7 +273,9 @@ impl Store {
         self.set_copies_batch(&[(*id, copies)])
     }
 
-    /// Те саме для кількох bundle однією транзакцією: один fsync на повідомлення лінка
+    /// Те саме для кількох bundle однією транзакцією. Значення 0 означає, що останню копію передано
+    /// кур'єру (ADR-0049): чужий bundle видаляється, а рядок `seen` лишається, тому він не повернеться.
+    /// Власний лишається з однією копією до ACK. Один fsync на повідомлення лінка
     /// (ADR-0029). Невідомий `bundle_id` пропускається, за повтору діє останнє значення.
     ///
     /// # Помилки
@@ -267,6 +286,12 @@ impl Store {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         for (id, copies) in items {
+            if *copies == 0 {
+                tx.execute(
+                    "DELETE FROM bundles WHERE id = ?1 AND origin = 0",
+                    [&id[..]],
+                )?;
+            }
             tx.execute(
                 "UPDATE bundles SET copies_left = ?1 WHERE id = ?2",
                 params![(*copies).clamp(1, MAX_COPIES), &id[..]],

@@ -92,7 +92,7 @@ pub use filter::{
 };
 pub use framing::Framing;
 pub use link::{LinkKeys, PROTOCOL_VERSION, Role, derive_link_keys};
-pub use policy::{EvenSpray, Policy, RelayCandidate, RelayClass};
+pub use policy::{EvenSpray, Policy, RelayCandidate, RelayClass, RelayDecision};
 pub use quota::{
     CONTACT_IDLE_PROOFS, CONTACT_PROOFS, CONTACT_TAG_BUNDLES, CONTACT_VARIANTS, INITIATIONS,
     POW_CHECKS_HIGH, POW_CHECKS_LOW, STRANGER_IDLE_PROOFS, STRANGER_PROOFS, STRANGER_TAG_BUNDLES,
@@ -102,7 +102,7 @@ pub use reveal::{contact_prefix, reveal_slot};
 pub use schedule::{LARGE_BUNDLE, Offer, OfferClass};
 pub use session::{
     BATCH_BUNDLES, BATCH_MS, Event, Input, LOCAL_LIMIT, LOW_CONTACT_BYTES, LinkCaps, LinkClass,
-    MAX_UNWRITTEN, MAX_VIOLATIONS, Outcome, PeerSummary, PhaseStats, Session,
+    MAX_UNWRITTEN, MAX_VIOLATIONS, Outcome, PeerSummary, PhaseStats, Session, Stage,
 };
 pub use wire::{
     AbortReason, CHUNK_HEADER_LEN, Chunk, DeclineReason, Hello, MAX_COPIES, MAX_PLAINTEXT, Message,

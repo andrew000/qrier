@@ -160,7 +160,7 @@ fn run_case(world: &World, steps: &[Step], class: usize, stream: bool, cut: Opti
                     (&mut meeting.b, &mut b.store)
                 };
                 if let Some(command) = session.poll_command() {
-                    let reply = qrier_sync::execute(store, command, &policy, NOW).unwrap();
+                    let reply = qrier_sync::execute(store, command, policy, NOW).unwrap();
                     session
                         .handle(Input::Reply(reply), &mut meeting.rng)
                         .unwrap();

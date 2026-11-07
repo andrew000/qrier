@@ -229,6 +229,7 @@ fn bundle_gone_before_reading_is_skipped() {
         size: 1_024,
         give: 1,
         keep: None,
+        order: 0,
     };
     peer.reply(&mut session, Reply::Proofs(Vec::new()));
     peer.reply(&mut session, Reply::Tags(vec![offer]));
@@ -393,6 +394,7 @@ fn offer(rid: i64, class: qrier_sync::OfferClass) -> qrier_sync::Offer {
         size: 1_024,
         give: 1,
         keep: None,
+        order: 0,
     }
 }
 
@@ -710,4 +712,80 @@ fn low_budget_reaches_the_session_through_its_class() {
     meeting.run(&mut a, &mut b);
     // Дрібний bundle не підлягає правилу, навіть якщо контакт уже вичерпано.
     assert!(holds(&b, &item));
+}
+
+/// Віддає останню копію, якщо їх лишилась одна.
+struct HandsOff;
+
+static HAND_OFF: HandsOff = HandsOff;
+
+impl qrier_sync::Policy for HandsOff {
+    fn decide(&self, candidate: &qrier_sync::RelayCandidate) -> Option<qrier_sync::RelayDecision> {
+        (candidate.copies_left == 1).then_some(qrier_sync::RelayDecision {
+            class: qrier_sync::RelayClass::Rest,
+            give: 1,
+            keep: 0,
+            order: 0,
+        })
+    }
+
+    fn priority_of(&self, _bundle: &qrier_bundle::Bundle, _from_contact: bool) -> u8 {
+        3
+    }
+
+    fn pow_params(&self) -> qrier_crypto::PowParams {
+        qrier_sync::EvenSpray::default().pow
+    }
+}
+
+/// Остання копія переходить цілком: кількість копій не росте, а `seen` не дає bundle повернутися.
+#[test]
+fn last_copy_moves_to_the_peer_and_leaves_here() {
+    let (mut a, mut b) = (node("hand off a"), node("hand off b"));
+    let item = bundle(Spec::new(1, 1));
+    hold(&mut a, &item, 3, 1);
+    hold(&mut b, &bundle(Spec::new(2, 2)), 3, 8);
+    let mut meeting = Meeting::new(&a, &b, STREAM);
+    meeting.policy = &HAND_OFF;
+    meeting.run(&mut a, &mut b);
+    assert!(a.store.bundle(item.id()).unwrap().is_none());
+    assert!(a.store.has_seen(item.id()).unwrap());
+    assert_eq!(b.store.copies_left(item.id()).unwrap(), Some(1));
+}
+
+/// Без квитанції копія лишається тут: обрив не втрачає єдиної копії.
+#[test]
+fn last_copy_stays_until_the_receipt() {
+    let (mut session, mut peer) = common::stranger(STREAM, b"keep zero", 0);
+    peer.reply(&mut session, Reply::Proofs(Vec::new()));
+    let item = bundle(Spec::new(1, 1));
+    peer.reply(
+        &mut session,
+        Reply::Tags(vec![qrier_sync::Offer {
+            rid: 1,
+            class: qrier_sync::OfferClass::Rest,
+            priority: 3,
+            size: 1_024,
+            give: 1,
+            keep: Some(0),
+            order: 0,
+        }]),
+    );
+    assert!(session.poll_transmit(common::ROOM).is_none());
+    common::commands(&mut session);
+    peer.reply(&mut session, Reply::Bundle(Some(Box::new(item.clone()))));
+    assert_eq!(peer.receive(&mut session)[0], 0x40);
+    assert!(
+        !common::commands(&mut session)
+            .iter()
+            .any(|command| matches!(command, Command::SetCopiesBatch { .. }))
+    );
+    let receipt = qrier_sync::Message::Received { transfers: &[0, 0] };
+    peer.send(&mut session, &receipt.encode().unwrap());
+    assert_eq!(
+        common::commands(&mut session),
+        [Command::SetCopiesBatch {
+            items: vec![(*item.id(), 0)]
+        }]
+    );
 }

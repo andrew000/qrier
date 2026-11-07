@@ -1,4 +1,4 @@
-# рядки crates/qrier-store/src, які не виконав жоден тест; commit=ecf1ce6b8aa69c2d2043c301927b918400361b33
+# рядки crates/qrier-store/src, які не виконав жоден тест; commit=1d959fcbb357be4487f94cef03ac658b463709a0
 accept.rs|121|.optional()?)
 accept.rs|177|)?;
 accept.rs|241|)?;
@@ -64,19 +64,20 @@ profile.rs|453|])?;
 profile.rs|464|.map_err(|_| StoreError::Corrupt)?
 profile.rs|465|])?;
 prophet.rs|43|.optional()?)
-relay.rs|66|)?;
-relay.rs|71|)?;
-relay.rs|98|.map_err(|_| StoreError::Corrupt)?
-relay.rs|100|.map_err(|_| StoreError::Corrupt)?;
-relay.rs|126|.map_err(|_| StoreError::Corrupt)?
-relay.rs|128|.map_err(|_| StoreError::Corrupt)?;
-relay.rs|136|break;
-relay.rs|155|.optional()?;
-relay.rs|174|.optional()?;
-relay.rs|190|)?)
-relay.rs|205|.optional()?
-relay.rs|261|.map_err(|_| StoreError::Corrupt)?
-relay.rs|263|.map_err(|_| StoreError::Corrupt)?;
+relay.rs|83|)?;
+relay.rs|88|)?;
+relay.rs|115|.map_err(|_| StoreError::Corrupt)?
+relay.rs|117|.map_err(|_| StoreError::Corrupt)?;
+relay.rs|143|.map_err(|_| StoreError::Corrupt)?
+relay.rs|145|.map_err(|_| StoreError::Corrupt)?;
+relay.rs|153|break;
+relay.rs|172|.optional()?;
+relay.rs|191|.optional()?;
+relay.rs|207|)?)
+relay.rs|222|.optional()?
+relay.rs|250|.optional()?;
+relay.rs|325|.map_err(|_| StoreError::Corrupt)?
+relay.rs|327|.map_err(|_| StoreError::Corrupt)?;
 schema.rs|40|return Err(StoreError::Corrupt);
 session.rs|60|fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 session.rs|61|f.debug_struct("Delivered")
@@ -91,20 +92,20 @@ session.rs|183|.optional()?;
 session.rs|189|.map_err(|_| StoreError::Corrupt)?;
 session.rs|594|.collect::<Result<_, _>>()?;
 store.rs|161|return Err(StoreError::Corrupt);
-store.rs|349|other => Ok(format!("{other:?}")),
-store.rs|392|.collect::<Result<_, _>>()?;
-store.rs|398|.collect::<Result<_, _>>()?;
-store.rs|404|.collect::<Result<_, _>>()?;
-store.rs|417|.collect::<Result<_, _>>()?;
-store.rs|432|.collect::<Result<_, _>>()?;
-store.rs|446|.collect::<Result<_, _>>()?;
-store.rs|452|.collect::<Result<_, _>>()?;
-store.rs|460|.collect::<Result<_, _>>()?;
-store.rs|466|.collect::<Result<_, _>>()?;
-store.rs|491|.collect::<Result<_, _>>()?;
-store.rs|495|.optional()?;
-store.rs|520|return Ok(Some(format!("integrity_check: {integrity}")));
-store.rs|577|return Ok(Some(message.to_string()));
+store.rs|350|other => Ok(format!("{other:?}")),
+store.rs|393|.collect::<Result<_, _>>()?;
+store.rs|399|.collect::<Result<_, _>>()?;
+store.rs|405|.collect::<Result<_, _>>()?;
+store.rs|418|.collect::<Result<_, _>>()?;
+store.rs|433|.collect::<Result<_, _>>()?;
+store.rs|447|.collect::<Result<_, _>>()?;
+store.rs|453|.collect::<Result<_, _>>()?;
+store.rs|461|.collect::<Result<_, _>>()?;
+store.rs|467|.collect::<Result<_, _>>()?;
+store.rs|492|.collect::<Result<_, _>>()?;
+store.rs|496|.optional()?;
+store.rs|521|return Ok(Some(format!("integrity_check: {integrity}")));
+store.rs|578|return Ok(Some(message.to_string()));
 sweep.rs|68|.map_err(|_| StoreError::Corrupt)?;
 sweep.rs|74|.map_err(|_| StoreError::Corrupt)?;
 sweep.rs|80|.map_err(|_| StoreError::Corrupt)?;

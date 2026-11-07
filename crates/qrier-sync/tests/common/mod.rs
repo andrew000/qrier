@@ -2,6 +2,8 @@
 
 #![allow(dead_code, unused_imports)]
 
+use std::sync::LazyLock;
+
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use qrier_bundle::{Bundle, BundleParams, Envelope, Flags, Kind, SizeClass, pad};
@@ -14,8 +16,8 @@ use qrier_crypto::{
 use qrier_store::{Incoming, Limits, Outgoing, PeerLabel, ProfileDir, Store, StoreError};
 use qrier_sync::{
     Chunk, Command, EvenSpray, Event, Filter, FilterClass, Framing, Hello, Input,
-    LOW_CONTACT_BYTES, LinkCaps, LinkClass, Local, Message, Reply, Role, Session, SessionKeys,
-    Summary, execute,
+    LOW_CONTACT_BYTES, LinkCaps, LinkClass, Local, Message, Policy, Reply, Role, Session,
+    SessionKeys, Summary, execute,
 };
 use serde_json::Value;
 
@@ -545,6 +547,9 @@ pub fn reveal_message(rng: &mut TestRng, slots: &[[u8; 16]]) -> Vec<u8> {
 }
 
 /// Відповідач, який довів співрозмовнику парний ключ `keys`, і навпаки: взаємно розкритий контакт.
+/// Типова політика зустрічей у тестах.
+pub static EVEN_SPRAY: LazyLock<EvenSpray> = LazyLock::new(EvenSpray::default);
+
 pub fn revealed_contact(
     caps: LinkCaps,
     seed: &[u8],
@@ -694,7 +699,7 @@ pub struct Meeting {
     pub b: Session,
     pub events_a: Vec<Event>,
     pub events_b: Vec<Event>,
-    pub policy: EvenSpray,
+    pub policy: &'static dyn Policy,
     pub rng: TestRng,
     /// Кроки всієї зустрічі: кожен цикл над нею має їх лічити.
     pub steps: Steps,
@@ -732,7 +737,7 @@ impl Meeting {
             b: session_b,
             events_a: Vec::new(),
             events_b: Vec::new(),
-            policy: EvenSpray::default(),
+            policy: &*EVEN_SPRAY,
             rng,
             steps: Steps::default(),
         }
@@ -743,13 +748,13 @@ impl Meeting {
         let mut moved = false;
         while let Some(command) = self.a.poll_command() {
             self.steps.step();
-            let reply = execute(&mut a.store, command, &self.policy, NOW).unwrap();
+            let reply = execute(&mut a.store, command, self.policy, NOW).unwrap();
             self.a.handle(Input::Reply(reply), &mut self.rng).unwrap();
             moved = true;
         }
         while let Some(command) = self.b.poll_command() {
             self.steps.step();
-            let reply = execute(&mut b.store, command, &self.policy, NOW).unwrap();
+            let reply = execute(&mut b.store, command, self.policy, NOW).unwrap();
             self.b.handle(Input::Reply(reply), &mut self.rng).unwrap();
             moved = true;
         }

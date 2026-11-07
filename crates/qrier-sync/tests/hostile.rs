@@ -570,6 +570,7 @@ fn sending(seed: &[u8]) -> (Session, Peer, qrier_bundle::Bundle) {
             size: 16_384,
             give: 1,
             keep: Some(3),
+            order: 0,
         }]),
     );
     assert!(session.poll_transmit(ROOM).is_none());
@@ -633,6 +634,7 @@ fn ban_in_the_middle_of_a_receipt_stops_the_list() {
         size: 1_024,
         give: 1,
         keep: Some(3),
+        order: 0,
     };
     peer.reply(&mut session, Reply::Tags(vec![offer(1), offer(2)]));
     for item in [k1(1), k1(2)] {
@@ -672,6 +674,7 @@ fn transfer_numbers_run_out_after_65536_transfers() {
         size: 1_024,
         give: 1,
         keep: Some(3),
+        order: 0,
     };
     let item = k1(1);
     peer.reply(&mut session, Reply::Tags(vec![offer(0)]));
@@ -744,6 +747,7 @@ fn no_room_stops_relay_but_not_the_transfer_of_matches() {
         size: 1_024,
         give: 1,
         keep: None,
+        order: 0,
     };
     peer.reply(&mut session, Reply::Tags(vec![offer(1, OfferClass::Match)]));
     peer.reply(

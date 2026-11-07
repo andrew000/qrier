@@ -636,8 +636,7 @@ impl Limits { pub const fn for_class(class: LinkClass) -> Self; }
 pub struct Local { pub sessions: Vec<SessionKeys>, pub contacts: Vec<NodeId>, pub summary: Summary, pub now: u64 }
 
 pub trait Policy {
-    fn rank(&self, candidate: &RelayCandidate) -> Option<RelayClass>;     // None: не віддавати
-    fn copies_to_give(&self, left: u8) -> u8;
+    fn decide(&self, candidate: &RelayCandidate) -> Option<RelayDecision>;   // None: не віддавати (ADR-0050)
     fn priority_of(&self, bundle: &Bundle, from_contact: bool) -> u8;
     fn pow_params(&self) -> PowParams;
 }
@@ -733,7 +732,7 @@ pub enum SyncError { Crypto(CryptoError), Malformed, Protocol, Store(StoreError)
 
 ## 18. ADR, що виникнуть
 
-ADR-0036: sans-I/O стан-машина і команди до сховища (В1). ADR-0037: один обмін KEM, момент і виведення rekey (С6). ADR-0038: кодування повідомлень. ADR-0039: фільтр: індекси, повторна сіль, відмова від запасу. ADR-0040: розкриття контакту через MAC (С4). ADR-0041: PRoPHET лише між контактами (С5). ADR-0042: звіряння Bloom за `seen` (С1). ADR-0043: фази як класи, порядок ACK, відмова від Request/Offer (С2, С3). ADR-0044: квоти й порушення. ADR-0045: поділ bundle і межа пакета сховища. ADR-0046: два проходи clippy. ADR-0047: політику викликає `execute`. ADR-0048: правило великих bundle лише для класу 64 KiB.
+ADR-0036: sans-I/O стан-машина і команди до сховища (В1). ADR-0037: один обмін KEM, момент і виведення rekey (С6). ADR-0038: кодування повідомлень. ADR-0039: фільтр: індекси, повторна сіль, відмова від запасу. ADR-0040: розкриття контакту через MAC (С4). ADR-0041: PRoPHET лише між контактами (С5). ADR-0042: звіряння Bloom за `seen` (С1). ADR-0043: фази як класи, порядок ACK, відмова від Request/Offer (С2, С3). ADR-0044: квоти й порушення. ADR-0045: поділ bundle і межа пакета сховища. ADR-0046: два проходи clippy. ADR-0047: політику викликає `execute`. ADR-0048: правило великих bundle лише для класу 64 KiB. Після злиття для `qrier-router`: ADR-0049 передача останньої копії, ADR-0050 `Policy::decide`, ADR-0051 оцінки раніше за сканування.
 
 ## 19. Відомі обмеження після завершення
 

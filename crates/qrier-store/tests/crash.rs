@@ -121,7 +121,7 @@ fn child_operations() {
         }
         "copies" => {
             store
-                .set_copies_batch(&[(*item(1).id(), 5), (*item(2).id(), 6)])
+                .set_copies_batch(&[(*item(1).id(), 5), (*item(2).id(), 0)])
                 .unwrap();
         }
         "own" => {

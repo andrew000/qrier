@@ -41,6 +41,8 @@ pub struct Offer {
     pub give: u8,
     /// Скільки копій лишиться після підтвердження; `None`, якщо лічильник не змінюється.
     pub keep: Option<u8>,
+    /// Порядок усередині класу й пріоритету: менший раніше.
+    pub order: u16,
 }
 
 /// Байти одного Noise-повідомлення на лінку.
@@ -81,7 +83,8 @@ pub(crate) fn proofs_fitting(room: u64, limit: usize, framing: Framing) -> usize
         .unwrap_or(0)
 }
 
-/// Черга передачі: упорядкована за класом, далі за локальним пріоритетом, далі за порядком надходження.
+/// Черга передачі: упорядкована за класом, далі за локальним пріоритетом, далі за порядком із
+/// рішення політики, далі за порядком надходження.
 #[derive(Debug, Default)]
 pub(crate) struct Queue {
     items: VecDeque<Offer>,
@@ -104,7 +107,7 @@ impl Queue {
         }
         self.items
             .make_contiguous()
-            .sort_by_key(|offer| (offer.class, offer.priority));
+            .sort_by_key(|offer| (offer.class, offer.priority, offer.order));
     }
 
     /// Співрозмовник не має місця: ретрансляція цієї зустрічі втрачає сенс, а збіги фільтра лишаються.
@@ -175,6 +178,7 @@ mod tests {
             size,
             give: 1,
             keep: None,
+            order: 0,
         }
     }
 
@@ -270,6 +274,20 @@ mod tests {
         assert_eq!(queue.next(room, cost).unwrap().rid, 1);
         assert_eq!(queue.next(room, cost).unwrap().rid, 4);
         assert_eq!(queue.deferred(), 0);
+    }
+
+    #[test]
+    fn order_sorts_within_a_priority_and_not_across_it() {
+        let item = |rid, priority, order| Offer {
+            order,
+            ..offer(rid, OfferClass::Rest, priority, 1_024)
+        };
+        let mut queue = Queue::default();
+        queue.extend([item(1, 3, 9), item(2, 3, 1), item(3, 2, 200), item(4, 3, 5)]);
+        let order: Vec<i64> = std::iter::from_fn(|| queue.next(None, |_| 0))
+            .map(|offer| offer.rid)
+            .collect();
+        assert_eq!(order, [3, 2, 4, 1]);
     }
 
     #[test]

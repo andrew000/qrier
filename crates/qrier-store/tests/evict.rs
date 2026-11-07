@@ -1031,13 +1031,62 @@ fn set_copies_batch_writes_every_item() {
         ])
         .unwrap();
     assert_eq!(store.copies_left(first.id()).unwrap(), Some(3));
-    assert_eq!(store.copies_left(second.id()).unwrap(), Some(1));
+    assert_eq!(store.copies_left(second.id()).unwrap(), None);
     assert_eq!(store.copies_left(third.id()).unwrap(), Some(16));
     assert_eq!(store.copies_left(&[9u8; 32]).unwrap(), None);
 
     let before = store.snapshot().unwrap();
     store.set_copies_batch(&[]).unwrap();
     assert_eq!(store.snapshot().unwrap(), before);
+}
+
+/// Передана остання копія видаляє чужий bundle, а `seen` не дає йому повернутися (ADR-0049).
+#[test]
+fn zero_copies_removes_a_foreign_bundle_and_keeps_seen() {
+    let (_temp, mut store) = store_quota(32, 32, "copies-zero");
+    let (foreign, other) = (item(1), item(2));
+    push(&mut store, &foreign, 1, 3, 1, NOW);
+    push(&mut store, &other, 1, 3, 1, NOW);
+    store.set_copies(foreign.id(), 0).unwrap();
+    assert!(store.bundle(foreign.id()).unwrap().is_none());
+    assert_eq!(store.copies_left(other.id()).unwrap(), Some(1));
+    assert!(store.has_seen(foreign.id()).unwrap());
+    assert_eq!(
+        store
+            .accept(
+                &Incoming {
+                    bundle: &foreign,
+                    priority: 3,
+                    copies: 1,
+                    source: qrier_store::PeerLabel([1; 16]),
+                },
+                NOW,
+            )
+            .unwrap(),
+        Accepted::Duplicate
+    );
+}
+
+/// Одна копія не є передачею: чужий bundle лишається у сховищі (ADR-0049).
+#[test]
+fn one_copy_keeps_a_foreign_bundle() {
+    let (_temp, mut store) = store_quota(32, 32, "copies-one");
+    let foreign = item(1);
+    push(&mut store, &foreign, 1, 3, 1, NOW);
+    store.set_copies(foreign.id(), 1).unwrap();
+    assert!(store.bundle(foreign.id()).unwrap().is_some());
+    assert_eq!(store.copies_left(foreign.id()).unwrap(), Some(1));
+}
+
+/// Власний bundle лишається до ACK, навіть якщо викликач передав нуль копій.
+#[test]
+fn zero_copies_keeps_an_own_bundle_with_one_copy() {
+    let (_temp, mut store) = store_quota(32, 32, "copies-zero-own");
+    let own = item(1);
+    assert!(store.queue_own(&own, 8, NOW).unwrap());
+    store.set_copies(own.id(), 0).unwrap();
+    assert_eq!(store.copies_left(own.id()).unwrap(), Some(1));
+    assert!(store.bundle(own.id()).unwrap().is_some());
 }
 
 /// Bundle із заданим строком життя: `until` у `seen` дорівнює `first_seen + ttl + 30 діб`.
@@ -1258,6 +1307,12 @@ fn relay_meta_gives_the_local_values_of_one_bundle() {
     let meta = store.relay_meta(own.id()).unwrap().unwrap();
     assert_eq!(meta.copies_left, 8);
     assert_eq!(meta.size, 1024);
+    assert!(meta.own);
+    assert_eq!(meta.route_hint, own.route_hint());
+    let foreign = store.relay_meta(small.id()).unwrap().unwrap();
+    assert!(!foreign.own);
+    assert_eq!(foreign.route_hint, small.route_hint());
+    assert_ne!(small.route_hint(), large.route_hint());
 
     store.set_copies(small.id(), 2).unwrap();
     assert_eq!(

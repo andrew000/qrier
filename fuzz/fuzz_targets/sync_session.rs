@@ -143,6 +143,7 @@ const fn offer(rid: i64, size: u32) -> Offer {
         size,
         give: 1,
         keep: None,
+        order: 0,
     }
 }
 

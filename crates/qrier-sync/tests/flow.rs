@@ -605,3 +605,29 @@ fn unusable_mtu_is_a_caller_error() {
         Err(SyncError::Protocol)
     ));
 }
+
+/// Читання стану: на нього спирається перевірка команд у симуляторі.
+#[test]
+fn stage_follows_the_meeting() {
+    let mut rng = TestRng::new(b"stage");
+    let key = qrier_crypto::LinkKey::generate(&mut rng);
+    let tag_key = qrier_crypto::TagKey::generate(&mut rng);
+    let label = qrier_store::PeerLabel([1; 16]);
+    let session = qrier_sync::Session::new(
+        qrier_sync::Role::Initiator,
+        common::STREAM,
+        &key,
+        label,
+        tag_key,
+        0,
+    )
+    .unwrap();
+    assert_eq!(session.stage(), qrier_sync::Stage::Handshake);
+
+    let (mut session, _peer) = common::stranger(common::STREAM, b"stage exchange", 0);
+    assert_eq!(session.stage(), qrier_sync::Stage::Exchange);
+    session
+        .handle(qrier_sync::Input::LinkLost, &mut rng)
+        .unwrap();
+    assert_ne!(session.stage(), qrier_sync::Stage::Exchange);
+}
