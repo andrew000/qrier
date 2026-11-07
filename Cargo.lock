@@ -862,7 +862,9 @@ name = "qrier-cli"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "getrandom 0.4.3",
  "qrier-bundle",
+ "qrier-cli",
  "qrier-crypto",
  "qrier-router",
  "qrier-store",
