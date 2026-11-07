@@ -102,7 +102,7 @@ mut() {
     if [ -n "${MUTATION_ONLY:-}" ] && ! [[ "$module|$name" =~ $MUTATION_ONLY ]]; then
         return 0
     fi
-    # Модулі `bundle/x`, `store/x` і `sync/x` належать крейтам qrier-bundle, qrier-store і qrier-sync, решта qrier-crypto.
+    # Модулі `bundle/x`, `store/x`, `sync/x` і `router/x` належать крейтам qrier-bundle, qrier-store, qrier-sync і qrier-router, решта qrier-crypto.
     local crate=qrier-crypto stem="$module"
     case "$module" in
         bundle/*)
@@ -116,6 +116,10 @@ mut() {
         sync/*)
             crate=qrier-sync
             stem="${module#sync/}"
+            ;;
+        router/*)
+            crate=qrier-router
+            stem="${module#router/}"
             ;;
     esac
     if [ "$PLAN" -eq 1 ]; then
@@ -940,7 +944,7 @@ mutations() {
     mut sync/command "пріоритет не від політики" 's/priority: policy\.priority_of\(&item\.bundle, item\.from_contact\),/priority: 3,/'
     mut sync/command "контакт не доходить до пріоритету" 's/policy\.priority_of\(&item\.bundle, item\.from_contact\)/policy.priority_of(\&item.bundle, false)/'
     mut sync/command "доказ роботи без перевірки" 's/valid: bundle\.verify_pow\(policy\.pow_params\(\)\)\.is_ok\(\),/valid: true,/'
-    mut sync/command "копії не записуються" 's/store\.set_copies_batch\(&items\)\?;//'
+    mut sync/command "копії не записуються" 's/None => store\.set_copies_batch\(&items\)\?,/None => {}/'
     mut sync/command "пакет лише перший" 's/store\.accept_batch\(&incoming, now\)\?/store.accept_batch(\&incoming[..1], now)?/'
     mut sync/command "мітка peer не передається" 's/source,\n\s+\}\)/source: PeerLabel([0; 16]),\n                })/'
 
@@ -963,6 +967,133 @@ mutations() {
     mut sync/policy "розсів лишає все" 's/keep: left - left \/ 2,/keep: left,/'
     mut sync/policy "остання копія кандидат" 's/\(left > 1\)/(left >= 1)/'
     mut sync/policy "пріоритет без заголовка" 's/bundle\.priority\(\)\.min\(MAX_PRIORITY\)/MAX_PRIORITY/'
+    # ACK-статистика (ADR-0058).
+    mut store/handoff "лічиться будь-який вид" 's/ WHERE id = \?1 AND kind = 0"/ WHERE id = ?1"/'
+    mut store/handoff "повтор лічиться вдруге" 's/if inserted > 0 \{/if true {/'
+    mut store/handoff "передача не лічиться" 's/bump\(conn, contact, "handed"\)\?;//'
+    mut store/handoff "понад межу нічого не закривається" 's/close_oldest\(conn, None, open\.saturating_sub\(limits\.handoff_rows\)\)\?;/let _ = (open, limits);/'
+    mut store/handoff "межа рядків на один менша" 's/open\.saturating_sub\(limits\.handoff_rows\)/open.saturating_sub(limits.handoff_rows - 1)/'
+    mut store/handoff "закривається найновіше" 's/ORDER BY at, ack_commit, contact_node_id LIMIT/ORDER BY at DESC, ack_commit, contact_node_id LIMIT/'
+    mut store/handoff "межа віку в очищенні строга" 's/FROM handoffs WHERE at <= \?1 \\/FROM handoffs WHERE at < ?1 \\/'
+    mut store/handoff "закриття не лічиться" 's/bump\(conn, contact, "expired"\)\?;//'
+    mut store/handoff "закритий запис лишається" 's/"DELETE FROM handoffs WHERE ack_commit = \?1 AND contact_node_id = \?2",\n\s+params!\[commit, contact\],/"DELETE FROM handoffs WHERE ack_commit = ?1 AND contact_node_id = ?2 AND 0",\n            params![commit, contact],/'
+    mut store/handoff "запис живе на годину довше" 's/HANDOFF_RETENTION_SECONDS: u64 = PEER_RETENTION_SECONDS;/HANDOFF_RETENTION_SECONDS: u64 = PEER_RETENTION_SECONDS + 3_600;/'
+    mut store/handoff "очищення не бачить залишку" 's/SELECT EXISTS \(SELECT 1 FROM handoffs WHERE at <= \?1\)/SELECT EXISTS (SELECT 1 FROM handoffs WHERE at < ?1)/'
+    mut store/handoff "пізній ACK зараховується" 's/if \*at > limit \{\s*"confirmed"\s*\} else \{\s*"expired"\s*\}/"confirmed"/'
+    mut store/handoff "межа пізнього ACK нестрога" 's/if \*at > limit \{/if *at >= limit {/'
+    mut store/handoff "ACK лишає запис" 's/conn\.execute\(\s*"DELETE FROM handoffs WHERE ack_commit = \?1",\s*\[&commit\.as_bytes\(\)\[\.\.\]\],\s*\)\?;//'
+    mut store/handoff "частка файлу 2 %" 's/HANDOFF_PERCENT: u64 = 1;/HANDOFF_PERCENT: u64 = 2;/'
+    mut store/handoff "занижено місце на запис" 's/HANDOFF_ROW_BYTES: u64 = 200;/HANDOFF_ROW_BYTES: u64 = 50;/'
+    mut store/handoff "лічильники переплутано" 's/handed: read\(handed\)\?,/handed: read(confirmed)?,/'
+    mut store/ack "ACK не закриває передачу" 's/handoff::confirm_in\(conn, &commit, now\)\?;//'
+    mut store/sweep "очищення не закриває передач" 's/left -= handoff::expire_in\(&tx, now, left\)\?;//'
+    mut store/sweep "порція передач без бюджету" 's/handoff::expire_in\(&tx, now, left\)/handoff::expire_in(\&tx, now, i64::MAX)/'
+    mut store/sweep "more не бачить передач" 's/\)\? \|\| handoff::any_expired\(&tx, now\)\?;/)?;/'
+    mut store/relay "передача не записується" 's/handoff::record_in\(&tx, id, contact, at\)\?;/let _ = (contact, at);/'
+    mut store/relay "запис після видалення копії" 's/if let Some\(\(contact, at\)\) = to \{\n\s+handoff::record_in\(&tx, id, contact, at\)\?;\n\s+\}\n(\s+if \*copies == 0 \{.*?\n\s+\}\n)/$1            if let Some((contact, at)) = to {\n                handoff::record_in(\&tx, id, contact, at)?;\n            }\n/s'
+    mut store/relay "час запису не округлено" 's/let at = floor_hour\(to_i64\(now, "now"\)\?\);/let at = to_i64(now, "now")?;/'
+    mut store/relay "передачі без межі рядків" 's/if to\.is_some\(\) \{\n\s+handoff::trim_in\(&tx, &limits\)\?;\n\s+\}/let _ = limits;/'
+    mut sync/session "контакт не передається у запис копій" 's/to: self\.revealed\.as_ref\(\)\.map\(\|revealed\| revealed\.node\),/to: None,/'
+    mut sync/command "передача контакту не пише статистику" 's/Some\(contact\) => store\.hand_over_batch\(&items, &contact, now\)\?,/Some(_) => store.set_copies_batch(\&items)?,/'
+    # qrier-router: параметри.
+    mut router/params "L direct 9" 's/Kind::Direct \| Kind::Ack => Some\(8\)/Kind::Direct | Kind::Ack => Some(9)/'
+    mut router/params "L ACK окремо" 's/Kind::Direct \| Kind::Ack => Some\(8\),/Kind::Direct => Some(8),\n        Kind::Ack => Some(4),/'
+    mut router/params "L групи 15" 's/Kind::Group => Some\(16\)/Kind::Group => Some(15)/'
+    mut router/params "канал дістає копії" 's/Kind::Channel \| Kind::PreKeyBundle \| Kind::Control => None/Kind::Channel => Some(16),\n        Kind::PreKeyBundle | Kind::Control => None/'
+    mut router/params "TTL direct 6 діб" 's/Kind::Direct \| Kind::Group => Some\(7 \* DAY\)/Kind::Direct | Kind::Group => Some(6 * DAY)/'
+    mut router/params "TTL групи окремо" 's/Kind::Direct \| Kind::Group => Some\(7 \* DAY\),/Kind::Direct => Some(7 * DAY),\n        Kind::Group => Some(3 * DAY),/'
+    mut router/params "TTL каналу 7 діб" 's/Kind::Channel => Some\(3 \* DAY\)/Kind::Channel => Some(7 * DAY)/'
+    mut router/params "TTL ACK 3 доби" 's/Kind::Ack => Some\(2 \* DAY\)/Kind::Ack => Some(3 * DAY)/'
+    mut router/params "TTL картки вигадано" 's/Kind::PreKeyBundle \| Kind::Control => None,\n    \}\n\}\n\n#\[cfg/Kind::PreKeyBundle | Kind::Control => Some(DAY),\n    }\n}\n\n#[cfg/'
+    # qrier-router: PRoPHET.
+    mut router/prophet "P_encounter 0,6" 's/p_encounter: 0\.5,/p_encounter: 0.6,/'
+    mut router/prophet "delta 0,02" 's/delta: 0\.01,/delta: 0.02,/'
+    mut router/prophet "beta 0,25" 's/beta: 0\.9,/beta: 0.25,/'
+    mut router/prophet "проміжок 15 хв" 's/min_interval: 3_600,/min_interval: 900,/'
+    mut router/prophet "оновлення без межі частоти" 's/if since_last\.is_some_and\(\|seconds\| seconds < params\.min_interval\) \{\n\s+return old;\n\s+\}//'
+    mut router/prophet "межа частоти нестрога" 's/seconds < params\.min_interval/seconds <= params.min_interval/'
+    mut router/prophet "рівняння 1 без delta" 's/\(1\.0 - params\.delta - old\)/(1.0 - old)/'
+    mut router/prophet "рівняння 1 без P_encounter" 's/\(1\.0 - params\.delta - old\) \* params\.p_encounter/(1.0 - params.delta - old)/'
+    mut router/prophet "транзитивність зменшує" 's/old\.unwrap_or\(0\.0\)\.max\(/old.unwrap_or(0.0).min(/'
+    mut router/prophet "транзитивність без beta" 's/p_peer \* p_peer_dest \* params\.beta/p_peer * p_peer_dest/'
+    mut router/prophet "транзитивність без оцінки співрозмовника" 's/p_peer \* p_peer_dest \* params\.beta/p_peer_dest * params.beta/'
+    mut router/prophet "чужа оцінка понад 1" 's/\(0\.0\.\.=1\.0\)\.contains\(&p\)/(0.0..=2.0).contains(\&p)/'
+    mut router/prophet "чужа оцінка 1 відкидається" 's/\(0\.0\.\.=1\.0\)\.contains\(&p\)/(0.0..1.0).contains(\&p)/'
+    mut router/prophet "чужа оцінка нижче нуля" 's/\(0\.0\.\.=1\.0\)\.contains\(&p\)/(-1.0..=1.0).contains(\&p)/'
+    mut router/prophet "NaN приймається" 's/\(0\.0\.\.=1\.0\)\.contains\(&p\)/!(p < 0.0 || p > 1.0)/'
+    # qrier-router: підказки.
+    mut router/hints "лише поточна доба" 's/for hint in key\.route_hint_window\(epoch\) \{/for hint in [key.route_hint(epoch)] {/'
+    # qrier-router: порядок.
+    mut router/order "вузький лінк без класу" 's/LinkClass::Low \{ \.\. \} => u64::from\(size_rank\(size\)\),/LinkClass::Low { .. } => 0,/'
+    mut router/order "широкий лінк за класом" 's/LinkClass::High => 0,/LinkClass::High => u64::from(size_rank(size)),/'
+    mut router/order "більший залишок раніше" 's/let left = end\.saturating_sub\(now\) \/ HOUR;/let left = TTL_MASK.saturating_sub(end.saturating_sub(now) \/ HOUR);/'
+    mut router/order "залишок без межі поля" 's/let ttl = left\.min\(TTL_MASK\);/let ttl = left;/'
+    mut router/order "залишок не за годинами" 's/const HOUR: u64 = 3_600;/const HOUR: u64 = 7_200;/'
+    mut router/order "залишок від нуля" 's/let end = created_at\.saturating_add\(u64::from\(MAX_TTL_SECONDS\)\);/let end = created_at;/'
+    mut router/order "клас зливається із залишком" 's/rank << TTL_BITS \| ttl/rank | ttl/'
+    mut router/order "межа 1 KiB" 's/if size <= 1_024 \{/if size < 1_024 {/'
+    mut router/order "межа 4 KiB" 's/size <= 4_096/size < 4_096/'
+    mut router/order "межа 16 KiB" 's/size <= 16_384/size < 16_384/'
+    # qrier-router: лінк.
+    mut router/link "широкий не найкращий" 's/LinkClass::High => \(1, u32::MAX\)/LinkClass::High => (0, u32::MAX)/'
+    mut router/link "вузький на рівні широкого" 's/LinkClass::Low \{ contact_bytes \} => \(0, contact_bytes\)/LinkClass::Low { contact_bytes } => (1, contact_bytes)/'
+    mut router/link "бюджет не важить" 's/\(class, budget, mtu\)/{ let _ = budget; (class, 0, mtu) }/'
+    mut router/link "mtu не важить" 's/\(class, budget, mtu\)/{ let _ = mtu; (class, budget, 0) }/'
+    mut router/link "потік гірший за кадри" 's/Framing::Stream => u32::MAX,/Framing::Stream => 0,/'
+    mut router/link "за рівності останній" 's/rank\(caps\) > rank\(&links\[current\]\)/rank(caps) >= rank(\&links[current])/'
+    mut router/link "найгірший" 's/rank\(caps\) > rank\(&links\[current\]\)/rank(caps) < rank(\&links[current])/'
+    # qrier-router: очищення.
+    mut router/gc "очищення під час зустрічі" 's/if !in_meeting && now/if now/'
+    mut router/gc "межа проміжку строга" 's/>= params\.interval/> params.interval/'
+    mut router/gc "годинник назад очищає" 's/now\.saturating_sub\(last_sweep\) >=/now.wrapping_sub(last_sweep) >=/'
+    mut router/gc "інший бюджет" 's/Some\(params\.budget\)/Some(params.budget + 1)/'
+    mut router/gc "типовий проміжок" 's/interval: 3_600,/interval: 7_200,/'
+    mut router/gc "типовий бюджет" 's/budget: 256,/budget: 16,/'
+    # qrier-router: ACK-статистика.
+    mut router/suspicion "судить надто рано" 's/settled >= rule\.min_settled/settled > rule.min_settled/'
+    mut router/suspicion "судить без закритих" 's/settled >= rule\.min_settled\s*&& //'
+    mut router/suspicion "межа частки нестрога" 's/saturating_mul\(100\) < settled/saturating_mul(100) <= settled/'
+    mut router/suspicion "підтверджені не лічаться закритими" 's/stats\.confirmed\.saturating_add\(stats\.expired\)/stats.expired/'
+    mut router/suspicion "відкриті лічаться закритими" 's/stats\.confirmed\.saturating_add\(stats\.expired\)/stats.handed/'
+    mut router/suspicion "переповнення суми" 's/stats\.confirmed\.saturating_add\(stats\.expired\)/stats.confirmed.wrapping_add(stats.expired)/'
+    mut router/suspicion "переповнення частки" 's/saturating_mul\(100\)/wrapping_mul(100)/'
+    mut router/suspicion "типова кількість" 's/min_settled: 20,\n\s+min_percent: 10,\n\s+\}\n\s+\}\n\}\n\n\/\/\/ Чи контакт/min_settled: 40,\n            min_percent: 10,\n        }\n    }\n}\n\n\/\/\/ Чи контакт/'
+    mut router/suspicion "типова частка" 's/min_settled: 20,\n\s+min_percent: 10,\n\s+\}\n\s+\}\n\}\n\n\/\/\/ Чи контакт/min_settled: 20,\n            min_percent: 50,\n        }\n    }\n}\n\n\/\/\/ Чи контакт/'
+    # qrier-router: рішення.
+    mut router/decide "спрей віддає більшість" 's/let give = left \/ 2;/let give = left.div_ceil(2);/'
+    mut router/decide "спрей лишає все" 's/\(give, left - give\)/(give, left)/'
+    mut router/decide "остання копія як спрей" 's/if left > 1 \{/if left >= 1 {/'
+    mut router/decide "дві копії як остання" 's/if left > 1 \{/if left > 2 {/'
+    mut router/decide "усе в класі контакта" 's/let class = if destination\.is_some\(\) \{/let class = if true {/'
+    mut router/decide "усе в решті" 's/let class = if destination\.is_some\(\) \{/let class = if false {/'
+    mut router/decide "порядок ігнорує лінк" 's/candidate\.link,\n\s+self\.now,/qrier_sync::LinkClass::High,\n            self.now,/'
+    mut router/decide "порядок ігнорує розмір" 's/candidate\.size,\n\s+candidate\.created_at,/1_024,\n            candidate.created_at,/'
+    mut router/decide "порядок ігнорує вік" 's/candidate\.created_at,\n\s+candidate\.link,/self.now,\n            candidate.link,/'
+    mut router/decide "спрей без порядку" 's/give,\n\s+keep,\n\s+order,/give,\n                keep,\n                order: 0,/'
+    mut router/decide "остання копія без порядку" 's/give: 1,\n\s+keep: 0,\n\s+order,/give: 1,\n                keep: 0,\n                order: 0,/'
+    mut router/decide "порожній запас іде" 's/\(left == 1 && !candidate\.own/(!candidate.own/'
+    mut router/decide "власна остання йде" 's/left == 1 && !candidate\.own && self/left == 1 \&\& self/'
+    mut router/decide "остання копія чужому" 's/candidate\.peer_is_contact\s*&& !self\.peer_suspect/!self.peer_suspect/'
+    mut router/decide "підозра не важить" 's/&& !self\.peer_suspect//'
+    mut router/decide "однакова оцінка йде" 's/\.is_some_and\(\|peer\| peer > self/.is_some_and(|peer| peer >= self/'
+    mut router/decide "без оцінки співрозмовника йде" 's/\.is_some_and\(\|peer\| peer > self/.is_none_or(|peer| peer > self/'
+    mut router/decide "своя відсутня оцінка найвища" 's/self\.own\.get\(destination\)\.unwrap_or\(0\.0\)/self.own.get(destination).unwrap_or(1.0)/'
+    mut router/decide "остання копія лишається" 's/give: 1,\n\s+keep: 0,/give: 1,\n                keep: 1,/'
+    mut router/decide "хибна оцінка приймається" 's/filter_map\(\|\(node, p\)\| Some\(\(\*node, peer_estimate\(\*p\)\?\)\)\)/map(|(node, p)| (*node, f64::from(*p)))/'
+    mut router/decide "оновлена своя оцінка губиться" 's/self\.own = own;/let _ = own;/'
+    mut router/decide "статистика не читається" 's/self\.peer_suspect = rule\.is_some_and\(\|rule\| is_suspect\(stats, rule\)\);/let _ = (stats, rule);/'
+    mut router/decide "вимкнене правило все одно діє" 's/rule\.is_some_and\(\|rule\| is_suspect\(stats, rule\)\)/rule.is_none_or(|rule| is_suspect(stats, rule))/'
+    mut router/decide "пріоритет службових" 's/Kind::Ack \| Kind::Control \| Kind::PreKeyBundle => 0,/Kind::Ack | Kind::Control | Kind::PreKeyBundle => 1,/'
+    mut router/decide "direct контакта як група" 's/Kind::Direct if related => 1,/Kind::Direct if related => 2,/'
+    mut router/decide "група контакта як direct" 's/Kind::Group if related => 2,/Kind::Group if related => 1,/'
+    mut router/decide "direct завжди контактний" 's/Kind::Direct if related => 1,/Kind::Direct => 1,/'
+    mut router/decide "група завжди контактна" 's/Kind::Group if related => 2,/Kind::Group => 2,/'
+    mut router/decide "канал не найнижчий" 's/Kind::Direct \| Kind::Group \| Kind::Channel => MAX_PRIORITY,/Kind::Direct | Kind::Group => MAX_PRIORITY,\n            Kind::Channel => 2,/'
+    mut router/decide "співрозмовник-контакт не важить" 's/let related = from_contact \|\| self/let related = self/'
+    mut router/decide "підказка не важить" 's/let related = from_contact \|\| self\.hints\.contact_of\(&bundle\.route_hint\(\)\)\.is_some\(\);/let related = from_contact;/'
+    mut router/decide "заголовок піднімає пріоритет" 's/local\.max\(bundle\.priority\(\)\.min\(MAX_PRIORITY\)\)/local.min(bundle.priority().min(MAX_PRIORITY))/'
+    mut router/decide "заголовок не важить" 's/local\.max\(bundle\.priority\(\)\.min\(MAX_PRIORITY\)\)/local/'
+    mut router/decide "доказ роботи сталий" 's/fn pow_params\(&self\) -> PowParams \{\n\s+self\.pow/fn pow_params(\&self) -> PowParams {\n        PowParams { mem_kib: 16, ..self.pow }/'
 }
 
 # Окрема копія коду і окремий target на кожен робочий процес. Час файлів крейтів оновлюється: tar
@@ -1038,6 +1169,7 @@ if [ "$TOTAL" -eq 0 ]; then
     exit 1
 fi
 : > "$PROGRESS"
+STARTED=$(date -u +%Y%m%dT%H%M%SZ)
 note "begin всього=$TOTAL commit=$COMMIT змінених=$DIRTY workers=$WORKERS jobs=$JOBS таймаут_тесту=${TEST_TIMEOUT}s результат=$OUT"
 # Найбільша зайнята пам'ять каталогу тестів: сталий розмір файлів помножено на кількість тестів.
 mkdir -p "$MUTATION_TMP"
@@ -1073,13 +1205,15 @@ note "finished найбільше_в_пам'яті=$(cat /tmp/mutation-peak 2> /
 ARCHIVE="${MUTATION_ARCHIVE:-$ROOT/docs/research/data}"
 RUN_NAME="${MUTATION_RUN_NAME:-all}"
 mkdir -p "$ARCHIVE"
+# Ім'я містить commit і час початку, тому новий прогін нічого не перезаписує (правило власника).
+PREFIX="$ARCHIVE/mutation-$RUN_NAME-${COMMIT:0:7}"
 RUN=1
-while [ -e "$ARCHIVE/mutation-$RUN_NAME-${COMMIT:0:7}-run$RUN.txt" ]; do
+while compgen -G "$PREFIX-run$RUN.txt" > /dev/null || compgen -G "$PREFIX-*-run$RUN.txt" > /dev/null; do
     RUN=$((RUN + 1))
 done
-cp "$OUT" "$ARCHIVE/mutation-$RUN_NAME-${COMMIT:0:7}-run$RUN.txt"
-cp "$PROGRESS" "$ARCHIVE/mutation-$RUN_NAME-${COMMIT:0:7}-run$RUN-progress.txt"
-echo "Збережено: $ARCHIVE/mutation-$RUN_NAME-${COMMIT:0:7}-run$RUN.txt"
+cp "$OUT" "$PREFIX-$STARTED-run$RUN.txt"
+cp "$PROGRESS" "$PREFIX-$STARTED-run$RUN-progress.txt"
+echo "Збережено: $PREFIX-$STARTED-run$RUN.txt"
 
 echo "Результат: $OUT"
 cut -d'|' -f2,3 "$OUT" | grep -v '^#' | sort | uniq -c

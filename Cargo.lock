@@ -873,6 +873,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrier-router"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "proptest",
+ "qrier-bundle",
+ "qrier-crypto",
+ "qrier-store",
+ "qrier-sync",
+ "rand_core",
+ "zeroize",
+]
+
+[[package]]
 name = "qrier-store"
 version = "0.1.0"
 dependencies = [
