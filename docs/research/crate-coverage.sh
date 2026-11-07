@@ -3,6 +3,7 @@
 # (рішення власника), а docs/research/fuzz/coverage.sh міряє лише корпус fuzz-цілей.
 # Запуск у контейнері: docker compose run --rm -T dev just store-coverage
 #                      docker compose run --rm -T dev just sync-coverage
+#                      docker compose run --rm -T dev just router-coverage
 #
 # Формат рядка результату: файл|рядків|пропущено рядків|рядків, %|функцій|пропущено функцій|функцій, %|областей|пропущено областей|областей, %
 # Лише файли crates/qrier-<крейт>/src. Збірка йде nightly, бо llvm-tools є лише в нього (ADR-0004), і в
@@ -15,6 +16,7 @@ OUT="${2:-docs/research/data/coverage-qrier-$CRATE.txt}"
 case "$CRATE" in
 store) OTHERS='crypto|bundle' ;;
 sync) OTHERS='crypto|bundle|store' ;;
+router) OTHERS='crypto|bundle|store|sync' ;;
 *)
     echo "невідомий крейт: $CRATE" >&2
     exit 2

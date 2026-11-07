@@ -56,6 +56,14 @@ mod tests {
         assert_eq!(choose_link(&[HIGH, low(u32::MAX, u16::MAX)]), Some(0));
     }
 
+    /// Клас вирішує сам: і бюджет, і `mtu` вузького лінка тут не гірші за широкий.
+    #[test]
+    fn high_beats_low_with_the_same_budget_and_a_larger_mtu() {
+        let high = caps(LinkClass::High, Framing::Frames { mtu: 100 });
+        assert_eq!(choose_link(&[low(u32::MAX, 900), high]), Some(1));
+        assert_eq!(choose_link(&[high, low(u32::MAX, 900)]), Some(0));
+    }
+
     #[test]
     fn larger_budget_goes_before_larger_mtu() {
         assert_eq!(choose_link(&[low(100, 900), low(200, 100)]), Some(1));

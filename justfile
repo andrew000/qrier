@@ -54,7 +54,7 @@ store-coverage:
 sync-coverage:
     bash docs/research/crate-coverage.sh sync
 
-# ÐÐ¾ÐºÑÐ¸ÑÑÑ qrier-router Ð²Ð»Ð°ÑÐ½Ð¸Ð¼Ð¸ ÑÐµÑÑÐ°Ð¼Ð¸: fuzz-ÑÑÐ»ÐµÐ¹ Ñ ÐºÑÐµÐ¹ÑÐ° Ð½ÐµÐ¼Ð°Ñ (docs/research/data/coverage-qrier-router.txt)
+# Покриття qrier-router власними тестами: fuzz-цілей у крейта немає (docs/research/data/coverage-qrier-router.txt)
 router-coverage:
     bash docs/research/crate-coverage.sh router
 

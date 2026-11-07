@@ -1020,7 +1020,7 @@ mutations() {
     mut router/prophet "чужа оцінка понад 1" 's/\(0\.0\.\.=1\.0\)\.contains\(&p\)/(0.0..=2.0).contains(\&p)/'
     mut router/prophet "чужа оцінка 1 відкидається" 's/\(0\.0\.\.=1\.0\)\.contains\(&p\)/(0.0..1.0).contains(\&p)/'
     mut router/prophet "чужа оцінка нижче нуля" 's/\(0\.0\.\.=1\.0\)\.contains\(&p\)/(-1.0..=1.0).contains(\&p)/'
-    mut router/prophet "NaN приймається" 's/\(0\.0\.\.=1\.0\)\.contains\(&p\)/!(p < 0.0 || p > 1.0)/'
+    mut router/prophet "NaN приймається" 's/\(0\.0\.\.=1\.0\)\.contains\(&p\)/(!(p < 0.0 || p > 1.0))/'
     # qrier-router: підказки.
     mut router/hints "лише поточна доба" 's/for hint in key\.route_hint_window\(epoch\) \{/for hint in [key.route_hint(epoch)] {/'
     # qrier-router: порядок.

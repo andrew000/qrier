@@ -72,6 +72,7 @@ mod tests {
     #[test]
     fn huge_counters_do_not_wrap() {
         assert!(is_suspect(&stats(u64::MAX, 0, u64::MAX), &RULE));
+        assert!(is_suspect(&stats(u64::MAX, 1, u64::MAX), &RULE));
         assert!(!is_suspect(&stats(u64::MAX, u64::MAX, 0), &RULE));
     }
 
