@@ -842,7 +842,7 @@ mutations() {
     mut sync/session "пакет 17" 's/pub const BATCH_BUNDLES: usize = 16;/pub const BATCH_BUNDLES: usize = 17;/'
     mut sync/session "час пакета 251" 's/pub const BATCH_MS: u64 = 250;/pub const BATCH_MS: u64 = 251;/'
     mut sync/session "час пакета строгий" 's/saturating_sub\(self\.inbound\.batch_since_ms\) >= BATCH_MS/saturating_sub(self.inbound.batch_since_ms) > BATCH_MS/'
-    mut sync/session "Done не пише пакет" 's/self\.inbound\.peer_done = true;\n\s+self\.emit_batch\(\);/self.inbound.peer_done = true;/'
+    mut sync/session "Done не пише пакет" 's/(fn on_done.*?self\.push_relay_scan\(filter\);\n\s+\}\n)\s+self\.emit_batch\(\);\n/$1/s'
     mut sync/session "пізній bundle чекає після Done" 's/\n\s+\|\| self\.inbound\.peer_done\n\s+\|\| self\.stage == Stage::Flush//'
     mut sync/session "кінець не пише пакет" 's/self\.outbound\.sending = None;\n\s+self\.emit_batch\(\);\n\s+self\.stage = Stage::Flush;/self.outbound.sending = None;\n        self.stage = Stage::Flush;/'
     mut sync/session "кінець лишає читання" 's/self\.commands\.retain\(\|command\| \{.*?\}\);\n\s+self\.outbound\.sending = None;/self.outbound.sending = None;/s'

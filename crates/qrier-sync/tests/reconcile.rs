@@ -496,6 +496,20 @@ fn done_without_estimates_releases_the_relay_scan() {
 }
 
 /// Чужий не надсилає оцінок, тому його сканування не чекає.
+/// Сканування несе клас лінка цієї сесії: політика вирішує за бюджетом контакту (ADR-0050).
+#[test]
+fn relay_scan_carries_the_class_of_the_session_link() {
+    for caps in [STREAM, STREAM_LOW] {
+        let (mut session, mut peer) = stranger(caps, b"scan class", 0);
+        let _ = commands(&mut session);
+        peer.send(&mut session, &reconcile(12, &half(4_096)));
+        let scans = commands(&mut session);
+        assert!(
+            matches!(scans.as_slice(), [Command::ScanRelay { link, .. }] if *link == caps.class)
+        );
+    }
+}
+
 #[test]
 fn relay_scan_of_a_stranger_does_not_wait() {
     let (mut session, mut peer) = stranger(STREAM, b"stranger scan", 0);

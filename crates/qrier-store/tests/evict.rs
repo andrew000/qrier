@@ -1067,6 +1067,17 @@ fn zero_copies_removes_a_foreign_bundle_and_keeps_seen() {
     );
 }
 
+/// Одна копія не є передачею: чужий bundle лишається у сховищі (ADR-0049).
+#[test]
+fn one_copy_keeps_a_foreign_bundle() {
+    let (_temp, mut store) = store_quota(32, 32, "copies-one");
+    let foreign = item(1);
+    push(&mut store, &foreign, 1, 3, 1, NOW);
+    store.set_copies(foreign.id(), 1).unwrap();
+    assert!(store.bundle(foreign.id()).unwrap().is_some());
+    assert_eq!(store.copies_left(foreign.id()).unwrap(), Some(1));
+}
+
 /// Власний bundle лишається до ACK, навіть якщо викликач передав нуль копій.
 #[test]
 fn zero_copies_keeps_an_own_bundle_with_one_copy() {
