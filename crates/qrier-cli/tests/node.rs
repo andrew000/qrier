@@ -177,6 +177,32 @@ fn large_body_takes_a_larger_class_and_too_large_is_refused() {
     assert!(matches!(too_large, Err(NodeError::TooLarge)));
 }
 
+/// На вузькому лінку bundle 64 KiB не починається, а звіт показує статус «чекає кращого лінка».
+#[test]
+fn large_bundle_waits_for_a_better_link() {
+    let (mut a, mut b) = (party("deferred a"), party("deferred b"));
+    talk(&mut a, &mut b, NOW);
+    let id = b.send(&a.id(), &[7; 30_000], NOW);
+    let narrow = LinkCaps {
+        framing: Framing::Stream,
+        class: LinkClass::Low {
+            contact_bytes: qrier_sync::LOW_CONTACT_BYTES,
+        },
+        transport_id: 0,
+    };
+    let (_, report_b) = common::meet_recorded(
+        &mut a,
+        &mut b,
+        NOW + 60,
+        narrow,
+        &mut [Vec::new(), Vec::new()],
+    );
+    assert_eq!(report_b.large_deferred, 1);
+    assert!(!a.bodies().contains(&vec![7; 30_000]));
+    meet(&mut a, &mut b, NOW + 120);
+    assert!(a.bodies().contains(&vec![7; 30_000]), "{id:?}");
+}
+
 #[test]
 fn send_needs_a_valid_card() {
     let (mut a, mut b) = (party("card a"), party("card b"));
@@ -459,18 +485,53 @@ fn estimates_of_a_contact_spread_transitively() {
     }
 }
 
-#[test]
-fn gamma_of_the_node_decays_what_it_reads() {
+fn half_gamma() -> NodeParams {
     let mut params = NodeParams::new(POW);
     params.gamma = 0.5;
-    let mut a = party_with("gamma a", params);
+    params
+}
+
+/// γ вузла діє і на значення, від якого рахує рівняння 1.
+#[test]
+fn gamma_of_the_node_decays_the_estimate_before_an_encounter() {
+    let mut a = party_with("gamma a", half_gamma());
     let mut b = party("gamma b");
     talk(&mut a, &mut b, NOW);
-    meet(&mut a, &mut b, NOW + 60);
     let peer = b.id();
-    let p = a.estimate(&peer, NOW + 60).unwrap();
-    let later = a.estimate(&peer, NOW + 60 + 3 * HOUR).unwrap();
-    assert!((later - p / 8.0).abs() < 0.05, "{p} {later}");
+    meet(&mut a, &mut b, NOW + HOUR);
+    meet(&mut a, &mut b, NOW + 2 * HOUR);
+    // 0,495 · 0,5 = 0,2475, далі 0,2475 + (0,99 − 0,2475) · 0,5.
+    let p = a.estimate(&peer, NOW + 2 * HOUR).unwrap();
+    assert!((p - 0.618_75).abs() < 1e-9, "{p}");
+}
+
+/// Оцінки, що вузол передає співрозмовнику, згасають за його γ.
+#[test]
+fn gamma_of_the_node_decays_the_estimates_it_shares() {
+    let (mut a, b, mut c) = triangle("gamma shared");
+    let mut b = {
+        // Той самий B, але з γ = 0,5: параметри не входять до сховища.
+        let store = b.node.into_store();
+        let mut rng = b.rng;
+        let first_contact = qrier_crypto::TagKey::generate(&mut rng);
+        let node = qrier_cli::Node::new(store, first_contact, half_gamma(), NOW, &mut rng).unwrap();
+        Party {
+            node,
+            rng,
+            temp: b.temp,
+        }
+    };
+    let at = NOW + HOUR;
+    meet(&mut b, &mut c, at);
+    let later = at + 3 * HOUR;
+    let p_bc = b.estimate(&c.id(), later).unwrap();
+    meet(&mut a, &mut b, later);
+    let p_ab = a.estimate(&b.id(), later).unwrap();
+    let p_ac = a.estimate(&c.id(), later).unwrap();
+    assert!(
+        (p_ac - p_ab * p_bc * 0.9).abs() < 1e-6,
+        "{p_ac} {p_ab} {p_bc}"
+    );
 }
 
 /// Вузол із однією копією чужого bundle до контакта D зустрічає контакта, що знає D краще.
@@ -524,6 +585,25 @@ fn last_copy_goes_to_the_contact_that_knows_the_destination_better() {
     assert_eq!(w.better.copies(&w.id), Some(1));
     let stats = w.holder.node.store().contact_stats(&w.better.id()).unwrap();
     assert!(stats.handed >= 1, "передачу записано для статистики");
+}
+
+/// Вузол, що сам знає адресата краще, останньої копії не віддає: діє власна оцінка цієї зустрічі.
+#[test]
+fn last_copy_stays_when_the_holder_knows_the_destination_better() {
+    let mut w = last_copy("keep", NodeParams::new(POW));
+    let dest = w.better.node.store().contacts().unwrap();
+    let dest = dest
+        .iter()
+        .map(|card| card.node_id())
+        .find(|node| *node != w.holder.id())
+        .unwrap();
+    w.holder
+        .node
+        .store_mut()
+        .set_prophet(&dest, 0.99, NOW + 2 * HOUR)
+        .unwrap();
+    meet(&mut w.holder, &mut w.better, NOW + 2 * HOUR);
+    assert!(w.holder.holds(&w.id), "остання копія лишилася");
 }
 
 /// Контакт уже має 20 прострочених передач без жодного підтвердження.
