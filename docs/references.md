@@ -104,3 +104,9 @@
 - **[Ref 59]** hoytech. *Negentropy protocol v1.* `docs/negentropy-protocol-v1.md` у репозиторії `hoytech/negentropy`: SHA-256, відбиток 16 байтів, режими Skip, Fingerprint, IdList.
 - **[Ref 60]** V. F. Kolchin, B. A. Sevastyanov, V. P. Chistyakov. *Random Allocations.* Winston, 1978. Дисперсія кількості зайнятих комірок.
 - **[Ref 61]** Bluetooth SIG. *Bluetooth Core Specification:* том 3, частина F, §3.2.9 (значення атрибута до 512 октетів); том 6, частина B (корисне навантаження LL до 251 октета). PDF специфікації не прочитано, §3.2.9 підтверджено лише вторинним цитуванням.
+- **[Ref 62]** J. Yoon, M. Liu, B. Noble. *Random Waypoint Considered Harmful.* IEEE INFOCOM, 2003.
+- **[Ref 63]** W. Navidi, T. Camp. *Stationary Distributions for the Random Waypoint Mobility Model.* IEEE Transactions on Mobile Computing 3(1), 2004, с. 99–108. DOI 10.1109/TMC.2004.1261820.
+- **[Ref 64]** F. Ekman, A. Keränen, J. Karvo, J. Ott. *Working Day Movement Model.* ACM SIGMOBILE Workshop on Mobility Models, 2008.
+- **[Ref 65]** A. Keränen, J. Ott, T. Kärkkäinen. *The ONE Simulator for DTN Protocol Evaluation.* SIMUTools, 2009. DOI 10.4108/ICST.SIMUTOOLS2009.5674.
+- **[Ref 66]** R. Groenevelt, P. Nain, G. Koole. *The Message Delay in Mobile Ad Hoc Networks.* Performance Evaluation 62(1–4), 2005, с. 210–228. DOI 10.1016/j.peva.2005.07.018.
+- **[Ref 67]** T. Spyropoulos, K. Psounis, C. S. Raghavendra. *Spray and Focus: Efficient Mobility-Assisted Routing for Heterogeneous and Correlated Mobility.* IEEE PerCom Workshops, 2007, с. 79–85. DOI 10.1109/PERCOMW.2007.108.
