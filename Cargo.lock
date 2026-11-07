@@ -852,6 +852,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrier-cli"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "qrier-bundle",
+ "qrier-crypto",
+ "qrier-router",
+ "qrier-store",
+ "qrier-sync",
+ "rand_core",
+ "zeroize",
+]
+
+[[package]]
 name = "qrier-crypto"
 version = "0.1.0"
 dependencies = [
