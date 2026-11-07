@@ -658,6 +658,55 @@ fn ban_in_the_middle_of_a_receipt_stops_the_list() {
     );
 }
 
+/// Номер передачі має 16 бітів. Після 65 536 передач за зустріч решта черги скасовується, а напрямок
+/// завершується: повторений номер прив'язав би квитанцію до чужого bundle.
+#[test]
+fn transfer_numbers_run_out_after_65536_transfers() {
+    const NUMBERS: i64 = 1 << 16;
+    let (mut session, mut peer) = stranger(STREAM, b"numbers run out", 0);
+    peer.reply(&mut session, Reply::Proofs(Vec::new()));
+    let offer = |rid| Offer {
+        rid,
+        class: OfferClass::Match,
+        priority: 3,
+        size: 1_024,
+        give: 1,
+        keep: Some(3),
+    };
+    let item = k1(1);
+    peer.reply(&mut session, Reply::Tags(vec![offer(0)]));
+    for rid in 0..NUMBERS {
+        assert!(session.poll_transmit(ROOM).is_none());
+        let mut list = commands(&mut session);
+        list.retain(|command| matches!(command, Command::ReadBundle { .. }));
+        assert_eq!(list, [Command::ReadBundle { rid }]);
+        // Наступна пропозиція вже в черзі: інакше напрямок завершився б раніше за номери.
+        peer.reply(&mut session, Reply::Tags(vec![offer(rid + 1)]));
+        peer.reply(&mut session, Reply::Bundle(Some(Box::new(item.clone()))));
+        let plain = peer.receive(&mut session);
+        let Ok(Message::Chunk(chunk)) = Message::decode(&plain) else {
+            panic!("не частина на передачі {rid}");
+        };
+        assert_eq!(i64::from(chunk.transfer_id), rid);
+        assert!(chunk.last);
+    }
+
+    // Остання пропозиція лишилася в черзі, але читання вже немає, а напрямок закінчено.
+    let rest = drain_plain(&mut session, &mut peer);
+    assert_eq!(rest, [Message::Done.encode().unwrap()]);
+    assert!(commands(&mut session).is_empty());
+
+    // Останній номер чинний, а квитанція за ним змінює копії.
+    peer.send(&mut session, &received(&[u16::MAX]));
+    assert_eq!(session.violations(), 0);
+    assert_eq!(
+        commands(&mut session),
+        [Command::SetCopiesBatch {
+            items: vec![(*item.id(), 3)]
+        }]
+    );
+}
+
 #[test]
 fn decline_stops_the_transfer_and_second_decline_is_a_violation() {
     let (mut session, mut peer, item) = sending(b"stop on decline");
