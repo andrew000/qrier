@@ -14,12 +14,13 @@
 set -eu
 
 NIGHTLY=nightly-2026-11-01
-CRATE="${1:?крейт: store, sync або router}"
+CRATE="${1:?крейт: store, sync, router або cli}"
 OUT="${2:-docs/research/data/coverage-qrier-$CRATE.txt}"
 case "$CRATE" in
 store) OTHERS='crypto|bundle' ;;
 sync) OTHERS='crypto|bundle|store' ;;
 router) OTHERS='crypto|bundle|store|sync' ;;
+cli) OTHERS='crypto|bundle|store|sync|router' ;;
 *)
     echo "невідомий крейт: $CRATE" >&2
     exit 2

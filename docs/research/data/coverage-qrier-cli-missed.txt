@@ -1,0 +1,44 @@
+# рядки crates/qrier-cli/src, які не виконав жоден тест; commit=e35d387750c51f06c5b08654e9308576f3dc2e11
+error.rs|36|fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+error.rs|37|match self {
+error.rs|38|Self::Store(error) => write!(f, "сховище: {error}"),
+error.rs|39|Self::Crypto(error) => write!(f, "криптографія: {error}"),
+error.rs|40|Self::Bundle(error) => write!(f, "bundle: {error}"),
+error.rs|41|Self::Sync(error) => write!(f, "зустріч: {error}"),
+error.rs|42|Self::NoIdentity => f.write_str("вузол ще не створено"),
+error.rs|43|Self::NoContact => f.write_str("немає чинної картки контакта"),
+error.rs|44|Self::TooLarge => f.write_str("тіло не вміщується в bundle"),
+error.rs|45|Self::Malformed => f.write_str("текст повідомлення не має потрібної форми"),
+error.rs|46|Self::Banned => f.write_str("співрозмовник заблокований"),
+error.rs|47|Self::Busy => f.write_str("вузол уже веде зустріч"),
+error.rs|49|}
+error.rs|61|fn from(error: CryptoError) -> Self {
+error.rs|62|Self::Crypto(error)
+error.rs|63|}
+error.rs|67|fn from(error: BundleError) -> Self {
+error.rs|68|Self::Bundle(error)
+error.rs|69|}
+error.rs|73|fn from(error: SyncError) -> Self {
+error.rs|74|Self::Sync(error)
+error.rs|75|}
+node.rs|543|meeting.report.store_failures += 1;
+node.rs|544|Reply::Failed
+node.rs|545|})
+node.rs|558|meeting.report.store_failures += 1;
+node.rs|563|meeting.report.store_failures += 1;
+node.rs|578|Event::FilterTruncated => meeting.report.filter_truncated = true,
+node.rs|621|.transpose()?
+node.rs|626|continue;
+node.rs|638|NodeError::Store(error) => error,
+node.rs|639|_ => StoreError::Corrupt,
+node.rs|640|})?);
+node.rs|664|meeting.report.store_failures += 1;
+node.rs|665|Reply::Failed
+node.rs|731|Err(error) => Err(error),
+node.rs|791|Err(NodeError::TooLarge)
+node.rs|809|return Err(NodeError::Malformed);
+pipe.rs|77|Poll::Ready(Err(_)) => return Poll::Ready(Io::Closed),
+pipe.rs|150|sleep_until(next_tick).await;
+pipe.rs|151|next_tick += TICK;
+pipe.rs|152|meeting.on_tick(elapsed_ms(started), rng)?;
+pipe.rs|153|continue;

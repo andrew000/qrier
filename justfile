@@ -70,6 +70,10 @@ sync-coverage:
 router-coverage:
     bash docs/research/crate-coverage.sh router
 
+# Покриття qrier-cli власними тестами: fuzz-цілей у крейта немає (docs/research/data/coverage-qrier-cli.txt)
+cli-coverage:
+    bash docs/research/crate-coverage.sh cli
+
 # Усі виміри: байти на рядок seen і acked за довгого обороту (близько пів години) і бенчмарк звіряння.
 # Ці виміри не входять ні до check, ні до mutation.
 measure seed="1":
