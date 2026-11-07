@@ -50,6 +50,10 @@ sync)
         run "$target" 3600 &
     done
     ;;
+sync_session)
+    # Лише ця ціль: повтор після посилення, решта цілей не змінилася.
+    run sync_session 3600 &
+    ;;
 *)
     echo "невідомий крейт: $crate" >&2
     exit 2

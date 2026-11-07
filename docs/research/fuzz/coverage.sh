@@ -16,6 +16,9 @@ LLVM_COV="$SYSROOT/lib/rustlib/$TRIPLE/bin/llvm-cov"
 # `cargo fuzz coverage` кладе інструментовані бінарники в target/ кореня, а не в CARGO_TARGET_DIR.
 TARGET_DIR=target
 TARGETS="$(sed -n "s/^name = \"\($CRATE"'_[a-z_]*\)"$/\1/p' fuzz/Cargo.toml)"
+# Цілі qrier-sync тягнуть SQLCipher: збірка покриття дає на його глобальних змінних хибне спрацювання
+# ASan odr-violation і зупиняється до першого входу. Сам вимір від цієї перевірки не залежить.
+export ASAN_OPTIONS=detect_odr_violation=0
 
 mkdir -p "$(dirname "$OUT")"
 {
