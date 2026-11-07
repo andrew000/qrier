@@ -1,6 +1,6 @@
-# рядки crates/qrier-sync/src, які не виконав жоден тест; commit=1d959fcbb357be4487f94cef03ac658b463709a0
-command.rs|378|continue;
-command.rs|424|}
+# рядки crates/qrier-sync/src, які не виконав жоден тест; commit=823ca2e538e9f029b90e9e10a931d0a34d81637f
+command.rs|383|continue;
+command.rs|429|}
 framing.rs|163|}
 framing.rs|202|.map_err(|_| SyncError::Protocol)?;
 link.rs|124|_ => None,
@@ -33,22 +33,22 @@ session.rs|1074|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
 session.rs|1149|return;
 session.rs|1167|return;
 session.rs|1186|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
-session.rs|1518|self.fail(AbortReason::Internal, Outcome::Internal);
-session.rs|1519|return;
-session.rs|1533|self.fail(AbortReason::Malformed, Outcome::Malformed);
-session.rs|1534|return;
-session.rs|1553|self.fail(AbortReason::Internal, Outcome::Internal);
-session.rs|1554|return;
-session.rs|1563|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
-session.rs|1573|self.fail(AbortReason::Malformed, Outcome::Malformed);
-session.rs|1574|return;
-session.rs|1606|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
-session.rs|1646|Stage::Closed => {}
-session.rs|1665|return;
-session.rs|1673|}
-session.rs|1717|}
-session.rs|1723|self.out.clear();
-session.rs|1724|self.close(Outcome::Internal);
+session.rs|1521|self.fail(AbortReason::Internal, Outcome::Internal);
+session.rs|1522|return;
+session.rs|1536|self.fail(AbortReason::Malformed, Outcome::Malformed);
+session.rs|1537|return;
+session.rs|1556|self.fail(AbortReason::Internal, Outcome::Internal);
+session.rs|1557|return;
+session.rs|1566|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
+session.rs|1576|self.fail(AbortReason::Malformed, Outcome::Malformed);
+session.rs|1577|return;
+session.rs|1609|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
+session.rs|1649|Stage::Closed => {}
+session.rs|1668|return;
+session.rs|1676|}
+session.rs|1720|}
+session.rs|1726|self.out.clear();
+session.rs|1727|self.close(Outcome::Internal);
 wire.rs|381|.map_err(|_| SyncError::Malformed)?;
 wire.rs|536|.and_then(|text| text.parse().ok())
 wire.rs|575|panic!("не hello");

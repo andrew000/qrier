@@ -1,0 +1,94 @@
+# мутаційна перевірка
+# commit=823ca2e538e9f029b90e9e10a931d0a34d81637f змінених файлів у crates=0 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+757|router/params|caught|L direct 9|2|copies_follow_the_architecture real_stores_keep_l_through_spray_and_hand_off
+758|router/params|caught|L ACK окремо|1|copies_follow_the_architecture
+759|router/params|caught|L групи 15|1|copies_follow_the_architecture
+760|router/params|caught|канал дістає копії|1|copies_follow_the_architecture
+761|router/params|caught|TTL direct 6 діб|1|ttl_follows_the_architecture
+762|router/params|caught|TTL групи окремо|1|ttl_follows_the_architecture
+763|router/params|caught|TTL каналу 7 діб|1|ttl_follows_the_architecture
+764|router/params|caught|TTL ACK 3 доби|1|ttl_follows_the_architecture
+765|router/params|caught|TTL картки вигадано|1|ttl_follows_the_architecture
+766|router/prophet|caught|P_encounter 0,6|2|encounter_follows_equation_one parameters_are_the_decided_ones
+767|router/prophet|caught|delta 0,02|2|encounter_follows_equation_one parameters_are_the_decided_ones
+768|router/prophet|caught|beta 0,25|2|parameters_are_the_decided_ones transitive_follows_equation_three
+769|router/prophet|caught|проміжок 15 хв|2|encounter_within_the_interval_changes_nothing parameters_are_the_decided_ones
+770|router/prophet|caught|оновлення без межі частоти|1|encounter_within_the_interval_changes_nothing
+771|router/prophet|caught|межа частоти нестрога|2|encounter_follows_equation_one encounter_within_the_interval_changes_nothing
+772|router/prophet|caught|рівняння 1 без delta|1|encounter_follows_equation_one
+773|router/prophet|caught|рівняння 1 без P_encounter|1|encounter_follows_equation_one
+774|router/prophet|caught|транзитивність зменшує|1|transitive_follows_equation_three
+775|router/prophet|caught|транзитивність без beta|1|transitive_follows_equation_three
+776|router/prophet|caught|транзитивність без оцінки співрозмовника|1|transitive_follows_equation_three
+777|router/prophet|caught|чужа оцінка понад 1|2|estimates_outside_the_range_are_ignored peer_estimate_takes_only_the_range
+778|router/prophet|caught|чужа оцінка 1 відкидається|1|peer_estimate_takes_only_the_range
+779|router/prophet|caught|чужа оцінка нижче нуля|1|peer_estimate_takes_only_the_range
+780|router/prophet|caught|NaN приймається|1|peer_estimate_takes_only_the_range
+781|router/hints|caught|лише поточна доба|1|hints_cover_the_window_of_two_days_around_now
+782|router/order|caught|вузький лінк без класу|3|creation_time_from_the_future_stays_within_its_field narrow_link_prefers_the_class_over_the_age narrow_link_sends_smaller_classes_first
+783|router/order|caught|широкий лінк за класом|1|wide_link_ignores_the_class
+784|router/order|caught|більший залишок раніше|3|creation_time_from_the_future_stays_within_its_field ttl_left_is_counted_in_hours_from_the_largest_ttl within_a_class_the_shorter_ttl_goes_first
+785|router/order|caught|залишок без межі поля|1|creation_time_from_the_future_stays_within_its_field
+786|router/order|caught|залишок не за годинами|2|ttl_left_is_counted_in_hours_from_the_largest_ttl within_a_class_the_shorter_ttl_goes_first
+787|router/order|caught|залишок від нуля|2|ttl_left_is_counted_in_hours_from_the_largest_ttl within_a_class_the_shorter_ttl_goes_first
+788|router/order|caught|клас зливається із залишком|2|creation_time_from_the_future_stays_within_its_field narrow_link_prefers_the_class_over_the_age
+789|router/order|caught|межа 1 KiB|4|class_ranks_are_exact creation_time_from_the_future_stays_within_its_field narrow_link_prefers_the_class_over_the_age narrow_link_sends_smaller_classes_first
+790|router/order|caught|межа 4 KiB|2|class_ranks_are_exact narrow_link_sends_smaller_classes_first
+791|router/order|caught|межа 16 KiB|2|class_ranks_are_exact narrow_link_sends_smaller_classes_first
+792|router/link|caught|широкий не найкращий|1|high_beats_low_with_the_same_budget_and_a_larger_mtu
+793|router/link|caught|вузький на рівні широкого|1|high_beats_low_with_the_same_budget_and_a_larger_mtu
+794|router/link|caught|бюджет не важить|1|larger_budget_goes_before_larger_mtu
+795|router/link|caught|mtu не важить|1|larger_mtu_breaks_the_tie_and_a_stream_beats_frames
+796|router/link|caught|потік гірший за кадри|1|larger_mtu_breaks_the_tie_and_a_stream_beats_frames
+797|router/link|caught|за рівності останній|1|full_tie_keeps_the_first
+798|router/link|caught|найгірший|4|high_beats_any_low high_beats_low_with_the_same_budget_and_a_larger_mtu larger_budget_goes_before_larger_mtu larger_mtu_breaks_the_tie_and_a_stream_beats_frames
+799|router/gc|caught|очищення під час зустрічі|1|no_sweep_during_a_meeting
+800|router/gc|caught|межа проміжку строга|1|interval_boundary_is_exact
+801|router/gc|caught|годинник назад очищає|1|clock_going_back_does_not_sweep
+802|router/gc|caught|інший бюджет|1|interval_boundary_is_exact
+803|router/gc|caught|типовий проміжок|1|defaults_are_the_decided_ones
+804|router/gc|caught|типовий бюджет|1|defaults_are_the_decided_ones
+805|router/suspicion|caught|судить надто рано|1|too_few_settled_says_nothing
+806|router/suspicion|caught|судить без закритих|1|too_few_settled_says_nothing
+807|router/suspicion|caught|межа частки нестрога|2|huge_counters_do_not_wrap share_boundary_is_exact
+808|router/suspicion|caught|підтверджені не лічаться закритими|1|share_boundary_is_exact
+809|router/suspicion|caught|відкриті лічаться закритими|2|open_hand_overs_do_not_count too_few_settled_says_nothing
+810|router/suspicion|caught|переповнення суми|1|huge_counters_do_not_wrap
+811|router/suspicion|caught|переповнення частки|1|huge_counters_do_not_wrap
+812|router/suspicion|caught|типова кількість|1|defaults_are_the_decided_ones
+813|router/suspicion|caught|типова частка|1|defaults_are_the_decided_ones
+814|router/decide|caught|спрей віддає більшість|2|split_is_binary_for_the_whole_range spray_gives_half_and_keeps_the_rest
+815|router/decide|caught|спрей лишає все|5|copies_stay_at_l_across_meetings every_decision_keeps_the_sum real_stores_keep_l_through_spray_and_hand_off split_is_binary_for_the_whole_range spray_gives_half_and_keeps_the_rest
+816|router/decide|caught|остання копія як спрей|12|estimates_outside_the_range_are_ignored every_decision_keeps_the_sum last_copy_goes_to_a_contact_that_knows_better last_copy_never_goes_to_a_stranger last_copy_of_an_own_bundle_stays_until_the_ack last_copy_stays_when_estimates_are_equal_or_lower last_copy_stays_when_the_hint_is_unknown last_copy_stays_without_the_peer_estimate missing_own_estimate_counts_as_zero real_stores_keep_l_through_spray_and_hand_off suspect_contact_gets_no_last_copy_but_still_gets_spray updated_own_estimate_is_the_one_compared
+817|router/decide|caught|дві копії як остання|2|real_stores_keep_l_through_spray_and_hand_off spray_gives_half_and_keeps_the_rest
+818|router/decide|caught|усе в класі контакта|1|class_is_contact_only_for_my_contact
+819|router/decide|caught|усе в решті|2|class_is_contact_only_for_my_contact last_copy_goes_to_a_contact_that_knows_better
+820|router/decide|caught|порядок ігнорує лінк|1|order_comes_from_the_link_size_and_age
+821|router/decide|caught|порядок ігнорує розмір|1|order_comes_from_the_link_size_and_age
+822|router/decide|caught|порядок ігнорує вік|1|order_comes_from_the_link_size_and_age
+823|router/decide|caught|спрей без порядку|1|order_comes_from_the_link_size_and_age
+824|router/decide|caught|остання копія без порядку|1|last_copy_goes_to_a_contact_that_knows_better
+825|router/decide|caught|порожній запас іде|1|no_copies_means_nothing_to_give
+826|router/decide|caught|власна остання йде|2|every_decision_keeps_the_sum last_copy_of_an_own_bundle_stays_until_the_ack
+827|router/decide|caught|остання копія чужому|1|last_copy_never_goes_to_a_stranger
+828|router/decide|caught|підозра не важить|1|suspect_contact_gets_no_last_copy_but_still_gets_spray
+829|router/decide|caught|однакова оцінка йде|2|last_copy_stays_when_estimates_are_equal_or_lower missing_own_estimate_counts_as_zero
+830|router/decide|caught|без оцінки співрозмовника йде|2|estimates_outside_the_range_are_ignored last_copy_stays_without_the_peer_estimate
+831|router/decide|caught|своя відсутня оцінка найвища|1|missing_own_estimate_counts_as_zero
+832|router/decide|caught|остання копія лишається|4|copies_stay_at_l_across_meetings every_decision_keeps_the_sum last_copy_goes_to_a_contact_that_knows_better real_stores_keep_l_through_spray_and_hand_off
+833|router/decide|caught|хибна оцінка приймається|1|estimates_outside_the_range_are_ignored
+834|router/decide|caught|оновлена своя оцінка губиться|1|updated_own_estimate_is_the_one_compared
+835|router/decide|caught|статистика не читається|1|suspect_contact_gets_no_last_copy_but_still_gets_spray
+836|router/decide|caught|вимкнене правило все одно діє|1|suspicion_rule_can_be_switched_off
+837|router/decide|caught|пріоритет службових|1|priority_follows_the_table
+838|router/decide|caught|direct контакта як група|1|priority_follows_the_table
+839|router/decide|caught|група контакта як direct|1|priority_follows_the_table
+840|router/decide|caught|direct завжди контактний|2|header_can_lower_the_priority_but_not_raise_it priority_follows_the_table
+841|router/decide|caught|група завжди контактна|1|priority_follows_the_table
+842|router/decide|caught|канал не найнижчий|1|priority_follows_the_table
+843|router/decide|caught|співрозмовник-контакт не важить|1|priority_follows_the_table
+844|router/decide|caught|підказка не важить|1|priority_follows_the_table
+845|router/decide|caught|заголовок піднімає пріоритет|2|header_can_lower_the_priority_but_not_raise_it priority_follows_the_table
+846|router/decide|caught|заголовок не важить|1|header_can_lower_the_priority_but_not_raise_it
+847|router/decide|caught|доказ роботи сталий|1|proof_of_work_parameters_are_the_given_ones

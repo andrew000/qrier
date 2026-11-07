@@ -65,7 +65,9 @@
 | `src/prophet.rs` | рівняння проти значень, порахованих вручну за RFC 6693 |
 | `src/params.rs`, `src/order.rs`, `src/link.rs`, `src/gc.rs`, `src/suspicion.rs` | межі кожного правила |
 
-Мутації: [mutation-testing.md](../research/mutation-testing.md#qrier-router). Покриття: `just router-coverage`.
+**Мутації:** 91 мутація, усі виявлено, таймаутів немає, [дані](../research/data/mutation-qrier-router.txt), [методика](../research/mutation-testing.md#qrier-router).
+
+**Покриття власними тестами** (`just router-coverage`, commit `823ca2e`): рядки 100 %, функції 100 %, області 100 % ([таблиця](../research/data/coverage-qrier-router.txt)). Ці числа охоплюють і модулі `#[cfg(test)]` у `src`, тому покриття коду саме по собі слабкіше свідчить про якість, ніж мутації: 3 із 91 мутації вижили на першому прогоні за такого ж покриття.
 
 ## Відомі обмеження
 

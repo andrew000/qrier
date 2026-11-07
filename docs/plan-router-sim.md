@@ -70,7 +70,7 @@ IF DENIED: власний генератор SVG у `tests/sim` на Rust без
 | Гілка | Зміст | Зупинка | Перед злиттям |
 | --- | --- | --- | --- |
 | `router-api` | Р1–Р4 у `qrier-sync` і `qrier-store`, читання фази, тести, ADR | **Р-А** | повні мутації `qrier-store` (близько 25 хв) і `qrier-sync` (близько 60 хв) |
-| `router` | `qrier-router`; ACK-статистика у `qrier-store` і `qrier-sync` (ADR-0058) | **Р-Б** | мутації крейта, покриття; повні мутації `qrier-store` і `qrier-sync`, бо змінено їхній `src` |
+| `router` | `qrier-router`; ACK-статистика у `qrier-store` і `qrier-sync` (ADR-0058) | **Р-Б** | мутації крейта, покриття; повні мутації `qrier-store` і `qrier-sync`, бо змінено їхній `src` (спершу план передбачав лише мутації `qrier-router`) |
 | `cli` | `qrier-cli`: `Node`, tokio, pipe, команди; `tokio` окремим комітом | **К** | мутації `node`, покриття |
 | `sim` | рушій, мобільність, контакти, валідація, вимір вартості зустрічі | **С-А** | `just sim`, валідація [§7.3](#73-перевірка-самого-симулятора) |
 | `sim` | усі сценарії, базові стратегії, `research/`, графіки, ADR параметрів | **С-Б: здача етапу 0** | критерій [§10](#10-критерій-здачі-етапу-0) |
@@ -93,18 +93,29 @@ IF DENIED: власний генератор SVG у `tests/sim` на Rust без
 | `suspicion` | чи ACK-статистика контакта забороняє віддавати йому останню копію (ADR-0058) |
 
 ```rust
-pub const fn initial_copies(kind: Kind) -> u8;      // Direct 8, Group 16, Channel і Ack за архітектурою
-pub const fn ttl_of(kind: Kind) -> u32;             // Direct 7 діб, Group 7, Channel 3, Ack 2
+pub const fn initial_copies(kind: Kind) -> Option<u8>;  // Direct 8, Group 16, Ack 8; інакше None
+pub const fn ttl_of(kind: Kind) -> Option<u32>;         // Direct 7 діб, Group 7, Channel 3, Ack 2; інакше None
 
 pub fn on_encounter(old: Option<f64>, since_last: Option<u64>, params: &Prophet) -> f64;
-pub fn on_transitive(old: f64, p_peer: f64, p_peer_dest: f64, params: &Prophet) -> f64;
+pub fn on_transitive(old: Option<f64>, p_peer: f64, p_peer_dest: f64, params: &Prophet) -> f64;
+pub fn peer_estimate(p: f32) -> Option<f64>;
 
-pub struct MeetingPolicy<'a> { /* оцінки свої, оцінки співрозмовника, hints, клас лінка, бюджет */ }
-impl Policy for MeetingPolicy<'_> { /* decide, priority_of, pow_params */ }
+impl Hints { pub fn new<'a>(contacts: impl IntoIterator<Item = (NodeId, &'a TagKey)>, now: u64) -> Self; }
+
+pub struct MeetingPolicy { /* hints, оцінки свої й співрозмовника, час, підозра, PoW */ }
+impl MeetingPolicy {
+    pub fn new(hints: Hints, own: Estimates, now: u64, pow: PowParams) -> Self;
+    pub fn set_peer_estimates(&mut self, estimates: &[(NodeId, f32)]);
+    pub fn set_own_estimates(&mut self, own: Estimates);
+    pub fn set_peer_stats(&mut self, stats: &ContactStats, rule: Option<&Suspicion>);
+}
+impl Policy for MeetingPolicy { /* decide, priority_of, pow_params */ }
 
 pub fn choose_link(links: &[LinkCaps]) -> Option<usize>;
 pub fn gc_due(last_sweep: u64, now: u64, in_meeting: bool, params: &Gc) -> Option<u32>;
 ```
+
+Форму API уточнено під час написання крейта: L і TTL повертають `Option`, бо архітектура задає не всі значення ([ADR-0052](decisions/ADR-0052-prophet-parameters.md)); `Hints::new` приймає пари «вузол, ключ», бо ключ дає лише `VerifiedPreKeyBundle`, а `qrier-crypto` не змінювався.
 
 **Правило передачі**, у порядку перевірки:
 

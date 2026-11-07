@@ -21,7 +21,7 @@
 | `Session`, `Stage` | `new`, `handle`, `poll_transmit`, `poll_command`, `poll_event`, `stage`, `is_closed`, `peer_filter`, `stats`, `violations` |
 | `Role`, `LinkCaps`, `LinkClass`, `Framing` | параметри зустрічі |
 | `Input`, `Event`, `Outcome`, `PeerSummary`, `PhaseStats` | вхід і вихід стан-машини |
-| `Command`, `Reply`, `Local`, `SessionKeys`, `Summary`, `IncomingBundle`, `execute` | команди до сховища |
+| `Command`, `Reply`, `Local`, `SessionKeys`, `Summary`, `IncomingBundle`, `execute` | команди до сховища; `Command::SetCopiesBatch::to` несе вузол розкритого контакта, тоді `execute` пише й ACK-статистику (ADR-0058) |
 | `Policy`, `RelayCandidate`, `RelayDecision`, `RelayClass`, `EvenSpray` | рішення про ретрансляцію, їх викликає `execute` (ADR-0047, ADR-0050) |
 | `Offer`, `OfferClass`, `LARGE_BUNDLE` | черга передачі як дані |
 | `Message`, `Hello`, `Chunk`, `DeclineReason`, `AbortReason` | `Message::decode`, `Message::encode`, без стану |
@@ -89,9 +89,9 @@ docker compose run --rm dev just test
 
 **Fuzz:** `sync_wire`: прийняте кодується назад у той самий вхід. `sync_filter`: прийнятий фільтр має рівно половину одиниць. `sync_session`: будь-які повідомлення й події на будь-якому стані ініціатора, цілі bundle в обидва боки, відповіді сховища задає вхід; без паніки, незаписане обмежено, сесія завжди закривається; під `cfg(fuzzing)` відкритий текст подається повз Noise. По годині кожної цілі без падінь, `sync_session` двічі: 338 824 виконання до посилення й 291 254 після, близько 81 виконання за секунду ([дані](../research/data/fuzz-qrier-sync.txt)). Ціль не дає стороні-відповідачу довільних байтів і не має сесій чи контактів, тому розкриття покрито лише на 35,64 %, а `command.rs` і `policy.rs` на 0 %, бо сховища в ній немає. Перевірку «команди лише дозволені для стану» власник відніс до симулятора, де є справжнє сховище й контакти ([план](../plan-router-sim.md)) ([покриття корпусом](../research/data/coverage-qrier-sync-fuzz.txt), [розбір](../pr-qrier-sync.md#fuzz)).
 
-**Мутації:** 286 мутацій, 284 виявлено, 2 еквівалентні, таймаутів немає, [дані](../research/data/mutation-qrier-sync.txt), [методика](../research/mutation-testing.md#qrier-sync). Цикли сесії в тестах падають після 10 000 кроків (`common::Steps`): сесія, що не зупиняється, виявляється за секунди.
+**Мутації:** 288 мутацій, 286 виявлено, 2 еквівалентні, таймаутів немає, [дані](../research/data/mutation-qrier-sync.txt), [методика](../research/mutation-testing.md#qrier-sync). Цикли сесії в тестах падають після 10 000 кроків (`common::Steps`): сесія, що не зупиняється, виявляється за секунди.
 
-**Покриття власними тестами:** рядки 98,06 %, функції 99,73 %, області 96,97 % ([таблиця](../research/data/coverage-qrier-sync.txt), [непокриті рядки](../research/data/coverage-qrier-sync-missed.txt), `just sync-coverage`).
+**Покриття власними тестами:** commit `823ca2e`, рядки 98,07 %, функції 99,73 %, області 96,96 % ([таблиця](../research/data/coverage-qrier-sync.txt), [непокриті рядки](../research/data/coverage-qrier-sync-missed.txt), `just sync-coverage`).
 
 **`proptest`:** зерно фіксоване, `cases` читається з `PROPTEST_CASES`, типове значення 256 задано в коді.
 

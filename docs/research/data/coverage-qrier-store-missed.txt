@@ -1,4 +1,4 @@
-# рядки crates/qrier-store/src, які не виконав жоден тест; commit=1d959fcbb357be4487f94cef03ac658b463709a0
+# рядки crates/qrier-store/src, які не виконав жоден тест; commit=823ca2e538e9f029b90e9e10a931d0a34d81637f
 accept.rs|121|.optional()?)
 accept.rs|177|)?;
 accept.rs|241|)?;
@@ -40,6 +40,10 @@ error.rs|87|fn from(error: BundleError) -> Self {
 error.rs|88|Self::Bundle(error)
 error.rs|89|}
 failpoint.rs|46|std::process::abort();
+handoff.rs|80|)?;
+handoff.rs|128|)?)
+handoff.rs|159|)?;
+handoff.rs|178|.optional()?;
 inbox.rs|41|fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 inbox.rs|42|f.debug_struct("InboxEntry")
 inbox.rs|43|.field("mid", &self.mid)
@@ -64,21 +68,21 @@ profile.rs|453|])?;
 profile.rs|464|.map_err(|_| StoreError::Corrupt)?
 profile.rs|465|])?;
 prophet.rs|43|.optional()?)
-relay.rs|83|)?;
-relay.rs|88|)?;
-relay.rs|115|.map_err(|_| StoreError::Corrupt)?
-relay.rs|117|.map_err(|_| StoreError::Corrupt)?;
-relay.rs|143|.map_err(|_| StoreError::Corrupt)?
-relay.rs|145|.map_err(|_| StoreError::Corrupt)?;
-relay.rs|153|break;
-relay.rs|172|.optional()?;
-relay.rs|191|.optional()?;
-relay.rs|207|)?)
-relay.rs|222|.optional()?
-relay.rs|250|.optional()?;
-relay.rs|325|.map_err(|_| StoreError::Corrupt)?
-relay.rs|327|.map_err(|_| StoreError::Corrupt)?;
-schema.rs|40|return Err(StoreError::Corrupt);
+relay.rs|85|)?;
+relay.rs|90|)?;
+relay.rs|117|.map_err(|_| StoreError::Corrupt)?
+relay.rs|119|.map_err(|_| StoreError::Corrupt)?;
+relay.rs|145|.map_err(|_| StoreError::Corrupt)?
+relay.rs|147|.map_err(|_| StoreError::Corrupt)?;
+relay.rs|155|break;
+relay.rs|174|.optional()?;
+relay.rs|193|.optional()?;
+relay.rs|209|)?)
+relay.rs|224|.optional()?
+relay.rs|252|.optional()?;
+relay.rs|359|.map_err(|_| StoreError::Corrupt)?
+relay.rs|361|.map_err(|_| StoreError::Corrupt)?;
+schema.rs|46|return Err(StoreError::Corrupt);
 session.rs|60|fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 session.rs|61|f.debug_struct("Delivered")
 session.rs|62|.field("lamport", &self.lamport)
@@ -91,23 +95,22 @@ session.rs|160|.optional()?;
 session.rs|183|.optional()?;
 session.rs|189|.map_err(|_| StoreError::Corrupt)?;
 session.rs|594|.collect::<Result<_, _>>()?;
-store.rs|161|return Err(StoreError::Corrupt);
-store.rs|350|other => Ok(format!("{other:?}")),
-store.rs|393|.collect::<Result<_, _>>()?;
-store.rs|399|.collect::<Result<_, _>>()?;
-store.rs|405|.collect::<Result<_, _>>()?;
-store.rs|418|.collect::<Result<_, _>>()?;
-store.rs|433|.collect::<Result<_, _>>()?;
-store.rs|447|.collect::<Result<_, _>>()?;
-store.rs|453|.collect::<Result<_, _>>()?;
-store.rs|461|.collect::<Result<_, _>>()?;
-store.rs|467|.collect::<Result<_, _>>()?;
-store.rs|492|.collect::<Result<_, _>>()?;
-store.rs|496|.optional()?;
-store.rs|521|return Ok(Some(format!("integrity_check: {integrity}")));
-store.rs|578|return Ok(Some(message.to_string()));
+store.rs|163|return Err(StoreError::Corrupt);
+store.rs|352|other => Ok(format!("{other:?}")),
+store.rs|395|.collect::<Result<_, _>>()?;
+store.rs|401|.collect::<Result<_, _>>()?;
+store.rs|407|.collect::<Result<_, _>>()?;
+store.rs|420|.collect::<Result<_, _>>()?;
+store.rs|435|.collect::<Result<_, _>>()?;
+store.rs|449|.collect::<Result<_, _>>()?;
+store.rs|455|.collect::<Result<_, _>>()?;
+store.rs|463|.collect::<Result<_, _>>()?;
+store.rs|469|.collect::<Result<_, _>>()?;
+store.rs|494|.collect::<Result<_, _>>()?;
+store.rs|498|.optional()?;
+store.rs|523|return Ok(Some(format!("integrity_check: {integrity}")));
+store.rs|590|return Ok(Some(message.to_string()));
 sweep.rs|68|.map_err(|_| StoreError::Corrupt)?;
 sweep.rs|74|.map_err(|_| StoreError::Corrupt)?;
 sweep.rs|80|.map_err(|_| StoreError::Corrupt)?;
 sweep.rs|88|.map_err(|_| StoreError::Corrupt)?;
-sweep.rs|103|)?;
