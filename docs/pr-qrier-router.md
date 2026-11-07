@@ -18,7 +18,7 @@
 
 ## Залежності
 
-**Нових сторонніх залежностей немає.** `qrier-router` залежить від `qrier-sync`, `qrier-store`, `qrier-bundle` і `qrier-crypto`. Dev-залежності `blake3`, `zeroize`, `proptest`, `tempfile` мають ті самі закріплені версії, що вже є в `Cargo.lock`.
+**Нових сторонніх залежностей немає.** `qrier-router` залежить від `qrier-sync`, `qrier-store`, `qrier-bundle` і `qrier-crypto`. Dev-залежності `blake3`, `proptest`, `rand_core`, `zeroize` мають ті самі закріплені версії, що вже є в `Cargo.lock`.
 
 ## Зміни для викликача
 

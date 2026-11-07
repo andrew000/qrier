@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Мутаційна перевірка qrier-crypto, qrier-bundle і qrier-store. Методику описано в docs/research/mutation-testing.md.
+# Мутаційна перевірка qrier-crypto, qrier-bundle, qrier-store, qrier-sync і qrier-router. Методику описано в docs/research/mutation-testing.md.
 # Запуск у контейнері: docker compose run --rm dev just mutation [файл результату]
 #
 # Кожна мутація застосовується до окремої копії коду в /tmp і збирається в окремому target-томі
