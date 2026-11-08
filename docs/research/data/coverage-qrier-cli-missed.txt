@@ -1,4 +1,28 @@
-# рядки crates/qrier-cli/src, які не виконав жоден тест; commit=e35d387750c51f06c5b08654e9308576f3dc2e11
+# рядки crates/qrier-cli/src, які не виконав жоден тест; commit=f531ed547473fb874d408f18d258a9e51152b6fb
+app.rs|72|fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+app.rs|73|match self {
+app.rs|74|Self::Usage(text) => write!(f, "{text}"),
+app.rs|75|Self::Pin => write!(f, "PIN має містити щонайменше {MIN_PIN_LEN} символів"),
+app.rs|76|Self::WrongPin => f.write_str("PIN не відкриває профіль"),
+app.rs|77|Self::BadInput(what) => write!(f, "неправильні дані: {what}"),
+app.rs|78|Self::Io(error) => write!(f, "введення або виведення: {error}"),
+app.rs|79|Self::Node(error) => write!(f, "{error}"),
+app.rs|81|}
+app.rs|105|fn from(error: CryptoError) -> Self {
+app.rs|106|Self::Node(NodeError::Crypto(error))
+app.rs|107|}
+app.rs|193|}
+app.rs|194|SlotParams::default()
+app.rs|222|.map_err(|_| CliError::Usage("--test-file-len".into()))?;
+app.rs|246|"256" => ProfileSize::M256,
+app.rs|248|"1024" => ProfileSize::G1,
+app.rs|249|"2048" => ProfileSize::G2,
+app.rs|250|"4096" => ProfileSize::G4,
+app.rs|364|None => Ok(ProfileDir::create(path, key, options.size, slots, rng)?),
+app.rs|385|return Err(CliError::WrongPin);
+app.rs|469|)?;
+app.rs|489|)?;
+app.rs|559|)?;
 error.rs|36|fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 error.rs|37|match self {
 error.rs|38|Self::Store(error) => write!(f, "сховище: {error}"),
@@ -21,22 +45,52 @@ error.rs|69|}
 error.rs|73|fn from(error: SyncError) -> Self {
 error.rs|74|Self::Sync(error)
 error.rs|75|}
-node.rs|543|meeting.report.store_failures += 1;
-node.rs|544|Reply::Failed
-node.rs|545|})
-node.rs|558|meeting.report.store_failures += 1;
-node.rs|563|meeting.report.store_failures += 1;
-node.rs|578|Event::FilterTruncated => meeting.report.filter_truncated = true,
-node.rs|621|.transpose()?
-node.rs|626|continue;
-node.rs|638|NodeError::Store(error) => error,
-node.rs|639|_ => StoreError::Corrupt,
-node.rs|640|})?);
-node.rs|664|meeting.report.store_failures += 1;
-node.rs|665|Reply::Failed
-node.rs|731|Err(error) => Err(error),
-node.rs|791|Err(NodeError::TooLarge)
-node.rs|809|return Err(NodeError::Malformed);
+main.rs|13|fn main() -> ExitCode {
+main.rs|14|let args: Vec<String> = std::env::args().skip(1).collect();
+main.rs|15|let Ok(since_epoch) = SystemTime::now().duration_since(UNIX_EPOCH) else {
+main.rs|16|eprintln!("системний годинник раніше за 1970 рік");
+main.rs|17|return ExitCode::FAILURE;
+main.rs|19|let mut rng = UnwrapErr(getrandom::SysRng);
+main.rs|20|let mut second_rng = UnwrapErr(getrandom::SysRng);
+main.rs|21|let stdin = io::stdin();
+main.rs|22|let mut input = stdin.lock();
+main.rs|23|let stdout = io::stdout();
+main.rs|24|let mut out = stdout.lock();
+main.rs|25|let mut env = Env {
+main.rs|26|now: since_epoch.as_secs(),
+main.rs|27|rng: &mut rng,
+main.rs|28|second_rng: &mut second_rng,
+main.rs|29|input: &mut input,
+main.rs|30|out: &mut out,
+main.rs|31|};
+main.rs|32|let result = run(&args, &mut env);
+main.rs|33|let _ = out.flush();
+main.rs|34|match result {
+main.rs|35|Ok(()) => ExitCode::SUCCESS,
+main.rs|37|eprintln!("{text}");
+main.rs|38|if text != usage() {
+main.rs|39|eprintln!("{}", usage());
+main.rs|40|}
+main.rs|41|ExitCode::from(2)
+main.rs|44|eprintln!("помилка: {error}");
+main.rs|45|ExitCode::FAILURE
+main.rs|48|}
+node.rs|545|meeting.report.store_failures += 1;
+node.rs|546|Reply::Failed
+node.rs|547|})
+node.rs|560|meeting.report.store_failures += 1;
+node.rs|565|meeting.report.store_failures += 1;
+node.rs|580|Event::FilterTruncated => meeting.report.filter_truncated = true,
+node.rs|623|.transpose()?
+node.rs|628|continue;
+node.rs|640|NodeError::Store(error) => error,
+node.rs|641|_ => StoreError::Corrupt,
+node.rs|642|})?);
+node.rs|666|meeting.report.store_failures += 1;
+node.rs|667|Reply::Failed
+node.rs|740|Err(error) => Err(error),
+node.rs|800|Err(NodeError::TooLarge)
+node.rs|818|return Err(NodeError::Malformed);
 pipe.rs|77|Poll::Ready(Err(_)) => return Poll::Ready(Io::Closed),
 pipe.rs|150|sleep_until(next_tick).await;
 pipe.rs|151|next_tick += TICK;

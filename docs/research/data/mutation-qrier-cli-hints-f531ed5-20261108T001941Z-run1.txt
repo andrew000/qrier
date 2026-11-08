@@ -1,0 +1,4 @@
+# мутаційна перевірка
+# commit=f531ed547473fb874d408f18d258a9e51152b6fb змінених файлів у crates=0 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+909|cli/node|nocompile|підказки порожні|0|error[E0061]: this function takes 1 argument but 2 arguments were supplied

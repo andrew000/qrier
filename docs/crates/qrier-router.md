@@ -65,14 +65,14 @@
 | `src/prophet.rs` | рівняння проти значень, порахованих вручну за RFC 6693 |
 | `src/params.rs`, `src/order.rs`, `src/link.rs`, `src/gc.rs`, `src/suspicion.rs` | межі кожного правила |
 
-**Мутації:** 91 мутація, усі виявлено, таймаутів немає, [дані](../research/data/mutation-qrier-router.txt), [методика](../research/mutation-testing.md#qrier-router).
+**Мутації:** 93 мутації, усі виявлено, таймаутів немає, [дані](../research/data/mutation-qrier-router.txt), [методика](../research/mutation-testing.md#qrier-router).
 
-**Покриття власними тестами** (`just router-coverage`, той самий код, що на `823ca2e`):
+**Покриття власними тестами** (`just router-coverage`, commit `f531ed5`):
 
 | Що лічиться | Рядки | Функції | Області | Дані |
 | --- | --- | --- | --- | --- |
-| усе в `src`, разом із модулями `#[cfg(test)]` | 379 із 379 | 71 із 71 | 616 із 616 | [таблиця](../research/data/coverage-qrier-router.txt) |
-| лише код поза модулями `tests` | 184 із 184 | 33 із 33 | 194 із 194 | [таблиця](../research/data/coverage-qrier-router-no-tests.txt) |
+| усе в `src`, разом із модулями `#[cfg(test)]` | 391 із 391 | 76 із 76 | 623 із 623 | [таблиця](../research/data/coverage-qrier-router.txt) |
+| лише код поза модулями `tests` | 196 із 196 | 38 із 38 | 201 із 201 | [таблиця](../research/data/coverage-qrier-router-no-tests.txt) |
 
 Отже, близько половини першого числа становлять самі тести, але й код крейта покрито повністю. Покриття не показує якості перевірок: 3 із 91 мутації вижили на першому прогоні за такого самого покриття. Методику другого рядка описано в [`coverage-no-tests.pl`](../research/coverage-no-tests.pl): підсумок `llvm-cov report` за файлами не застосовує фільтрів за іменем функції (`-name-regex` не змінює TOTAL), тому скрипт рахує за експортом, а без фільтра звіряється зі звітом самого `llvm-cov`.
 
