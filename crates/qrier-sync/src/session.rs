@@ -606,18 +606,13 @@ impl Session {
                     self.send_received(&[transfer_id]);
                 }
             }
-            Reply::NotMine {
-                transfer_id,
-                bundle,
-            } => {
+            Reply::NotMine { transfer_id } => {
+                // Не розшифрувався жодною сесією: не зберігається взагалі, а квитанція звільняє
+                // співрозмовника (ADR-0063).
                 self.writes_pending = self.writes_pending.saturating_sub(1);
-                if let Some((copies, len)) = self.inbound.mine.remove(&transfer_id) {
-                    self.route_foreign(Unwritten {
-                        transfer_id,
-                        bundle: *bundle,
-                        copies,
-                        len,
-                    });
+                if let Some((_, len)) = self.inbound.mine.remove(&transfer_id) {
+                    self.inbound.unwritten = self.inbound.unwritten.saturating_sub(len);
+                    self.send_received(&[transfer_id]);
                 }
             }
             Reply::Prophet(entries) => self.send_prophet(&entries),
@@ -1298,6 +1293,13 @@ impl Session {
         let owner = self.tag_owner(&tag, bundle.created_at());
         let first = owner == Some(TagOwner::FirstContact);
         let mine = owner.is_some();
+        // `copies = 0` кур'єр ставить лише за збігом фільтра адресата. Тег не наш, отже збіг хибний:
+        // bundle не зберігається взагалі, навіть у `seen`, а копій кур'єр не витрачав (ADR-0063).
+        if !mine && copies == 0 {
+            self.inbound.unwritten = self.inbound.unwritten.saturating_sub(len);
+            self.send_received(&[transfer_id]);
+            return;
+        }
         // Перше повідомлення змушує рахувати гібридний KEM, тому їх обмежено (ADR-0007).
         if mine && (!first || self.bundles.admit_initiation()) {
             self.inbound.mine.insert(transfer_id, (copies, len));
@@ -1306,6 +1308,13 @@ impl Session {
                 transfer_id,
                 bundle: Box::new(bundle),
             });
+            return;
+        }
+        if copies == 0 {
+            // Наш тег, але понад ліміт перших повідомлень: збіг не є копією, тому не зберігається як
+            // чужий. Кур'єр лишає його собі й запропонує знову (ADR-0063).
+            self.inbound.unwritten = self.inbound.unwritten.saturating_sub(len);
+            self.refuse(transfer_id, DeclineReason::RateLimit);
             return;
         }
         self.route_foreign(Unwritten {

@@ -5,7 +5,7 @@ mod common;
 
 use common::{
     BLE, Established, FakeStore, Peer, ROOM, STREAM, Spec, TestRng, bundle, chunk_of, commands,
-    drain_plain, events, expect_abort, framed, local_with, reveal_message, revealed_contact,
+    drain_plain, events, expect_abort, framed, holds, local_with, reveal_message, revealed_contact,
     stranger, tagged_bundle, up_to_reveal, whole,
 };
 use qrier_bundle::{FrameLimits, HEADER_LEN, Kind, MAX_STREAM_LEN, SizeClass, split_frames};
@@ -244,6 +244,42 @@ fn bundle_refused_by_the_store_is_declined_as_invalid() {
     }
 }
 
+/// Bundle з `copies = 0` кур'єр передає лише за збігом фільтра. Тег не наш, отже збіг хибний: bundle
+/// не йде до сховища взагалі, а кур'єр отримує квитанцію, бо копій не витрачав (ADR-0063). Той самий
+/// bundle з однією копією є ретрансляцією і пишеться як чужий.
+#[test]
+fn false_match_is_acknowledged_and_not_stored() {
+    for (copies, stored) in [(0u8, false), (1, true)] {
+        let (mut session, mut peer) = stranger(STREAM, b"false match", 0);
+        let item = k1(1).to_bytes();
+        let chunk = Message::Chunk(Chunk {
+            transfer_id: 0,
+            seq: 0,
+            last: true,
+            copies,
+            data: &item,
+        })
+        .encode()
+        .unwrap();
+        peer.send(&mut session, &chunk);
+        peer.send(&mut session, &[0x50]);
+        let store = serve(&mut session);
+        let writes = store
+            .seen
+            .iter()
+            .filter(|command| matches!(command, Command::AcceptBatch { .. }))
+            .count();
+        assert_eq!(writes, usize::from(stored), "copies {copies}");
+        assert!(drain_plain(&mut session, &mut peer).contains(&received(&[0])));
+        assert!(
+            events(&mut session)
+                .iter()
+                .all(|event| !matches!(event, Event::Mine { .. }))
+        );
+        assert_eq!(session.violations(), 0);
+    }
+}
+
 /// Відповідь без відповідної передачі нічого не змінює: її може дати лише власний виконавець.
 #[test]
 fn answers_for_an_unknown_transfer_change_nothing() {
@@ -252,10 +288,7 @@ fn answers_for_an_unknown_transfer_change_nothing() {
     commands(&mut session);
     let replies = [
         Reply::Delivered { transfer_id: 9 },
-        Reply::NotMine {
-            transfer_id: 9,
-            bundle: Box::new(k1(1)),
-        },
+        Reply::NotMine { transfer_id: 9 },
         Reply::Pow {
             transfer_id: 9,
             valid: true,
@@ -528,7 +561,8 @@ fn proof_of_work_checks_stop_at_the_limit_for_each_link() {
     }
 }
 
-/// Частини чесні, а перших повідомлень забагато: решта лишається як чужі, бо KEM дорогий.
+/// Частини чесні, а перших повідомлень забагато: KEM дорогий, тому понад ліміт вони не йдуть до
+/// розшифрування. Прийшли вони за збігом фільтра, тож це не копії, і B не зберігає жодного (ADR-0063).
 #[test]
 fn initiations_stop_going_to_mine_at_the_limit() {
     let (mut a, mut b) = (common::node("init a"), common::node("init b"));
@@ -545,11 +579,11 @@ fn initiations_stop_going_to_mine_at_the_limit() {
         .filter(|event| matches!(event, Event::Mine { .. }))
         .count();
     assert_eq!(mine, qrier_sync::INITIATIONS as usize);
-    // Усі лишились у B як чужі: вони не розшифрувалися, або не дійшли до розшифрування.
-    assert_eq!(
-        b.store.summary().unwrap().count,
-        u64::from(qrier_sync::INITIATIONS) + 2
-    );
+    // Ті, що дійшли до розшифрування, не розшифрувалися; решта дістала відмову за лімітом.
+    assert_eq!(b.store.summary().unwrap().count, 0);
+    for seed in 1..=u64::from(qrier_sync::INITIATIONS) + 2 {
+        assert!(holds(&a, &tagged_bundle(seed, seed, tag, SizeClass::K1)));
+    }
 }
 
 // Квитанції: відправник приймає лише правду про свої передачі.

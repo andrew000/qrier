@@ -14,7 +14,8 @@
 | `Prophet`, `on_encounter`, `on_transitive` | рівняння 1 і 3 RFC 6693 [Ref 4]; згасання застосовує сховище (ADR-0032) |
 | `peer_estimate`, `Estimates` | перевірка чужої оцінки; оцінки за контактами |
 | `Hints` | `route_hint` контактів → `NodeId`; підказка рахується від епохи `created_at` bundle (ADR-0059) |
-| `MeetingPolicy` | реалізація `qrier_sync::Policy` на одну зустріч |
+| `MeetingPolicy` | реалізація `qrier_sync::Policy` на одну зустріч; `with_strategy` вмикає базову стратегію для порівняння |
+| `Strategy` | обрана `SprayProphet` і базові стратегії симулятора: `AddresseeOnly`, `SprayWait`, `SprayProphetKeep`, `Epidemic` ([план](../plan-router-sim.md) §7.5) |
 | `split_copies` | binary spray [Ref 2] |
 | `order_of` | порядок усередині класу й пріоритету ([ADR-0053](../decisions/ADR-0053-contact-budget-order.md)) |
 | `choose_link` | `High`, далі більший бюджет контакту, далі більший `mtu` |
@@ -32,6 +33,16 @@
 | інакше | чекати адресата |
 
 Клас: `Contact`, якщо `route_hint` веде до мого контакта, інакше `Rest`.
+
+**Базові стратегії** лише для порівняння в симуляторі; вузол за замовчуванням бере обрану.
+
+| Стратегія | Рішення |
+| --- | --- |
+| `SprayProphet` (обрана) | таблиця вище |
+| `AddresseeOnly` | нічого не ретранслювати: нижня межа доставки |
+| `SprayWait` | binary spray, остання копія чекає адресата |
+| `SprayProphetKeep` | як обрана, але остання копія йде з `keep = 1`, і власна теж (РС1 Б): копій більшає |
+| `Epidemic` | `give = 1`, `keep = left` будь-кому: верхня межа доставки й overhead |
 
 **Локальний пріоритет** за таблицею архітектури. Значення заголовка дорадче: відправник може знизити пріоритет, а підняти ні.
 

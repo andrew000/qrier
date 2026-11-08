@@ -19,6 +19,25 @@ pub const fn split_copies(left: u8) -> (u8, u8) {
     (give, left - give)
 }
 
+/// Стратегія ретрансляції. Обрана — [`Strategy::SprayProphet`]; решта є базовими стратегіями для
+/// порівняння в симуляторі (`docs/plan-router-sim.md` §7.5). Збіг фільтра адресата від стратегії не
+/// залежить: його вирішує сесія.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Strategy {
+    /// Binary spray, далі передача останньої копії контакту, що краще знає адресата (РС1 А, ADR-0049).
+    #[default]
+    SprayProphet,
+    /// Лише адресату: ретрансляції немає. Нижня межа доставки.
+    AddresseeOnly,
+    /// Spray-and-wait без PRoPHET: остання копія чекає адресата.
+    SprayWait,
+    /// Як обрана, але остання копія передається із залишком, зокрема власна (РС1 Б): копій більшає.
+    SprayProphetKeep,
+    /// Epidemic: кожен співрозмовник отримує копію, а дарувальник лишає всі. Верхня межа доставки й
+    /// overhead.
+    Epidemic,
+}
+
 /// Рішення однієї зустрічі. Вузол створює значення на початку зустрічі й дописує те, що дізнається під
 /// час неї: [`qrier_sync::Event::ProphetReceived`] приходить раніше за сканування ретрансляції (ADR-0051).
 #[derive(Clone, Debug)]
@@ -29,6 +48,7 @@ pub struct MeetingPolicy {
     peer_suspect: bool,
     now: u64,
     pow: PowParams,
+    strategy: Strategy,
 }
 
 impl MeetingPolicy {
@@ -42,7 +62,15 @@ impl MeetingPolicy {
             peer_suspect: false,
             now,
             pow,
+            strategy: Strategy::SprayProphet,
         }
+    }
+
+    /// Інша стратегія, ніж обрана: лише для порівняння в симуляторі.
+    #[must_use]
+    pub const fn with_strategy(mut self, strategy: Strategy) -> Self {
+        self.strategy = strategy;
+        self
     }
 
     /// Оцінки співрозмовника з лінка. Значення поза `[0, 1]` відкидаються: контакт із такою оцінкою не
@@ -92,6 +120,18 @@ impl Policy for MeetingPolicy {
             self.now,
         );
         let left = candidate.copies_left;
+        match self.strategy {
+            Strategy::AddresseeOnly => return None,
+            Strategy::Epidemic => {
+                return Some(RelayDecision {
+                    class,
+                    give: 1,
+                    keep: left,
+                    order,
+                });
+            }
+            Strategy::SprayProphet | Strategy::SprayWait | Strategy::SprayProphetKeep => {}
+        }
         if left > 1 {
             let (give, keep) = split_copies(left);
             return Some(RelayDecision {
@@ -103,15 +143,21 @@ impl Policy for MeetingPolicy {
         }
         // Остання копія: власний bundle лишається до ACK, а чужий іде лише тому, хто краще знає адресата.
         // Лишається одна копія: `left` може бути лише 1, бо сховище тримає значення від 1.
+        // Spray-and-wait без PRoPHET лишає останню копію для адресата; варіант із залишком віддає її,
+        // лишаючи собі одну, тому й власна йде.
+        let keep = match self.strategy {
+            Strategy::SprayWait => return None,
+            Strategy::SprayProphetKeep => 1,
+            _ => 0,
+        };
         let destination = destination?;
-        (left == 1 && !candidate.own && self.knows_better(candidate, &destination)).then_some(
-            RelayDecision {
+        (left == 1 && (!candidate.own || keep > 0) && self.knows_better(candidate, &destination))
+            .then_some(RelayDecision {
                 class,
                 give: 1,
-                keep: 0,
+                keep,
                 order,
-            },
-        )
+            })
     }
 
     /// Таблиця пріоритетів архітектури. Значення заголовка лише дорадче: відправник може знизити

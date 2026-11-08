@@ -12,8 +12,8 @@ use qrier_crypto::{
     PreKeyPool, SenderForm, Session, SessionConfig, TagKey, VerifiedPreKeyBundle,
 };
 use qrier_router::{
-    Estimates, Gc, Hints, MeetingPolicy, Prophet, Suspicion, gc_due, initial_copies, on_encounter,
-    on_transitive, peer_estimate, ttl_of,
+    Estimates, Gc, Hints, MeetingPolicy, Prophet, Strategy, Suspicion, gc_due, initial_copies,
+    on_encounter, on_transitive, peer_estimate, ttl_of,
 };
 use qrier_store::{
     Delivered, Delivery, Outgoing, OwnAck, PROPHET_GAMMA_PER_HOUR, PeerLabel, Sent, Store,
@@ -57,6 +57,8 @@ pub struct NodeParams {
     pub session: SessionConfig,
     /// Доказ роботи для каналів: типових значень немає (ADR-0011).
     pub pow: PowParams,
+    /// Стратегія ретрансляції: обрана, а інші лише для порівняння в симуляторі.
+    pub strategy: Strategy,
 }
 
 impl NodeParams {
@@ -75,6 +77,7 @@ impl NodeParams {
             gc: Gc::default(),
             session: SessionConfig::default(),
             pow,
+            strategy: Strategy::SprayProphet,
         }
     }
 }
@@ -403,7 +406,8 @@ impl Node {
                 Estimates::default(),
                 config.now,
                 self.params.pow,
-            ),
+            )
+            .with_strategy(self.params.strategy),
             label: config.peer,
             now: config.now,
             report: MeetingReport::default(),
@@ -650,6 +654,21 @@ impl Node {
         meeting: &mut Meeting,
         rng: &mut R,
     ) -> Reply {
+        // ACK-bundle з нашим тегом підтверджує власне повідомлення: доказ застосовується, а тіло не
+        // зберігається, лише `seen`, як для доставленого direct (ADR-0063).
+        if bundle.kind() == Kind::Ack {
+            return match self.store.accept_own_ack(&bundle, meeting.now) {
+                Ok(result) => {
+                    meeting.report.removed_by_acks += result.removed;
+                    meeting.report.own_acked.extend(result.own_acked);
+                    Reply::Delivered { transfer_id }
+                }
+                Err(_) => {
+                    meeting.report.store_failures += 1;
+                    Reply::Failed
+                }
+            };
+        }
         match self.deliver(&bundle, meeting.now, rng) {
             Ok(Some(delivery)) => {
                 meeting.report.received.push(Received {
@@ -658,10 +677,8 @@ impl Node {
                 });
                 Reply::Delivered { transfer_id }
             }
-            Ok(None) => Reply::NotMine {
-                transfer_id,
-                bundle,
-            },
+            // Тег збігся, а розшифрувати не вдалося: сесія не зберігає такий bundle (ADR-0063).
+            Ok(None) => Reply::NotMine { transfer_id },
             Err(_) => {
                 meeting.report.store_failures += 1;
                 Reply::Failed

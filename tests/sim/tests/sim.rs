@@ -255,6 +255,10 @@ fn same_seed_gives_identical_results_and_checks_hold() {
         assert_eq!(c.copy_violations, 0, "V2");
         assert_eq!(c.invariant_failures, 0, "V6");
         assert_eq!(c.budget_violations, 0, "V7");
+        // Після ADR-0063 збіг тега не дає копій ні адресату ACK, ні за хибного збігу. Хибних збігів на 6
+        // вузлах майже немає, тож другий лічильник тут лише перевіряє, що шлях компілюється й лічить.
+        assert_eq!(c.tag_copies_to_addressee, 0, "ACK-bundle в адресата");
+        assert_eq!(c.tag_copies_false_match, 0, "хибний збіг");
         assert!(!outcomes.meetings.is_empty());
         assert!(
             outcomes

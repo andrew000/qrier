@@ -202,12 +202,11 @@ pub enum Reply {
         /// Номер передачі.
         transfer_id: u16,
     },
-    /// Bundle із [`crate::Event::Mine`] не вдалося розшифрувати: він лишається як чужий.
+    /// Bundle із [`crate::Event::Mine`] не вдалося розшифрувати жодною сесією. Він не зберігається
+    /// взагалі, навіть у `seen`; співрозмовник отримує квитанцію (ADR-0063).
     NotMine {
         /// Номер передачі.
         transfer_id: u16,
-        /// Той самий bundle.
-        bundle: Box<Bundle>,
     },
     /// Відповідь на [`Command::ProphetShared`].
     Prophet(Vec<(NodeId, f64)>),
@@ -336,13 +335,14 @@ fn scan_tags(
             if entry.size < LARGE_BUNDLE {
                 bytes += u64::from(entry.size);
             }
-            // Збіг може бути хибним, тому він не витрачає копій.
+            // Збіг може бути хибним, тому він не витрачає копій і передається з `copies = 0`: це не
+            // копія, а bundle для адресата. Отримувач, чий тег не збігся, його не зберігає (ADR-0063).
             offers.push(Offer {
                 rid: entry.rid,
                 class: OfferClass::Match,
                 priority: entry.priority,
                 size: entry.size,
-                give: 1,
+                give: 0,
                 keep: None,
                 order: 0,
             });

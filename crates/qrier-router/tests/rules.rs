@@ -7,7 +7,7 @@ use common::{
 };
 use qrier_bundle::{Kind, MAX_PRIORITY};
 use qrier_crypto::{Epoch, NodeId, PowParams, TagKey};
-use qrier_router::{Estimates, Hints, MeetingPolicy, Suspicion, order_of};
+use qrier_router::{Estimates, Hints, MeetingPolicy, Strategy, Suspicion, order_of};
 use qrier_store::ContactStats;
 use qrier_sync::{LinkClass, Policy, RelayClass, RelayDecision};
 
@@ -289,4 +289,76 @@ fn proof_of_work_parameters_are_the_given_ones() {
     let policy = policy(Hints::default());
     let params: PowParams = policy.pow_params();
     assert_eq!(params, POW);
+}
+
+// Базові стратегії симулятора (`plan-router-sim.md` §7.5): обрана стратегія типова.
+
+#[test]
+fn chosen_strategy_is_the_default() {
+    let dest = destination(b"default");
+    let chosen = knowing(&dest, 0.2, 0.3).with_strategy(Strategy::SprayProphet);
+    for left in [1, 2, 8] {
+        let item = candidate(left, dest.hint);
+        assert_eq!(
+            knowing(&dest, 0.2, 0.3).decide(&item),
+            chosen.decide(&item),
+            "{left}"
+        );
+    }
+}
+
+#[test]
+fn addressee_only_relays_nothing() {
+    let dest = destination(b"addressee only");
+    let policy = knowing(&dest, 0.0, 0.9).with_strategy(Strategy::AddresseeOnly);
+    for left in [1, 2, 8, 16] {
+        assert_eq!(policy.decide(&candidate(left, dest.hint)), None, "{left}");
+    }
+}
+
+#[test]
+fn spray_wait_keeps_the_last_copy_for_the_addressee() {
+    let dest = destination(b"spray wait");
+    let policy = knowing(&dest, 0.0, 0.9).with_strategy(Strategy::SprayWait);
+    assert_eq!(policy.decide(&candidate(1, dest.hint)), None);
+    let decision = policy.decide(&candidate(8, dest.hint)).unwrap();
+    assert_eq!((decision.give, decision.keep), (4, 4));
+}
+
+#[test]
+fn keep_variant_hands_the_last_copy_and_keeps_one_even_own() {
+    let dest = destination(b"keep");
+    let policy = knowing(&dest, 0.2, 0.3).with_strategy(Strategy::SprayProphetKeep);
+    let keeping = RelayDecision {
+        keep: 1,
+        ..last_copy()
+    };
+    assert_eq!(policy.decide(&candidate(1, dest.hint)), Some(keeping));
+    let mut own = candidate(1, dest.hint);
+    own.own = true;
+    assert_eq!(policy.decide(&own), Some(keeping));
+    // Співрозмовник знає адресата не краще: копія лишається, як в обраній.
+    let worse = knowing(&dest, 0.3, 0.2).with_strategy(Strategy::SprayProphetKeep);
+    assert_eq!(worse.decide(&candidate(1, dest.hint)), None);
+    let mut stranger = candidate(1, dest.hint);
+    stranger.peer_is_contact = false;
+    assert_eq!(policy.decide(&stranger), None);
+}
+
+#[test]
+fn epidemic_gives_one_copy_and_keeps_all() {
+    let dest = destination(b"epidemic");
+    let policy = knowing(&dest, 0.3, 0.0).with_strategy(Strategy::Epidemic);
+    for left in [1, 2, 8] {
+        let mut item = candidate(left, stranger_hint());
+        item.peer_is_contact = false;
+        item.own = true;
+        let decision = policy.decide(&item).unwrap();
+        assert_eq!((decision.give, decision.keep), (1, left), "{left}");
+        assert_eq!(decision.class, RelayClass::Rest);
+    }
+    assert_eq!(
+        policy.decide(&candidate(1, dest.hint)).unwrap().class,
+        RelayClass::Contact
+    );
 }

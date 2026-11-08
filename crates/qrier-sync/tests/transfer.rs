@@ -180,9 +180,10 @@ fn first_contact_message_reaches_the_card_owner() {
     assert!(meeting.closed());
 }
 
-/// Bundle із моїм тегом, який не розшифрувався, лишається чужим: так виглядає хибний збіг і підробка.
+/// Bundle із моїм тегом, який не розшифрувався (підробка або збіг тега), не зберігається взагалі, навіть у
+/// `seen`, а кур'єр лишається з усіма копіями (ADR-0063).
 #[test]
-fn bundle_that_does_not_open_stays_as_foreign() {
+fn bundle_that_does_not_open_is_not_stored() {
     let (mut a, mut b) = (node("forged a"), node("forged b"));
     link_nodes(&mut b, &mut a);
     let tag = b.store.recv_tag_keys(1).unwrap().remove(0).recv_tag_key;
@@ -198,7 +199,9 @@ fn bundle_that_does_not_open_stays_as_foreign() {
             .iter()
             .any(|event| matches!(event, Event::Mine { .. }))
     );
-    assert!(holds(&b, &forged));
+    assert!(!holds(&b, &forged));
+    assert!(!b.store.has_seen(forged.id()).unwrap());
+    assert_eq!(a.store.copies_left(forged.id()).unwrap(), Some(2));
     assert_eq!(b.store.inbox(10).unwrap().len(), 0);
     assert!(meeting.closed());
 }

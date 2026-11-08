@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use qrier_cli::NodeParams;
 use qrier_crypto::{PowParams, SessionConfig};
-use qrier_router::{Gc, Prophet, Suspicion};
+use qrier_router::{Gc, Prophet, Strategy, Suspicion};
 use qrier_store::Limits;
 use toml_edit::{DocumentMut, Item, Table};
 
@@ -532,6 +532,18 @@ fn node_params(root: &Table) -> Result<NodeParams, ScenarioError> {
     };
     pow.finish()?;
 
+    let strategy = match node.str("strategy")? {
+        "spray_prophet" => Strategy::SprayProphet,
+        "addressee_only" => Strategy::AddresseeOnly,
+        "spray_wait" => Strategy::SprayWait,
+        "spray_prophet_keep" => Strategy::SprayProphetKeep,
+        "epidemic" => Strategy::Epidemic,
+        other => {
+            return Err(error(format!(
+                "node.strategy: невідома стратегія {other:?}; є spray_prophet, addressee_only, spray_wait, spray_prophet_keep, epidemic"
+            )));
+        }
+    };
     let params = NodeParams {
         direct_copies: node.u8("direct_copies")?,
         ack_copies: node.u8("ack_copies")?,
@@ -543,6 +555,7 @@ fn node_params(root: &Table) -> Result<NodeParams, ScenarioError> {
         gc: parsed_gc,
         session: parsed_session,
         pow: parsed_pow,
+        strategy,
     };
     node.finish()?;
     Ok(params)

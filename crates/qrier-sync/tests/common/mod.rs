@@ -684,7 +684,6 @@ pub fn take_events(
             } else {
                 Reply::NotMine {
                     transfer_id: *transfer_id,
-                    bundle: bundle.clone(),
                 }
             };
             session.handle(Input::Reply(reply), rng).unwrap();

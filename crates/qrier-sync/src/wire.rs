@@ -483,8 +483,9 @@ impl<'a> Chunk<'a> {
         let data = reader.0;
         reader.0 = &[];
         let first = flags & CHUNK_FIRST != 0;
+        // Нуль на першій частині означає збіг фільтра адресата: bundle для нього, а не копія (ADR-0063).
         let copies_valid = if first {
-            (1..=MAX_COPIES).contains(&copies)
+            copies <= MAX_COPIES
         } else {
             copies == 0
         };
@@ -709,6 +710,8 @@ mod tests {
     fn chunk_flags_copies_and_reserved_are_exact() {
         round_trip(&chunk_bytes(0b01, 0, 1, 0, b"x"));
         round_trip(&chunk_bytes(0b11, 0, 16, 0, b"x"));
+        // Нуль на першій частині: збіг фільтра адресата, а не копія (ADR-0063).
+        round_trip(&chunk_bytes(0b01, 0, 0, 0, b"x"));
         round_trip(&chunk_bytes(0b00, 1, 0, 0, b"x"));
         round_trip(&chunk_bytes(0b10, 7, 0, 0, b"x"));
         let bytes = chunk_bytes(0b10, 7, 0, 0, b"xy");
@@ -726,7 +729,6 @@ mod tests {
             (42, 7, true, 0, &b"xy"[..])
         );
 
-        rejected(&chunk_bytes(0b01, 0, 0, 0, b"x"));
         rejected(&chunk_bytes(0b01, 0, 17, 0, b"x"));
         rejected(&chunk_bytes(0b00, 1, 1, 0, b"x"));
         rejected(&chunk_bytes(0b100, 1, 0, 0, b"x"));

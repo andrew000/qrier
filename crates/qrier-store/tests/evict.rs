@@ -598,6 +598,39 @@ fn ack_bundle_applies_the_proof_and_travels_on() {
     assert_eq!(push(&mut store, &ack, 3, 0, 1, NOW), Accepted::Duplicate);
 }
 
+/// ACK-bundle у своєму адресаті: доказ застосовано, тіла немає, лишився лише `seen`, як після
+/// доставки direct (ADR-0063). Тіло, що вже лежало як чуже, видаляється; повтор нічого не ламає.
+#[test]
+fn own_ack_applies_the_proof_and_keeps_only_seen() {
+    let (_temp, mut store) = store_quota(32, 32, "ownAck");
+    let own = item(1);
+    assert!(store.queue_own(&own, 8, NOW).unwrap());
+    let ack = ack_bundle(1, NOW);
+    let result = store.accept_own_ack(&ack, NOW).unwrap();
+    assert_eq!(result.own_acked, vec![*own.id()]);
+    assert!(!present(&store, &own));
+    assert!(!present(&store, &ack));
+    assert!(store.has_seen(ack.id()).unwrap());
+    assert_eq!(push(&mut store, &ack, 2, 0, 1, NOW), Accepted::Duplicate);
+
+    let (_temp, mut store) = store_quota(32, 32, "ownAckStored");
+    let ack = ack_bundle(2, NOW);
+    push(&mut store, &ack, 2, 0, 1, NOW);
+    assert!(present(&store, &ack));
+    let again = store.accept_own_ack(&ack, NOW).unwrap();
+    assert!(again.own_acked.is_empty());
+    assert!(!present(&store, &ack));
+    assert!(store.has_seen(ack.id()).unwrap());
+    store.accept_own_ack(&ack, NOW).unwrap();
+    assert_eq!(store.check_invariants().unwrap(), None);
+
+    assert!(matches!(
+        store.accept_own_ack(&item(3), NOW),
+        Err(qrier_store::StoreError::InvalidArgument(_))
+    ));
+    assert!(!store.has_seen(item(3).id()).unwrap());
+}
+
 /// Вид `ack` із вмістом, який не є доказом, не застосовується і не лишає слідів.
 #[test]
 fn ack_bundle_with_a_foreign_payload_is_invalid() {

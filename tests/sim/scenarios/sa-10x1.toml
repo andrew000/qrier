@@ -64,6 +64,8 @@ criterion_window_s = 86_400
 criterion_pairs = 5
 
 [node]
+# Обрана стратегія; решта лише для порівняння (plan-router-sim.md §7.5).
+strategy = "spray_prophet"
 direct_copies = 8
 ack_copies = 8
 direct_ttl_s = 604_800
