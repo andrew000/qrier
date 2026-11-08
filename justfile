@@ -143,13 +143,15 @@ clean:
     rm -rf dist/* dist/.[!.]*
 
 # Симулятор: сценарій TOML (усі параметри там) і каталог результатів; --trace-only будує лише слід.
-# Commit і rustc ідуть у заголовок кожного файла результату; незакомічені зміни позначаються -dirty.
+# Commit і rustc ідуть у заголовок кожного файла результату; зміни відстежуваних файлів позначаються -dirty.
 sim scenario="tests/sim/scenarios/sa-10x1.toml" out="dist/sim" *flags="":
     #!/usr/bin/env bash
     set -euo pipefail
     cargo build --release --locked -p qrier-sim
     commit=$(git -c safe.directory=/workspace rev-parse HEAD)
-    if [ -n "$(git -c safe.directory=/workspace status --porcelain)" ]; then commit="$commit-dirty"; fi
+    # Невідстежувані файли не рахуються: результати попереднього прогону лягають у робоче дерево, а текст
+    # сценарію й так копіюється в результати разом із BLAKE3.
+    if [ -n "$(git -c safe.directory=/workspace status --porcelain --untracked-files=no)" ]; then commit="$commit-dirty"; fi
     QRIER_COMMIT="$commit" QRIER_RUSTC="$(rustc --version)" "${CARGO_TARGET_DIR:-target}/release/qrier-sim" {{ scenario }} {{ out }} {{ flags }}
 
 # Повна перевірка перед злиттям

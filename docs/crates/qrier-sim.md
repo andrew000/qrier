@@ -46,7 +46,7 @@ docker compose run --rm dev just sim tests/sim/scenarios/sa-100x7-trace-a.toml d
 | `timing-<зерно>.csv` | виміряний час зустрічі й журналу, мкс | ні |
 | `summary-<зерно>.txt` | підсумок людською мовою | ні (час) |
 
-Кожен файл починається рядком `# scenario=… seed=… commit=… rustc=… scenario_blake3=… trace_blake3=…`. Commit і rustc передає рецепт `just sim` через `QRIER_COMMIT` і `QRIER_RUSTC`; незакомічені зміни позначаються `-dirty`.
+Кожен файл починається рядком `# scenario=… seed=… commit=… rustc=… scenario_blake3=… trace_blake3=…`. Commit і rustc передає рецепт `just sim` через `QRIER_COMMIT` і `QRIER_RUSTC`; зміни відстежуваних файлів позначаються `-dirty`; невідстежувані не рахуються, бо результати попереднього прогону лягають у робоче дерево.
 
 ## Інваріанти й перевірки
 
