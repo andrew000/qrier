@@ -1,4 +1,4 @@
-# рядки crates/qrier-sync/src, які не виконав жоден тест; commit=5360816c37f9f4934508ea2f31787e179ae18225
+# рядки crates/qrier-sync/src, які не виконав жоден тест; commit=3d29df3eabd15ded6a8e2ebb8fcd463e118c8d05
 command.rs|383|continue;
 command.rs|429|}
 framing.rs|163|}
@@ -16,40 +16,40 @@ link.rs|417|panic!("не PqInit");
 link.rs|439|panic!("не PqInit");
 link.rs|444|panic!("не PqResp");
 link.rs|465|panic!("не PqInit");
-session.rs|745|self.fail(AbortReason::Internal, Outcome::Internal);
-session.rs|767|self.fail(AbortReason::Malformed, Outcome::Malformed);
-session.rs|768|return;
-session.rs|831|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
-session.rs|839|self.fail(AbortReason::Internal, Outcome::Internal);
-session.rs|840|return;
-session.rs|850|self.fail(AbortReason::Internal, Outcome::Internal);
-session.rs|851|return;
-session.rs|886|}
-session.rs|891|return;
-session.rs|951|self.fail(AbortReason::Internal, Outcome::Internal);
-session.rs|952|return;
-session.rs|964|}
-session.rs|1064|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
-session.rs|1139|return;
-session.rs|1157|return;
-session.rs|1176|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
-session.rs|1529|self.fail(AbortReason::Internal, Outcome::Internal);
-session.rs|1530|return;
-session.rs|1544|self.fail(AbortReason::Malformed, Outcome::Malformed);
-session.rs|1545|return;
-session.rs|1564|self.fail(AbortReason::Internal, Outcome::Internal);
-session.rs|1565|return;
-session.rs|1574|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
-session.rs|1584|self.fail(AbortReason::Malformed, Outcome::Malformed);
-session.rs|1585|return;
-session.rs|1617|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
-session.rs|1657|Stage::Closed => {}
-session.rs|1676|return;
-session.rs|1684|}
-session.rs|1728|}
-session.rs|1734|self.out.clear();
-session.rs|1735|self.close(Outcome::Internal);
+session.rs|749|self.fail(AbortReason::Internal, Outcome::Internal);
+session.rs|771|self.fail(AbortReason::Malformed, Outcome::Malformed);
+session.rs|772|return;
+session.rs|835|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
+session.rs|843|self.fail(AbortReason::Internal, Outcome::Internal);
+session.rs|844|return;
+session.rs|854|self.fail(AbortReason::Internal, Outcome::Internal);
+session.rs|855|return;
+session.rs|890|}
+session.rs|895|return;
+session.rs|955|self.fail(AbortReason::Internal, Outcome::Internal);
+session.rs|956|return;
+session.rs|968|}
+session.rs|1068|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
+session.rs|1143|return;
+session.rs|1165|return;
+session.rs|1184|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
+session.rs|1559|self.fail(AbortReason::Internal, Outcome::Internal);
+session.rs|1560|return;
+session.rs|1574|self.fail(AbortReason::Malformed, Outcome::Malformed);
+session.rs|1575|return;
+session.rs|1594|self.fail(AbortReason::Internal, Outcome::Internal);
+session.rs|1595|return;
+session.rs|1604|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
+session.rs|1614|self.fail(AbortReason::Malformed, Outcome::Malformed);
+session.rs|1615|return;
+session.rs|1647|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
+session.rs|1687|Stage::Closed => {}
+session.rs|1706|return;
+session.rs|1714|}
+session.rs|1758|}
+session.rs|1764|self.out.clear();
+session.rs|1765|self.close(Outcome::Internal);
 wire.rs|381|.map_err(|_| SyncError::Malformed)?;
-wire.rs|536|.and_then(|text| text.parse().ok())
-wire.rs|575|panic!("не hello");
-wire.rs|716|panic!("не chunk");
+wire.rs|537|.and_then(|text| text.parse().ok())
+wire.rs|576|panic!("не hello");
+wire.rs|719|panic!("не chunk");

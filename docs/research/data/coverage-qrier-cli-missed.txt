@@ -1,4 +1,4 @@
-# рядки crates/qrier-cli/src, які не виконав жоден тест; commit=f531ed547473fb874d408f18d258a9e51152b6fb
+# рядки crates/qrier-cli/src, які не виконав жоден тест; commit=3d29df3eabd15ded6a8e2ebb8fcd463e118c8d05
 app.rs|72|fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 app.rs|73|match self {
 app.rs|74|Self::Usage(text) => write!(f, "{text}"),
@@ -75,22 +75,25 @@ main.rs|41|ExitCode::from(2)
 main.rs|44|eprintln!("помилка: {error}");
 main.rs|45|ExitCode::FAILURE
 main.rs|48|}
-node.rs|545|meeting.report.store_failures += 1;
-node.rs|546|Reply::Failed
-node.rs|547|})
-node.rs|560|meeting.report.store_failures += 1;
-node.rs|565|meeting.report.store_failures += 1;
-node.rs|580|Event::FilterTruncated => meeting.report.filter_truncated = true,
-node.rs|623|.transpose()?
-node.rs|628|continue;
-node.rs|640|NodeError::Store(error) => error,
-node.rs|641|_ => StoreError::Corrupt,
-node.rs|642|})?);
-node.rs|666|meeting.report.store_failures += 1;
-node.rs|667|Reply::Failed
-node.rs|740|Err(error) => Err(error),
-node.rs|800|Err(NodeError::TooLarge)
-node.rs|818|return Err(NodeError::Malformed);
+node.rs|549|meeting.report.store_failures += 1;
+node.rs|550|Reply::Failed
+node.rs|551|})
+node.rs|564|meeting.report.store_failures += 1;
+node.rs|569|meeting.report.store_failures += 1;
+node.rs|584|Event::FilterTruncated => meeting.report.filter_truncated = true,
+node.rs|627|.transpose()?
+node.rs|632|continue;
+node.rs|644|NodeError::Store(error) => error,
+node.rs|645|_ => StoreError::Corrupt,
+node.rs|646|})?);
+node.rs|667|meeting.report.store_failures += 1;
+node.rs|668|Reply::Failed
+node.rs|683|meeting.report.store_failures += 1;
+node.rs|684|Reply::Failed
+node.rs|708|continue;
+node.rs|757|Err(error) => Err(error),
+node.rs|817|Err(NodeError::TooLarge)
+node.rs|835|return Err(NodeError::Malformed);
 pipe.rs|77|Poll::Ready(Err(_)) => return Poll::Ready(Io::Closed),
 pipe.rs|150|sleep_until(next_tick).await;
 pipe.rs|151|next_tick += TICK;

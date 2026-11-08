@@ -76,9 +76,9 @@
 | `src/prophet.rs` | рівняння проти значень, порахованих вручну за RFC 6693 |
 | `src/params.rs`, `src/order.rs`, `src/link.rs`, `src/gc.rs`, `src/suspicion.rs` | межі кожного правила |
 
-**Мутації:** 93 мутації, усі виявлено, таймаутів немає, [дані](../research/data/mutation-qrier-router.txt), [методика](../research/mutation-testing.md#qrier-router).
+**Мутації:** 101 мутація, усі виявлено, таймаутів немає, [дані](../research/data/mutation-qrier-router.txt), [методика](../research/mutation-testing.md#qrier-router).
 
-**Покриття власними тестами** (`just router-coverage`, commit `f531ed5`):
+**Покриття власними тестами** (`just router-coverage`, commit `3d29df3`):
 
 | Що лічиться | Рядки | Функції | Області | Дані |
 | --- | --- | --- | --- | --- |
