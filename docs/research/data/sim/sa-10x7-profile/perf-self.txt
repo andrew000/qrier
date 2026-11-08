@@ -1,0 +1,530 @@
+# commit=3fd26ea869a0dcf85c70e0e40d7060c68675e1d8 scenario=tests/sim/scenarios/sa-10x7.toml perf record -e cpu-clock -F 199 -g; власний час
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 199K of event 'cpu-clock'
+# Event count (approx.): 1000160679000
+#
+# Overhead  Symbol                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   
+# ........  .........................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+#
+     4.11%  [k] 0xffffffff9c3aad79
+            |          
+             --4.10%--0xffffffff9b5c075f
+                       0xffffffff9b5c0c40
+                       0xffffffff9b57311e
+                       0xffffffff9b5bf6eb
+                       0xffffffff9b5bf862
+                       |          
+                       |--2.11%--0xffffffff9b5c14f1
+                       |          0xffffffff9b20a3ab
+                       |          0xffffffff9c3956e3
+                       |          0xffffffff9b00012f
+                       |          munlock
+                       |          sqlcipher_mem_free
+                       |          |          
+                       |           --2.10%--sqlite3_free
+                       |                     |          
+                       |                     |--1.28%--sqlite3PagerSavepoint.part.0
+                       |                     |          sqlite3BtreeSavepoint.part.0
+                       |                     |          |          
+                       |                     |           --1.28%--vdbeCloseStatement
+                       |                     |                     sqlite3VdbeHalt
+                       |                     |                     |          
+                       |                     |                      --1.28%--sqlite3VdbeExec
+                       |                     |                                sqlite3_step
+                       |                     |                                <rusqlite::statement::Statement>::execute_with_bound_parameters
+                       |                     |                                |          
+                       |                     |                                 --1.28%--<rusqlite::Connection>::execute::<&[&dyn rusqlite::types::to_sql::ToSql]>
+                       |                     |                                           qrier_store::ack::apply_in
+                       |                     |                                           |          
+                       |                     |                                            --1.27%--qrier_sync::command::execute
+                       |                     |                                                      <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+                       |                     |                                                      <qrier_sim::engine::Sim>::meet
+                       |                     |                                                      std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                       |                     |                                                      <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                       |                     |                                                      <std::sys::thread::unix::Thread>::new::thread_start
+                       |                     |                                                      0x73382f5941f5
+                       |                     |          
+                       |                      --0.38%--sqlite3VdbeDelete
+                       |                                |          
+                       |                                 --0.38%--sqlite3_finalize
+                       |                                           |          
+                       |                                            --0.38%--core::ptr::drop_glue::<rusqlite::statement::Statement>
+                       |          
+                        --1.99%--0xffffffff9b5bfb15
+                                  0xffffffff9b5c134f
+                                  0xffffffff9b2097a8
+                                  0xffffffff9c3956e3
+                                  0xffffffff9b00012f
+                                  mlock
+                                  |          
+                                   --1.97%--sqlcipher_mem_malloc
+                                             sqlite3Malloc.part.0
+                                             |          
+                                             |--1.01%--memjrnlWrite
+                                             |          subjournalPageIfRequired
+                                             |          |          
+                                             |           --0.46%--sqlite3BtreeDelete
+                                             |                     sqlite3VdbeExec
+                                             |                     sqlite3_step
+                                             |                     <rusqlite::statement::Statement>::execute_with_bound_parameters
+                                             |                     |          
+                                             |                      --0.46%--<rusqlite::Connection>::execute::<&[&dyn rusqlite::types::to_sql::ToSql]>
+                                             |                                qrier_store::ack::apply_in
+                                             |                                qrier_sync::command::execute
+                                             |                                <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+                                             |                                <qrier_sim::engine::Sim>::meet
+                                             |                                std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                                             |                                <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                                             |                                <std::sys::thread::unix::Thread>::new::thread_start
+                                             |                                0x73382f5941f5
+                                             |          
+                                              --0.63%--dbMallocRawFinish
+
+     2.06%  [.] xoshiro_next
+            |          
+             --1.80%--sqlcipher_mem_free
+                       |          
+                        --1.76%--sqlite3_free
+                                  |          
+                                  |--1.04%--sqlite3PagerSavepoint.part.0
+                                  |          sqlite3BtreeSavepoint.part.0
+                                  |          |          
+                                  |           --1.04%--vdbeCloseStatement
+                                  |                     sqlite3VdbeHalt
+                                  |                     |          
+                                  |                      --1.04%--sqlite3VdbeExec
+                                  |                                sqlite3_step
+                                  |                                <rusqlite::statement::Statement>::execute_with_bound_parameters
+                                  |                                |          
+                                  |                                 --1.04%--<rusqlite::Connection>::execute::<&[&dyn rusqlite::types::to_sql::ToSql]>
+                                  |                                           qrier_store::ack::apply_in
+                                  |                                           |          
+                                  |                                            --1.03%--qrier_sync::command::execute
+                                  |                                                      <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+                                  |                                                      <qrier_sim::engine::Sim>::meet
+                                  |                                                      std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                                  |                                                      <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                                  |                                                      <std::sys::thread::unix::Thread>::new::thread_start
+                                  |                                                      0x73382f5941f5
+                                  |          
+                                   --0.45%--sqlite3VdbeDelete
+                                             sqlite3_finalize
+                                             |          
+                                              --0.45%--core::ptr::drop_glue::<rusqlite::statement::Statement>
+                                                        |          
+                                                         --0.32%--<rusqlite::Connection>::execute::<&[&dyn rusqlite::types::to_sql::ToSql]>
+                                                                   qrier_store::ack::apply_in
+                                                                   qrier_sync::command::execute
+                                                                   <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+                                                                   <qrier_sim::engine::Sim>::meet
+                                                                   std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                                                                   <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                                                                   <std::sys::thread::unix::Thread>::new::thread_start
+                                                                   0x73382f5941f5
+
+     1.98%  [.] munlock
+            |
+            ---sqlcipher_mem_free
+               |          
+                --1.97%--sqlite3_free
+                          |          
+                          |--1.26%--sqlite3PagerSavepoint.part.0
+                          |          sqlite3BtreeSavepoint.part.0
+                          |          |          
+                          |           --1.26%--vdbeCloseStatement
+                          |                     sqlite3VdbeHalt
+                          |                     |          
+                          |                      --1.26%--sqlite3VdbeExec
+                          |                                sqlite3_step
+                          |                                <rusqlite::statement::Statement>::execute_with_bound_parameters
+                          |                                |          
+                          |                                 --1.25%--<rusqlite::Connection>::execute::<&[&dyn rusqlite::types::to_sql::ToSql]>
+                          |                                           |          
+                          |                                            --1.25%--qrier_store::ack::apply_in
+                          |                                                      qrier_sync::command::execute
+                          |                                                      <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+                          |                                                      <qrier_sim::engine::Sim>::meet
+                          |                                                      std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                          |                                                      <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                          |                                                      <std::sys::thread::unix::Thread>::new::thread_start
+                          |                                                      0x73382f5941f5
+                          |          
+                           --0.38%--sqlite3VdbeDelete
+                                     sqlite3_finalize
+                                     |          
+                                      --0.38%--core::ptr::drop_glue::<rusqlite::statement::Statement>
+
+     1.95%  [.] mlock
+            |          
+             --1.95%--sqlcipher_mem_malloc
+                       sqlite3Malloc.part.0
+                       |          
+                       |--1.10%--memjrnlWrite
+                       |          subjournalPageIfRequired
+                       |          |          
+                       |          |--0.43%--sqlite3BtreeDelete
+                       |          |          sqlite3VdbeExec
+                       |          |          sqlite3_step
+                       |          |          <rusqlite::statement::Statement>::execute_with_bound_parameters
+                       |          |          |          
+                       |          |           --0.43%--<rusqlite::Connection>::execute::<&[&dyn rusqlite::types::to_sql::ToSql]>
+                       |          |                     |          
+                       |          |                      --0.43%--qrier_store::ack::apply_in
+                       |          |                                qrier_sync::command::execute
+                       |          |                                <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+                       |          |                                <qrier_sim::engine::Sim>::meet
+                       |          |                                std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                       |          |                                <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                       |          |                                <std::sys::thread::unix::Thread>::new::thread_start
+                       |          |                                0x73382f5941f5
+                       |          |          
+                       |           --0.34%--btreeOverwriteContent
+                       |                     |          
+                       |                      --0.34%--sqlite3BtreeInsert
+                       |                                sqlite3VdbeExec
+                       |                                sqlite3_step
+                       |                                <rusqlite::statement::Statement>::execute_with_bound_parameters
+                       |                                |          
+                       |                                 --0.34%--<rusqlite::Connection>::execute::<&[&dyn rusqlite::types::to_sql::ToSql]>
+                       |                                           qrier_store::ack::apply_in
+                       |                                           qrier_sync::command::execute
+                       |                                           <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+                       |                                           <qrier_sim::engine::Sim>::meet
+                       |                                           std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                       |                                           <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                       |                                           <std::sys::thread::unix::Thread>::new::thread_start
+                       |                                           0x73382f5941f5
+                       |          
+                        --0.56%--dbMallocRawFinish
+
+     1.92%  [.] sqlite3VdbeExec
+            |          
+             --1.91%--sqlite3_step
+                       |          
+                       |--1.20%--<rusqlite::row::Rows as fallible_streaming_iterator::FallibleStreamingIterator>::advance
+                       |          |          
+                       |           --0.67%--<qrier_store::store::Store>::check_invariants
+                       |                     <qrier_sim::engine::Sim>::meet
+                       |                     std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                       |                     <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                       |                     <std::sys::thread::unix::Thread>::new::thread_start
+                       |                     0x73382f5941f5
+                       |          
+                        --0.64%--<rusqlite::statement::Statement>::execute_with_bound_parameters
+                                  |          
+                                   --0.59%--<rusqlite::Connection>::execute::<&[&dyn rusqlite::types::to_sql::ToSql]>
+                                             |          
+                                              --0.58%--qrier_store::ack::apply_in
+                                                        |          
+                                                         --0.58%--qrier_sync::command::execute
+                                                                   <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+                                                                   <qrier_sim::engine::Sim>::meet
+                                                                   std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                                                                   <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                                                                   <std::sys::thread::unix::Thread>::new::thread_start
+                                                                   0x73382f5941f5
+
+     1.51%  [.] sqlcipher_mem_free
+            |          
+             --1.46%--sqlite3_free
+                       |          
+                       |--0.85%--sqlite3PagerSavepoint.part.0
+                       |          sqlite3BtreeSavepoint.part.0
+                       |          |          
+                       |           --0.85%--vdbeCloseStatement
+                       |                     sqlite3VdbeHalt
+                       |                     sqlite3VdbeExec
+                       |                     sqlite3_step
+                       |                     <rusqlite::statement::Statement>::execute_with_bound_parameters
+                       |                     |          
+                       |                      --0.84%--<rusqlite::Connection>::execute::<&[&dyn rusqlite::types::to_sql::ToSql]>
+                       |                                qrier_store::ack::apply_in
+                       |                                qrier_sync::command::execute
+                       |                                <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+                       |                                <qrier_sim::engine::Sim>::meet
+                       |                                std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                       |                                <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                       |                                <std::sys::thread::unix::Thread>::new::thread_start
+                       |                                0x73382f5941f5
+                       |          
+                        --0.37%--sqlite3VdbeDelete
+                                  |          
+                                   --0.37%--sqlite3_finalize
+                                             |          
+                                              --0.37%--core::ptr::drop_glue::<rusqlite::statement::Statement>
+
+     1.49%  [.] 0x0000000000152b05
+            |          
+             --1.43%--sqlite3_free
+                       |          
+                       |--0.83%--sqlite3PagerSavepoint.part.0
+                       |          sqlite3BtreeSavepoint.part.0
+                       |          |          
+                       |           --0.83%--vdbeCloseStatement
+                       |                     sqlite3VdbeHalt
+                       |                     sqlite3VdbeExec
+                       |                     sqlite3_step
+                       |                     <rusqlite::statement::Statement>::execute_with_bound_parameters
+                       |                     |          
+                       |                      --0.82%--<rusqlite::Connection>::execute::<&[&dyn rusqlite::types::to_sql::ToSql]>
+                       |                                qrier_store::ack::apply_in
+                       |                                |          
+                       |                                 --0.82%--qrier_sync::command::execute
+                       |                                           <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+                       |                                           <qrier_sim::engine::Sim>::meet
+                       |                                           std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                       |                                           <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                       |                                           <std::sys::thread::unix::Thread>::new::thread_start
+                       |                                           0x73382f5941f5
+                       |          
+                        --0.37%--sqlite3VdbeDelete
+                                  sqlite3_finalize
+                                  |          
+                                   --0.36%--core::ptr::drop_glue::<rusqlite::statement::Statement>
+
+     1.35%  [k] 0xffffffff9c3956b8
+            |
+            ---0xffffffff9b00012f
+               |          
+               |--0.69%--mlock
+               |          |          
+               |           --0.69%--sqlcipher_mem_malloc
+               |                     sqlite3Malloc.part.0
+               |                     |          
+               |                      --0.38%--memjrnlWrite
+               |                                subjournalPageIfRequired
+               |          
+                --0.65%--munlock
+                          sqlcipher_mem_free
+                          |          
+                           --0.64%--sqlite3_free
+                                     |          
+                                      --0.39%--sqlite3PagerSavepoint.part.0
+                                                sqlite3BtreeSavepoint.part.0
+                                                |          
+                                                 --0.39%--vdbeCloseStatement
+                                                           sqlite3VdbeHalt
+                                                           |          
+                                                            --0.39%--sqlite3VdbeExec
+                                                                      sqlite3_step
+                                                                      <rusqlite::statement::Statement>::execute_with_bound_parameters
+                                                                      |          
+                                                                       --0.39%--<rusqlite::Connection>::execute::<&[&dyn rusqlite::types::to_sql::ToSql]>
+                                                                                 |          
+                                                                                  --0.39%--qrier_store::ack::apply_in
+                                                                                            qrier_sync::command::execute
+                                                                                            <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+                                                                                            <qrier_sim::engine::Sim>::meet
+                                                                                            std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                                                                                            <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                                                                                            <std::sys::thread::unix::Thread>::new::thread_start
+                                                                                            0x73382f5941f5
+
+     1.33%  [.] keccak::backends::soft::keccak_p::<u64, 24>
+            |          
+             --1.04%--<shake::ShakeReader<168> as digest::XofReader>::read
+                       <ml_dsa::crypto::ShakeState<shake::Shake<168>>>::squeeze
+                       ml_dsa::sampling::rej_ntt_poly
+                       <ml_dsa::algebra::NttMatrix<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B1>, typenum::bit::B0>, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>>>::from_fn::<ml_dsa::sampling::expand_a<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B1>, typenum::bit::B0>, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>>::{closure#0}>
+                       |          
+                        --1.03%--<qrier_crypto::identity::IdentityPublic>::from_bytes
+                                  |          
+                                   --1.03%--<qrier_store::store::Store>::contacts
+                                             |          
+                                              --1.03%--qrier_sync::command::execute
+                                                        <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+                                                        <qrier_sim::engine::Sim>::meet
+                                                        std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                                                        <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                                                        <std::sys::thread::unix::Thread>::new::thread_start
+                                                        0x73382f5941f5
+
+     1.33%  [.] sqlite3RunParser
+            |          
+             --1.33%--sqlite3Prepare
+                       sqlite3LockAndPrepare
+                       |          
+                        --1.32%--sqlite3_prepare_v3
+                                  |          
+                                   --1.31%--<rusqlite::Connection>::prepare_with_flags
+                                             |          
+                                             |--0.36%--qrier_store::ack::apply_in
+                                             |          qrier_sync::command::execute
+                                             |          <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+                                             |          <qrier_sim::engine::Sim>::meet
+                                             |          std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                                             |          <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                                             |          <std::sys::thread::unix::Thread>::new::thread_start
+                                             |          0x73382f5941f5
+                                             |          
+                                             |--0.33%--<rusqlite::Connection>::execute::<&[&dyn rusqlite::types::to_sql::ToSql]>
+                                             |          |          
+                                             |           --0.33%--qrier_store::ack::apply_in
+                                             |                     |          
+                                             |                      --0.33%--qrier_sync::command::execute
+                                             |                                <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+                                             |                                <qrier_sim::engine::Sim>::meet
+                                             |                                std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                                             |                                <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                                             |                                <std::sys::thread::unix::Thread>::new::thread_start
+                                             |                                0x73382f5941f5
+                                             |          
+                                              --0.31%--qrier_store::accept::trim_tombstones
+                                                        |          
+                                                         --0.31%--qrier_store::ack::apply_in
+                                                                   |          
+                                                                    --0.31%--qrier_sync::command::execute
+                                                                              <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+                                                                              <qrier_sim::engine::Sim>::meet
+                                                                              std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                                                                              <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                                                                              <std::sys::thread::unix::Thread>::new::thread_start
+                                                                              0x73382f5941f5
+
+     1.23%  [.] _blake3_compress_xof_sse41
+            |
+            ---<blake3::OutputReader>::fill
+               |          
+                --1.11%--qrier_sync::filter::fill_to_half::<qrier_sim::test_rng::TestRng>
+                          |          
+                           --0.99%--<qrier_sync::session::Session>::try_send_hello::<qrier_sim::test_rng::TestRng>
+                                     <qrier_sync::session::Session>::handle::<qrier_sim::test_rng::TestRng>
+                                     qrier_sim::engine::carry
+                                     <qrier_sim::engine::Sim>::meet
+                                     std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                                     <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                                     <std::sys::thread::unix::Thread>::new::thread_start
+                                     0x73382f5941f5
+
+     1.13%  [k] 0xffffffff9b5a4b43
+            |          
+            |--0.70%--0xffffffff9b5df90f
+            |          |          
+            |           --0.58%--0xffffffff9b5dfcd0
+            |                     0xffffffff9b5e0673
+            |                     0xffffffff9b5e22e1
+            |                     0xffffffff9b5bf651
+            |                     0xffffffff9b5bf862
+            |                     |          
+            |                      --0.36%--0xffffffff9b5c14f1
+            |                                0xffffffff9b20a3ab
+            |                                0xffffffff9c3956e3
+            |                                0xffffffff9b00012f
+            |                                munlock
+            |                                sqlcipher_mem_free
+            |                                |          
+            |                                 --0.36%--sqlite3_free
+            |          
+             --0.40%--0xffffffff9b5d4c48
+                       0xffffffff9b5dfeed
+                       |          
+                        --0.33%--0xffffffff9b5e04df
+                                  0xffffffff9b5e22e1
+                                  0xffffffff9b5bf651
+                                  0xffffffff9b5bf862
+
+     1.02%  [.] yy_reduce.constprop.0
+            |          
+             --1.01%--sqlite3RunParser
+                       sqlite3Prepare
+                       sqlite3LockAndPrepare
+                       |          
+                        --1.00%--sqlite3_prepare_v3
+                                  |          
+                                   --1.00%--<rusqlite::Connection>::prepare_with_flags
+                                             |          
+                                              --0.30%--qrier_store::ack::apply_in
+                                                        qrier_sync::command::execute
+                                                        <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+                                                        <qrier_sim::engine::Sim>::meet
+                                                        std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                                                        <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                                                        <std::sys::thread::unix::Thread>::new::thread_start
+                                                        0x73382f5941f5
+
+     0.77%  [.] 0x0000000000152b10
+            |          
+             --0.75%--sqlite3_free
+                       |          
+                        --0.44%--sqlite3PagerSavepoint.part.0
+                                  sqlite3BtreeSavepoint.part.0
+                                  |          
+                                   --0.44%--vdbeCloseStatement
+                                             sqlite3VdbeHalt
+                                             |          
+                                              --0.44%--sqlite3VdbeExec
+                                                        sqlite3_step
+                                                        <rusqlite::statement::Statement>::execute_with_bound_parameters
+                                                        |          
+                                                         --0.44%--<rusqlite::Connection>::execute::<&[&dyn rusqlite::types::to_sql::ToSql]>
+                                                                   qrier_store::ack::apply_in
+                                                                   |          
+                                                                    --0.44%--qrier_sync::command::execute
+                                                                              <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+                                                                              <qrier_sim::engine::Sim>::meet
+                                                                              std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                                                                              <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                                                                              <std::sys::thread::unix::Thread>::new::thread_start
+                                                                              0x73382f5941f5
+
+     0.67%  [.] sqlite3BtreeIndexMoveto
+            |          
+             --0.53%--sqlite3VdbeExec
+                       sqlite3_step
+                       |          
+                        --0.39%--<rusqlite::row::Rows as fallible_streaming_iterator::FallibleStreamingIterator>::advance
+
+     0.64%  [.] <module_lattice::algebra::Polynomial<ml_dsa::algebra::BaseField> as ml_dsa::ntt::Ntt>::ntt
+            |          
+             --0.63%--<ml_dsa::verifying::VerifyingKey<ml_dsa::MlDsa65>>::new
+                       <qrier_crypto::identity::IdentityPublic>::from_bytes
+                       |          
+                        --0.63%--<qrier_store::store::Store>::contacts
+                                  |          
+                                   --0.63%--qrier_sync::command::execute
+                                             <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+                                             <qrier_sim::engine::Sim>::meet
+                                             std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+                                             <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+                                             <std::sys::thread::unix::Thread>::new::thread_start
+                                             0x73382f5941f5
+
+     0.52%  [k] 0xffffffff9c39d39f
+     0.49%  [k] 0xffffffff9c39d06e
+            |          
+             --0.42%--0xffffffff9c37bdf4
+                       0xffffffff9c37c141
+
+     0.47%  [k] 0xffffffff9b104104
+     0.45%  [.] resolveExprStep
+            |          
+             --0.43%--sqlite3WalkExprNN
+
+     0.45%  [.] findElementWithHash.constprop.0
+     0.42%  [.] sqlite3WhereBegin
+     0.39%  [.] malloc
+     0.38%  [.] sqlite3DbMallocRawNN
+     0.37%  [.] pcache1Fetch
+            |          
+             --0.36%--getPageNormal
+
+     0.36%  [k] 0xffffffff9b5a4b31
+     0.36%  [k] 0xffffffff9c3762bc
+     0.35%  [k] 0xffffffff9b601fce
+     0.33%  [.] sqlite3GenerateConstraintChecks
+     0.32%  [k] 0xffffffff9b208354
+            |
+            ---0xffffffff9b00012f
+
+     0.32%  [k] 0xffffffff9b5bf81a
+     0.31%  [.] <&curve25519_dalek::backend::serial::u64::field::FieldElement51 as core::ops::arith::Mul>::mul
+     0.31%  [.] qrier_sync::filter::fill_to_half::<qrier_sim::test_rng::TestRng>
+
+
+#
+# (Tip: See assembly instructions with percentage: perf annotate <symbol>)
+#
