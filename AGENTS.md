@@ -97,7 +97,7 @@ just ci          # act -j check  (локальний прогін GitHub Actions
 
 ## 7. CI
 
-- GitHub Actions, workflow `check.yml`: job `check` = `just check` у пінованому контейнері.
+- Workflow `check.yml` (лише для `act`): job `check` = `just check` у пінованому контейнері. На GitHub не виконується (див. §8).
 - Основна гілка — `master`. Локально перед злиттям гілки в `master`: `just ci` (через `act`). Злиття тільки з зеленим `just ci`.
 - Образ runner'а для `act`: той самий Dockerfile, не `catthehacker/*`.
 
@@ -109,7 +109,8 @@ just ci          # act -j check  (локальний прогін GitHub Actions
 - Невизначеність в архітектурі → питання, не припущення. Відповіді власника мають пріоритет над документом архітектури; після відповіді оновити документ.
 - Комітити часто, повідомлення у стилі `crypto: add hybrid KEM combiner`. Коміт — лише після зеленого `just check`; експерименти (мутаційні копії тощо) — в окремому target-томі, не в робочому.
 - Коміти **без підпису** (без GPG/SSH signing, `commit.gpgsign=false`), без Co-authored-by і без згадок інструментів у повідомленні.
-- Remote-репозиторію поки немає. Працювати лише локально: не робити `git push`, не створювати remote, не питати про нього. Гілки і PR-описи — локально (гілка + `docs/pr-<crate>.md` замість PR).
+- Remote: `git@github.com:andrew000/qrier.git` (приватний). Push лише `master` і гілок крейтів після злиття; force-push заборонений. PR-описи лишаються в `docs/pr-<crate>.md` (GitHub PR не використовуються).
+- **GitHub Actions на remote вимкнено і не вмикаються.** Workflow `check.yml` існує лише для `act`: тригер `workflow_dispatch`, job під умовою `if: ${{ env.ACT }}`. CI = `just ci` локально, перед кожним злиттям у `master`.
 - Не чіпати `AGENTS.md` без запиту.
 
 ## 9. Документація
