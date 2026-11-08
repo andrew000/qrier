@@ -159,9 +159,10 @@ sim-profile scenario="tests/sim/scenarios/sa-10x7.toml" out="dist/sim-profile":
         perf report -i {{ out }}/perf.data --children --sort sym --stdio --percent-limit 1 -g none 2>/dev/null
     } > {{ out }}/perf-children.txt
 
-# Графік вартості зустрічі від розміру сховищ із timing-<зерно>.csv (на хості: сервіс plots, РС7)
-sim-plots timing:
-    docker compose run --rm plots python3 -I docs/research/plots/meeting_cost.py {{ timing }}
+# Графік вартості зустрічі від часу прогону й розміру сховищ із timing-<зерно>.csv (на хості: сервіс plots,
+# РС7); png — необов'язковий шлях копії для перегляду
+sim-plots timing png="":
+    docker compose run --rm plots python3 -I docs/research/plots/meeting_cost.py {{ timing }} {{ png }}
 
 # Видаляє dist/: журнали, результати прогонів, демонстрацію, відтворювану збірку; docs/research/data не чіпає
 clean:
