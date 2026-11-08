@@ -1074,6 +1074,43 @@ fn my_own_tag_is_not_limited() {
     assert_eq!(mine, STRANGER_TAG_BUNDLES as usize + 1);
 }
 
+/// Тег першого контакту видно з публічної картки, тому ліміт тега діє на нього як на чужий: без цього
+/// будь-хто з карткою слав би скільки завгодно bundle під цим тегом. Без ліміту лише теги сесій.
+#[test]
+fn first_contact_tag_is_limited_like_a_strangers() {
+    let mut rng = TestRng::new(b"first tag");
+    // `up_to_reveal` бере ключ першого контакту першим із потоку свого зерна.
+    let first_contact = qrier_crypto::TagKey::generate(&mut TestRng::new(b"first tag"));
+    let tag = *first_contact
+        .dest_tag(qrier_crypto::Epoch::from_unix(common::NOW))
+        .as_bytes();
+    let keys = common::session_keys(&mut rng, 0x70);
+    let local = local_with(vec![keys], Vec::new());
+    let Established {
+        mut session,
+        mut peer,
+        ..
+    } = up_to_reveal(STREAM, b"first tag", local, &[], 0);
+    let reveal = reveal_message(&mut peer.rng, &[]);
+    peer.send(&mut session, &reveal);
+    let mut store = FakeStore::default();
+    for index in 0..=STRANGER_TAG_BUNDLES {
+        let seed = u64::from(index) + 1;
+        peer.send(
+            &mut session,
+            &whole(index as u16, &tagged_bundle(seed, seed, tag, SizeClass::K1)),
+        );
+        store.serve(&mut session, &mut rng);
+    }
+    assert_eq!(session.violations(), 1, "зайвий bundle тега відхилено");
+    assert!(
+        events(&mut session)
+            .iter()
+            .any(|event| matches!(event, Event::Mine { .. })),
+        "тег справді впізнано як перший контакт"
+    );
+}
+
 /// Чесний кур'єр із понад 50 bundle одного тега не дістає бану: він зупиняє ретрансляцію раніше.
 #[test]
 fn honest_courier_stops_relay_before_a_ban_for_one_tag() {

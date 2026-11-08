@@ -1204,10 +1204,9 @@ impl Session {
             return false;
         }
         let commit = (!header.is_ack).then_some(&header.ack_commit);
-        // Адресат хоче все своє: ліміт тега стримує лише чужі пакети для цього сховища.
-        let tag = self
-            .tag_owner(&header.dest_tag, header.created_at)
-            .is_none()
+        // Адресат хоче все своє: ліміт тега не діє лише на теги сесій. Тег першого контакту видно з
+        // публічної картки, тому на нього ліміт діє, як на чужий.
+        let tag = (self.tag_owner(&header.dest_tag, header.created_at) != Some(TagOwner::Session))
             .then_some(&header.dest_tag);
         if !self.bundles.admit_header(commit, tag) {
             self.refuse(transfer_id, DeclineReason::RateLimit);
