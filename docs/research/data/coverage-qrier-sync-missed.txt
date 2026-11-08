@@ -1,4 +1,4 @@
-# рядки crates/qrier-sync/src, які не виконав жоден тест; commit=f531ed547473fb874d408f18d258a9e51152b6fb
+# рядки crates/qrier-sync/src, які не виконав жоден тест; commit=5360816c37f9f4934508ea2f31787e179ae18225
 command.rs|383|continue;
 command.rs|429|}
 framing.rs|163|}
@@ -33,22 +33,22 @@ session.rs|1064|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
 session.rs|1139|return;
 session.rs|1157|return;
 session.rs|1176|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
-session.rs|1530|self.fail(AbortReason::Internal, Outcome::Internal);
-session.rs|1531|return;
-session.rs|1545|self.fail(AbortReason::Malformed, Outcome::Malformed);
-session.rs|1546|return;
-session.rs|1565|self.fail(AbortReason::Internal, Outcome::Internal);
-session.rs|1566|return;
-session.rs|1575|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
-session.rs|1585|self.fail(AbortReason::Malformed, Outcome::Malformed);
-session.rs|1586|return;
-session.rs|1618|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
-session.rs|1658|Stage::Closed => {}
-session.rs|1677|return;
-session.rs|1685|}
-session.rs|1729|}
-session.rs|1735|self.out.clear();
-session.rs|1736|self.close(Outcome::Internal);
+session.rs|1529|self.fail(AbortReason::Internal, Outcome::Internal);
+session.rs|1530|return;
+session.rs|1544|self.fail(AbortReason::Malformed, Outcome::Malformed);
+session.rs|1545|return;
+session.rs|1564|self.fail(AbortReason::Internal, Outcome::Internal);
+session.rs|1565|return;
+session.rs|1574|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
+session.rs|1584|self.fail(AbortReason::Malformed, Outcome::Malformed);
+session.rs|1585|return;
+session.rs|1617|Err(_) => self.fail(AbortReason::Internal, Outcome::Internal),
+session.rs|1657|Stage::Closed => {}
+session.rs|1676|return;
+session.rs|1684|}
+session.rs|1728|}
+session.rs|1734|self.out.clear();
+session.rs|1735|self.close(Outcome::Internal);
 wire.rs|381|.map_err(|_| SyncError::Malformed)?;
 wire.rs|536|.and_then(|text| text.parse().ok())
 wire.rs|575|panic!("не hello");

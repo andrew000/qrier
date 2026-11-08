@@ -11,6 +11,7 @@
 | Команди `init`, `card`, `add-contact`, `send`, `inbox`, `meet` | `qrier-cli`: `app`, `main` | [ADR-0061](decisions/ADR-0061-cli-secrets-file.md) |
 | Знахідка «вікно впізнавання коротше за TTL» | [research/integration-findings.md](research/integration-findings.md) | |
 | Уточнення критерію дослівно | `AGENTS.md` §1 | |
+| Ліміт тега в заголовку знову діє на тег першого контакту | `qrier-sync`: `session` | ADR-0059 |
 | Одноразові картки обов'язкові на етапі 1 | [plan-core.md](plan-core.md), вимога 29 | |
 | `just demo`: доставка без радіо з двома профілями | `justfile`, [overview.md](overview.md#доставка-без-радіо) | |
 
@@ -88,27 +89,28 @@ docker compose run --rm dev just cli-coverage
 | `tests/pipe.rs` | 9 | звірка з sans-I/O, обриви, мовчазний і зламаний співрозмовник |
 | `tests/commands.rs` | 6 | шлях студента; PIN; файл секретів; аргументи й дані; коротка форма першого повідомлення; строк картки |
 | `src/` | 7 | текст, шістнадцяткові цифри, PIN, параметри, `ephemeral_id` не з ключа лінка |
-| `qrier-sync` | нові | `own_tag_is_computed_from_the_creation_epoch`, `recognition_window_is_asymmetric_and_twelve_epochs_long`, `capacities_follow_the_formula`, зміщення `created_at` |
+| `qrier-sync` | нові | `own_tag_is_computed_from_the_creation_epoch`, `recognition_window_is_asymmetric_and_twelve_epochs_long`, `capacities_follow_the_formula`, `first_contact_tag_is_limited_like_a_strangers`, зміщення `created_at` |
 | `qrier-router` | змінено | `hints_follow_the_creation_epoch_of_the_bundle` |
 
-`just check` на `f531ed5`: 975 тестів пройшло, 0 упало, 3 ігноровано.
+`just check` на `5360816`: 976 тестів пройшло, 0 упало, 3 ігноровано.
 
 ## Мутації
 
 | Крейт | Мутацій | Виявлено | Вижили | Таймаутів | Час | Commit | Дані |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `qrier-sync` | 296 | 294 | 2 | 0 | 75 хв 9 с | `223c598` | [результат](research/data/mutation-qrier-sync-223c598-20261107T222607Z-run1.txt) |
+| `qrier-sync` | 297 | 295 | 2 | 0 | 67 хв 39 с | `5360816` | [результат](research/data/mutation-qrier-sync-5360816-20261108T004707Z-run1.txt) |
 | `qrier-router` | 93 | 93 | 0 | 0 | 46 с | `223c598` | [результат](research/data/mutation-qrier-router-223c598-20261107T222459Z-run1.txt) |
 | `qrier-cli` | 73 | 73 | 0 | 2 | 6 хв 5 с | `f531ed5`, `c68211f` | [результат](research/data/mutation-qrier-cli.txt) |
 
 - Вижили дві вже погоджені еквівалентні мутації `qrier-sync`.
+- **Регресію знайдено перевіркою коду до здачі й виправлено на `5360816`.** Версія `223c598` звільнила від ліміту тега в заголовку (ADR-0044) не лише теги сесій, а й тег першого контакту. Цей тег видно з публічної картки, тож будь-хто міг би передавати адресатові bundle з цим тегом в обхід ліміту тега; лишалися тільки загальні квоти. Мутації `223c598` цього не ловили: мутації «ліміт не діє на тег першого контакту» у списку не було. Тепер є тест `first_contact_tag_is_limited_like_a_strangers` і мутація `перший контакт не обмежено`; її виявлено.
 - Обидва таймаути `qrier-cli` очікувані: мутації прибирають механізми, що не дають циклу потоку висіти.
 - На `f531ed5` одна мутація `qrier-cli` не зібралася через шаблон: `Hints::new` тепер має один аргумент. Після виправлення шаблону її виявили на `c68211f` ([розбір](research/mutation-testing.md#qrier-cli)).
 - Перший прогін К-А на `51bb945` мав 5 вижилих. Три були еквівалентними через зайвий код, і його прибрано; для двох бракувало тестів.
 
 ## Покриття
 
-Commit `f531ed5`.
+`qrier-cli` і `qrier-router` на commit `f531ed5`, `qrier-sync` на `5360816` (числа ті самі, що на `f531ed5`).
 
 | Крейт | Що лічиться | Рядки | Функції | Області |
 | --- | --- | --- | --- | --- |
