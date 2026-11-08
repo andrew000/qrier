@@ -159,7 +159,7 @@ check: fmt clippy boundaries test deny doc fuzz-build
 
 # Локальний прогін GitHub Actions у тому самому образі: docker compose run --rm ci just ci
 ci:
-    act -j check --pull=false -P ubuntu-latest=qrier-dev:local --container-daemon-socket -
+    act workflow_dispatch -j check --var ACT=true --pull=false -P ubuntu-latest=qrier-dev:local --container-daemon-socket -
 
 # Дві чисті release-збірки і порівняння sha256 (запуск на хості)
 build-repro:
