@@ -105,11 +105,13 @@ pub fn meetings_csv(header: &Header, meetings: &[MeetingRecord]) -> String {
 #[must_use]
 pub fn timings_csv(header: &Header, timings: &[Timing]) -> String {
     let mut out = header.line();
-    out.push_str("start_s,a,b,meeting_us,transfers,journal_us,bundles_a,bundles_b\n");
+    out.push_str(
+        "start_s,a,b,meeting_us,transfers,journal_us,bundles_a,bundles_b,acked_a,acked_b\n",
+    );
     for t in timings {
         let _ = writeln!(
             out,
-            "{},{},{},{},{},{},{},{}",
+            "{},{},{},{},{},{},{},{},{},{}",
             t.start,
             t.a,
             t.b,
@@ -117,7 +119,9 @@ pub fn timings_csv(header: &Header, timings: &[Timing]) -> String {
             u8::from(t.transfers),
             t.journal_us,
             t.bundles[0],
-            t.bundles[1]
+            t.bundles[1],
+            t.acked[0],
+            t.acked[1]
         );
     }
     out
@@ -302,6 +306,75 @@ impl Criterion {
     #[must_use]
     pub const fn k16_broken(&self) -> u64 {
         self.k16[0].saturating_sub(self.k16[1] + self.k16[2])
+    }
+
+    /// Один рядок тексту: так дочірній процес зерна передає критерій батьківському
+    /// (`run.workers`). Зворотне перетворення — [`Criterion::from_line`].
+    #[must_use]
+    pub fn to_line(&self) -> String {
+        let opt = |v: Option<u64>| v.map_or_else(|| "-".to_owned(), |v| v.to_string());
+        let couriers: Vec<String> = self
+            .couriers
+            .iter()
+            .map(|(k, n)| format!("{k}:{n}"))
+            .collect();
+        format!(
+            "criterion sent={} eligible={} delivered={} never_met={}/{} latency_s={}/{} couriers={} holders={} k16={}/{}/{}",
+            self.sent,
+            self.eligible,
+            self.delivered,
+            self.never_met.0,
+            self.never_met.1,
+            opt(self.latency_s.0),
+            opt(self.latency_s.1),
+            couriers.join(","),
+            self.holders,
+            self.k16[0],
+            self.k16[1],
+            self.k16[2],
+        )
+    }
+
+    /// Розбирає рядок [`Criterion::to_line`]. `None`, якщо рядок не такий.
+    #[must_use]
+    pub fn from_line(line: &str) -> Option<Self> {
+        let mut fields = std::collections::BTreeMap::new();
+        for field in line.strip_prefix("criterion ")?.split(' ') {
+            let (key, value) = field.split_once('=')?;
+            fields.insert(key, value);
+        }
+        let num = |text: &str| text.parse::<u64>().ok();
+        let opt = |text: &str| {
+            if text == "-" {
+                Some(None)
+            } else {
+                num(text).map(Some)
+            }
+        };
+        let pair = |key: &str| fields.get(key)?.split_once('/');
+        let size = |text: &str| text.parse::<usize>().ok();
+        let never_met = pair("never_met")?;
+        let latency = pair("latency_s")?;
+        let k16: Vec<u64> = fields
+            .get("k16")?
+            .split('/')
+            .map(num)
+            .collect::<Option<_>>()?;
+        let mut couriers = std::collections::BTreeMap::new();
+        for item in fields.get("couriers")?.split(',').filter(|s| !s.is_empty()) {
+            let (k, n) = item.split_once(':')?;
+            couriers.insert(k.parse().ok()?, size(n)?);
+        }
+        Some(Self {
+            sent: size(fields.get("sent")?)?,
+            eligible: size(fields.get("eligible")?)?,
+            delivered: size(fields.get("delivered")?)?,
+            never_met: (size(never_met.0)?, size(never_met.1)?),
+            latency_s: (opt(latency.0)?, opt(latency.1)?),
+            couriers,
+            holders: num(fields.get("holders")?)?,
+            k16: k16.try_into().ok()?,
+        })
     }
 }
 

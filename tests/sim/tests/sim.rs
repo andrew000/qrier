@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use qrier_sim::draw;
 use qrier_sim::engine::{Message, MessageKind, Sim};
 use qrier_sim::report::{
-    Header, criterion, criterion_table, meetings_csv, messages_csv, percentile,
+    Criterion, Header, criterion, criterion_table, meetings_csv, messages_csv, percentile,
 };
 use qrier_sim::scenario::{Mobility, Scenario};
 use qrier_sim::trace::{self, Contact};
@@ -293,6 +293,100 @@ fn same_seed_gives_identical_results_and_checks_hold() {
             messages_csv(&header, &outcomes.messages),
             meetings_csv(&header, &outcomes.meetings),
         ));
+    }
+    assert_eq!(outputs[0], outputs[1]);
+}
+
+/// Критерій зерна переходить від дочірнього процесу до батьківського рядком тексту без втрат.
+#[test]
+fn criterion_line_round_trips() {
+    let mut c = Criterion {
+        sent: 300,
+        eligible: 120,
+        delivered: 111,
+        never_met: (40, 37),
+        latency_s: (Some(52_000), None),
+        holders: 777,
+        k16: [9, 7, 1],
+        ..Criterion::default()
+    };
+    c.couriers.insert(0, 3);
+    c.couriers.insert(4, 108);
+    assert_eq!(Criterion::from_line(&c.to_line()), Some(c.clone()));
+    let empty = Criterion::default();
+    assert_eq!(Criterion::from_line(&empty.to_line()), Some(empty));
+    assert_eq!(Criterion::from_line("criterion sent=1"), None);
+    assert_eq!(
+        Criterion::from_line(&c.to_line().replace("k16=9/7/1", "k16=9/7")),
+        None
+    );
+}
+
+/// `run.workers` змінює лише те, скільки зерен іде одночасно (дочірніми процесами): детерміновані файли
+/// й таблиця критерію ті самі, що за одного зерна за раз. Порівнюється все, крім рядка заголовка, де
+/// стоять назва й BLAKE3 сценарію.
+#[test]
+fn workers_do_not_change_the_results() {
+    let root = std::env::temp_dir().join("qrier-sim-workers");
+    let _ = std::fs::remove_dir_all(&root);
+    let mut outputs = Vec::new();
+    for workers in ["1", "2"] {
+        let name = format!("workers-{workers}");
+        let text = with(&[
+            ("name", &format!("\"{name}\"")),
+            ("seeds", "[5, 6]"),
+            ("workers", workers),
+            ("nodes", "6"),
+            ("duration_s", "10_800"),
+            (
+                "profiles_dir",
+                &format!("{:?}", root.join("profiles").display().to_string()),
+            ),
+            ("profile_file_bytes", "4_194_304"),
+            ("contacts_per_node", "2"),
+            ("criterion_pairs", "2"),
+            ("criterion_messages", "6"),
+            ("criterion_window_s", "3_600"),
+            ("messages_per_node_per_day", "48.0"),
+            ("work_start_s", "3_600"),
+            ("work_end_s", "7_200"),
+            ("schedule_jitter_s", "600"),
+            ("home_clusters", "3"),
+            ("work_clusters", "3"),
+            ("cluster_radius_m", "40.0"),
+        ]);
+        let path = root.join(format!("{name}.toml"));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(&path, text).unwrap();
+        let status = std::process::Command::new(env!("CARGO_BIN_EXE_qrier-sim"))
+            .arg(&path)
+            .arg(root.join("out"))
+            .status()
+            .unwrap();
+        assert!(status.success(), "workers = {workers}");
+        let run = std::fs::read_dir(root.join("out").join(&name))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let body = |file: &str| {
+            let text = std::fs::read_to_string(run.join(file)).unwrap();
+            text.lines().skip(1).collect::<Vec<_>>().join("\n")
+        };
+        let files = [
+            "messages-5.csv",
+            "messages-6.csv",
+            "meetings-5.csv",
+            "meetings-6.csv",
+        ];
+        let mut output: Vec<String> = files.iter().map(|file| body(file)).collect();
+        output.push(body("criterion.md"));
+        assert!(
+            !run.join("part-5.txt").exists(),
+            "частини дочірніх процесів прибрано"
+        );
+        outputs.push(output);
     }
     assert_eq!(outputs[0], outputs[1]);
 }

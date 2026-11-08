@@ -8,7 +8,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use qrier_sim::draw;
@@ -67,22 +66,138 @@ fn write(path: &Path, text: &str) -> Result<(), String> {
     fs::write(path, text).map_err(|error| format!("{}: {error}", path.display()))
 }
 
+/// Внутрішній режим дочірнього процесу одного зерна: `--seed-of <каталог прогону> <зерно>`.
+const CHILD_FLAG: &str = "--seed-of";
+
 fn run(args: &[String]) -> Result<(), String> {
-    let (scenario_path, out_root, trace_only) = match args {
-        [scenario, out] => (scenario, out, false),
-        [scenario, out, flag] if flag == "--trace-only" => (scenario, out, true),
-        _ => {
-            return Err(
-                "використання: qrier-sim <сценарій.toml> <каталог результатів> [--trace-only]"
-                    .to_owned(),
-            );
+    match args {
+        [scenario, out] => run_all(scenario, out, false),
+        [scenario, out, flag] if flag == "--trace-only" => run_all(scenario, out, true),
+        [flag, dir, seed] if flag == CHILD_FLAG => run_child(Path::new(dir), seed, false),
+        [flag, dir, seed, trace] if flag == CHILD_FLAG && trace == "--trace-only" => {
+            run_child(Path::new(dir), seed, true)
         }
-    };
-    let text =
-        fs::read_to_string(scenario_path).map_err(|error| format!("{scenario_path}: {error}"))?;
-    let scenario = Scenario::parse(&text).map_err(|error| format!("{scenario_path}: {error}"))?;
+        _ => Err(
+            "використання: qrier-sim <сценарій.toml> <каталог результатів> [--trace-only]"
+                .to_owned(),
+        ),
+    }
+}
+
+/// Сценарій із тексту, BLAKE3 тексту, commit і rustc з оточення рецепта.
+fn load(text: &str, origin: &str) -> Result<(Scenario, String, String, String), String> {
+    let scenario = Scenario::parse(text).map_err(|error| format!("{origin}: {error}"))?;
+    let hash = hex(blake3::hash(text.as_bytes()).as_bytes());
     let commit = std::env::var("QRIER_COMMIT").unwrap_or_else(|_| "unknown".to_owned());
     let rustc = std::env::var("QRIER_RUSTC").unwrap_or_else(|_| "unknown".to_owned());
+    Ok((scenario, hash, commit, rustc))
+}
+
+/// Дочірній процес: одне зерно в уже створеному каталозі прогону зі сценарієм `scenario.toml`.
+/// Рядки manifest і критерій лягають у `part-<зерно>.txt` для батьківського процесу.
+fn run_child(dir: &Path, seed: &str, trace_only: bool) -> Result<(), String> {
+    let seed: u64 = seed
+        .parse()
+        .map_err(|_| format!("{CHILD_FLAG}: зерно {seed:?}"))?;
+    let path = dir.join("scenario.toml");
+    let text = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let (scenario, scenario_hash, commit, rustc) = load(&text, &path.display().to_string())?;
+    let context = Context {
+        scenario: &scenario,
+        commit: &commit,
+        rustc: &rustc,
+        scenario_hash: &scenario_hash,
+        out: dir,
+        trace_only,
+    };
+    let result = run_seed(&context, seed)?;
+    let mut part = result.manifest;
+    if let Some((_, criterion)) = result.criterion {
+        part.push_str(&criterion.to_line());
+        part.push('\n');
+    }
+    write(&dir.join(format!("part-{seed}.txt")), &part)
+}
+
+/// Запускає зерна в `workers` дочірніх процесах і чекає всіх. Процеси, а не потоки: SQLCipher з
+/// `cipher_memory_security` викликає `mlock` і `munlock` на кожне виділення, а ці виклики беруть
+/// замок адресного простору всього процесу, тож потоки одного процесу чекають один одного.
+fn run_children(
+    out: &Path,
+    seeds: &[u64],
+    workers: usize,
+    trace_only: bool,
+) -> Result<Vec<SeedResult>, String> {
+    let exe = std::env::current_exe().map_err(|error| format!("current_exe: {error}"))?;
+    let mut pending = seeds.iter().copied();
+    let mut running: Vec<(u64, std::process::Child)> = Vec::new();
+    let mut failed = None;
+    loop {
+        while failed.is_none() && running.len() < workers {
+            let Some(seed) = pending.next() else { break };
+            let mut command = std::process::Command::new(&exe);
+            command.arg(CHILD_FLAG).arg(out).arg(seed.to_string());
+            if trace_only {
+                command.arg("--trace-only");
+            }
+            let child = command
+                .spawn()
+                .map_err(|error| format!("зерно {seed}: {error}"))?;
+            running.push((seed, child));
+        }
+        if running.is_empty() {
+            break;
+        }
+        let mut index = 0;
+        while index < running.len() {
+            let status = running[index]
+                .1
+                .try_wait()
+                .map_err(|error| format!("зерно {}: {error}", running[index].0))?;
+            match status {
+                Some(status) => {
+                    let (seed, _) = running.swap_remove(index);
+                    if !status.success() && failed.is_none() {
+                        failed = Some(format!("зерно {seed}: дочірній процес {status}"));
+                    }
+                }
+                None => index += 1,
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    if let Some(message) = failed {
+        return Err(message);
+    }
+    let mut results = Vec::new();
+    for &seed in seeds {
+        let path = out.join(format!("part-{seed}.txt"));
+        let text =
+            fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let mut result = SeedResult {
+            manifest: String::new(),
+            criterion: None,
+        };
+        for line in text.lines() {
+            if line.starts_with("criterion ") {
+                let criterion = Criterion::from_line(line)
+                    .ok_or_else(|| format!("{}: рядок критерію", path.display()))?;
+                result.criterion = Some((seed, criterion));
+            } else {
+                result.manifest.push_str(line);
+                result.manifest.push('\n');
+            }
+        }
+        fs::remove_file(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        results.push(result);
+    }
+    Ok(results)
+}
+
+fn run_all(scenario_path: &str, out_root: &str, trace_only: bool) -> Result<(), String> {
+    let text =
+        fs::read_to_string(scenario_path).map_err(|error| format!("{scenario_path}: {error}"))?;
+    let (scenario, scenario_hash, commit, rustc) = load(&text, scenario_path)?;
     let started = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| "системний годинник раніше за 1970 рік".to_owned())?
@@ -94,7 +209,6 @@ fn run(args: &[String]) -> Result<(), String> {
         .join(format!("{mode}-{short}-{}", stamp(started)));
     fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     write(&out.join("scenario.toml"), &text)?;
-    let scenario_hash = hex(blake3::hash(text.as_bytes()).as_bytes());
     let mut manifest = format!(
         "# scenario={} commit={commit} rustc={rustc} scenario_blake3={scenario_hash} started={}\n",
         scenario.run.name,
@@ -109,44 +223,23 @@ fn run(args: &[String]) -> Result<(), String> {
         out: &out,
         trace_only,
     };
-    // Зерна розбирають потоки з одного лічильника; результати збираються за порядком зерен у файлі.
-    let next = AtomicUsize::new(0);
+    // Одне зерно за раз — у цьому процесі (так його бачить і perf); інакше — дочірні процеси.
+    // Результати збираються за порядком зерен у файлі сценарію.
     let workers = scenario.run.workers.min(scenario.run.seeds.len());
-    let mut results: Vec<(usize, Result<SeedResult, String>)> = std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..workers)
-            .map(|_| {
-                scope.spawn(|| {
-                    let mut done = Vec::new();
-                    loop {
-                        let index = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(&seed) = context.scenario.run.seeds.get(index) else {
-                            return done;
-                        };
-                        let result = run_seed(&context, seed);
-                        let failed = result.is_err();
-                        done.push((index, result));
-                        if failed {
-                            return done;
-                        }
-                    }
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|handle| handle.join().unwrap_or_default())
-            .collect()
-    });
-    results.sort_by_key(|(index, _)| *index);
-    let complete = results.len() == scenario.run.seeds.len();
+    let results = if workers == 1 {
+        scenario
+            .run
+            .seeds
+            .iter()
+            .map(|&seed| run_seed(&context, seed))
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
+        run_children(&out, &scenario.run.seeds, workers, trace_only)?
+    };
     let mut criteria = Vec::new();
-    for (_, result) in results {
-        let seed = result?;
+    for seed in results {
         manifest.push_str(&seed.manifest);
         criteria.extend(seed.criterion);
-    }
-    if !complete {
-        return Err("потік зерна завершився аварійно".to_owned());
     }
     write(&out.join("manifest.txt"), &manifest)?;
     if !trace_only && scenario.traffic.criterion_messages > 0 {

@@ -165,6 +165,9 @@ pub struct Timing {
     pub journal_us: u64,
     /// Bundle у сховищах `a` і `b` перед зустріччю: для залежності вартості від розміру сховища.
     pub bundles: [u64; 2],
+    /// Рядки `acked` у сховищах `a` і `b` перед зустріччю: кожна сторона надсилає до межі класу лінка
+    /// стільки доказів, а інша застосовує їх усі (зупинка С-Б, `research/simulation.md`).
+    pub acked: [u64; 2],
 }
 
 /// Лічильники прогону.
@@ -631,13 +634,15 @@ impl<'a> Sim<'a> {
         }
         let budget = self.scenario.radio.low_bytes_per_s * (contact.end - t);
         let mut bundles = [0; 2];
-        for (slot, node) in bundles.iter_mut().zip([a, b]) {
-            *slot = self.peers[node]
-                .node
-                .store()
-                .summary()
+        let mut acked = [0; 2];
+        for ((slot, rows), node) in bundles.iter_mut().zip(acked.iter_mut()).zip([a, b]) {
+            let store = self.peers[node].node.store();
+            *slot = store.summary().map_err(NodeError::Store)?.count;
+            // Рядки `acked`: стільки доказів вузол може надіслати, до межі класу лінка (вимір С-Б).
+            *rows = store
+                .acked_proofs(u32::MAX)
                 .map_err(NodeError::Store)?
-                .count;
+                .len() as u64;
         }
         let clock = Instant::now();
         let Some((record, reports)) = self.run_meeting(contact, t, budget)? else {
@@ -664,6 +669,7 @@ impl<'a> Sim<'a> {
             transfers: record.transfer_bytes > 0,
             journal_us,
             bundles,
+            acked,
         });
         self.meetings.push(record);
         Ok(())
