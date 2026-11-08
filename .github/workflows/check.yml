@@ -1,17 +1,17 @@
 name: check
 
+# Лише для локального act (AGENTS.md §7, §8): GitHub Actions на remote вимкнено. Тригер — ручний
+# workflow_dispatch, а job виконується лише під act: `just ci` передає `--var ACT=true`, а на GitHub такої
+# змінної немає, тому job не запуститься навіть вручну. Умова `env.ACT` на рівні job неможлива: контекст
+# `env` там недоступний за схемою Actions, і act відкидає такий workflow.
 on:
-  push:
-    branches: [master]
-  pull_request:
-    branches: [master]
+  workflow_dispatch:
 
 jobs:
   check:
+    if: ${{ vars.ACT == 'true' }}
     runs-on: ubuntu-latest
-    # Образ із Dockerfile цього репозиторію. Для act його збирає docker compose.
-    # GitHub Actions не вміє будувати `container:` із Dockerfile, тому на GitHub
-    # цей рядок зміниться на опублікований образ, коли з'явиться remote.
+    # Образ із Dockerfile цього репозиторію; для act його збирає docker compose.
     container:
       image: qrier-dev:local
     steps:
