@@ -20,7 +20,7 @@
 | --- | --- |
 | `Session`, `Stage` | `new`, `handle`, `poll_transmit`, `poll_command`, `poll_event`, `stage`, `is_closed`, `peer_filter`, `stats`, `violations` |
 | `Role`, `LinkCaps`, `LinkClass`, `Framing` | параметри зустрічі |
-| `Input`, `Event`, `Outcome`, `PeerSummary`, `PhaseStats` | вхід і вихід стан-машини |
+| `Input`, `Event`, `Outcome`, `PeerSummary`, `PhaseStats` | вхід і вихід стан-машини; `PhaseStats` лічить байти за фазами і передачі 16 KiB: розпочаті, з квитанцією, з відмовою. Різниця є обривами, які вимірює симулятор (`plan-router-sim.md` §7.6) |
 | `recognition_window`, `RECOGNITION_EPOCHS`, `RECOGNITION_TTL_DAYS`, `CLOCK_SKEW_DAYS` | вікно впізнавання тегів 12 епох для фільтра адресата й розкриття (ADR-0059) |
 | `Command`, `Reply`, `Local`, `SessionKeys`, `Summary`, `IncomingBundle`, `execute` | команди до сховища; `Command::SetCopiesBatch::to` несе вузол розкритого контакта, тоді `execute` пише й ACK-статистику (ADR-0058) |
 | `Policy`, `RelayCandidate`, `RelayDecision`, `RelayClass`, `EvenSpray` | рішення про ретрансляцію, їх викликає `execute` (ADR-0047, ADR-0050) |

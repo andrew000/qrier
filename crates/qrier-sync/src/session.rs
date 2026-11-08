@@ -2,9 +2,9 @@
 //! сховища й подіями. Часу, потоків і таймерів тут немає: час приходить через [`Input::Tick`],
 //! випадковість через параметр `rng`, кожен виклик завершується негайно (ADR-0036).
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use qrier_bundle::{AckProof, Bundle, Kind};
+use qrier_bundle::{AckProof, Bundle, Kind, SizeClass};
 use qrier_crypto::{Epoch, LinkKey, NodeId, TagKey};
 use qrier_store::{Accepted, PeerLabel};
 use rand_core::CryptoRng;
@@ -273,6 +273,13 @@ pub struct PhaseStats {
     pub reconcile: u64,
     /// Квитанції, відмови, `Done`, `Abort`.
     pub other: u64,
+    /// Розпочаті передачі bundle 16 KiB. Різниця з наступними двома є обривами: передача почалася, а
+    /// ні квитанції, ні відмови до кінця зустрічі не прийшло (`docs/plan-router-sim.md` §7.6).
+    pub k16_started: u32,
+    /// Передачі 16 KiB, на які прийшла квитанція.
+    pub k16_received: u32,
+    /// Передачі 16 KiB, на які прийшла відмова.
+    pub k16_declined: u32,
 }
 
 impl PhaseStats {
@@ -371,6 +378,8 @@ struct Outbound {
     rate_refusals: u32,
     /// Передачі без відповіді.
     in_flight: BTreeMap<u16, InFlight>,
+    /// Ті з них, що несуть bundle 16 KiB: для лічильників обривів.
+    k16_in_flight: BTreeSet<u16>,
     /// Фільтр співрозмовника чекає його оцінок.
     relay_waiting: Option<Filter>,
     done: bool,
@@ -1137,6 +1146,10 @@ impl Session {
         self.outbound
             .in_flight
             .insert(transfer_id, offer.keep.map(|keep| (id, keep)));
+        if bundle.size_class() == SizeClass::K16 {
+            self.stats.k16_started += 1;
+            self.outbound.k16_in_flight.insert(transfer_id);
+        }
         self.outbound.sending = Some(Sending {
             transfer_id,
             bytes: bundle.to_bytes(),
@@ -1449,7 +1462,12 @@ impl Session {
                 return;
             }
             match self.outbound.in_flight.remove(&transfer_id) {
-                Some(keep) => copies.extend(keep),
+                Some(keep) => {
+                    if self.outbound.k16_in_flight.remove(&transfer_id) {
+                        self.stats.k16_received += 1;
+                    }
+                    copies.extend(keep);
+                }
                 None => {
                     self.add_violations(1);
                     if self.stage != Stage::Exchange {
@@ -1474,6 +1492,9 @@ impl Session {
         if self.outbound.in_flight.remove(&transfer_id).is_none() {
             self.add_violations(1);
             return;
+        }
+        if self.outbound.k16_in_flight.remove(&transfer_id) {
+            self.stats.k16_declined += 1;
         }
         if self
             .outbound

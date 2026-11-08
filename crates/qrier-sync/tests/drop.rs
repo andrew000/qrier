@@ -527,3 +527,47 @@ fn every_crash_point_is_a_known_failpoint() {
         assert!(qrier_store::FAILPOINTS.contains(point), "{point}");
     }
 }
+
+/// Лічильники передач 16 KiB: ціла зустріч дає квитанцію на кожну розпочату, а розрив посеред
+/// передачі лишає розпочату без квитанції й відмови. Різниця і є обривом (`plan-router-sim.md` §7.6).
+#[test]
+fn large_transfers_are_counted_as_started_and_received_or_broken() {
+    let k16 = || {
+        let mut spec = Spec::new(16, 16);
+        spec.class = SizeClass::K16;
+        bundle(spec)
+    };
+    let (mut a, mut b) = (node("k16 a"), node("k16 b"));
+    hold(&mut a, &k16(), 3, 8);
+    let mut meeting = Meeting::new(&a, &b, BLE);
+    meeting.run(&mut a, &mut b);
+    let stats = *meeting.a.stats();
+    assert_eq!(
+        (stats.k16_started, stats.k16_received, stats.k16_declined),
+        (1, 1, 0)
+    );
+    let total = {
+        let (mut a, mut b) = (node("k16 count a"), node("k16 count b"));
+        hold(&mut a, &k16(), 3, 8);
+        let mut meeting = Meeting::new(&a, &b, BLE);
+        run_until(&mut meeting, &mut a, &mut b, usize::MAX)
+    };
+    let mut broken = 0;
+    // Передача 16 KiB на BLE займає десятки кадрів, тому кожного третього розриву досить.
+    for cut in (0..total).step_by(3) {
+        let (mut a, mut b) = (node("k16 cut a"), node("k16 cut b"));
+        hold(&mut a, &k16(), 3, 8);
+        let mut meeting = Meeting::with_labels(&a, &b, BLE, 1, 2, &(cut as u64).to_le_bytes());
+        run_until(&mut meeting, &mut a, &mut b, cut);
+        meeting.lose_link(&mut a, &mut b);
+        let stats = *meeting.a.stats();
+        assert!(
+            stats.k16_received + stats.k16_declined <= stats.k16_started,
+            "кадр {cut}"
+        );
+        if stats.k16_started == 1 && stats.k16_received == 0 {
+            broken += 1;
+        }
+    }
+    assert!(broken > 0, "жоден розрив не припав на передачу");
+}

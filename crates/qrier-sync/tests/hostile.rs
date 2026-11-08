@@ -762,6 +762,12 @@ fn decline_stops_the_transfer_and_second_decline_is_a_violation() {
     peer.send(&mut session, &received(&[0]));
     assert_eq!(session.violations(), 2);
     assert!(commands(&mut session).is_empty());
+    // Відмова на передачу 16 KiB лічиться окремо від квитанції: це не обрив.
+    let stats = *session.stats();
+    assert_eq!(
+        (stats.k16_started, stats.k16_received, stats.k16_declined),
+        (1, 0, 1)
+    );
     let _ = item;
 }
 
