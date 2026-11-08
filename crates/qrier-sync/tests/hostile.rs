@@ -1151,6 +1151,67 @@ fn first_contact_tag_is_limited_like_a_strangers() {
     );
 }
 
+/// Перше повідомлення понад ліміт за сесію приходить як копія (epidemic, частка spray), а не за збігом
+/// фільтра. Збережене як чуже, воно лишилося б у сховищі адресата нерозшифрованим: звіряння далі каже
+/// «вже маю», і ніхто не запропонує його знову. Тому відмова за лімітом, як і за збігом (ADR-0064).
+#[test]
+fn initiation_over_the_limit_with_copies_is_not_stored_as_foreign() {
+    let mut rng = TestRng::new(b"first tag");
+    let first_contact = qrier_crypto::TagKey::generate(&mut TestRng::new(b"first tag"));
+    let tag = *first_contact
+        .dest_tag(qrier_crypto::Epoch::from_unix(common::NOW))
+        .as_bytes();
+    let keys = common::session_keys(&mut rng, 0x70);
+    let local = local_with(vec![keys], Vec::new());
+    let Established {
+        mut session,
+        mut peer,
+        ..
+    } = up_to_reveal(STREAM, b"first tag", local, &[], 0);
+    let reveal = reveal_message(&mut peer.rng, &[]);
+    peer.send(&mut session, &reveal);
+    let mut store = FakeStore::default();
+    for index in 0..=qrier_sync::INITIATIONS {
+        let seed = u64::from(index) + 1;
+        // `whole` ставить `copies = 1`: це передача копії, а не збіг фільтра.
+        peer.send(
+            &mut session,
+            &whole(index as u16, &tagged_bundle(seed, seed, tag, SizeClass::K1)),
+        );
+        store.serve(&mut session, &mut rng);
+    }
+    // Пакет чужих скидається за BATCH_MS.
+    session
+        .handle(
+            Input::Tick {
+                now_ms: qrier_sync::BATCH_MS,
+            },
+            &mut rng,
+        )
+        .unwrap();
+    store.serve(&mut session, &mut rng);
+    let mine = events(&mut session)
+        .iter()
+        .filter(|event| matches!(event, Event::Mine { .. }))
+        .count();
+    assert_eq!(mine, qrier_sync::INITIATIONS as usize);
+    let foreign: usize = store
+        .seen
+        .iter()
+        .map(|command| match command {
+            Command::AcceptBatch { items, .. } => items.len(),
+            _ => 0,
+        })
+        .sum();
+    assert_eq!(foreign, 0, "власне перше повідомлення не стає чужим");
+    // Кур'єр дістає відмову за лімітом і лишає копії собі; порушенням це не є.
+    assert!(drain_plain(&mut session, &mut peer).contains(&decline(
+        qrier_sync::INITIATIONS as u16,
+        DeclineReason::RateLimit
+    )));
+    assert_eq!(session.violations(), 0);
+}
+
 /// Чесний кур'єр із понад 50 bundle одного тега не дістає бану: він зупиняє ретрансляцію раніше.
 #[test]
 fn honest_courier_stops_relay_before_a_ban_for_one_tag() {
