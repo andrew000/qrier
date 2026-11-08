@@ -1108,7 +1108,7 @@ mutations() {
     mut router/decide "остання копія лишається" 's/            _ => 0,\n/            _ => 1,\n/'
     mut router/decide "лише адресат віддає" 's/Strategy::AddresseeOnly => return None,/Strategy::AddresseeOnly => {}/'
     mut router/decide "epidemic лишає не все" 's/give: 1,\n(\s+)keep: left,/give: 1,\n$1keep: left - 1,/'
-    mut router/decide "epidemic як spray" 's/Strategy::Epidemic => \{/Strategy::Epidemic if false => {/'
+    mut router/decide "epidemic як spray" 's/Strategy::Epidemic => \{/Strategy::Epidemic if false => {/; s/Strategy::SprayProphet \| Strategy::SprayWait \| Strategy::SprayProphetKeep => \{\}/_ => {}/'
     mut router/decide "spray-wait віддає останню" 's/Strategy::SprayWait => return None,/Strategy::SprayWait => 0,/'
     mut router/decide "залишок не лишається" 's/Strategy::SprayProphetKeep => 1,/Strategy::SprayProphetKeep => 0,/'
     mut router/decide "залишок без власних" 's/\(!candidate\.own \|\| keep > 0\)/!candidate.own/'
