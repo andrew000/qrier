@@ -142,7 +142,7 @@ demo:
 clean:
     rm -rf dist/* dist/.[!.]*
 
-# Симулятор із параметрами за замовчуванням (крейт tests/sim, поки відсутній)
+# Симулятор із параметрами за замовчуванням (крейт tests/sim, поки без точки входу)
 sim:
     cargo run --release --locked -p qrier-sim
 
@@ -174,9 +174,10 @@ _repro-once slot:
     export RUSTFLAGS="--remap-path-prefix=/workspace=/qrier --remap-path-prefix=/tmp/vendor=/vendor --remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$RUSTUP_HOME=/rustup"
     mkdir -p "/out/{{ slot }}"
     cargo vendor --locked --versioned-dirs /tmp/vendor > /tmp/vendor.toml
-    cargo build --release --locked --offline --workspace --config /tmp/vendor.toml
-    # Workspace поки має лише бібліотеки: порівнюються їхні rlib і один зібраний бінарний файл, що
-    # лінкує SQLCipher і OpenSSL (ADR-0024).
+    # Симулятор виключено: він вмикає test-support у qrier-cli, і об'єднання фіч у спільній збірці
+    # внесло б малі профілі й мінімальний Argon2 у бінарник qrier-cli.
+    cargo build --release --locked --offline --workspace --exclude qrier-sim --config /tmp/vendor.toml
+    # Порівнюються rlib, бінарник qrier-cli і приклад сховища, що лінкує SQLCipher і OpenSSL (ADR-0024).
     cargo build --release --locked --offline -p qrier-store --example bench_reconcile --config /tmp/vendor.toml
     find "$CARGO_TARGET_DIR/release" -maxdepth 1 -type f -executable -exec cp -t "/out/{{ slot }}" {} +
     cp "$CARGO_TARGET_DIR/release/examples/bench_reconcile" "/out/{{ slot }}/"

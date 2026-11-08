@@ -910,6 +910,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrier-sim"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "qrier-bundle",
+ "qrier-cli",
+ "qrier-crypto",
+ "qrier-router",
+ "qrier-store",
+ "qrier-sync",
+ "rand_core",
+ "toml_edit",
+]
+
+[[package]]
 name = "qrier-store"
 version = "0.1.0"
 dependencies = [

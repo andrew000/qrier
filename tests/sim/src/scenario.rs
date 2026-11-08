@@ -1,0 +1,549 @@
+//! Сценарій прогону з файла TOML. Усі параметри задає файл: ключ, якого бракує, і ключ, якого
+//! симулятор не знає, є помилкою. Сталих значень параметрів у коді симулятора немає.
+
+use std::collections::BTreeSet;
+use std::fmt;
+use std::path::PathBuf;
+
+use qrier_cli::NodeParams;
+use qrier_crypto::{PowParams, SessionConfig};
+use qrier_router::{Gc, Prophet, Suspicion};
+use qrier_store::Limits;
+use toml_edit::{DocumentMut, Item, Table};
+
+/// Помилка сценарію: що саме не так і де.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScenarioError(pub String);
+
+impl fmt::Display for ScenarioError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ScenarioError {}
+
+fn error(message: impl Into<String>) -> ScenarioError {
+    ScenarioError(message.into())
+}
+
+/// Параметри прогону.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Run {
+    /// Назва сценарію: каталог результатів.
+    pub name: String,
+    /// Зерна; кожне дає окремий прогін.
+    pub seeds: Vec<u64>,
+    /// Тривалість, секунди.
+    pub duration_s: u64,
+    /// Крок мобільності, секунди. Контакт, коротший за крок, не видно.
+    pub step_s: u64,
+    /// Час Unix початку прогону.
+    pub start_unix: u64,
+    /// Каталог профілів. Профілі не мають лежати на томі хоста: `fsync` там змінює виміряний час.
+    pub profiles_dir: PathBuf,
+    /// Розмір кожного з двох файлів профілю, байти.
+    pub profile_file_bytes: u64,
+    /// Межа проходів обміну за одну зустріч: зустріч, що не зупиняється, є помилкою.
+    pub max_meeting_steps: u32,
+    /// V6: `check_invariants` обох сховищ після кожної зустрічі. Дорого, тому вмикається сценарієм.
+    pub check_invariants: bool,
+    /// Як часто вузол викликає очищення, секунди; чи воно потрібне, вирішує `gc_due`.
+    pub maintain_every_s: u64,
+    /// Строк дії контактних карток від початку прогону, секунди.
+    pub card_valid_s: u64,
+}
+
+/// Район.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Area {
+    /// Сторона квадрата, метри.
+    pub side_m: f64,
+}
+
+/// Random waypoint.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rwp {
+    /// Найменша швидкість, м/с; має бути більшою за нуль.
+    pub speed_min: f64,
+    /// Найбільша швидкість, м/с.
+    pub speed_max: f64,
+    /// Найменша пауза, секунди.
+    pub pause_min: f64,
+    /// Найбільша пауза, секунди.
+    pub pause_max: f64,
+}
+
+/// Спрощена модель «дім/робота».
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Workday {
+    /// Рух усередині кластера й переїзди.
+    pub walk: Rwp,
+    /// Кількість домашніх кластерів.
+    pub home_clusters: usize,
+    /// Кількість робочих кластерів.
+    pub work_clusters: usize,
+    /// Радіус кластера, метри.
+    pub cluster_radius_m: f64,
+    /// Початок роботи від півночі, секунди.
+    pub work_start_s: u64,
+    /// Кінець роботи від півночі, секунди.
+    pub work_end_s: u64,
+    /// Найбільше відхилення розкладу в кожен бік, секунди.
+    pub schedule_jitter_s: u64,
+    /// Імовірність вечірньої поїздки.
+    pub evening_probability: f64,
+    /// Найменша тривалість вечірньої поїздки, секунди.
+    pub evening_min_s: u64,
+    /// Найбільша тривалість вечірньої поїздки, секунди.
+    pub evening_max_s: u64,
+}
+
+/// Модель мобільності.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mobility {
+    /// Random waypoint на всьому районі зі стаціонарного початку.
+    Rwp(Rwp),
+    /// Кластери «дім/робота».
+    Workday(Workday),
+}
+
+/// Радіо: контакт є диском радіуса `range_m` і сталою швидкістю.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Radio {
+    /// Радіус контакту, метри.
+    pub range_m: f64,
+    /// Швидкість BLE обома напрямками разом, байти за секунду.
+    pub low_bytes_per_s: u64,
+    /// MTU кадрів BLE.
+    pub mtu: u16,
+    /// Скільки байтів за контакт повідомляється сесії: справжньої тривалості вузол не знає.
+    pub contact_bytes_hint: u32,
+    /// Як часто два вузли в тривалому контакті зустрічаються знову, секунди.
+    pub remeet_every_s: u64,
+}
+
+/// Граф контактів і трафік.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Traffic {
+    /// Контактів на вузол.
+    pub contacts_per_node: usize,
+    /// Частка контактів із того самого кластера.
+    pub in_cluster_share: f64,
+    /// Фонових повідомлень на вузол за добу, процес Пуассона.
+    pub messages_per_node_per_day: f64,
+    /// Імовірність відповіді на доставлене фонове повідомлення.
+    pub reply_probability: f64,
+    /// Частка перших повідомлень із повною ідентичністю.
+    pub full_identity_share: f64,
+    /// Найменший текст, байти.
+    pub body_min_bytes: usize,
+    /// Найбільший текст, байти.
+    pub body_max_bytes: usize,
+    /// Повідомлень критерію на зерно.
+    pub criterion_messages: usize,
+    /// Повідомлення критерію створюються рівномірно в `[0, criterion_window_s)`.
+    pub criterion_window_s: u64,
+    /// Пар критерію на зерно: контакти з різних кластерів дому й роботи.
+    pub criterion_pairs: usize,
+}
+
+/// Увесь сценарій.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Scenario {
+    /// Прогін.
+    pub run: Run,
+    /// Район.
+    pub area: Area,
+    /// Мобільність.
+    pub mobility: Mobility,
+    /// Радіо.
+    pub radio: Radio,
+    /// Трафік.
+    pub traffic: Traffic,
+    /// Параметри вузла.
+    pub node: NodeParams,
+    /// Квоти сховища.
+    pub limits: Limits,
+    /// Скільки вузлів.
+    pub nodes: usize,
+}
+
+/// Таблиця, що пам'ятає прочитані ключі.
+struct Section<'a> {
+    name: String,
+    table: &'a Table,
+    used: BTreeSet<String>,
+}
+
+impl<'a> Section<'a> {
+    fn of(parent: &'a Table, name: &str, path: &str) -> Result<Self, ScenarioError> {
+        let item = parent
+            .get(name)
+            .ok_or_else(|| error(format!("немає таблиці [{path}]")))?;
+        let table = item
+            .as_table()
+            .ok_or_else(|| error(format!("[{path}] не є таблицею")))?;
+        Ok(Self {
+            name: path.to_owned(),
+            table,
+            used: BTreeSet::new(),
+        })
+    }
+
+    fn item(&mut self, key: &str) -> Result<&'a Item, ScenarioError> {
+        self.used.insert(key.to_owned());
+        self.table
+            .get(key)
+            .ok_or_else(|| error(format!("немає ключа {}.{key}", self.name)))
+    }
+
+    fn wrong(&self, key: &str, what: &str) -> ScenarioError {
+        error(format!("{}.{key} має бути {what}", self.name))
+    }
+
+    fn int(&mut self, key: &str) -> Result<i64, ScenarioError> {
+        self.item(key)?
+            .as_integer()
+            .ok_or_else(|| self.wrong(key, "цілим"))
+    }
+
+    fn u64(&mut self, key: &str) -> Result<u64, ScenarioError> {
+        u64::try_from(self.int(key)?).map_err(|_| self.wrong(key, "невід'ємним"))
+    }
+
+    fn u32(&mut self, key: &str) -> Result<u32, ScenarioError> {
+        u32::try_from(self.int(key)?).map_err(|_| self.wrong(key, "від 0 до 2^32 − 1"))
+    }
+
+    fn u8(&mut self, key: &str) -> Result<u8, ScenarioError> {
+        u8::try_from(self.int(key)?).map_err(|_| self.wrong(key, "від 0 до 255"))
+    }
+
+    fn u16(&mut self, key: &str) -> Result<u16, ScenarioError> {
+        u16::try_from(self.int(key)?).map_err(|_| self.wrong(key, "від 0 до 65535"))
+    }
+
+    fn usize(&mut self, key: &str) -> Result<usize, ScenarioError> {
+        usize::try_from(self.u64(key)?).map_err(|_| self.wrong(key, "меншим"))
+    }
+
+    /// Дійсне число записується з крапкою: ціле в цьому місці найімовірніше є помилкою одиниць.
+    fn f64(&mut self, key: &str) -> Result<f64, ScenarioError> {
+        let value = self
+            .item(key)?
+            .as_float()
+            .ok_or_else(|| self.wrong(key, "дійсним числом із крапкою"))?;
+        if value.is_finite() {
+            Ok(value)
+        } else {
+            Err(self.wrong(key, "скінченним"))
+        }
+    }
+
+    fn share(&mut self, key: &str) -> Result<f64, ScenarioError> {
+        let value = self.f64(key)?;
+        if (0.0..=1.0).contains(&value) {
+            Ok(value)
+        } else {
+            Err(self.wrong(key, "від 0.0 до 1.0"))
+        }
+    }
+
+    fn str(&mut self, key: &str) -> Result<&'a str, ScenarioError> {
+        self.item(key)?
+            .as_str()
+            .ok_or_else(|| self.wrong(key, "рядком"))
+    }
+
+    fn bool(&mut self, key: &str) -> Result<bool, ScenarioError> {
+        self.item(key)?
+            .as_bool()
+            .ok_or_else(|| self.wrong(key, "true або false"))
+    }
+
+    fn u64s(&mut self, key: &str) -> Result<Vec<u64>, ScenarioError> {
+        let array = self
+            .item(key)?
+            .as_array()
+            .ok_or_else(|| self.wrong(key, "масивом"))?;
+        array
+            .iter()
+            .map(|value| {
+                value
+                    .as_integer()
+                    .and_then(|value| u64::try_from(value).ok())
+                    .ok_or_else(|| self.wrong(key, "масивом невід'ємних цілих"))
+            })
+            .collect()
+    }
+
+    fn sub(&mut self, key: &str) -> Result<Self, ScenarioError> {
+        self.used.insert(key.to_owned());
+        Self::of(self.table, key, &format!("{}.{key}", self.name))
+    }
+
+    /// Ключ, якого симулятор не прочитав, найімовірніше є описом: такий параметр нічого б не змінив.
+    fn finish(self) -> Result<(), ScenarioError> {
+        match self.table.iter().find(|(key, _)| !self.used.contains(*key)) {
+            Some((key, _)) => Err(error(format!("невідомий ключ {}.{key}", self.name))),
+            None => Ok(()),
+        }
+    }
+}
+
+fn top<'a>(root: &'a Table, name: &str) -> Result<Section<'a>, ScenarioError> {
+    Section::of(root, name, name)
+}
+
+fn rwp(section: &mut Section<'_>) -> Result<Rwp, ScenarioError> {
+    let rwp = Rwp {
+        speed_min: section.f64("speed_min_mps")?,
+        speed_max: section.f64("speed_max_mps")?,
+        pause_min: section.f64("pause_min_s")?,
+        pause_max: section.f64("pause_max_s")?,
+    };
+    // Без `v_min > 0` середня швидкість RWP прямує до нуля [Ref 62].
+    if !(rwp.speed_min > 0.0 && rwp.speed_min <= rwp.speed_max) {
+        return Err(error(format!(
+            "{}: потрібно 0 < speed_min_mps ≤ speed_max_mps",
+            section.name
+        )));
+    }
+    if !(rwp.pause_min >= 0.0 && rwp.pause_min <= rwp.pause_max) {
+        return Err(error(format!(
+            "{}: потрібно 0 ≤ pause_min_s ≤ pause_max_s",
+            section.name
+        )));
+    }
+    Ok(rwp)
+}
+
+impl Scenario {
+    /// Читає сценарій.
+    ///
+    /// # Помилки
+    ///
+    /// [`ScenarioError`] за синтаксичної помилки, відсутнього, зайвого чи недійсного ключа.
+    pub fn parse(text: &str) -> Result<Self, ScenarioError> {
+        let document: DocumentMut = text
+            .parse()
+            .map_err(|parse_error| error(format!("TOML: {parse_error}")))?;
+        let root = document.as_table();
+        let known = [
+            "run", "area", "mobility", "radio", "traffic", "node", "limits",
+        ];
+        if let Some((key, _)) = root.iter().find(|(key, _)| !known.contains(key)) {
+            return Err(error(format!("невідома таблиця [{key}]")));
+        }
+
+        let mut run = top(root, "run")?;
+        let parsed_run = Run {
+            name: run.str("name")?.to_owned(),
+            seeds: run.u64s("seeds")?,
+            duration_s: run.u64("duration_s")?,
+            step_s: run.u64("step_s")?,
+            start_unix: run.u64("start_unix")?,
+            profiles_dir: PathBuf::from(run.str("profiles_dir")?),
+            profile_file_bytes: run.u64("profile_file_bytes")?,
+            max_meeting_steps: run.u32("max_meeting_steps")?,
+            check_invariants: run.bool("check_invariants")?,
+            maintain_every_s: run.u64("maintain_every_s")?,
+            card_valid_s: run.u64("card_valid_s")?,
+        };
+        let nodes = run.usize("nodes")?;
+        run.finish()?;
+        if parsed_run.seeds.is_empty() || parsed_run.step_s == 0 || nodes < 2 {
+            return Err(error(
+                "run: потрібні зерна, step_s > 0 і щонайменше два вузли",
+            ));
+        }
+        if parsed_run.maintain_every_s == 0 {
+            return Err(error("run.maintain_every_s має бути більшим за нуль"));
+        }
+
+        let mut area = top(root, "area")?;
+        let parsed_area = Area {
+            side_m: area.f64("side_m")?,
+        };
+        area.finish()?;
+
+        let mut mobility = top(root, "mobility")?;
+        let model = mobility.str("model")?;
+        let parsed_mobility = match model {
+            "rwp" => {
+                let mut sub = mobility.sub("rwp")?;
+                let parsed = rwp(&mut sub)?;
+                sub.finish()?;
+                Mobility::Rwp(parsed)
+            }
+            "workday" => {
+                let mut sub = mobility.sub("workday")?;
+                let parsed = Workday {
+                    walk: rwp(&mut sub)?,
+                    home_clusters: sub.usize("home_clusters")?,
+                    work_clusters: sub.usize("work_clusters")?,
+                    cluster_radius_m: sub.f64("cluster_radius_m")?,
+                    work_start_s: sub.u64("work_start_s")?,
+                    work_end_s: sub.u64("work_end_s")?,
+                    schedule_jitter_s: sub.u64("schedule_jitter_s")?,
+                    evening_probability: sub.share("evening_probability")?,
+                    evening_min_s: sub.u64("evening_min_s")?,
+                    evening_max_s: sub.u64("evening_max_s")?,
+                };
+                sub.finish()?;
+                if parsed.home_clusters < 2 || parsed.work_clusters < 2 {
+                    return Err(error(
+                        "mobility.workday: пари критерію потребують щонайменше двох кластерів кожного виду",
+                    ));
+                }
+                if parsed.work_start_s + parsed.schedule_jitter_s
+                    >= parsed.work_end_s.saturating_sub(parsed.schedule_jitter_s)
+                    || parsed.work_end_s + parsed.schedule_jitter_s >= DAY
+                    || parsed.schedule_jitter_s > parsed.work_start_s
+                    || parsed.evening_min_s > parsed.evening_max_s
+                {
+                    return Err(error(
+                        "mobility.workday: розклад має вміщатися в добу з урахуванням відхилення",
+                    ));
+                }
+                Mobility::Workday(parsed)
+            }
+            other => {
+                return Err(error(format!(
+                    "mobility.model: невідома модель {other:?}; є rwp і workday"
+                )));
+            }
+        };
+        mobility.finish()?;
+
+        let mut radio = top(root, "radio")?;
+        let parsed_radio = Radio {
+            range_m: radio.f64("range_m")?,
+            low_bytes_per_s: radio.u64("low_bytes_per_s")?,
+            mtu: radio.u16("mtu")?,
+            contact_bytes_hint: radio.u32("contact_bytes_hint")?,
+            remeet_every_s: radio.u64("remeet_every_s")?,
+        };
+        radio.finish()?;
+        if parsed_radio.low_bytes_per_s == 0 || parsed_radio.remeet_every_s == 0 {
+            return Err(error(
+                "radio: швидкість і проміжок повторної зустрічі мають бути більшими за нуль",
+            ));
+        }
+
+        let mut traffic = top(root, "traffic")?;
+        let parsed_traffic = Traffic {
+            contacts_per_node: traffic.usize("contacts_per_node")?,
+            in_cluster_share: traffic.share("in_cluster_share")?,
+            messages_per_node_per_day: traffic.f64("messages_per_node_per_day")?,
+            reply_probability: traffic.share("reply_probability")?,
+            full_identity_share: traffic.share("full_identity_share")?,
+            body_min_bytes: traffic.usize("body_min_bytes")?,
+            body_max_bytes: traffic.usize("body_max_bytes")?,
+            criterion_messages: traffic.usize("criterion_messages")?,
+            criterion_window_s: traffic.u64("criterion_window_s")?,
+            criterion_pairs: traffic.usize("criterion_pairs")?,
+        };
+        traffic.finish()?;
+        if parsed_traffic.body_min_bytes > parsed_traffic.body_max_bytes
+            || parsed_traffic.messages_per_node_per_day < 0.0
+            || parsed_traffic.contacts_per_node >= nodes
+            || (parsed_traffic.criterion_messages > 0 && parsed_traffic.criterion_pairs == 0)
+            || parsed_traffic.criterion_window_s > parsed_run.duration_s
+        {
+            return Err(error(
+                "traffic: межі тексту, кількість контактів, пари й вікно критерію несумісні",
+            ));
+        }
+
+        let parsed_node = node_params(root)?;
+        let mut limits = top(root, "limits")?;
+        let tombstone_rows = limits.u64("tombstone_rows")?;
+        let parsed_limits = Limits {
+            foreign_percent: limits.u8("foreign_percent")?,
+            peer_divisor: limits.u32("peer_divisor")?,
+            // Нуль означає межу сховища за замовчуванням (TOMBSTONE_PERCENT від S).
+            tombstone_rows: (tombstone_rows != 0).then_some(tombstone_rows),
+        };
+        limits.finish()?;
+
+        Ok(Self {
+            run: parsed_run,
+            area: parsed_area,
+            mobility: parsed_mobility,
+            radio: parsed_radio,
+            traffic: parsed_traffic,
+            node: parsed_node,
+            limits: parsed_limits,
+            nodes,
+        })
+    }
+}
+
+/// Доба, секунди: одиниця виміру, а не параметр.
+pub const DAY: u64 = 86_400;
+
+fn node_params(root: &Table) -> Result<NodeParams, ScenarioError> {
+    let mut node = top(root, "node")?;
+    let mut prophet = node.sub("prophet")?;
+    let parsed_prophet = Prophet {
+        p_encounter: prophet.f64("p_encounter")?,
+        delta: prophet.f64("delta")?,
+        beta: prophet.f64("beta")?,
+        min_interval: prophet.u64("min_interval_s")?,
+    };
+    let gamma = prophet.f64("gamma_per_hour")?;
+    prophet.finish()?;
+
+    let mut suspicion = node.sub("suspicion")?;
+    let parsed_suspicion = suspicion.bool("enabled")?.then_some(Suspicion {
+        min_settled: suspicion.u64("min_settled")?,
+        min_percent: suspicion.u64("min_percent")?,
+    });
+    // Пороги читаються й тоді, коли правило вимкнено: інакше їхній опис у файлі був би невідомим ключем.
+    if parsed_suspicion.is_none() {
+        suspicion.u64("min_settled")?;
+        suspicion.u64("min_percent")?;
+    }
+    suspicion.finish()?;
+
+    let mut gc = node.sub("gc")?;
+    let parsed_gc = Gc {
+        interval: gc.u64("interval_s")?,
+        budget: gc.u32("budget")?,
+    };
+    gc.finish()?;
+
+    let mut session = node.sub("session")?;
+    let parsed_session = SessionConfig {
+        kem_every_k: session.u32("kem_every_k")?,
+        max_kem_every_k: session.u32("max_kem_every_k")?,
+        max_skip: session.u32("max_skip")?,
+        max_skipped_total: session.u32("max_skipped_total")?,
+    };
+    session.finish()?;
+
+    let mut pow = node.sub("pow")?;
+    let parsed_pow = PowParams {
+        mem_kib: pow.u32("mem_kib")?,
+        iterations: pow.u32("iterations")?,
+        difficulty_bits: pow.u8("difficulty_bits")?,
+    };
+    pow.finish()?;
+
+    let params = NodeParams {
+        direct_copies: node.u8("direct_copies")?,
+        ack_copies: node.u8("ack_copies")?,
+        direct_ttl: node.u32("direct_ttl_s")?,
+        ack_ttl: node.u32("ack_ttl_s")?,
+        prophet: parsed_prophet,
+        gamma,
+        suspicion: parsed_suspicion,
+        gc: parsed_gc,
+        session: parsed_session,
+        pow: parsed_pow,
+    };
+    node.finish()?;
+    Ok(params)
+}
