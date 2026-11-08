@@ -1,0 +1,444 @@
+//! Мобільність: random waypoint зі стаціонарного початку і спрощена модель «дім/робота».
+
+use crate::draw::{TestRng, chance, index, uniform, unit};
+use crate::scenario::{DAY, Mobility, Rwp, Scenario, Workday};
+
+/// Точка на площині, метри.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Point {
+    /// Схід.
+    pub x: f64,
+    /// Північ.
+    pub y: f64,
+}
+
+impl Point {
+    fn distance(self, other: Self) -> f64 {
+        (self.x - other.x).hypot(self.y - other.y)
+    }
+
+    fn toward(self, other: Self, step: f64) -> Self {
+        let distance = self.distance(other);
+        if distance <= step {
+            return other;
+        }
+        let share = step / distance;
+        Self {
+            x: self.x + (other.x - self.x) * share,
+            y: self.y + (other.y - self.y) * share,
+        }
+    }
+}
+
+/// Область для точок маршруту.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Region {
+    Square(f64),
+    Disc(Point, f64),
+}
+
+impl Region {
+    fn sample(self, rng: &mut TestRng) -> Point {
+        match self {
+            Self::Square(side) => Point {
+                x: side * unit(rng),
+                y: side * unit(rng),
+            },
+            Self::Disc(center, radius) => {
+                // Корінь дає рівномірну густину на диску.
+                let r = radius * unit(rng).sqrt();
+                let angle = core::f64::consts::TAU * unit(rng);
+                Point {
+                    x: center.x + r * angle.cos(),
+                    y: center.y + r * angle.sin(),
+                }
+            }
+        }
+    }
+}
+
+/// Рух за маршрутом усередині області: відрізок або пауза.
+#[derive(Clone, Copy, Debug)]
+struct Walker {
+    at: Point,
+    target: Point,
+    speed: f64,
+    pause_left: f64,
+}
+
+impl Walker {
+    fn paused(at: Point, pause: f64) -> Self {
+        Self {
+            at,
+            target: at,
+            speed: 0.0,
+            pause_left: pause,
+        }
+    }
+
+    fn heading(at: Point, target: Point, speed: f64) -> Self {
+        Self {
+            at,
+            target,
+            speed,
+            pause_left: 0.0,
+        }
+    }
+
+    /// Рух на `dt` секунд. Залишок кроку після прибуття йде в паузу, а після паузи в новий відрізок.
+    fn advance(&mut self, mut dt: f64, region: Region, rwp: &Rwp, rng: &mut TestRng) {
+        while dt > 0.0 {
+            if self.pause_left > 0.0 {
+                let spent = self.pause_left.min(dt);
+                self.pause_left -= spent;
+                dt -= spent;
+                if self.pause_left <= 0.0 {
+                    self.target = region.sample(rng);
+                    self.speed = uniform(rng, rwp.speed_min, rwp.speed_max);
+                }
+                continue;
+            }
+            if self.speed <= 0.0 {
+                // Початок без руху й без паузи: новий відрізок.
+                self.target = region.sample(rng);
+                self.speed = uniform(rng, rwp.speed_min, rwp.speed_max);
+            }
+            let left = self.at.distance(self.target);
+            let travel = left / self.speed;
+            if travel > dt {
+                self.at = self.at.toward(self.target, self.speed * dt);
+                return;
+            }
+            self.at = self.target;
+            dt -= travel;
+            self.speed = 0.0;
+            self.pause_left = uniform(rng, rwp.pause_min, rwp.pause_max);
+            if self.pause_left <= 0.0 {
+                // Нульова пауза: одразу новий відрізок, інакше цикл не просувався б.
+                self.target = region.sample(rng);
+                self.speed = uniform(rng, rwp.speed_min, rwp.speed_max);
+            }
+        }
+    }
+}
+
+/// Середня довжина відрізка між двома рівномірними точками квадрата зі стороною 1:
+/// `(2 + √2 + 5·ln(1 + √2)) / 15`. Це математична стала, а не параметр.
+fn mean_square_distance() -> f64 {
+    let sqrt2 = core::f64::consts::SQRT_2;
+    (2.0 + sqrt2 + 5.0 * (1.0 + sqrt2).ln()) / 15.0
+}
+
+/// Середнє `1/V` для швидкості, рівномірної на `[min, max]`.
+fn mean_inverse_speed(rwp: &Rwp) -> f64 {
+    if rwp.speed_max - rwp.speed_min < f64::EPSILON * rwp.speed_max {
+        1.0 / rwp.speed_min
+    } else {
+        (rwp.speed_max / rwp.speed_min).ln() / (rwp.speed_max - rwp.speed_min)
+    }
+}
+
+/// Стаціонарний стан RWP на квадраті: частка часу в паузі дорівнює `E[пауза] / (E[пауза] + E[рух])`
+/// за теоремою відновлення з винагородою; у русі відрізок вибирається з вагою його тривалості, тобто
+/// густина пропорційна довжині і `1/v`, а точка на відрізку рівномірна; у паузі точка рівномірна, а
+/// залишок паузи береться з розподілу, зваженого довжиною. Так стартує й [Ref 63]; текст статті не
+/// звірено, тому вивід наведено тут повністю.
+fn stationary(side: f64, rwp: &Rwp, rng: &mut TestRng) -> Walker {
+    let region = Region::Square(side);
+    let mean_pause = f64::midpoint(rwp.pause_min, rwp.pause_max);
+    let mean_travel = side * mean_square_distance() * mean_inverse_speed(rwp);
+    if chance(rng, mean_pause / (mean_pause + mean_travel)) {
+        // Довжина паузи з густиною, пропорційною довжині: обернена функція розподілу.
+        let (low, high) = (rwp.pause_min, rwp.pause_max);
+        let length = (low * low + unit(rng) * (high * high - low * low)).sqrt();
+        return Walker::paused(region.sample(rng), length * unit(rng));
+    }
+    let longest = side * core::f64::consts::SQRT_2;
+    let (from, to) = loop {
+        let from = region.sample(rng);
+        let to = region.sample(rng);
+        if unit(rng) * longest < from.distance(to) {
+            break (from, to);
+        }
+    };
+    // Густина швидкості пропорційна 1/v: v = min · (max/min)^u.
+    let speed = rwp.speed_min * (rwp.speed_max / rwp.speed_min).powf(unit(rng));
+    let share = unit(rng);
+    let at = Point {
+        x: from.x + (to.x - from.x) * share,
+        y: from.y + (to.y - from.y) * share,
+    };
+    Walker::heading(at, to, speed)
+}
+
+/// Що робить вузол моделі «дім/робота».
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Activity {
+    Home,
+    ToWork,
+    Work,
+    ToEvening,
+    Evening { until: f64 },
+    ToHome,
+}
+
+/// Розклад однієї доби, секунди від півночі.
+#[derive(Clone, Copy, Debug)]
+struct Day {
+    index: u64,
+    leave_home: f64,
+    leave_work: f64,
+    evening: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Commuter {
+    home: usize,
+    work: usize,
+    activity: Activity,
+    walker: Walker,
+    day: Day,
+    /// Місце вечірньої поїздки: рух іде в кластері навколо нього.
+    evening_center: Point,
+}
+
+/// Розташування кластерів і належність вузлів до них.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Clusters {
+    /// Центри домашніх кластерів.
+    pub homes: Vec<Point>,
+    /// Центри робочих кластерів.
+    pub works: Vec<Point>,
+    /// Домашній кластер кожного вузла.
+    pub home_of: Vec<usize>,
+    /// Робочий кластер кожного вузла.
+    pub work_of: Vec<usize>,
+}
+
+#[derive(Clone, Debug)]
+enum Movers {
+    Rwp(Rwp, Vec<Walker>),
+    Workday(Workday, Vec<Commuter>),
+}
+
+/// Положення всіх вузлів у часі.
+#[derive(Clone, Debug)]
+pub struct World {
+    side: f64,
+    movers: Movers,
+    clusters: Option<Clusters>,
+    time: f64,
+}
+
+fn plan_day(workday: &Workday, index: u64, rng: &mut TestRng) -> Day {
+    // Відхилення в межах u32 секунд: дробова частина не потрібна.
+    #[allow(clippy::cast_precision_loss)]
+    let jitter = workday.schedule_jitter_s as f64;
+    #[allow(clippy::cast_precision_loss)]
+    let (start, end) = (workday.work_start_s as f64, workday.work_end_s as f64);
+    #[allow(clippy::cast_precision_loss)]
+    let (evening_min, evening_max) = (workday.evening_min_s as f64, workday.evening_max_s as f64);
+    let evening =
+        chance(rng, workday.evening_probability).then(|| uniform(rng, evening_min, evening_max));
+    Day {
+        index,
+        leave_home: start + uniform(rng, -jitter, jitter),
+        leave_work: end + uniform(rng, -jitter, jitter),
+        evening,
+    }
+}
+
+impl World {
+    /// Початковий стан у момент 0.
+    #[must_use]
+    pub fn new(scenario: &Scenario, rng: &mut TestRng) -> Self {
+        let side = scenario.area.side_m;
+        match scenario.mobility {
+            Mobility::Rwp(rwp) => Self {
+                side,
+                movers: Movers::Rwp(
+                    rwp,
+                    (0..scenario.nodes)
+                        .map(|_| stationary(side, &rwp, rng))
+                        .collect(),
+                ),
+                clusters: None,
+                time: 0.0,
+            },
+            Mobility::Workday(workday) => {
+                // Центри кластерів не ближче за радіус до краю району.
+                let margin = workday.cluster_radius_m.min(side / 2.0);
+                let center = |rng: &mut TestRng| Point {
+                    x: uniform(rng, margin, side - margin),
+                    y: uniform(rng, margin, side - margin),
+                };
+                let homes: Vec<Point> = (0..workday.home_clusters).map(|_| center(rng)).collect();
+                let works: Vec<Point> = (0..workday.work_clusters).map(|_| center(rng)).collect();
+                let home_of: Vec<usize> = (0..scenario.nodes)
+                    .map(|_| index(rng, workday.home_clusters))
+                    .collect();
+                let work_of: Vec<usize> = (0..scenario.nodes)
+                    .map(|_| index(rng, workday.work_clusters))
+                    .collect();
+                let commuters = home_of
+                    .iter()
+                    .zip(&work_of)
+                    .map(|(&home, &work)| {
+                        let region = Region::Disc(homes[home], workday.cluster_radius_m);
+                        let pause = uniform(rng, workday.walk.pause_min, workday.walk.pause_max);
+                        let at = region.sample(rng);
+                        Commuter {
+                            home,
+                            work,
+                            activity: Activity::Home,
+                            walker: Walker::paused(at, pause),
+                            day: plan_day(&workday, 0, rng),
+                            evening_center: at,
+                        }
+                    })
+                    .collect();
+                Self {
+                    side,
+                    movers: Movers::Workday(workday, commuters),
+                    clusters: Some(Clusters {
+                        homes,
+                        works,
+                        home_of,
+                        work_of,
+                    }),
+                    time: 0.0,
+                }
+            }
+        }
+    }
+
+    /// Кластери моделі «дім/робота»; для RWP їх немає.
+    #[must_use]
+    pub const fn clusters(&self) -> Option<&Clusters> {
+        self.clusters.as_ref()
+    }
+
+    /// Поточний час, секунди від початку.
+    #[must_use]
+    pub const fn time(&self) -> f64 {
+        self.time
+    }
+
+    /// Положення вузлів.
+    pub fn positions(&self) -> Vec<Point> {
+        match &self.movers {
+            Movers::Rwp(_, walkers) => walkers.iter().map(|walker| walker.at).collect(),
+            Movers::Workday(_, commuters) => commuters
+                .iter()
+                .map(|commuter| commuter.walker.at)
+                .collect(),
+        }
+    }
+
+    /// Рух на `dt` секунд.
+    pub fn advance(&mut self, dt: f64, rng: &mut TestRng) {
+        let end = self.time + dt;
+        match &mut self.movers {
+            Movers::Rwp(rwp, walkers) => {
+                let region = Region::Square(self.side);
+                for walker in walkers {
+                    walker.advance(dt, region, rwp, rng);
+                }
+            }
+            Movers::Workday(workday, commuters) => {
+                let clusters = self.clusters.as_ref();
+                if let Some(clusters) = clusters {
+                    for commuter in commuters {
+                        commute(commuter, workday, clusters, self.side, end, dt, rng);
+                    }
+                }
+            }
+        }
+        self.time = end;
+    }
+}
+
+/// Один крок вузла моделі «дім/робота». Перехід між діями відбувається на межі кроку: похибка не
+/// більша за крок.
+fn commute(
+    commuter: &mut Commuter,
+    workday: &Workday,
+    clusters: &Clusters,
+    side: f64,
+    end: f64,
+    dt: f64,
+    rng: &mut TestRng,
+) {
+    // Доба в секундах точно подається в f64.
+    #[allow(clippy::cast_precision_loss)]
+    let day_len = DAY as f64;
+    // Час невід'ємний і менший за 2^53.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let day_index = (end / day_len).floor() as u64;
+    if day_index != commuter.day.index {
+        commuter.day = plan_day(workday, day_index, rng);
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let clock = end - day_index as f64 * day_len;
+    let radius = workday.cluster_radius_m;
+    let home = Region::Disc(clusters.homes[commuter.home], radius);
+    let work = Region::Disc(clusters.works[commuter.work], radius);
+    let walk = &workday.walk;
+    let travel = |target: Point, rng: &mut TestRng, at: Point| {
+        Walker::heading(at, target, uniform(rng, walk.speed_min, walk.speed_max))
+    };
+    let at = commuter.walker.at;
+    match commuter.activity {
+        Activity::Home if clock >= commuter.day.leave_home && clock < commuter.day.leave_work => {
+            commuter.activity = Activity::ToWork;
+            commuter.walker = travel(work.sample(rng), rng, at);
+        }
+        Activity::Work if clock >= commuter.day.leave_work || clock < commuter.day.leave_home => {
+            if commuter.day.evening.is_some() {
+                commuter.activity = Activity::ToEvening;
+                // Як і центри кластерів, не ближче за радіус до краю: інакше диск руху виходить за район.
+                let margin = workday.cluster_radius_m.min(side / 2.0);
+                let spot = Point {
+                    x: uniform(rng, margin, side - margin),
+                    y: uniform(rng, margin, side - margin),
+                };
+                commuter.walker = travel(spot, rng, at);
+            } else {
+                commuter.activity = Activity::ToHome;
+                commuter.walker = travel(home.sample(rng), rng, at);
+            }
+        }
+        Activity::Evening { until } if end >= until => {
+            commuter.activity = Activity::ToHome;
+            commuter.walker = travel(home.sample(rng), rng, at);
+        }
+        _ => {}
+    }
+    match commuter.activity {
+        Activity::Home => commuter.walker.advance(dt, home, walk, rng),
+        Activity::Work => commuter.walker.advance(dt, work, walk, rng),
+        Activity::Evening { .. } => {
+            let spot = Region::Disc(commuter.evening_center, radius);
+            commuter.walker.advance(dt, spot, walk, rng);
+        }
+        Activity::ToWork | Activity::ToEvening | Activity::ToHome => {
+            let walker = commuter.walker;
+            let at = walker.at.toward(walker.target, walker.speed * dt);
+            commuter.walker.at = at;
+            if at == walker.target {
+                let pause = uniform(rng, walk.pause_min, walk.pause_max);
+                commuter.walker = Walker::paused(at, pause);
+                commuter.activity = match commuter.activity {
+                    Activity::ToWork => Activity::Work,
+                    Activity::ToEvening => {
+                        commuter.evening_center = at;
+                        Activity::Evening {
+                            until: end + commuter.day.evening.unwrap_or(0.0),
+                        }
+                    }
+                    _ => Activity::Home,
+                };
+            }
+        }
+    }
+}

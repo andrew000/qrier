@@ -142,9 +142,15 @@ demo:
 clean:
     rm -rf dist/* dist/.[!.]*
 
-# Симулятор із параметрами за замовчуванням (крейт tests/sim, поки без точки входу)
-sim:
-    cargo run --release --locked -p qrier-sim
+# Симулятор: сценарій TOML (усі параметри там) і каталог результатів; --trace-only будує лише слід.
+# Commit і rustc ідуть у заголовок кожного файла результату; незакомічені зміни позначаються -dirty.
+sim scenario="tests/sim/scenarios/sa-10x1.toml" out="dist/sim" *flags="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo build --release --locked -p qrier-sim
+    commit=$(git -c safe.directory=/workspace rev-parse HEAD)
+    if [ -n "$(git -c safe.directory=/workspace status --porcelain)" ]; then commit="$commit-dirty"; fi
+    QRIER_COMMIT="$commit" QRIER_RUSTC="$(rustc --version)" "${CARGO_TARGET_DIR:-target}/release/qrier-sim" {{ scenario }} {{ out }} {{ flags }}
 
 # Повна перевірка перед злиттям
 check: fmt clippy boundaries test deny doc fuzz-build

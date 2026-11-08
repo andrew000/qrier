@@ -1,0 +1,141 @@
+//! Слід контактів: коли кожна пара вузлів була в радіусі. Будується окремо від протоколу, тому всі
+//! стратегії одного зерна бачать однакові контакти.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::draw::TestRng;
+use crate::mobility::{Point, World};
+use crate::scenario::Scenario;
+
+/// Контакт пари: `a < b`, час у секундах від початку прогону, `end` не входить.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Contact {
+    /// Початок.
+    pub start: u64,
+    /// Менший номер вузла.
+    pub a: u32,
+    /// Більший номер вузла.
+    pub b: u32,
+    /// Кінець: перший крок поза радіусом або кінець прогону.
+    pub end: u64,
+}
+
+impl Contact {
+    /// Тривалість, секунди.
+    #[must_use]
+    pub const fn duration(&self) -> u64 {
+        self.end - self.start
+    }
+}
+
+/// Слід і його опис.
+#[derive(Clone, Debug)]
+pub struct Trace {
+    /// Контакти за часом початку, далі за парою.
+    pub contacts: Vec<Contact>,
+    /// Кластери моделі «дім/робота».
+    pub clusters: Option<crate::mobility::Clusters>,
+    /// BLAKE3 сліду: записується в маніфест.
+    pub hash: [u8; 32],
+}
+
+/// Пари в радіусі: сітка з коміркою в радіус, тому сусід лежить у тій самій або суміжній комірці.
+fn pairs_in_range(positions: &[Point], range: f64) -> BTreeSet<(u32, u32)> {
+    let mut cells: BTreeMap<(i64, i64), Vec<u32>> = BTreeMap::new();
+    for (node, point) in (0u32..).zip(positions) {
+        // Координати в межах району, тому переповнення немає.
+        #[allow(clippy::cast_possible_truncation)]
+        let cell = (
+            (point.x / range).floor() as i64,
+            (point.y / range).floor() as i64,
+        );
+        cells.entry(cell).or_default().push(node);
+    }
+    let mut pairs = BTreeSet::new();
+    for (&(cx, cy), members) in &cells {
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                let Some(others) = cells.get(&(cx + dx, cy + dy)) else {
+                    continue;
+                };
+                for &a in members {
+                    for &b in others {
+                        if a < b {
+                            let (pa, pb) = (positions[a as usize], positions[b as usize]);
+                            if (pa.x - pb.x).hypot(pa.y - pb.y) <= range {
+                                pairs.insert((a, b));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    pairs
+}
+
+/// Будує слід: рух кроками `step_s`, контакт є відрізком кроків, на яких пара в радіусі.
+#[must_use]
+pub fn build(scenario: &Scenario, rng: &mut TestRng) -> Trace {
+    let mut world = World::new(scenario, rng);
+    let step = scenario.run.step_s;
+    // Крок і тривалість у секундах точно подаються в f64.
+    #[allow(clippy::cast_precision_loss)]
+    let dt = step as f64;
+    let range = scenario.radio.range_m;
+    let mut open: BTreeMap<(u32, u32), u64> = BTreeMap::new();
+    let mut contacts = Vec::new();
+    let mut t = 0;
+    loop {
+        let now = pairs_in_range(&world.positions(), range);
+        let ended: Vec<(u32, u32)> = open
+            .keys()
+            .filter(|pair| !now.contains(pair))
+            .copied()
+            .collect();
+        for pair in ended {
+            if let Some(start) = open.remove(&pair) {
+                contacts.push(Contact {
+                    start,
+                    a: pair.0,
+                    b: pair.1,
+                    end: t,
+                });
+            }
+        }
+        for pair in now {
+            open.entry(pair).or_insert(t);
+        }
+        t += step;
+        if t >= scenario.run.duration_s {
+            break;
+        }
+        world.advance(dt, rng);
+    }
+    let end = scenario.run.duration_s;
+    for ((a, b), start) in open {
+        contacts.push(Contact { start, a, b, end });
+    }
+    contacts.sort_unstable();
+    let mut hasher = blake3::Hasher::new_derive_key("qrier-sim 2026-11-08 contact trace v1");
+    for contact in &contacts {
+        hasher.update(&contact.start.to_le_bytes());
+        hasher.update(&contact.a.to_le_bytes());
+        hasher.update(&contact.b.to_le_bytes());
+        hasher.update(&contact.end.to_le_bytes());
+    }
+    Trace {
+        contacts,
+        clusters: world.clusters().cloned(),
+        hash: *hasher.finalize().as_bytes(),
+    }
+}
+
+/// Чи мала пара прямий контакт, що перетинає `[from, to)`.
+#[must_use]
+pub fn met_between(contacts: &[Contact], a: u32, b: u32, from: u64, to: u64) -> bool {
+    let (a, b) = if a < b { (a, b) } else { (b, a) };
+    contacts
+        .iter()
+        .any(|contact| contact.a == a && contact.b == b && contact.start < to && contact.end > from)
+}

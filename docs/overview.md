@@ -52,7 +52,7 @@ Qrier не обіцяє анонімності від глобального с�
 | `qrier-sync` | готово: уся зустріч двох вузлів як стан-машина без вводу-виводу ([опис](crates/qrier-sync.md), [протокол](protocol/sync.md)) |
 | `qrier-router` | готово: spray-and-wait, PRoPHET, порядок передачі, вибір лінка, планування очищення, ACK-статистика ([опис](crates/qrier-router.md)) |
 | `qrier-cli` | готово: `Node` над сховищем, зустріччю й маршрутизацією, зустріч через потік `tokio`, команди `init`, `card`, `add-contact`, `send`, `inbox`, `meet` ([опис](crates/qrier-cli.md)) |
-| Симулятор `tests/sim` | ще не написано |
+| Симулятор `tests/sim` | зупинка С-А: мобільність, слід контактів, календар подій, справжні вузли, вимір вартості зустрічі; сценаріїв критерію ще немає ([опис](crates/qrier-sim.md)) |
 
 Транспорти (LAN, BLE тощо), групи, інтерфейс користувача й Android належать до наступних етапів. Наразі можна зібрати проєкт і запустити тести; застосунку ще немає.
 
@@ -69,6 +69,7 @@ qrier/
 ├── deny.toml            правила перевірки залежностей
 ├── .github/workflows/   CI: job check
 ├── crates/              код: qrier-crypto, qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-cli
+├── tests/sim/           симулятор qrier-sim і файли сценаріїв TOML
 ├── fuzz/                цілі фаззингу, окремо від workspace
 └── docs/
     ├── overview.md      цей документ
@@ -80,8 +81,6 @@ qrier/
     ├── glossary.md      терміни
     └── references.md    список літератури
 ```
-
-З'явиться в ході етапу 0: `tests/sim/` (симулятор).
 
 Залежності спрямовані зверху вниз, що показано на [схемі шарів](ARCHITECTURE.md#загальна-схема-шарів). `qrier-crypto` і `qrier-bundle` не залежать від асинхронного рантайму та сховища, тому їх можна тестувати і фаззити окремо. `qrier-store` також синхронний і не містить годинника: час передає викликач. `qrier-sync` не містить вводу-виводу, годинника й потоків: це стан-машина, яку ганяють і транспорти, і симулятор. Ядро нічого не знає про радіо.
 
@@ -95,6 +94,7 @@ qrier/
 6. [crates/qrier-sync.md](crates/qrier-sync.md) і [research/sync-budget.md](research/sync-budget.md) — зустріч: її межі й вимір того, скільки тексту проходить за контакт. Рішення з обґрунтуванням лежать у [decisions/](decisions/).
 7. [crates/qrier-router.md](crates/qrier-router.md) — маршрутизація: кому віддати bundle, скільки копій і в якому порядку.
 8. [crates/qrier-cli.md](crates/qrier-cli.md) — вузол: як сховище, зустріч і маршрутизація працюють разом.
+9. [crates/qrier-sim.md](crates/qrier-sim.md) — симулятор: файл сценарію, що він вимірює і що перевіряє.
 
 ## Як прочитати формат bundle
 
@@ -185,7 +185,7 @@ docker compose run --rm dev just demo
 | `docker compose run --rm dev just cli-coverage` | покриття `qrier-cli` власними тестами, дані в `docs/research/data/coverage-qrier-cli*.txt` | працює |
 | `docker compose run --rm dev just boundaries` | перевірка, що `tokio` є лише в `qrier-cli`; входить до `just check` | працює |
 | `docker compose run --rm dev just fuzz-coverage <крейт>` | покриття fuzz-цілями `qrier-crypto`, `qrier-bundle` або `qrier-sync` | працює |
-| `docker compose run --rm dev just sim` | симулятор | недоступно: `tests/sim` ще немає |
+| `docker compose run --rm dev just sim [сценарій] [каталог] [--trace-only]` | симулятор: типово `tests/sim/scenarios/sa-10x1.toml` (10 вузлів, 1 доба, близько хвилини), результати в `dist/sim`; `--trace-only` лише слід контактів ([опис](crates/qrier-sim.md)) | працює; сценаріїв критерію ще немає |
 
 Сервіс `ci` отримує доступ до сокета Docker, оскільки `act` запускає job у сусідньому контейнері. Сервіс `dev` такого доступу не має.
 
