@@ -41,6 +41,8 @@ Qrier не обіцяє анонімності від глобального с�
 
 Проєкт перебуває на **етапі 0: ядро без радіо**.
 
+> **Етап 0 — не для реального використання, pepper у файлі.** `qrier-cli` зберігає pepper і ключ тегів першого контакту у звичайному файлі з правами 0600, а не в сховищі ключів ОС (keystore). Хто скопіює цей файл разом із профілем, може перебирати PIN офлайн. Duress і nuke CLI не створює, радіо немає. Не встановлюйте етап 0 для справжнього листування ([ADR-0061](decisions/ADR-0061-cli-secrets-file.md)).
+
 | Складова етапу 0 | Стан |
 | --- | --- |
 | Образ, `docker compose`, `justfile`, CI | готово |
@@ -49,7 +51,7 @@ Qrier не обіцяє анонімності від глобального с�
 | `qrier-store` | готово: файли профілів однакового розміру, шифрована база SQLCipher, квоти, витіснення, ACK, сесії, pre-key, `inbox`, оцінки PRoPHET, доставка, надсилання ([опис](crates/qrier-store.md)) |
 | `qrier-sync` | готово: уся зустріч двох вузлів як стан-машина без вводу-виводу ([опис](crates/qrier-sync.md), [протокол](protocol/sync.md)) |
 | `qrier-router` | готово: spray-and-wait, PRoPHET, порядок передачі, вибір лінка, планування очищення, ACK-статистика ([опис](crates/qrier-router.md)) |
-| `qrier-cli` | очікує рев'ю: `Node` над сховищем, зустріччю й маршрутизацією, зустріч через потік `tokio`, команди `init`, `card`, `add-contact`, `send`, `inbox`, `meet` ([опис](crates/qrier-cli.md)) |
+| `qrier-cli` | готово: `Node` над сховищем, зустріччю й маршрутизацією, зустріч через потік `tokio`, команди `init`, `card`, `add-contact`, `send`, `inbox`, `meet` ([опис](crates/qrier-cli.md)) |
 | Симулятор `tests/sim` | ще не написано |
 
 Транспорти (LAN, BLE тощо), групи, інтерфейс користувача й Android належать до наступних етапів. Наразі можна зібрати проєкт і запустити тести; застосунку ще немає.
@@ -149,7 +151,7 @@ docker compose run --rm dev bash
 
 ### Доставка без радіо
 
-`just demo` створює два профілі в `dist/demo`, обмінює картки, надсилає повідомлення, проводить зустріч двох вузлів в одному процесі й показує вхідні адресата. Кожен профіль займає два файли по 256 МіБ, PIN демонстрації сталі. Перший запуск збирає release і триває кілька хвилин.
+`just demo` створює два профілі в `dist/demo`, обмінює картки, надсилає повідомлення, проводить зустріч двох вузлів в одному процесі й показує вхідні адресата. Кожен профіль займає два файли по 256 МіБ, PIN демонстрації сталі, а pepper лежить у файлі поруч (див. попередження вище). Перший запуск збирає release і триває кілька хвилин. Повторний запуск вимагає порожнього `dist/demo`: `just clean` видаляє весь `dist/`.
 
 ```bash
 docker compose run --rm dev just demo
@@ -179,6 +181,7 @@ docker compose run --rm dev just demo
 | `docker compose run --rm dev just sync-coverage` | покриття `qrier-sync` власними тестами, дані в `docs/research/data/coverage-qrier-sync*.txt` | працює |
 | `docker compose run --rm dev just router-coverage` | покриття `qrier-router` власними тестами, дані в `docs/research/data/coverage-qrier-router*.txt` | працює |
 | `docker compose run --rm dev just demo` | два профілі, повідомлення й зустріч через `qrier-cli`, файли в `dist/demo` | працює |
+| `docker compose run --rm dev just clean` | видаляє `dist/`: журнали, результати прогонів, файли демонстрації й відтворюваної збірки; дані в `docs/research/data` не чіпає | працює |
 | `docker compose run --rm dev just cli-coverage` | покриття `qrier-cli` власними тестами, дані в `docs/research/data/coverage-qrier-cli*.txt` | працює |
 | `docker compose run --rm dev just boundaries` | перевірка, що `tokio` є лише в `qrier-cli`; входить до `just check` | працює |
 | `docker compose run --rm dev just fuzz-coverage <крейт>` | покриття fuzz-цілями `qrier-crypto`, `qrier-bundle` або `qrier-sync` | працює |

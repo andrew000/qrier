@@ -126,7 +126,7 @@ demo:
     cargo build --release --locked -p qrier-cli
     cli="${CARGO_TARGET_DIR:-target}/release/qrier-cli"
     demo=dist/demo
-    if [ -e "$demo" ]; then echo "$demo уже є: видаліть його, щоб почати знову" >&2; exit 1; fi
+    if [ -e "$demo" ]; then echo "$demo уже є: just clean видалить його разом із dist/" >&2; exit 1; fi
     mkdir -p "$demo"
     echo 111111 | "$cli" init "$demo/alice" "$demo/alice.secrets"
     bob=$(echo 222222 | "$cli" init "$demo/bob" "$demo/bob.secrets" | cut -d' ' -f2)
@@ -137,6 +137,10 @@ demo:
     echo 111111 | "$cli" send "$demo/alice" "$demo/alice.secrets" "$bob" "привіт без радіо"
     printf '111111\n222222\n' | "$cli" meet "$demo/alice" "$demo/alice.secrets" "$demo/bob" "$demo/bob.secrets"
     echo 222222 | "$cli" inbox "$demo/bob" "$demo/bob.secrets"
+
+# Видаляє dist/: журнали, результати прогонів, демонстрацію, відтворювану збірку; docs/research/data не чіпає
+clean:
+    rm -rf dist/* dist/.[!.]*
 
 # Симулятор із параметрами за замовчуванням (крейт tests/sim, поки відсутній)
 sim:
