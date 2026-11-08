@@ -149,15 +149,22 @@ sim-profile scenario="tests/sim/scenarios/sa-10x7.toml" out="dist/sim-profile":
     commit=$(git -c safe.directory=/workspace rev-parse HEAD)
     if [ -n "$(git -c safe.directory=/workspace status --porcelain --untracked-files=no)" ]; then commit="$commit-dirty"; fi
     mkdir -p {{ out }}
-    QRIER_COMMIT="$commit" QRIER_RUSTC="$(rustc --version)" perf record -e cpu-clock -F 199 -g -o {{ out }}/perf.data "${CARGO_TARGET_DIR:-target}/release/qrier-sim" {{ scenario }} {{ out }}
+    # perf.data лише в томі target: запис perf на змонтований каталог хоста падає з «Bad address».
+    data="${CARGO_TARGET_DIR:-target}/perf.data"
+    QRIER_COMMIT="$commit" QRIER_RUSTC="$(rustc --version)" perf record -e cpu-clock -F 199 -g -o "$data" "${CARGO_TARGET_DIR:-target}/release/qrier-sim" {{ scenario }} {{ out }}
     {
         echo "# commit=$commit scenario={{ scenario }} perf record -e cpu-clock -F 199 -g; власний час"
-        perf report -i {{ out }}/perf.data --no-children --sort sym --stdio --percent-limit 0.3 2>/dev/null
+        perf report -i "$data" --no-children --sort sym --stdio --percent-limit 0.3 2>/dev/null
     } > {{ out }}/perf-self.txt
     {
         echo "# commit=$commit scenario={{ scenario }} perf record -e cpu-clock -F 199 -g; разом із викликаними"
-        perf report -i {{ out }}/perf.data --children --sort sym --stdio --percent-limit 1 -g none 2>/dev/null
+        perf report -i "$data" --children --sort sym --stdio --percent-limit 1 -g none 2>/dev/null
     } > {{ out }}/perf-children.txt
+    # Ланцюги викликів для функцій, що ростуть зі сховищем: розбір за викликачами.
+    {
+        echo "# commit=$commit scenario={{ scenario }} perf report --no-children -g graph,0.5,callee, поріг 2 %"
+        perf report -i "$data" --no-children --sort sym --stdio --percent-limit 2 -g graph,0.5,callee,function,percent 2>/dev/null
+    } > {{ out }}/perf-callers.txt
 
 # Графік вартості зустрічі від часу прогону й розміру сховищ із timing-<зерно>.csv (на хості: сервіс plots,
 # РС7); png — необов'язковий шлях копії для перегляду
