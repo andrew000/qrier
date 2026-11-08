@@ -30,6 +30,18 @@ deny:
 doc:
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 
+# Межі залежностей AGENTS.md §2: tokio є лише в qrier-cli, ядро чисте
+boundaries:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for crate in qrier-crypto qrier-bundle qrier-store qrier-sync qrier-router; do
+        if cargo tree -p "$crate" -e normal --locked --prefix none | grep -E '^tokio( |$)'; then
+            echo "$crate тягне tokio" >&2
+            exit 1
+        fi
+    done
+    cargo tree -p qrier-cli -e normal --locked --prefix none | grep -qE '^tokio '
+
 # Фаззинг цілі t; типова тривалість — 1 година. Nightly лише тут (ADR-0004)
 fuzz t seconds="3600":
     cargo +nightly-2026-11-01 fuzz run {{ t }} -- -max_total_time={{ seconds }}
@@ -57,6 +69,10 @@ sync-coverage:
 # Покриття qrier-router власними тестами: fuzz-цілей у крейта немає (docs/research/data/coverage-qrier-router.txt)
 router-coverage:
     bash docs/research/crate-coverage.sh router
+
+# Покриття qrier-cli власними тестами: fuzz-цілей у крейта немає (docs/research/data/coverage-qrier-cli.txt)
+cli-coverage:
+    bash docs/research/crate-coverage.sh cli
 
 # Усі виміри: байти на рядок seen і acked за довгого обороту (близько пів години) і бенчмарк звіряння.
 # Ці виміри не входять ні до check, ні до mutation.
@@ -102,12 +118,36 @@ sync-budget:
         cargo test -p qrier-sync --locked --test budget -- --ignored --nocapture budget_table | grep '|'
     } | tee docs/research/data/sync-budget.txt
 
+# Два профілі, обмін картками, повідомлення, зустріч і вхідні: доставка без радіо за кілька хвилин.
+# Файли лишаються в dist/demo; PIN тут сталі, бо це демонстрація, а не профіль для справжнього вжитку.
+demo:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo build --release --locked -p qrier-cli
+    cli="${CARGO_TARGET_DIR:-target}/release/qrier-cli"
+    demo=dist/demo
+    if [ -e "$demo" ]; then echo "$demo уже є: just clean видалить його разом із dist/" >&2; exit 1; fi
+    mkdir -p "$demo"
+    echo 111111 | "$cli" init "$demo/alice" "$demo/alice.secrets"
+    bob=$(echo 222222 | "$cli" init "$demo/bob" "$demo/bob.secrets" | cut -d' ' -f2)
+    echo 111111 | "$cli" card "$demo/alice" "$demo/alice.secrets" "$demo/alice.card"
+    echo 222222 | "$cli" card "$demo/bob" "$demo/bob.secrets" "$demo/bob.card"
+    echo 111111 | "$cli" add-contact "$demo/alice" "$demo/alice.secrets" "$demo/bob.card"
+    echo 222222 | "$cli" add-contact "$demo/bob" "$demo/bob.secrets" "$demo/alice.card"
+    echo 111111 | "$cli" send "$demo/alice" "$demo/alice.secrets" "$bob" "привіт без радіо"
+    printf '111111\n222222\n' | "$cli" meet "$demo/alice" "$demo/alice.secrets" "$demo/bob" "$demo/bob.secrets"
+    echo 222222 | "$cli" inbox "$demo/bob" "$demo/bob.secrets"
+
+# Видаляє dist/: журнали, результати прогонів, демонстрацію, відтворювану збірку; docs/research/data не чіпає
+clean:
+    rm -rf dist/* dist/.[!.]*
+
 # Симулятор із параметрами за замовчуванням (крейт tests/sim, поки відсутній)
 sim:
     cargo run --release --locked -p qrier-sim
 
 # Повна перевірка перед злиттям
-check: fmt clippy test deny doc fuzz-build
+check: fmt clippy boundaries test deny doc fuzz-build
 
 # Локальний прогін GitHub Actions у тому самому образі: docker compose run --rm ci just ci
 ci:

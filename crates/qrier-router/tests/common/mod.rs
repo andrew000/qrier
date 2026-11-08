@@ -39,7 +39,7 @@ pub fn destination(label: &[u8]) -> Destination {
     Destination {
         node,
         hint: key.route_hint(Epoch::from_unix(NOW)),
-        hints: Hints::new([(node, &key)], NOW),
+        hints: Hints::new([(node, &key)]),
     }
 }
 

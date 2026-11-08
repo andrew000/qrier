@@ -236,7 +236,7 @@ fn route_hint_of_the_store_reaches_the_policy() {
     let meta = store.relay_meta(item.id()).unwrap().unwrap();
     let hint: RouteHint = meta.route_hint;
     assert_eq!(hint, dest.hint);
-    assert_eq!(dest.hints.contact_of(&hint), Some(dest.node));
+    assert_eq!(dest.hints.contact_of(&hint, NOW), Some(dest.node));
     let policy = common::policy(dest.hints.clone());
     assert!(policy.decide(&candidate(4, hint)).is_some());
 }

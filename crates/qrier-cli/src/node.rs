@@ -1,0 +1,882 @@
+//! Логіка вузла без `tokio` і без лінка: те, що на етапі 1 переїде в `qrier-core` (`docs/plan-core.md`,
+//! вимога 25). Викликач переносить байти між [`Meeting`] і лінком, а [`Node::pump`] виконує команди й
+//! події сесії. Рішення записано в ADR-0054.
+
+use std::collections::BTreeMap;
+
+use qrier_bundle::{
+    AckProof, Body, Bundle, BundleParams, Envelope, Flags, Kind, SizeClass, pad, unpad,
+};
+use qrier_crypto::{
+    AckSecret, Epoch, FirstMessage, IdentityKeys, LinkKey, NodeId, PowParams, PreKeyBundle,
+    PreKeyPool, SenderForm, Session, SessionConfig, TagKey, VerifiedPreKeyBundle,
+};
+use qrier_router::{
+    Estimates, Gc, Hints, MeetingPolicy, Prophet, Suspicion, gc_due, initial_copies, on_encounter,
+    on_transitive, peer_estimate, ttl_of,
+};
+use qrier_store::{
+    Delivered, Delivery, Outgoing, OwnAck, PROPHET_GAMMA_PER_HOUR, PeerLabel, Sent, Store,
+    StoreError,
+};
+use qrier_sync::{
+    Command, Event, Input, LOCAL_LIMIT, LinkCaps, Outcome, PhaseStats, Reply, Role,
+    Session as Meet, Stage, execute,
+};
+use rand_core::CryptoRng;
+use zeroize::Zeroizing;
+
+use crate::error::NodeError;
+use crate::message;
+
+/// Ротація `ephemeral_id` і статичного ключа лінка за архітектурою, секунди.
+pub const LINK_ROTATION_SECONDS: u64 = 900;
+/// Скільки не приймати співрозмовника після бану (ADR-0044), секунди.
+pub const BAN_SECONDS: u64 = 900;
+
+/// Параметри вузла. Значення, які є припущеннями автора, симулятор задає на прогін.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NodeParams {
+    /// L для власних повідомлень.
+    pub direct_copies: u8,
+    /// L для власних ACK: припущення автора (ADR-0052).
+    pub ack_copies: u8,
+    /// TTL власних повідомлень, секунди.
+    pub direct_ttl: u32,
+    /// TTL власних ACK, секунди.
+    pub ack_ttl: u32,
+    /// Оновлення оцінок PRoPHET.
+    pub prophet: Prophet,
+    /// Згасання оцінок за годину. Діє і на оцінки, які вузол передає співрозмовнику.
+    pub gamma: f64,
+    /// Правило підозри; `None` вимикає ACK-статистику для рішень (ADR-0058).
+    pub suspicion: Option<Suspicion>,
+    /// Планування очищення.
+    pub gc: Gc,
+    /// Параметри сесій ratchet.
+    pub session: SessionConfig,
+    /// Доказ роботи для каналів: типових значень немає (ADR-0011).
+    pub pow: PowParams,
+}
+
+impl NodeParams {
+    /// Значення з архітектури й ADR-0052, ADR-0058. Значення для видів `Direct` і `Ack` задано завжди,
+    /// тому запасні значення тут не діють, а тест звіряє їх із `qrier-router`.
+    #[must_use]
+    pub fn new(pow: PowParams) -> Self {
+        Self {
+            direct_copies: initial_copies(Kind::Direct).unwrap_or(1),
+            ack_copies: initial_copies(Kind::Ack).unwrap_or(1),
+            direct_ttl: ttl_of(Kind::Direct).unwrap_or(0),
+            ack_ttl: ttl_of(Kind::Ack).unwrap_or(0),
+            prophet: Prophet::default(),
+            gamma: PROPHET_GAMMA_PER_HOUR,
+            suspicion: Some(Suspicion::default()),
+            gc: Gc::default(),
+            session: SessionConfig::default(),
+            pow,
+        }
+    }
+}
+
+/// Умови однієї зустрічі.
+#[derive(Clone, Copy, Debug)]
+pub struct MeetingConfig {
+    /// Роль на лінку.
+    pub role: Role,
+    /// Можливості лінка.
+    pub caps: LinkCaps,
+    /// Мітка співрозмовника: його `ephemeral_id`.
+    pub peer: PeerLabel,
+    /// Час Unix, секунди. Лишається сталим на всю зустріч.
+    pub now: u64,
+    /// Монотонний час лінка, мс.
+    pub now_ms: u64,
+}
+
+/// Повідомлення, доставлене цьому вузлу під час зустрічі.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Received {
+    /// `bundle_id`.
+    pub bundle_id: [u8; 32],
+    /// Що записало сховище.
+    pub delivery: Delivery,
+}
+
+/// Що сталося за зустріч.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MeetingReport {
+    /// Взаємно розкритий контакт.
+    pub peer: Option<NodeId>,
+    /// Як закрилася сесія; `None`, якщо викликач не довів її до кінця.
+    pub outcome: Option<Outcome>,
+    /// Доставлені цьому вузлу повідомлення.
+    pub received: Vec<Received>,
+    /// Власні bundle, про доставку яких дізнався вузол: статус «доставлено».
+    pub own_acked: Vec<[u8; 32]>,
+    /// Власні bundle, що закінчили TTL без ACK: очищення наприкінці зустрічі.
+    pub own_expired: Vec<[u8; 32]>,
+    /// Скільки bundle видалено за доказами.
+    pub removed_by_acks: u32,
+    /// Скільки великих bundle чекають кращого лінка.
+    pub large_deferred: u32,
+    /// Не всі сесії вмістилися до фільтра цієї зустрічі.
+    pub filter_truncated: bool,
+    /// Співрозмовника заблоковано.
+    pub banned: bool,
+    /// Скільки разів сховище не виконало дію під час зустрічі.
+    pub store_failures: u32,
+    /// Байти лінка за фазами.
+    pub stats: PhaseStats,
+}
+
+/// Одна зустріч. Створює [`Node::begin_meeting`], завершує [`Node::finish_meeting`].
+pub struct Meeting {
+    session: Meet,
+    policy: MeetingPolicy,
+    label: PeerLabel,
+    now: u64,
+    report: MeetingReport,
+}
+
+impl Meeting {
+    /// Наступні байти для лінка, не більше за `room`.
+    pub fn poll_transmit(&mut self, room: usize) -> Option<Vec<u8>> {
+        self.session.poll_transmit(room)
+    }
+
+    /// Байти з лінка.
+    ///
+    /// # Помилки
+    ///
+    /// [`NodeError::Sync`], лише якщо викликач порушив порядок викликів.
+    pub fn on_link<R: CryptoRng + ?Sized>(
+        &mut self,
+        bytes: &[u8],
+        rng: &mut R,
+    ) -> Result<(), NodeError> {
+        Ok(self.session.handle(Input::Link(bytes), rng)?)
+    }
+
+    /// Лінк зник.
+    ///
+    /// # Помилки
+    ///
+    /// Як [`Self::on_link`].
+    pub fn on_link_lost<R: CryptoRng + ?Sized>(&mut self, rng: &mut R) -> Result<(), NodeError> {
+        Ok(self.session.handle(Input::LinkLost, rng)?)
+    }
+
+    /// Хід часу лінка, мс.
+    ///
+    /// # Помилки
+    ///
+    /// Як [`Self::on_link`].
+    pub fn on_tick<R: CryptoRng + ?Sized>(
+        &mut self,
+        now_ms: u64,
+        rng: &mut R,
+    ) -> Result<(), NodeError> {
+        Ok(self.session.handle(Input::Tick { now_ms }, rng)?)
+    }
+
+    /// Чи сесію закрито.
+    #[must_use]
+    pub fn is_closed(&self) -> bool {
+        self.session.is_closed()
+    }
+
+    /// Фаза сесії.
+    #[must_use]
+    pub const fn stage(&self) -> Stage {
+        self.session.stage()
+    }
+}
+
+/// Вузол.
+pub struct Node {
+    store: Store,
+    me: IdentityKeys,
+    first_contact: TagKey,
+    link_key: LinkKey,
+    /// Окремі випадкові байти, а не частина ключа лінка: статичний ключ Noise розкривається лише в
+    /// рукостисканні (ADR-0060).
+    ephemeral: [u8; 16],
+    link_rotated_at: u64,
+    params: NodeParams,
+    contact_keys: BTreeMap<[u8; 32], TagKey>,
+    hints: Hints,
+    hints_epoch: Option<u64>,
+    /// Час останнього оновлення оцінки за зустріччю. Лише в пам'яті: база не зберігає часу зустрічей, а
+    /// перезапуск коштує щонайбільше одне зайве оновлення за годину.
+    encounters: BTreeMap<[u8; 32], u64>,
+    banned_until: BTreeMap<[u8; 16], u64>,
+    last_sweep: u64,
+    in_meeting: bool,
+}
+
+/// Записує нову ідентичність і пул pre-key у порожнє сховище й повертає власний ключ тегів першого
+/// контакту. Він живе поза сховищем (`docs/plan-core.md`, вимога 18), тому його зберігає викликач.
+///
+/// # Помилки
+///
+/// [`NodeError::Store`], зокрема якщо ідентичність уже є.
+pub fn provision<R: CryptoRng + ?Sized>(
+    store: &mut Store,
+    rng: &mut R,
+) -> Result<TagKey, NodeError> {
+    store.set_identity(&IdentityKeys::generate(rng))?;
+    store.set_prekey_pool(&PreKeyPool::new(rng))?;
+    Ok(TagKey::generate(rng))
+}
+
+impl Node {
+    /// Відкриває вузол над сховищем із готовою ідентичністю.
+    ///
+    /// # Помилки
+    ///
+    /// [`NodeError::NoIdentity`], [`NodeError::Store`].
+    pub fn new<R: CryptoRng + ?Sized>(
+        store: Store,
+        first_contact: TagKey,
+        params: NodeParams,
+        now: u64,
+        rng: &mut R,
+    ) -> Result<Self, NodeError> {
+        let me = store.identity()?.ok_or(NodeError::NoIdentity)?;
+        Ok(Self {
+            store,
+            me,
+            first_contact,
+            link_key: LinkKey::generate(rng),
+            ephemeral: random_label(rng),
+            link_rotated_at: now,
+            params,
+            contact_keys: BTreeMap::new(),
+            hints: Hints::default(),
+            hints_epoch: None,
+            encounters: BTreeMap::new(),
+            banned_until: BTreeMap::new(),
+            last_sweep: now,
+            in_meeting: false,
+        })
+    }
+
+    /// Node ID цього вузла.
+    #[must_use]
+    pub fn node_id(&self) -> NodeId {
+        self.me.node_id()
+    }
+
+    /// Сховище: читання для викликача.
+    #[must_use]
+    pub const fn store(&self) -> &Store {
+        &self.store
+    }
+
+    /// Сховище для запису: симулятор і тести готують стан повз протокол.
+    pub const fn store_mut(&mut self) -> &mut Store {
+        &mut self.store
+    }
+
+    /// Параметри вузла.
+    #[must_use]
+    pub const fn params(&self) -> &NodeParams {
+        &self.params
+    }
+
+    /// Закриває вузол і повертає сховище.
+    #[must_use]
+    pub fn into_store(self) -> Store {
+        self.store
+    }
+
+    /// Контактна картка на запасному pre-key. Одноразові картки додасть наступна зупинка разом із
+    /// командами.
+    ///
+    /// # Помилки
+    ///
+    /// [`NodeError::Store`], [`NodeError::Crypto`].
+    pub fn card<R: CryptoRng + ?Sized>(
+        &self,
+        expires_at: u64,
+        rng: &mut R,
+    ) -> Result<PreKeyBundle, NodeError> {
+        let pool = self.store.prekey_pool()?.ok_or(NodeError::NoIdentity)?;
+        Ok(PreKeyBundle::create(
+            &self.me,
+            &pool.last_resort_public(),
+            &self.first_contact,
+            expires_at,
+            rng,
+        )?)
+    }
+
+    /// Додає контакт.
+    ///
+    /// # Помилки
+    ///
+    /// [`NodeError::Store`] за недійсної картки.
+    pub fn add_contact(&mut self, card: &PreKeyBundle, now: u64) -> Result<(), NodeError> {
+        self.store.add_contact(card, now)?;
+        self.hints_epoch = None;
+        Ok(())
+    }
+
+    /// Поточний `ephemeral_id`: співрозмовник використовує його як мітку. Значення випадкове й не
+    /// пов'язане з ключем лінка, а ротація змінює обидва разом (ADR-0015, ADR-0060).
+    pub fn ephemeral_id<R: CryptoRng + ?Sized>(&mut self, now: u64, rng: &mut R) -> PeerLabel {
+        if now.saturating_sub(self.link_rotated_at) >= LINK_ROTATION_SECONDS {
+            self.link_key = LinkKey::generate(rng);
+            self.ephemeral = random_label(rng);
+            self.link_rotated_at = now;
+        }
+        PeerLabel(self.ephemeral)
+    }
+
+    /// Шифрує повідомлення контакту й кладе його у сховище для передачі. Без наявної сесії починає нову
+    /// за карткою: `form` задає форму першого повідомлення (`docs/plan-core.md`, вимога 24).
+    ///
+    /// # Помилки
+    ///
+    /// [`NodeError::NoContact`] без чинної картки для нової сесії чи для тегу першого контакту,
+    /// [`NodeError::TooLarge`], [`NodeError::Store`], [`NodeError::Crypto`], [`NodeError::Bundle`].
+    pub fn send<R: CryptoRng + ?Sized>(
+        &mut self,
+        peer: &NodeId,
+        body: &[u8],
+        form: SenderForm,
+        now: u64,
+        rng: &mut R,
+    ) -> Result<Sent, NodeError> {
+        self.refresh_contacts(now)?;
+        let sid = match self.chosen_session(peer)? {
+            Some(sid) => sid,
+            None => {
+                let card = self.verified_card(peer, now)?;
+                let session = Session::initiate(&self.me, &card, self.params.session, form, rng)?;
+                self.store.create_session(&session, now)?
+            }
+        };
+        let spec = SealSpec {
+            contact_key: self.contact_keys.get(peer.as_bytes()),
+            copies: self.params.direct_copies,
+            ttl: self.params.direct_ttl,
+            now,
+        };
+        self.store.send(sid, now, |session, lamport| {
+            seal(session, &message::encode(lamport, now, body), &spec, rng)
+        })
+    }
+
+    /// Починає зустріч.
+    ///
+    /// # Помилки
+    ///
+    /// [`NodeError::Busy`], [`NodeError::Banned`], [`NodeError::Sync`], [`NodeError::Store`].
+    pub fn begin_meeting(&mut self, config: MeetingConfig) -> Result<Meeting, NodeError> {
+        if self.in_meeting {
+            return Err(NodeError::Busy);
+        }
+        if self
+            .banned_until
+            .get(&config.peer.0)
+            .is_some_and(|until| config.now < *until)
+        {
+            return Err(NodeError::Banned);
+        }
+        self.refresh_contacts(config.now)?;
+        let session = Meet::new(
+            config.role,
+            config.caps,
+            &self.link_key,
+            config.peer,
+            TagKey::from_bytes(self.first_contact.as_bytes()),
+            config.now_ms,
+        )?;
+        self.in_meeting = true;
+        Ok(Meeting {
+            session,
+            // Власні оцінки потрібні лише разом з оцінками співрозмовника, тому приходять разом із ними.
+            policy: MeetingPolicy::new(
+                self.hints.clone(),
+                Estimates::default(),
+                config.now,
+                self.params.pow,
+            ),
+            label: config.peer,
+            now: config.now,
+            report: MeetingReport::default(),
+        })
+    }
+
+    /// Виконує події й команди сесії, доки вони є. Події йдуть раніше за команди: `Command::ScanRelay`
+    /// має бачити оцінки цієї зустрічі (ADR-0051). `true`, якщо щось виконано.
+    ///
+    /// # Помилки
+    ///
+    /// [`NodeError::Sync`], лише якщо порушено порядок викликів. Збій сховища під час зустрічі сесія
+    /// отримує як `Reply::Failed`, а звіт лічить його.
+    pub fn pump<R: CryptoRng + ?Sized>(
+        &mut self,
+        meeting: &mut Meeting,
+        rng: &mut R,
+    ) -> Result<bool, NodeError> {
+        let mut moved = false;
+        loop {
+            while let Some(event) = meeting.session.poll_event() {
+                moved = true;
+                self.on_event(event, meeting, rng)?;
+            }
+            let Some(command) = meeting.session.poll_command() else {
+                return Ok(moved);
+            };
+            moved = true;
+            let reply = self.run_command(command, meeting);
+            meeting.session.handle(Input::Reply(reply), rng)?;
+        }
+    }
+
+    /// Завершує зустріч: підсумки сесії й очищення, якщо воно вже потрібне.
+    ///
+    /// # Помилки
+    ///
+    /// [`NodeError::Store`].
+    pub fn finish_meeting(
+        &mut self,
+        meeting: Meeting,
+        now: u64,
+    ) -> Result<MeetingReport, NodeError> {
+        let Meeting {
+            session,
+            mut report,
+            ..
+        } = meeting;
+        report.stats = *session.stats();
+        self.in_meeting = false;
+        report.own_expired = self.maintain(now)?;
+        Ok(report)
+    }
+
+    /// Очищення за планом. Під час зустрічі нічого не робить. Повертає власні bundle, що закінчили TTL
+    /// без ACK.
+    ///
+    /// # Помилки
+    ///
+    /// [`NodeError::Store`].
+    pub fn maintain(&mut self, now: u64) -> Result<Vec<[u8; 32]>, NodeError> {
+        let Some(budget) = gc_due(self.last_sweep, now, self.in_meeting, &self.params.gc) else {
+            return Ok(Vec::new());
+        };
+        let result = self.store.sweep(now, budget)?;
+        // Порцію обмежив бюджет: решта піде наступним викликом, а не через годину.
+        if !result.more {
+            self.last_sweep = now;
+        }
+        Ok(result.own_expired)
+    }
+
+    /// Обирає сесію для надсилання: за одночасного початку їх дві, і перевага в тієї, на яку вже
+    /// відповіли; серед рівних новіша (`docs/plan-core.md`, вимога 5).
+    fn chosen_session(&self, peer: &NodeId) -> Result<Option<i64>, NodeError> {
+        let sessions = self.store.sessions_with(peer)?;
+        let answered = sessions
+            .iter()
+            .rev()
+            .find(|(_, session)| !session.awaiting_reply());
+        Ok(answered.or(sessions.last()).map(|(sid, _)| *sid))
+    }
+
+    fn verified_card(&self, peer: &NodeId, now: u64) -> Result<VerifiedPreKeyBundle, NodeError> {
+        let card = self
+            .store
+            .contacts()?
+            .into_iter()
+            .find(|card| card.node_id() == *peer)
+            .ok_or(NodeError::NoContact)?;
+        card.verify(now).map_err(|_| NodeError::NoContact)
+    }
+
+    /// Ключі контактів і `Hints`: перевірка картки дорога, тому раз на добу і після зміни контактів.
+    fn refresh_contacts(&mut self, now: u64) -> Result<(), NodeError> {
+        let epoch = Epoch::from_unix(now).index();
+        if self.hints_epoch == Some(epoch) {
+            return Ok(());
+        }
+        self.contact_keys.clear();
+        for card in self.store.contacts()? {
+            let node = card.node_id();
+            // Прострочена картка не дає ні підказок, ні нової сесії.
+            if let Ok(verified) = card.verify(now) {
+                self.contact_keys
+                    .insert(*node.as_bytes(), verified.first_contact_tag_key());
+            }
+        }
+        self.hints = Hints::new(
+            self.contact_keys
+                .iter()
+                .map(|(node, key)| (NodeId::from_bytes(*node), key)),
+        );
+        self.hints_epoch = Some(epoch);
+        Ok(())
+    }
+
+    fn own_estimates(&self, now: u64) -> Result<Estimates, NodeError> {
+        let mut own = Vec::with_capacity(self.contact_keys.len());
+        for node in self.contact_keys.keys() {
+            let node = NodeId::from_bytes(*node);
+            if let Some(p) = self.store.prophet(&node, self.params.gamma, now)? {
+                own.push((node, p));
+            }
+        }
+        Ok(own.into_iter().collect())
+    }
+
+    fn run_command(&mut self, command: Command, meeting: &mut Meeting) -> Reply {
+        // `execute` бере типове γ, а вузол має передавати оцінки зі своїм значенням (сценарій S7).
+        let result = if let Command::ProphetShared { common } = &command {
+            self.store
+                .prophet_shared(common, self.params.gamma, meeting.now)
+                .map(Reply::Prophet)
+        } else {
+            execute(&mut self.store, command, &meeting.policy, meeting.now)
+        };
+        result.unwrap_or_else(|_| {
+            meeting.report.store_failures += 1;
+            Reply::Failed
+        })
+    }
+
+    fn on_event<R: CryptoRng + ?Sized>(
+        &mut self,
+        event: Event,
+        meeting: &mut Meeting,
+        rng: &mut R,
+    ) -> Result<(), NodeError> {
+        match event {
+            Event::PeerRevealed { node } => {
+                meeting.report.peer = Some(node);
+                if self.on_revealed(&node, meeting).is_err() {
+                    meeting.report.store_failures += 1;
+                }
+            }
+            Event::ProphetReceived(estimates) => {
+                if self.on_estimates(&estimates, meeting).is_err() {
+                    meeting.report.store_failures += 1;
+                }
+            }
+            Event::AcksApplied { removed, own_acked } => {
+                meeting.report.removed_by_acks += removed;
+                meeting.report.own_acked.extend(own_acked);
+            }
+            Event::Mine {
+                transfer_id,
+                bundle,
+            } => {
+                let reply = self.on_mine(transfer_id, bundle, meeting, rng);
+                meeting.session.handle(Input::Reply(reply), rng)?;
+            }
+            Event::LargeDeferred { count } => meeting.report.large_deferred += count,
+            Event::FilterTruncated => meeting.report.filter_truncated = true,
+            Event::PeerBanned => {
+                meeting.report.banned = true;
+                self.banned_until
+                    .insert(meeting.label.0, meeting.now.saturating_add(BAN_SECONDS));
+            }
+            Event::Closed(outcome) => meeting.report.outcome = Some(outcome),
+            Event::HelloDone(_) | Event::RelayOffer { .. } => {}
+        }
+        Ok(())
+    }
+
+    /// Рівняння 1 RFC 6693 і статистика контакта. Оцінка оновлюється тут, а не наприкінці зустрічі:
+    /// транзитивне оновлення за RFC бере вже нове значення `P(я, співрозмовник)` (ADR-0054).
+    fn on_revealed(&mut self, node: &NodeId, meeting: &mut Meeting) -> Result<(), StoreError> {
+        let now = meeting.now;
+        let last = self.encounters.get(node.as_bytes());
+        let since_last = last.map(|at| now.saturating_sub(*at));
+        if since_last.is_none_or(|seconds| seconds >= self.params.prophet.min_interval) {
+            let old = self.store.prophet(node, self.params.gamma, now)?;
+            let p = on_encounter(old, since_last, &self.params.prophet);
+            self.store.set_prophet(node, p, now)?;
+            self.encounters.insert(*node.as_bytes(), now);
+        }
+        let stats = self.store.contact_stats(node)?;
+        meeting
+            .policy
+            .set_peer_stats(&stats, self.params.suspicion.as_ref());
+        Ok(())
+    }
+
+    /// Рівняння 3 RFC 6693. Порядок важливий: `Command::ScanRelay` прийде вже після цього (ADR-0051).
+    fn on_estimates(
+        &mut self,
+        estimates: &[(NodeId, f32)],
+        meeting: &mut Meeting,
+    ) -> Result<(), StoreError> {
+        let now = meeting.now;
+        let gamma = self.params.gamma;
+        let p_peer = meeting
+            .report
+            .peer
+            .map(|peer| self.store.prophet(&peer, gamma, now))
+            .transpose()?
+            .flatten()
+            .unwrap_or(0.0);
+        for (node, estimate) in estimates {
+            let Some(p_peer_dest) = peer_estimate(*estimate) else {
+                continue;
+            };
+            let old = self.store.prophet(node, gamma, now)?;
+            let p = on_transitive(old, p_peer, p_peer_dest, &self.params.prophet);
+            if p > old.unwrap_or(0.0) {
+                self.store.set_prophet(node, p, now)?;
+            }
+        }
+        meeting.policy.set_peer_estimates(estimates);
+        meeting
+            .policy
+            .set_own_estimates(self.own_estimates(now).map_err(|error| match error {
+                NodeError::Store(error) => error,
+                _ => StoreError::Corrupt,
+            })?);
+        Ok(())
+    }
+
+    fn on_mine<R: CryptoRng + ?Sized>(
+        &mut self,
+        transfer_id: u16,
+        bundle: Box<Bundle>,
+        meeting: &mut Meeting,
+        rng: &mut R,
+    ) -> Reply {
+        match self.deliver(&bundle, meeting.now, rng) {
+            Ok(Some(delivery)) => {
+                meeting.report.received.push(Received {
+                    bundle_id: *bundle.id(),
+                    delivery,
+                });
+                Reply::Delivered { transfer_id }
+            }
+            Ok(None) => Reply::NotMine {
+                transfer_id,
+                bundle,
+            },
+            Err(_) => {
+                meeting.report.store_failures += 1;
+                Reply::Failed
+            }
+        }
+    }
+
+    /// Доставляє bundle: спершу сесії, чий тег збігся, далі перше повідомлення. `None`, якщо
+    /// розшифрувати не вдалося: тег міг збігтися випадково, і bundle лишається чужим.
+    fn deliver<R: CryptoRng + ?Sized>(
+        &mut self,
+        bundle: &Bundle,
+        now: u64,
+        rng: &mut R,
+    ) -> Result<Option<Delivery>, NodeError> {
+        // Тег рахується від епохи створення з заголовка, без перебору вікна (ADR-0059).
+        let epoch = Epoch::from_unix(bundle.created_at());
+        let tag = bundle.dest_tag();
+        let spec = OpenSpec {
+            ack_copies: self.params.ack_copies,
+            ack_ttl: self.params.ack_ttl,
+            now,
+        };
+        let mut tried = Vec::new();
+        for tags in self.store.recv_tag_keys(LOCAL_LIMIT)? {
+            if tried.contains(tags.peer.as_bytes()) {
+                continue;
+            }
+            tried.push(*tags.peer.as_bytes());
+            for (sid, session) in self.store.sessions_with(&tags.peer)? {
+                if session.recv_tag_key().dest_tag(epoch) != tag {
+                    continue;
+                }
+                let result = self.store.deliver(bundle, sid, now, |session, plain| {
+                    open_message(session, plain, &spec, rng)
+                });
+                if let Some(delivery) = keep_foreign(result)? {
+                    return Ok(Some(delivery));
+                }
+            }
+        }
+        if self.first_contact.dest_tag(epoch) != tag {
+            return Ok(None);
+        }
+        let Ok(first) = FirstMessage::open(bundle.payload(), &self.first_contact) else {
+            return Ok(None);
+        };
+        let result = self.store.deliver_first(
+            bundle,
+            &first,
+            self.params.session,
+            now,
+            |session, plain| open_message(session, plain, &spec, rng),
+        );
+        keep_foreign(result)
+    }
+}
+
+fn random_label<R: CryptoRng + ?Sized>(rng: &mut R) -> [u8; 16] {
+    let mut label = [0; 16];
+    rng.fill_bytes(&mut label);
+    label
+}
+
+/// Помилка, після якої bundle лишається чужим: це не збій цього вузла. Сховище нічого не змінило.
+fn keep_foreign(result: Result<Delivery, NodeError>) -> Result<Option<Delivery>, NodeError> {
+    match result {
+        Ok(delivery) => Ok(Some(delivery)),
+        Err(
+            NodeError::Bundle(_)
+            | NodeError::Malformed
+            | NodeError::Store(
+                StoreError::Crypto(_) | StoreError::Bundle(_) | StoreError::InvalidArgument(_),
+            ),
+        ) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+struct SealSpec<'a> {
+    contact_key: Option<&'a TagKey>,
+    copies: u8,
+    ttl: u32,
+    now: u64,
+}
+
+/// Шифрує текст у bundle найменшого класу, куди він уміщується.
+fn seal<R: CryptoRng + ?Sized>(
+    session: &mut Session,
+    text: &[u8],
+    spec: &SealSpec<'_>,
+    rng: &mut R,
+) -> Result<Outgoing, NodeError> {
+    let epoch = Epoch::from_unix(spec.now);
+    let secret = AckSecret::generate(rng);
+    let commit = secret.commit();
+    // Кодування відмовляє лише за довжини понад найбільший bundle.
+    let envelope = Envelope::opaque(secret, text)
+        .to_bytes()
+        .map_err(|_| NodeError::TooLarge)?;
+    let dest_tag = if session.awaiting_reply() {
+        spec.contact_key
+            .ok_or(NodeError::NoContact)?
+            .first_contact_tag(epoch)
+    } else {
+        session.send_tag_key().dest_tag(epoch)
+    };
+    let overhead = session.next_overhead();
+    for class in [SizeClass::K1, SizeClass::K4, SizeClass::K16, SizeClass::K64] {
+        let prepared = BundleParams {
+            kind: Kind::Direct,
+            flags: Flags::NONE,
+            dest_tag,
+            route_hint: spec.contact_key.map(|key| key.route_hint(epoch)),
+            ack_commit: Some(commit),
+            // `prepare` сам округлює вниз до години, як вимагає формат.
+            created_at: spec.now,
+            ttl: spec.ttl,
+            // Заголовок лише може знизити пріоритет, а локальний задає кожен вузол сам.
+            priority: 0,
+            size_class: class,
+        }
+        .prepare(rng)?;
+        let Some(room) = prepared.payload_capacity().checked_sub(overhead) else {
+            continue;
+        };
+        let Ok(padded) = pad(&envelope, room) else {
+            continue;
+        };
+        let wire = session.encrypt(&padded, &prepared.aad(), rng)?;
+        return Ok(Outgoing {
+            bundle: prepared.seal(wire, rng)?,
+            copies: spec.copies,
+        });
+    }
+    Err(NodeError::TooLarge)
+}
+
+struct OpenSpec {
+    ack_copies: u8,
+    ack_ttl: u32,
+    now: u64,
+}
+
+/// Розбирає розшифрований текст і будує ACK у напрямку відправника.
+fn open_message<R: CryptoRng + ?Sized>(
+    session: &Session,
+    plaintext: &[u8],
+    spec: &OpenSpec,
+    rng: &mut R,
+) -> Result<Delivered, NodeError> {
+    let envelope = Envelope::from_bytes(unpad(plaintext)?)?;
+    let Body::Opaque(inner) = &envelope.body else {
+        return Err(NodeError::Malformed);
+    };
+    let (lamport, sent_at, body) = message::decode(inner).ok_or(NodeError::Malformed)?;
+    let proof = AckProof::from_secret(&envelope.ack_secret);
+    let bundle = proof.to_bundle(
+        session.send_tag_key().dest_tag(Epoch::from_unix(spec.now)),
+        spec.now,
+        spec.ack_ttl,
+        rng,
+    )?;
+    Ok(Delivered {
+        lamport,
+        sent_at,
+        body: Zeroizing::new(body.to_vec()),
+        ack: Some(OwnAck {
+            proof,
+            bundle,
+            copies: spec.ack_copies,
+        }),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_rng;
+    use qrier_store::{Limits, ProfileDir};
+
+    /// `ephemeral_id` не містить жодних 16 байтів поспіль із публічного ключа лінка, у будь-якому зсуві й
+    /// на кожній ротації, а змінюється разом із ключем (ADR-0060).
+    #[test]
+    fn ephemeral_id_does_not_come_from_the_link_key() {
+        let temp = std::env::temp_dir().join(format!("qrier-eph-{}", std::process::id()));
+        let mut rng = test_rng::TestRng::new(b"ephemeral");
+        let dir = ProfileDir::create_raw(&temp, &[7; 32], 4 * 1024 * 1024, &mut rng).unwrap();
+        let mut store = dir.open_store_raw(&[7; 32], Limits::default(), 0).unwrap();
+        let first_contact = provision(&mut store, &mut rng).unwrap();
+        let params = NodeParams::new(PowParams {
+            mem_kib: 8,
+            iterations: 1,
+            difficulty_bits: 4,
+        });
+        let mut node = Node::new(store, first_contact, params, 0, &mut rng).unwrap();
+        let mut seen = Vec::new();
+        for rotation in 0..50 {
+            let now = rotation * LINK_ROTATION_SECONDS;
+            let label = node.ephemeral_id(now, &mut rng).0;
+            let public = *node.link_key.public();
+            assert!(
+                public.windows(16).all(|part| part != label),
+                "мітка повторює ключ, ротація {rotation}"
+            );
+            assert!(!seen.contains(&(label, public)));
+            assert!(
+                seen.iter()
+                    .all(|(old, key)| *old != label && *key != public)
+            );
+            seen.push((label, public));
+            // Між ротаціями мітка стала.
+            assert_eq!(node.ephemeral_id(now + 1, &mut rng).0, label);
+        }
+        drop(node);
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+}

@@ -41,6 +41,8 @@ Qrier не обіцяє анонімності від глобального с�
 
 Проєкт перебуває на **етапі 0: ядро без радіо**.
 
+> **Етап 0 — не для реального використання, pepper у файлі.** `qrier-cli` зберігає pepper і ключ тегів першого контакту у звичайному файлі з правами 0600, а не в сховищі ключів ОС (keystore). Хто скопіює цей файл разом із профілем, може перебирати PIN офлайн. Duress і nuke CLI не створює, радіо немає. Не встановлюйте етап 0 для справжнього листування ([ADR-0061](decisions/ADR-0061-cli-secrets-file.md)).
+
 | Складова етапу 0 | Стан |
 | --- | --- |
 | Образ, `docker compose`, `justfile`, CI | готово |
@@ -48,8 +50,8 @@ Qrier не обіцяє анонімності від глобального с�
 | `qrier-bundle` | готово: заголовок, класи розміру, padding, конверт, ACK, фрагменти файлів із деревом Меркла, транспортний кадр ([опис](crates/qrier-bundle.md), [формат](protocol/bundle.md)) |
 | `qrier-store` | готово: файли профілів однакового розміру, шифрована база SQLCipher, квоти, витіснення, ACK, сесії, pre-key, `inbox`, оцінки PRoPHET, доставка, надсилання ([опис](crates/qrier-store.md)) |
 | `qrier-sync` | готово: уся зустріч двох вузлів як стан-машина без вводу-виводу ([опис](crates/qrier-sync.md), [протокол](protocol/sync.md)) |
-| `qrier-router` | очікує рев'ю: spray-and-wait, PRoPHET, порядок передачі, вибір лінка, планування очищення, ACK-статистика ([опис](crates/qrier-router.md)) |
-| `qrier-cli` | ще не написано |
+| `qrier-router` | готово: spray-and-wait, PRoPHET, порядок передачі, вибір лінка, планування очищення, ACK-статистика ([опис](crates/qrier-router.md)) |
+| `qrier-cli` | готово: `Node` над сховищем, зустріччю й маршрутизацією, зустріч через потік `tokio`, команди `init`, `card`, `add-contact`, `send`, `inbox`, `meet` ([опис](crates/qrier-cli.md)) |
 | Симулятор `tests/sim` | ще не написано |
 
 Транспорти (LAN, BLE тощо), групи, інтерфейс користувача й Android належать до наступних етапів. Наразі можна зібрати проєкт і запустити тести; застосунку ще немає.
@@ -66,7 +68,7 @@ qrier/
 ├── justfile             усі команди проєкту
 ├── deny.toml            правила перевірки залежностей
 ├── .github/workflows/   CI: job check
-├── crates/              код: qrier-crypto, qrier-bundle, qrier-store, qrier-sync, qrier-router
+├── crates/              код: qrier-crypto, qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-cli
 ├── fuzz/                цілі фаззингу, окремо від workspace
 └── docs/
     ├── overview.md      цей документ
@@ -79,7 +81,7 @@ qrier/
     └── references.md    список літератури
 ```
 
-З'являться в ході етапу 0: `crates/qrier-cli/`, а також `tests/sim/` (симулятор).
+З'явиться в ході етапу 0: `tests/sim/` (симулятор).
 
 Залежності спрямовані зверху вниз, що показано на [схемі шарів](ARCHITECTURE.md#загальна-схема-шарів). `qrier-crypto` і `qrier-bundle` не залежать від асинхронного рантайму та сховища, тому їх можна тестувати і фаззити окремо. `qrier-store` також синхронний і не містить годинника: час передає викликач. `qrier-sync` не містить вводу-виводу, годинника й потоків: це стан-машина, яку ганяють і транспорти, і симулятор. Ядро нічого не знає про радіо.
 
@@ -92,6 +94,7 @@ qrier/
 5. [crates/qrier-store.md](crates/qrier-store.md) і [plan-store.md](plan-store.md) — сховище: що воно гарантує і чому.
 6. [crates/qrier-sync.md](crates/qrier-sync.md) і [research/sync-budget.md](research/sync-budget.md) — зустріч: її межі й вимір того, скільки тексту проходить за контакт. Рішення з обґрунтуванням лежать у [decisions/](decisions/).
 7. [crates/qrier-router.md](crates/qrier-router.md) — маршрутизація: кому віддати bundle, скільки копій і в якому порядку.
+8. [crates/qrier-cli.md](crates/qrier-cli.md) — вузол: як сховище, зустріч і маршрутизація працюють разом.
 
 ## Як прочитати формат bundle
 
@@ -146,6 +149,16 @@ docker compose run --rm dev just --list
 docker compose run --rm dev bash
 ```
 
+### Доставка без радіо
+
+`just demo` створює два профілі в `dist/demo`, обмінює картки, надсилає повідомлення, проводить зустріч двох вузлів в одному процесі й показує вхідні адресата. Кожен профіль займає два файли по 256 МіБ, PIN демонстрації сталі, а pepper лежить у файлі поруч (див. попередження вище). Перший запуск збирає release і триває кілька хвилин. Повторний запуск вимагає порожнього `dist/demo`: `just clean` видаляє весь `dist/`.
+
+```bash
+docker compose run --rm dev just demo
+```
+
+Ті самі кроки окремими командами описано в [crates/qrier-cli.md](crates/qrier-cli.md#команди). PIN читається зі стандартного вводу, а не з аргументів.
+
 ### Рецепти
 
 | Команда | Призначення | Стан |
@@ -167,6 +180,10 @@ docker compose run --rm dev bash
 | `docker compose run --rm dev just store-coverage` | покриття `qrier-store` власними тестами, дані в `docs/research/data/coverage-qrier-store*.txt` | працює |
 | `docker compose run --rm dev just sync-coverage` | покриття `qrier-sync` власними тестами, дані в `docs/research/data/coverage-qrier-sync*.txt` | працює |
 | `docker compose run --rm dev just router-coverage` | покриття `qrier-router` власними тестами, дані в `docs/research/data/coverage-qrier-router*.txt` | працює |
+| `docker compose run --rm dev just demo` | два профілі, повідомлення й зустріч через `qrier-cli`, файли в `dist/demo` | працює |
+| `docker compose run --rm dev just clean` | видаляє `dist/`: журнали, результати прогонів, файли демонстрації й відтворюваної збірки; дані в `docs/research/data` не чіпає | працює |
+| `docker compose run --rm dev just cli-coverage` | покриття `qrier-cli` власними тестами, дані в `docs/research/data/coverage-qrier-cli*.txt` | працює |
+| `docker compose run --rm dev just boundaries` | перевірка, що `tokio` є лише в `qrier-cli`; входить до `just check` | працює |
 | `docker compose run --rm dev just fuzz-coverage <крейт>` | покриття fuzz-цілями `qrier-crypto`, `qrier-bundle` або `qrier-sync` | працює |
 | `docker compose run --rm dev just sim` | симулятор | недоступно: `tests/sim` ще немає |
 

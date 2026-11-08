@@ -87,8 +87,9 @@ mod test_rng;
 pub use command::{Command, IncomingBundle, Local, Reply, SessionKeys, Summary, execute};
 pub use error::SyncError;
 pub use filter::{
-    Filter, FilterClass, MAX_ATTEMPTS, MAX_RECONCILE_LOG2, MIN_RECONCILE_LOG2, RECIPIENT_HASHES,
-    RECONCILE_HASHES, reconcile_capacity, reconcile_log2,
+    CLOCK_SKEW_DAYS, Filter, FilterClass, MAX_ATTEMPTS, MAX_RECONCILE_LOG2, MIN_RECONCILE_LOG2,
+    RECIPIENT_HASHES, RECOGNITION_EPOCHS, RECOGNITION_TTL_DAYS, RECONCILE_HASHES,
+    recognition_window, reconcile_capacity, reconcile_log2,
 };
 pub use framing::Framing;
 pub use link::{LinkKeys, PROTOCOL_VERSION, Role, derive_link_keys};

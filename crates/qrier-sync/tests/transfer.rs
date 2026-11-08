@@ -313,6 +313,36 @@ fn receipt_for_my_own_bundle_waits_for_delivery() {
     assert!(plain.contains(&vec![0x41, 1, 0, 0]));
 }
 
+/// Тег рахується від епохи `created_at`: bundle шести діб упізнається як свій, а bundle із тегом
+/// поточної епохи, але старим часом створення, ні (ADR-0059).
+#[test]
+fn own_tag_is_computed_from_the_creation_epoch() {
+    let six_days = NOW - 6 * 86_400;
+    for (tag_epoch, mine) in [(six_days, true), (NOW, false)] {
+        let mut rng = TestRng::new(b"old mine");
+        let keys = common::session_keys(&mut rng, 0x70);
+        let tag = *keys
+            .recv_tag_key
+            .dest_tag(Epoch::from_unix(tag_epoch))
+            .as_bytes();
+        let local = common::local_with(vec![keys], Vec::new());
+        let common::Established {
+            mut session,
+            mut peer,
+            ..
+        } = common::up_to_reveal(STREAM, b"old mine", local, &[], 0);
+        let reveal = common::reveal_message(&mut peer.rng, &[]);
+        peer.send(&mut session, &reveal);
+        let item = common::tagged_bundle_at(1, 1, tag, SizeClass::K1, six_days);
+        peer.send(&mut session, &whole(0, &item));
+        FakeStore::default().serve(&mut session, &mut TestRng::new(b"serve"));
+        let found = events(&mut session)
+            .iter()
+            .any(|event| matches!(event, Event::Mine { .. }));
+        assert_eq!(found, mine, "{tag_epoch}");
+    }
+}
+
 /// Пакет сховища: кожна межа окремо.
 #[test]
 fn batch_is_written_at_its_count_at_its_time_and_at_done() {
@@ -568,6 +598,7 @@ fn header_offsets_match_a_real_bundle() {
         assert_ne!(bytes[33], 3);
         assert_eq!(&bytes[35..51], &item.dest_tag().as_bytes()[..]);
         assert_eq!(&bytes[67..83], &item.ack_commit().as_bytes()[..]);
+        assert_eq!(&bytes[83..91], &item.created_at().to_le_bytes()[..]);
         assert_eq!(bytes[105], code);
     }
     assert_eq!(common::store_common::ack_bundle(1, NOW).to_bytes()[33], 3);

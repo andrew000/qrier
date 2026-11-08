@@ -1,0 +1,4 @@
+# мутаційна перевірка
+# commit=c68211ff94eaa946ebbb9a43d78cbd24fef3426f змінених файлів у crates=0 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+909|cli/node|caught|підказки порожні|2|last_copy_goes_to_the_contact_that_knows_the_destination_better without_the_rule_the_statistics_do_not_matter

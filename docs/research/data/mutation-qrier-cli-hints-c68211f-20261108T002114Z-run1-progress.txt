@@ -1,0 +1,13 @@
+2026-11-08T00:21:14Z begin всього=1 commit=c68211ff94eaa946ebbb9a43d78cbd24fef3426f змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=dist/x.txt
+2026-11-08T00:21:14Z control start qrier-cli
+2026-11-08T00:21:15Z control qrier-cli збірка=1s
+2026-11-08T00:21:23Z control qrier-cli тестів=52 разом=9s найповільніший=2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting
+2026-11-08T00:21:28Z прогрів worker=0 5s
+2026-11-08T00:21:35Z прогрів worker=4 12s
+2026-11-08T00:21:35Z прогрів worker=1 12s
+2026-11-08T00:21:35Z прогрів worker=3 12s
+2026-11-08T00:21:35Z прогрів worker=5 12s
+2026-11-08T00:21:35Z start worker=3 cli/node | підказки порожні
+2026-11-08T00:21:36Z прогрів worker=2 13s
+2026-11-08T00:21:58Z done=1/1 worker=3 caught 23s (збірка 15s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | підказки порожні
+2026-11-08T00:21:58Z finished найбільше_в_пам'яті=106МіБ
