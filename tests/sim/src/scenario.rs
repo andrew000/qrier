@@ -34,6 +34,10 @@ pub struct Run {
     pub name: String,
     /// Зерна; кожне дає окремий прогін.
     pub seeds: Vec<u64>,
+    /// Скільки зерен іде одночасно, кожне у своєму потоці. Межа — пам'ять для профілів: кожне зерно
+    /// тримає `nodes × 2 × profile_file_bytes` у `profiles_dir`. Результат від цього не залежить (V5),
+    /// а виміряний час зустрічі за кількох потоків включає їхню конкуренцію за процесор.
+    pub workers: usize,
     /// Тривалість, секунди.
     pub duration_s: u64,
     /// Крок мобільності, секунди. Контакт, коротший за крок, не видно.
@@ -396,6 +400,7 @@ impl Scenario {
         let parsed_run = Run {
             name: run.str("name")?.to_owned(),
             seeds: run.u64s("seeds")?,
+            workers: run.usize("workers")?,
             duration_s: run.u64("duration_s")?,
             step_s: run.u64("step_s")?,
             start_unix: run.u64("start_unix")?,
@@ -424,6 +429,9 @@ impl Scenario {
         }
         if parsed_run.maintain_every_s == 0 {
             return Err(error("run.maintain_every_s має бути більшим за нуль"));
+        }
+        if parsed_run.workers == 0 {
+            return Err(error("run.workers має бути більшим за нуль"));
         }
 
         let mut area = top(root, "area")?;

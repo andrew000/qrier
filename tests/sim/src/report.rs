@@ -249,8 +249,12 @@ pub fn summary(header: &Header, trace: &Trace, outcomes: &Outcomes) -> String {
     );
     let _ = writeln!(
         out,
-        "створено ACK під час зустрічей: {}; копії за збігом тега без витрати: адресату {}, хибний збіг фільтра {}; копії в обох після обриву: {}",
-        c.acks_created, c.tag_copies_to_addressee, c.tag_copies_false_match, c.copies_after_cut
+        "створено ACK під час зустрічей: {}; копії за збігом тега без витрати: адресату {}, хибний збіг фільтра {}; копії за правилом стратегії: {}; копії в обох після обриву: {}",
+        c.acks_created,
+        c.tag_copies_to_addressee,
+        c.tag_copies_false_match,
+        c.strategy_copies,
+        c.copies_after_cut
     );
     out
 }

@@ -17,6 +17,7 @@ use qrier_bundle::{AckProof, Bundle, Kind};
 use qrier_cli::node::provision;
 use qrier_cli::{Meeting, MeetingConfig, MeetingReport, Node, NodeError};
 use qrier_crypto::SenderForm;
+use qrier_router::Strategy;
 use qrier_store::ProfileDir;
 use qrier_sync::{Framing, LinkCaps, LinkClass, Outcome, Role};
 
@@ -187,6 +188,8 @@ pub struct Counters {
     pub tag_copies_to_addressee: u64,
     /// Копій, що дістав не адресат за збігом тега: хибний збіг фільтра (ADR-0034).
     pub tag_copies_false_match: u64,
+    /// Копій, які дала стратегія epidemic або передача із залишком (РС1 Б): їхнє правило, не порушення.
+    pub strategy_copies: u64,
     /// Порушень V6: `check_invariants` сховища.
     pub invariant_failures: u64,
     /// Порушень V7: байтів зустрічі більше за бюджет.
@@ -923,6 +926,12 @@ impl<'a> Sim<'a> {
             let giver = if receiver == a { b } else { a };
             if self.addressee_of(id, giver)? == Some(receiver) {
                 self.counters.tag_copies_to_addressee += 1;
+            } else if matches!(
+                self.scenario.node.strategy,
+                Strategy::Epidemic | Strategy::SprayProphetKeep
+            ) {
+                // Ці стратегії дають копію, лишаючи дарувальнику свої: так виглядає їхнє правило.
+                self.counters.strategy_copies += 1;
             } else {
                 self.counters.tag_copies_false_match += 1;
             }

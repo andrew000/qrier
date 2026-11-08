@@ -53,14 +53,28 @@ fn committed_scenarios_parse() {
         include_str!("../scenarios/sa-10x7.toml"),
         include_str!("../scenarios/sa-100x7-trace-a.toml"),
         include_str!("../scenarios/sa-100x7-trace-b.toml"),
+        include_str!("../scenarios/s1-100x7.toml"),
+        include_str!("../scenarios/s2-20x7-spray-prophet.toml"),
+        include_str!("../scenarios/s2-20x7-addressee-only.toml"),
+        include_str!("../scenarios/s2-20x7-spray-wait.toml"),
+        include_str!("../scenarios/s2-20x7-spray-prophet-keep.toml"),
+        include_str!("../scenarios/s2-20x7-epidemic.toml"),
     ] {
         let scenario = parse(text);
         assert!(matches!(scenario.mobility, Mobility::Workday(_)));
     }
+    let v1 = parse(include_str!("../scenarios/v1-rwp-50x1.toml"));
+    assert!(matches!(v1.mobility, Mobility::Rwp(_)));
     let base = parse(BASE);
     assert_eq!(base.nodes, 10);
     assert_eq!(base.node.direct_copies, 8);
     assert_eq!(base.radio.low_bytes_per_s, 12_500);
+}
+
+#[test]
+fn zero_workers_is_an_error() {
+    let error = Scenario::parse(&with(&[("workers", "0")])).unwrap_err();
+    assert!(error.0.contains("run.workers"), "{error}");
 }
 
 #[test]

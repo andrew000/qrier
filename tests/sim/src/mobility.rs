@@ -336,6 +336,30 @@ impl World {
         self.time
     }
 
+    /// Швидкості вузлів RWP, м/с: нуль у паузі. Для інших моделей `None`. Потрібні лише для V1.
+    #[must_use]
+    pub fn velocities(&self) -> Option<Vec<Point>> {
+        let Movers::Rwp(_, walkers) = &self.movers else {
+            return None;
+        };
+        Some(
+            walkers
+                .iter()
+                .map(|walker| {
+                    let distance = walker.at.distance(walker.target);
+                    if walker.pause_left > 0.0 || walker.speed <= 0.0 || distance <= 0.0 {
+                        Point { x: 0.0, y: 0.0 }
+                    } else {
+                        Point {
+                            x: (walker.target.x - walker.at.x) / distance * walker.speed,
+                            y: (walker.target.y - walker.at.y) / distance * walker.speed,
+                        }
+                    }
+                })
+                .collect(),
+        )
+    }
+
     /// Положення вузлів.
     pub fn positions(&self) -> Vec<Point> {
         match &self.movers {

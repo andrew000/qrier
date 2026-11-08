@@ -5,6 +5,8 @@
 [run]
 name = "sa-100x7-trace-b"
 seeds = [1]
+# Зерен одночасно; лише слід.
+workers = 1
 nodes = 100
 duration_s = 604_800
 step_s = 1

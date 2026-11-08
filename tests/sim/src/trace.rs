@@ -37,6 +37,8 @@ pub struct Trace {
     pub clusters: Option<crate::mobility::Clusters>,
     /// BLAKE3 сліду: записується в маніфест.
     pub hash: [u8; 32],
+    /// Середня відносна швидкість пари `E[V*]`, м/с, за кроками сліду: лише для RWP, для V1.
+    pub mean_relative_speed: Option<f64>,
 }
 
 /// Пари в радіусі: сітка з коміркою в радіус, тому сусід лежить у тій самій або суміжній комірці.
@@ -108,6 +110,7 @@ pub fn build(scenario: &Scenario, rng: &mut TestRng) -> Trace {
     let hysteresis = scenario.radio.hysteresis_s;
     let mut open: BTreeMap<(u32, u32), (u64, u64)> = BTreeMap::new();
     let mut contacts = Vec::new();
+    let mut relative = (0.0_f64, 0_u64);
     let mut t = 0;
     loop {
         let now = pairs_in_range(&world.positions(), range);
@@ -129,6 +132,14 @@ pub fn build(scenario: &Scenario, rng: &mut TestRng) -> Trace {
         for pair in now {
             open.entry(pair).or_insert((t, t)).1 = t;
         }
+        if let Some(velocities) = world.velocities() {
+            for (i, a) in velocities.iter().enumerate() {
+                for b in &velocities[i + 1..] {
+                    relative.0 += (a.x - b.x).hypot(a.y - b.y);
+                    relative.1 += 1;
+                }
+            }
+        }
         t += step;
         if t >= scenario.run.duration_s {
             break;
@@ -145,7 +156,13 @@ pub fn build(scenario: &Scenario, rng: &mut TestRng) -> Trace {
         });
     }
     contacts.sort_unstable();
-    finish(contacts, world.clusters().cloned())
+    let mut trace = finish(contacts, world.clusters().cloned());
+    // Кількість пар у межах 2^53: дійсне подання точне.
+    #[allow(clippy::cast_precision_loss)]
+    {
+        trace.mean_relative_speed = (relative.1 > 0).then(|| relative.0 / relative.1 as f64);
+    }
+    trace
 }
 
 fn finish(contacts: Vec<Contact>, clusters: Option<crate::mobility::Clusters>) -> Trace {
@@ -160,6 +177,7 @@ fn finish(contacts: Vec<Contact>, clusters: Option<crate::mobility::Clusters>) -
         contacts,
         clusters,
         hash: *hasher.finalize().as_bytes(),
+        mean_relative_speed: None,
     }
 }
 
