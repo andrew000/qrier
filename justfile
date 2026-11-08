@@ -138,6 +138,31 @@ demo:
     printf '111111\n222222\n' | "$cli" meet "$demo/alice" "$demo/alice.secrets" "$demo/bob" "$demo/bob.secrets"
     echo 222222 | "$cli" inbox "$demo/bob" "$demo/bob.secrets"
 
+# Один профільний прогін симулятора під perf (лише сервіс profile: потрібен CAP_SYS_ADMIN). Збірка з кадрами
+# стека й номерами рядків іде в окремий target; perf.data лишається в каталозі результатів, а звіт за функціями
+# (власний час і разом із викликаними) пишеться поряд текстом.
+sim-profile scenario="tests/sim/scenarios/sa-10x7.toml" out="dist/sim-profile":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export CARGO_PROFILE_RELEASE_STRIP=false CARGO_PROFILE_RELEASE_DEBUG=line-tables-only RUSTFLAGS="-Cforce-frame-pointers=yes"
+    cargo build --release --locked -p qrier-sim
+    commit=$(git -c safe.directory=/workspace rev-parse HEAD)
+    if [ -n "$(git -c safe.directory=/workspace status --porcelain --untracked-files=no)" ]; then commit="$commit-dirty"; fi
+    mkdir -p {{ out }}
+    QRIER_COMMIT="$commit" QRIER_RUSTC="$(rustc --version)" perf record -e cpu-clock -F 199 -g -o {{ out }}/perf.data "${CARGO_TARGET_DIR:-target}/release/qrier-sim" {{ scenario }} {{ out }}
+    {
+        echo "# commit=$commit scenario={{ scenario }} perf record -e cpu-clock -F 199 -g; власний час"
+        perf report -i {{ out }}/perf.data --no-children --sort sym --stdio --percent-limit 0.3 2>/dev/null
+    } > {{ out }}/perf-self.txt
+    {
+        echo "# commit=$commit scenario={{ scenario }} perf record -e cpu-clock -F 199 -g; разом із викликаними"
+        perf report -i {{ out }}/perf.data --children --sort sym --stdio --percent-limit 1 -g none 2>/dev/null
+    } > {{ out }}/perf-children.txt
+
+# Графік вартості зустрічі від розміру сховищ із timing-<зерно>.csv (на хості: сервіс plots, РС7)
+sim-plots timing:
+    docker compose run --rm plots python3 -I docs/research/plots/meeting_cost.py {{ timing }}
+
 # Видаляє dist/: журнали, результати прогонів, демонстрацію, відтворювану збірку; docs/research/data не чіпає
 clean:
     rm -rf dist/* dist/.[!.]*

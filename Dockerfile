@@ -41,3 +41,9 @@ RUN set -eu; \
 RUN rustup toolchain install nightly-2026-11-01 --profile minimal --component llvm-tools-preview
 
 WORKDIR /workspace
+
+# perf для одного профільного прогону симулятора (запит схвалено власником, зупинка С-Б). Окремий шар у
+# кінці, щоб не перезбирати інструменти вище. Працює лише в сервісі `profile` з CAP_SYS_ADMIN.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends linux-perf=6.1.176-1 \
+    && rm -rf /var/lib/apt/lists/*

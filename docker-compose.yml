@@ -32,6 +32,32 @@ services:
       - .:/workspace:ro
       - /var/run/docker.sock:/var/run/docker.sock
 
+  # Лише профільний прогін симулятора (just sim-profile): perf потребує CAP_SYS_ADMIN, тому окремий
+  # сервіс, а не dev. Збірка з кадрами стека йде в окремий target, щоб не чіпати робочий.
+  profile:
+    <<: *image
+    working_dir: /workspace
+    shm_size: 8g
+    cap_add:
+      - SYS_ADMIN
+    environment:
+      CARGO_TARGET_DIR: /profile-target
+    volumes:
+      - .:/workspace
+      - cargo-registry:/usr/local/cargo/registry
+      - cargo-git:/usr/local/cargo/git
+      - profile-target:/profile-target
+
+  # Графіки docs/research (РС7): окремий образ із python3 і matplotlib, поза check і build-repro.
+  plots:
+    image: qrier-plots:local
+    build:
+      context: .
+      dockerfile: docs/research/plots/Dockerfile
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+
   # Чистий контейнер для just build-repro: код лише для читання, без спільних кешів.
   repro:
     <<: *image
@@ -45,3 +71,4 @@ volumes:
   cargo-git:
   cargo-target:
   mutation-target:
+  profile-target:

@@ -186,6 +186,8 @@ docker compose run --rm dev just demo
 | `docker compose run --rm dev just boundaries` | перевірка, що `tokio` є лише в `qrier-cli`; входить до `just check` | працює |
 | `docker compose run --rm dev just fuzz-coverage <крейт>` | покриття fuzz-цілями `qrier-crypto`, `qrier-bundle` або `qrier-sync` | працює |
 | `docker compose run --rm dev just sim [сценарій] [каталог] [--trace-only]` | симулятор: типово `tests/sim/scenarios/sa-10x1.toml` (10 вузлів, 1 доба, близько хвилини), результати в `dist/sim`; `--trace-only` лише слід контактів ([опис](crates/qrier-sim.md)) | працює; сценаріїв критерію ще немає |
+| `docker compose run --rm profile just sim-profile [сценарій] [каталог]` | один прогін симулятора під perf: звіти за функціями `perf-self.txt` і `perf-children.txt` | працює, потрібен сервіс `profile` із CAP_SYS_ADMIN |
+| `just sim-plots <timing.csv>` | графік вартості зустрічі від розміру сховищ, PDF і SVG поряд із CSV | працює, запускається на хості: сервіс `plots` із python3 і matplotlib |
 
 Сервіс `ci` отримує доступ до сокета Docker, оскільки `act` запускає job у сусідньому контейнері. Сервіс `dev` такого доступу не має.
 
