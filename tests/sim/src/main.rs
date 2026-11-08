@@ -12,7 +12,10 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use qrier_sim::draw;
 use qrier_sim::engine::Sim;
-use qrier_sim::report::{Header, hex, meetings_csv, messages_csv, spread, summary, timings_csv};
+use qrier_sim::report::{
+    Header, criterion, criterion_table, hex, meetings_csv, messages_csv, spread, summary,
+    timings_csv,
+};
 use qrier_sim::scenario::Scenario;
 use qrier_sim::trace;
 
@@ -75,6 +78,7 @@ fn run(args: &[String]) -> Result<(), String> {
         stamp(started)
     );
 
+    let mut criteria = Vec::new();
     for &seed in &scenario.run.seeds {
         let clock = Instant::now();
         let trace = trace::build(&scenario, &mut draw::stream(seed, "mobility", 0));
@@ -117,6 +121,14 @@ fn run(args: &[String]) -> Result<(), String> {
         let clock = Instant::now();
         let sim = Sim::new(&scenario, &trace, seed).map_err(|error| error.to_string())?;
         let outcomes = sim.run().map_err(|error| error.to_string())?;
+        criteria.push((
+            seed,
+            criterion(
+                &outcomes.messages,
+                &outcomes.meetings,
+                u64::from(scenario.node.direct_ttl),
+            ),
+        ));
         let run_ms = clock.elapsed().as_millis();
         let text = summary(&header, &trace, &outcomes);
         print!("{text}");
@@ -137,6 +149,15 @@ fn run(args: &[String]) -> Result<(), String> {
         manifest.push_str(&format!("seed={seed} run_ms={run_ms}\n"));
     }
     write(&out.join("manifest.txt"), &manifest)?;
+    if !trace_only && scenario.traffic.criterion_messages > 0 {
+        let table = format!(
+            "# scenario={} commit={commit} rustc={rustc} scenario_blake3={scenario_hash}\n\n{}",
+            scenario.run.name,
+            criterion_table(&criteria)
+        );
+        print!("{table}");
+        write(&out.join("criterion.md"), &table)?;
+    }
     println!("результати: {}", out.display());
     Ok(())
 }

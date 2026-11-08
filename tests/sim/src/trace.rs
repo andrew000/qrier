@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::draw::TestRng;
 use crate::mobility::{Point, World};
-use crate::scenario::Scenario;
+use crate::scenario::{Mobility, Scenario};
 
 /// Контакт пари: `a < b`, час у секундах від початку прогону, `end` не входить.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -77,34 +77,57 @@ fn pairs_in_range(positions: &[Point], range: f64) -> BTreeSet<(u32, u32)> {
 /// Будує слід: рух кроками `step_s`, контакт є відрізком кроків, на яких пара в радіусі.
 #[must_use]
 pub fn build(scenario: &Scenario, rng: &mut TestRng) -> Trace {
+    if let Mobility::Script(script) = &scenario.mobility {
+        let mut contacts: Vec<Contact> = script
+            .contacts
+            .iter()
+            .map(|&[a, b, start, end]| {
+                let (a, b) = (
+                    u32::try_from(a.min(b)).unwrap_or(u32::MAX),
+                    u32::try_from(a.max(b)).unwrap_or(u32::MAX),
+                );
+                Contact {
+                    start,
+                    a,
+                    b,
+                    end: end.min(scenario.run.duration_s),
+                }
+            })
+            .collect();
+        contacts.sort_unstable();
+        return finish(contacts, None);
+    }
     let mut world = World::new(scenario, rng);
     let step = scenario.run.step_s;
     // Крок і тривалість у секундах точно подаються в f64.
     #[allow(clippy::cast_precision_loss)]
     let dt = step as f64;
     let range = scenario.radio.range_m;
-    let mut open: BTreeMap<(u32, u32), u64> = BTreeMap::new();
+    // Пара → (початок, останній крок у радіусі). Контакт закривається, коли пара поза радіусом довше за
+    // гістерезис; кінцем вважається момент, коли вона вийшла з радіуса (РС9 (а), ADR-0056).
+    let hysteresis = scenario.radio.hysteresis_s;
+    let mut open: BTreeMap<(u32, u32), (u64, u64)> = BTreeMap::new();
     let mut contacts = Vec::new();
     let mut t = 0;
     loop {
         let now = pairs_in_range(&world.positions(), range);
         let ended: Vec<(u32, u32)> = open
-            .keys()
-            .filter(|pair| !now.contains(pair))
-            .copied()
+            .iter()
+            .filter(|(pair, (_, last))| !now.contains(pair) && t - last > hysteresis)
+            .map(|(pair, _)| *pair)
             .collect();
         for pair in ended {
-            if let Some(start) = open.remove(&pair) {
+            if let Some((start, last)) = open.remove(&pair) {
                 contacts.push(Contact {
                     start,
                     a: pair.0,
                     b: pair.1,
-                    end: t,
+                    end: last + step,
                 });
             }
         }
         for pair in now {
-            open.entry(pair).or_insert(t);
+            open.entry(pair).or_insert((t, t)).1 = t;
         }
         t += step;
         if t >= scenario.run.duration_s {
@@ -113,10 +136,19 @@ pub fn build(scenario: &Scenario, rng: &mut TestRng) -> Trace {
         world.advance(dt, rng);
     }
     let end = scenario.run.duration_s;
-    for ((a, b), start) in open {
-        contacts.push(Contact { start, a, b, end });
+    for ((a, b), (start, last)) in open {
+        contacts.push(Contact {
+            start,
+            a,
+            b,
+            end: (last + step).min(end),
+        });
     }
     contacts.sort_unstable();
+    finish(contacts, world.clusters().cloned())
+}
+
+fn finish(contacts: Vec<Contact>, clusters: Option<crate::mobility::Clusters>) -> Trace {
     let mut hasher = blake3::Hasher::new_derive_key("qrier-sim 2026-11-08 contact trace v1");
     for contact in &contacts {
         hasher.update(&contact.start.to_le_bytes());
@@ -126,7 +158,7 @@ pub fn build(scenario: &Scenario, rng: &mut TestRng) -> Trace {
     }
     Trace {
         contacts,
-        clusters: world.clusters().cloned(),
+        clusters,
         hash: *hasher.finalize().as_bytes(),
     }
 }

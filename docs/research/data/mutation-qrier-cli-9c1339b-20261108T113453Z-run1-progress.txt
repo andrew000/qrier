@@ -1,0 +1,167 @@
+2026-11-08T11:34:53Z begin всього=78 commit=9c1339bac4d76cf046499589a568547694240336 змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=dist/x.txt
+2026-11-08T11:34:53Z control start qrier-cli
+2026-11-08T11:34:57Z control qrier-cli збірка=4s
+2026-11-08T11:35:05Z control qrier-cli тестів=53 разом=12s найповільніший=2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting
+2026-11-08T11:35:16Z прогрів worker=0 11s
+2026-11-08T11:35:16Z start worker=0 cli/node | L власних не з параметра
+2026-11-08T11:35:34Z done=1/78 worker=0 caught 18s (збірка 5s, найдовший тест 3s short_first_message_needs_the_sender_card_on_the_other_side) cli/node | L власних не з параметра
+2026-11-08T11:35:34Z start worker=0 cli/node | сесія без відповіді обирається
+2026-11-08T11:35:34Z прогрів worker=5 29s
+2026-11-08T11:35:34Z start worker=5 cli/node | γ обміну типове
+2026-11-08T11:35:38Z прогрів worker=1 33s
+2026-11-08T11:35:38Z прогрів worker=4 33s
+2026-11-08T11:35:38Z прогрів worker=2 33s
+2026-11-08T11:35:38Z start worker=2 cli/node | L ACK не з параметра
+2026-11-08T11:35:38Z start worker=1 cli/node | TTL власних не з параметра
+2026-11-08T11:35:38Z start worker=4 cli/node | γ зустрічі типове
+2026-11-08T11:35:38Z прогрів worker=3 33s
+2026-11-08T11:35:38Z start worker=3 cli/node | TTL ACK не з параметра
+2026-11-08T11:35:53Z done=2/78 worker=0 caught 19s (збірка 10s, найдовший тест 4s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | сесія без відповіді обирається
+2026-11-08T11:35:53Z start worker=0 cli/node | лише найбільший клас
+2026-11-08T11:36:10Z done=3/78 worker=5 caught 36s (збірка 27s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | γ обміну типове
+2026-11-08T11:36:10Z start worker=5 cli/node | пріоритет заголовка найнижчий
+2026-11-08T11:36:10Z done=4/78 worker=4 caught 32s (збірка 23s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | γ зустрічі типове
+2026-11-08T11:36:10Z start worker=4 cli/node | без підказки
+2026-11-08T11:36:10Z done=5/78 worker=1 caught 32s (збірка 23s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | TTL власних не з параметра
+2026-11-08T11:36:10Z start worker=1 cli/node | старіша сесія
+2026-11-08T11:36:23Z done=6/78 worker=2 caught 45s (збірка 35s, найдовший тест 2s short_first_message_needs_the_sender_card_on_the_other_side) cli/node | L ACK не з параметра
+2026-11-08T11:36:23Z start worker=2 cli/node | тег першого контакту завжди
+2026-11-08T11:36:27Z done=7/78 worker=3 caught 49s (збірка 34s, найдовший тест 6s wrong_or_short_pin_is_refused_and_changes_nothing) cli/node | TTL ACK не з параметра
+2026-11-08T11:36:27Z start worker=3 cli/node | тег сесії завжди
+2026-11-08T11:36:34Z done=8/78 worker=0 caught 41s (збірка 29s, найдовший тест 3s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | лише найбільший клас
+2026-11-08T11:36:34Z start worker=0 cli/node | sent_at з тексту ігнорується
+2026-11-08T11:36:39Z done=9/78 worker=5 caught 29s (збірка 18s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | пріоритет заголовка найнижчий
+2026-11-08T11:36:39Z start worker=5 cli/node | lamport з тексту ігнорується
+2026-11-08T11:36:40Z done=10/78 worker=4 caught 30s (збірка 18s, найдовший тест 3s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | без підказки
+2026-11-08T11:36:40Z start worker=4 cli/node | ACK у напрямку себе
+2026-11-08T11:36:40Z done=11/78 worker=1 caught 30s (збірка 18s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | старіша сесія
+2026-11-08T11:36:40Z start worker=1 cli/node | прострочена картка дає ключ
+2026-11-08T11:36:44Z done=12/78 worker=3 caught 17s (збірка 10s, найдовший тест 1s two_profiles_exchange_cards_and_a_message_is_delivered) cli/node | тег сесії завжди
+2026-11-08T11:36:44Z start worker=3 cli/node | add_contact не скидає підказки
+2026-11-08T11:37:03Z done=13/78 worker=2 caught 40s (збірка 14s, найдовший тест 3s link_cut_at_any_point_is_a_lost_link_and_the_next_meeting_finishes) cli/node | тег першого контакту завжди
+2026-11-08T11:37:03Z start worker=2 cli/node | підказки не оновлюються щодня
+2026-11-08T11:37:03Z done=14/78 worker=4 caught 23s (збірка 6s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | ACK у напрямку себе
+2026-11-08T11:37:03Z start worker=4 cli/node | тег першого контакту навпаки
+2026-11-08T11:37:03Z done=15/78 worker=0 caught 29s (збірка 10s, найдовший тест 2s two_profiles_exchange_cards_and_a_message_is_delivered) cli/node | sent_at з тексту ігнорується
+2026-11-08T11:37:03Z start worker=0 cli/node | мітка з ключа лінка
+2026-11-08T11:37:03Z done=16/78 worker=5 caught 24s (збірка 7s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | lamport з тексту ігнорується
+2026-11-08T11:37:03Z start worker=5 cli/node | тег за часом зустрічі
+2026-11-08T11:37:19Z done=17/78 worker=1 caught 39s (збірка 24s, найдовший тест 3s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | прострочена картка дає ключ
+2026-11-08T11:37:19Z start worker=1 cli/node | форма тексту не перевіряється
+2026-11-08T11:37:19Z done=18/78 worker=4 caught 16s (збірка 9s, найдовший тест 2s short_first_message_needs_the_sender_card_on_the_other_side) cli/node | тег першого контакту навпаки
+2026-11-08T11:37:19Z start worker=4 cli/node | бан миттєвий
+2026-11-08T11:37:19Z done=19/78 worker=3 caught 35s (збірка 21s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | add_contact не скидає підказки
+2026-11-08T11:37:19Z start worker=3 cli/node | тег сесії навпаки
+2026-11-08T11:37:19Z done=20/78 worker=0 caught 16s (збірка 4s, найдовший тест 3s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | мітка з ключа лінка
+2026-11-08T11:37:19Z start worker=0 cli/node | зустрічі одночасно
+2026-11-08T11:37:27Z done=21/78 worker=5 caught 24s (збірка 9s, найдовший тест 3s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | тег за часом зустрічі
+2026-11-08T11:37:27Z start worker=5 cli/node | бан не перевіряється
+2026-11-08T11:37:27Z done=22/78 worker=2 caught 24s (збірка 8s, найдовший тест 3s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | підказки не оновлюються щодня
+2026-11-08T11:37:27Z start worker=2 cli/node | невідомий текст валить зустріч
+2026-11-08T11:37:44Z done=23/78 worker=3 caught 25s (збірка 16s, найдовший тест 2s two_profiles_exchange_cards_and_a_message_is_delivered) cli/node | тег сесії навпаки
+2026-11-08T11:37:44Z start worker=3 cli/node | межа бану нестрога
+2026-11-08T11:37:46Z done=24/78 worker=1 caught 27s (збірка 16s, найдовший тест 3s short_first_message_needs_the_sender_card_on_the_other_side) cli/node | форма тексту не перевіряється
+2026-11-08T11:37:46Z start worker=1 cli/node | мітка без ротації
+2026-11-08T11:37:46Z done=25/78 worker=4 caught 27s (збірка 16s, найдовший тест 2s two_profiles_exchange_cards_and_a_message_is_delivered) cli/node | бан миттєвий
+2026-11-08T11:37:46Z start worker=4 cli/node | ротація без нового ключа
+2026-11-08T11:37:47Z done=26/78 worker=0 caught 28s (збірка 17s, найдовший тест 2s short_first_message_needs_the_sender_card_on_the_other_side) cli/node | зустрічі одночасно
+2026-11-08T11:37:47Z start worker=0 cli/node | очищення під час зустрічі
+2026-11-08T11:38:00Z done=27/78 worker=5 caught 33s (збірка 24s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | бан не перевіряється
+2026-11-08T11:38:00Z start worker=5 cli/node | залишок очищення чекає проміжку
+2026-11-08T11:38:00Z done=28/78 worker=2 caught 33s (збірка 25s, найдовший тест 2s short_first_message_needs_the_sender_card_on_the_other_side) cli/node | невідомий текст валить зустріч
+2026-11-08T11:38:00Z start worker=2 cli/node | доставлене не в звіті
+2026-11-08T11:38:11Z done=29/78 worker=4 caught 25s (збірка 15s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | ротація без нового ключа
+2026-11-08T11:38:11Z start worker=4 cli/node | ACK адресата як повідомлення
+2026-11-08T11:38:11Z done=30/78 worker=3 caught 27s (збірка 17s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | межа бану нестрога
+2026-11-08T11:38:11Z start worker=3 cli/node | межа ротації строга
+2026-11-08T11:38:11Z done=31/78 worker=1 caught 25s (збірка 15s, найдовший тест 2s short_first_message_needs_the_sender_card_on_the_other_side) cli/node | мітка без ротації
+2026-11-08T11:38:11Z start worker=1 cli/node | зустріч не завершується
+2026-11-08T11:38:25Z done=32/78 worker=0 caught 38s (збірка 25s, найдовший тест 3s bundle_header_follows_the_architecture) cli/node | очищення під час зустрічі
+2026-11-08T11:38:25Z start worker=0 cli/node | видалене ACK-bundle не в звіті
+2026-11-08T11:38:26Z done=33/78 worker=2 caught 26s (збірка 18s, найдовший тест 2s link_cut_at_any_point_is_a_lost_link_and_the_next_meeting_finishes) cli/node | доставлене не в звіті
+2026-11-08T11:38:26Z start worker=2 cli/node | зустріч не позначається
+2026-11-08T11:38:28Z done=34/78 worker=5 caught 28s (збірка 17s, найдовший тест 3s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | залишок очищення чекає проміжку
+2026-11-08T11:38:28Z start worker=5 cli/node | доказ ACK-bundle не в звіті
+2026-11-08T11:38:31Z done=35/78 worker=1 caught 20s (збірка 13s, найдовший тест 1s malformed_text_in_a_valid_session_is_not_stored) cli/node | зустріч не завершується
+2026-11-08T11:38:31Z start worker=1 cli/node | очищення наприкінці зустрічі пропущено
+2026-11-08T11:38:34Z done=36/78 worker=3 caught 23s (збірка 13s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | межа ротації строга
+2026-11-08T11:38:34Z start worker=3 cli/node | доказ ACK не в звіті
+2026-11-08T11:38:34Z done=37/78 worker=4 survived 23s (збірка 13s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | ACK адресата як повідомлення
+2026-11-08T11:38:34Z start worker=4 cli/node | кінець сесії не в звіті
+2026-11-08T11:38:44Z done=38/78 worker=5 survived 16s (збірка 7s, найдовший тест 2s short_first_message_needs_the_sender_card_on_the_other_side) cli/node | доказ ACK-bundle не в звіті
+2026-11-08T11:38:44Z start worker=5 cli/node | співрозмовник не в звіті
+2026-11-08T11:38:45Z done=39/78 worker=0 survived 20s (збірка 10s, найдовший тест 3s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | видалене ACK-bundle не в звіті
+2026-11-08T11:38:45Z start worker=0 cli/node | межа оновлення за зустріччю строга
+2026-11-08T11:38:58Z done=40/78 worker=2 caught 32s (збірка 17s, найдовший тест 2s two_profiles_exchange_cards_and_a_message_is_delivered) cli/node | зустріч не позначається
+2026-11-08T11:38:58Z start worker=2 cli/node | байти зустрічі не в звіті
+2026-11-08T11:38:58Z done=41/78 worker=3 caught 24s (збірка 9s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | доказ ACK не в звіті
+2026-11-08T11:38:58Z start worker=3 cli/node | великі не лічаться
+2026-11-08T11:38:58Z done=42/78 worker=4 caught 24s (збірка 10s, найдовший тест 2s short_first_message_needs_the_sender_card_on_the_other_side) cli/node | кінець сесії не в звіті
+2026-11-08T11:38:58Z start worker=4 cli/node | транзитивне не пишеться
+2026-11-08T11:39:13Z done=43/78 worker=2 caught 15s (збірка 4s, найдовший тест 2s two_profiles_exchange_cards_and_a_message_is_delivered) cli/node | байти зустрічі не в звіті
+2026-11-08T11:39:13Z start worker=2 cli/node | типова стратегія вузла інша
+2026-11-08T11:39:13Z done=44/78 worker=1 caught 42s (збірка 27s, найдовший тест 3s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | очищення наприкінці зустрічі пропущено
+2026-11-08T11:39:13Z start worker=1 cli/node | стратегія вузла не діє
+2026-11-08T11:39:13Z done=45/78 worker=0 caught 28s (збірка 14s, найдовший тест 2s two_profiles_exchange_cards_and_a_message_is_delivered) cli/node | межа оновлення за зустріччю строга
+2026-11-08T11:39:13Z start worker=0 cli/node | оцінки співрозмовника не діють
+2026-11-08T11:39:13Z done=46/78 worker=5 caught 29s (збірка 15s, найдовший тест 2s two_profiles_exchange_cards_and_a_message_is_delivered) cli/node | співрозмовник не в звіті
+2026-11-08T11:39:13Z start worker=5 cli/node | транзитивне від одиниці
+2026-11-08T11:39:14Z done=47/78 worker=3 caught 16s (збірка 4s, найдовший тест 2s two_profiles_exchange_cards_and_a_message_is_delivered) cli/node | великі не лічаться
+2026-11-08T11:39:14Z start worker=3 cli/node | статистика контакта не діє
+2026-11-08T11:39:14Z done=48/78 worker=4 caught 16s (збірка 4s, найдовший тест 2s short_first_message_needs_the_sender_card_on_the_other_side) cli/node | транзитивне не пишеться
+2026-11-08T11:39:14Z start worker=4 cli/message | lamport у BE
+2026-11-08T11:39:29Z done=49/78 worker=4 caught 15s (збірка 4s, найдовший тест 2s two_profiles_exchange_cards_and_a_message_is_delivered) cli/message | lamport у BE
+2026-11-08T11:39:29Z start worker=4 cli/pipe | лінк зник без сесії
+2026-11-08T11:39:33Z done=50/78 worker=2 caught 20s (збірка 8s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | типова стратегія вузла інша
+2026-11-08T11:39:33Z start worker=2 cli/node | час зустрічі не запам'ятовується
+2026-11-08T11:39:33Z done=51/78 worker=5 caught 20s (збірка 8s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | транзитивне від одиниці
+2026-11-08T11:39:33Z start worker=5 cli/message | заголовок 8 байтів
+2026-11-08T11:39:34Z done=52/78 worker=0 caught 21s (збірка 8s, найдовший тест 3s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | оцінки співрозмовника не діють
+2026-11-08T11:39:34Z start worker=0 cli/pipe | кінець потоку не втрата
+2026-11-08T11:39:37Z done=53/78 worker=3 caught 23s (збірка 9s, найдовший тест 3s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | статистика контакта не діє
+2026-11-08T11:39:37Z start worker=3 cli/message | поля тексту переставлено
+2026-11-08T11:39:37Z done=54/78 worker=1 caught 24s (збірка 12s, найдовший тест 3s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | стратегія вузла не діє
+2026-11-08T11:39:38Z start worker=1 cli/node | оцінка за зустріччю не пишеться
+2026-11-08T11:39:49Z done=55/78 worker=5 caught 16s (збірка 7s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/message | заголовок 8 байтів
+2026-11-08T11:39:49Z start worker=5 cli/pipe | недописаний запис
+2026-11-08T11:40:00Z done=56/78 worker=2 caught 27s (збірка 19s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | час зустрічі не запам'ятовується
+2026-11-08T11:40:00Z start worker=2 cli/node | підказки порожні
+2026-11-08T11:40:18Z done=57/78 worker=2 caught 18s (збірка 8s, найдовший тест 2s short_first_message_needs_the_sender_card_on_the_other_side) cli/node | підказки порожні
+2026-11-08T11:40:18Z start worker=2 cli/pipe | без ходу часу
+2026-11-08T11:40:18Z done=58/78 worker=3 caught 41s (збірка 26s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/message | поля тексту переставлено
+2026-11-08T11:40:18Z start worker=3 cli/pipe | закрита сесія чекає потоку без кінця
+2026-11-08T11:40:18Z done=59/78 worker=1 caught 41s (збірка 27s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | оцінка за зустріччю не пишеться
+2026-11-08T11:40:18Z start worker=1 cli/node | власні оцінки не оновлюються
+2026-11-08T11:40:25Z done=60/78 worker=4 caught 56s (збірка 29s, найдовший тест 10s peer_that_hangs_up_at_once_is_a_lost_link) cli/pipe | лінк зник без сесії
+2026-11-08T11:40:25Z start worker=4 cli/app | pepper з другої половини
+2026-11-08T11:40:31Z done=61/78 worker=1 caught 13s (збірка 2s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/node | власні оцінки не оновлюються
+2026-11-08T11:40:31Z start worker=1 cli/pipe | помилка запису ігнорується
+2026-11-08T11:40:35Z done=62/78 worker=5 caught 46s (збірка 17s, найдовший тест 22s link_cut_at_any_point_is_a_lost_link_and_the_next_meeting_finishes) cli/pipe | недописаний запис
+2026-11-08T11:40:35Z start worker=5 cli/app | довжина секретів не перевіряється
+2026-11-08T11:40:38Z done=63/78 worker=0 caught 64s (збірка 18s, найдовший тест 41s link_cut_at_any_point_is_a_lost_link_and_the_next_meeting_finishes) cli/pipe | кінець потоку не втрата
+2026-11-08T11:40:38Z start worker=0 cli/app | короткий PIN дозволено
+2026-11-08T11:40:44Z done=64/78 worker=4 caught 19s (збірка 7s, найдовший тест 3s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/app | pepper з другої половини
+2026-11-08T11:40:44Z start worker=4 cli/app | шістнадцяткові без нуля попереду
+2026-11-08T11:40:50Z done=65/78 worker=5 caught 15s (збірка 2s, найдовший тест 4s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/app | довжина секретів не перевіряється
+2026-11-08T11:40:50Z start worker=5 cli/app | цифри node_id переставлено
+2026-11-08T11:40:58Z done=66/78 worker=0 caught 20s (збірка 2s, найдовший тест 3s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/app | короткий PIN дозволено
+2026-11-08T11:40:58Z start worker=0 cli/app | строк картки сталий
+2026-11-08T11:40:58Z done=67/78 worker=4 caught 14s (збірка 3s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/app | шістнадцяткові без нуля попереду
+2026-11-08T11:41:09Z done=68/78 worker=5 caught 19s (збірка 10s, найдовший тест 2s secrets_file_is_separate_and_not_overwritten) cli/app | цифри node_id переставлено
+2026-11-08T11:41:15Z done=69/78 worker=1 caught 44s (збірка 4s, найдовший тест 31s link_cut_at_any_point_is_a_lost_link_and_the_next_meeting_finishes) cli/pipe | помилка запису ігнорується
+2026-11-08T11:41:15Z start worker=1 cli/app | межа PIN нестрога
+2026-11-08T11:41:22Z done=70/78 worker=0 caught 24s (збірка 14s, найдовший тест 2s short_first_message_needs_the_sender_card_on_the_other_side) cli/app | строк картки сталий
+2026-11-08T11:41:30Z done=71/78 worker=1 caught 15s (збірка 8s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/app | межа PIN нестрога
+2026-11-08T11:41:30Z start worker=1 cli/app | картка перезаписується
+2026-11-08T11:41:40Z done=72/78 worker=1 caught 10s (збірка 2s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/app | картка перезаписується
+2026-11-08T11:42:30Z done=73/78 worker=3 caught 132s (збірка 3s, найдовший тест 120s peer_that_stops_reading_does_not_hang_the_node) cli/pipe | закрита сесія чекає потоку без кінця
+2026-11-08T11:42:30Z start worker=3 cli/app | секрети доступні всім
+2026-11-08T11:42:33Z done=74/78 worker=2 caught 135s (збірка 3s, найдовший тест 120s silent_peer_times_out) cli/pipe | без ходу часу
+2026-11-08T11:42:33Z start worker=2 cli/app | секрети перезаписуються
+2026-11-08T11:42:42Z done=75/78 worker=3 caught 12s (збірка 3s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/app | секрети доступні всім
+2026-11-08T11:42:42Z start worker=3 cli/app | вхідні не показуються
+2026-11-08T11:42:43Z done=76/78 worker=2 caught 10s (збірка 2s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/app | секрети перезаписуються
+2026-11-08T11:42:43Z start worker=2 cli/app | коротка форма завжди
+2026-11-08T11:42:52Z done=77/78 worker=3 caught 10s (збірка 1s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/app | вхідні не показуються
+2026-11-08T11:42:52Z done=78/78 worker=2 caught 9s (збірка 1s, найдовший тест 1s short_first_message_needs_the_sender_card_on_the_other_side) cli/app | коротка форма завжди
+2026-11-08T11:42:52Z finished найбільше_в_пам'яті=336МіБ

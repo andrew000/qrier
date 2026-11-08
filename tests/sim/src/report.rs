@@ -48,11 +48,11 @@ fn opt<T: ToString>(value: Option<T>) -> String {
 #[must_use]
 pub fn messages_csv(header: &Header, messages: &[Message]) -> String {
     let mut out = header.line();
-    out.push_str("id,kind,src,dst,created_s,body_len,full_identity,sent,delivered_s,couriers,direct_contact\n");
+    out.push_str("id,kind,src,dst,created_s,body_len,full_identity,sent,delivered_s,couriers,direct_contact,pair_met_ever,holders\n");
     for m in messages {
         let _ = writeln!(
             out,
-            "{},{},{},{},{},{},{},{},{},{},{}",
+            "{},{},{},{},{},{},{},{},{},{},{},{},{}",
             m.id,
             m.kind.name(),
             m.src,
@@ -64,6 +64,8 @@ pub fn messages_csv(header: &Header, messages: &[Message]) -> String {
             opt(m.delivered),
             opt(m.couriers),
             u8::from(m.direct_contact),
+            u8::from(m.pair_met_ever),
+            opt(m.holders),
         );
     }
     out
@@ -73,11 +75,11 @@ pub fn messages_csv(header: &Header, messages: &[Message]) -> String {
 #[must_use]
 pub fn meetings_csv(header: &Header, meetings: &[MeetingRecord]) -> String {
     let mut out = header.line();
-    out.push_str("start_s,a,b,budget,bytes_ab,bytes_ba,cut,outcome_a,outcome_b,delivered,transfer_bytes,steps\n");
+    out.push_str("start_s,a,b,budget,bytes_ab,bytes_ba,cut,outcome_a,outcome_b,delivered,transfer_bytes,steps,link_ms,k16_started,k16_received,k16_declined\n");
     for m in meetings {
         let _ = writeln!(
             out,
-            "{},{},{},{},{},{},{},{},{},{},{},{},{}",
+            "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
             m.start,
             m.a,
             m.b,
@@ -91,6 +93,9 @@ pub fn meetings_csv(header: &Header, meetings: &[MeetingRecord]) -> String {
             m.transfer_bytes,
             m.steps,
             m.link_ms,
+            m.k16[0],
+            m.k16[1],
+            m.k16[2],
         );
     }
     out
@@ -100,17 +105,19 @@ pub fn meetings_csv(header: &Header, meetings: &[MeetingRecord]) -> String {
 #[must_use]
 pub fn timings_csv(header: &Header, timings: &[Timing]) -> String {
     let mut out = header.line();
-    out.push_str("start_s,a,b,meeting_us,transfers,journal_us\n");
+    out.push_str("start_s,a,b,meeting_us,transfers,journal_us,bundles_a,bundles_b\n");
     for t in timings {
         let _ = writeln!(
             out,
-            "{},{},{},{},{},{}",
+            "{},{},{},{},{},{},{},{}",
             t.start,
             t.a,
             t.b,
             t.meeting_us,
             u8::from(t.transfers),
-            t.journal_us
+            t.journal_us,
+            t.bundles[0],
+            t.bundles[1]
         );
     }
     out
@@ -244,6 +251,158 @@ pub fn summary(header: &Header, trace: &Trace, outcomes: &Outcomes) -> String {
         out,
         "створено ACK під час зустрічей: {}; копії за збігом тега без витрати: адресату {}, хибний збіг фільтра {}; копії в обох після обриву: {}",
         c.acks_created, c.tag_copies_to_addressee, c.tag_copies_false_match, c.copies_after_cut
+    );
+    out
+}
+
+/// Показники критерію етапу 0 для одного зерна (`AGENTS.md` §1, уточнення власника 2026-11-07).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Criterion {
+    /// Надіслано повідомлень критерію.
+    pub sent: usize,
+    /// З них джерело й адресат не мали прямого контакту між створенням і доставкою або кінцем вікна:
+    /// лише вони входять у метрику (відбір постфактум).
+    pub eligible: usize,
+    /// З відібраних доставлено в межах TTL.
+    pub delivered: usize,
+    /// Пари, що не зустрілися за весь прогін: скільки таких повідомлень і скільки доставлено.
+    pub never_met: (usize, usize),
+    /// Затримка доставлених відібраних, секунди: медіана і p95.
+    pub latency_s: (Option<u64>, Option<u64>),
+    /// Скільки доставлених відібраних пройшли через стільки кур'єрів.
+    pub couriers: std::collections::BTreeMap<u32, usize>,
+    /// Вузлів, що тримали копію, разом на всі доставлені відібрані.
+    pub holders: u64,
+    /// Передачі 16 KiB за прогін: розпочато, з квитанцією, з відмовою.
+    pub k16: [u64; 3],
+}
+
+impl Criterion {
+    /// Частка доставлених серед відібраних.
+    #[must_use]
+    pub fn ratio(&self) -> Option<f64> {
+        // Кількості повідомлень точно подаються в f64.
+        #[allow(clippy::cast_precision_loss)]
+        (self.eligible > 0).then(|| self.delivered as f64 / self.eligible as f64)
+    }
+
+    /// Частка доставлених відібраних із щонайменше трьома кур'єрами.
+    #[must_use]
+    pub fn three_couriers_share(&self) -> Option<f64> {
+        let three: usize = self.couriers.range(3..).map(|(_, n)| n).sum();
+        #[allow(clippy::cast_precision_loss)]
+        (self.delivered > 0).then(|| three as f64 / self.delivered as f64)
+    }
+
+    /// Обриви 16 KiB: розпочато, але ні квитанції, ні відмови.
+    #[must_use]
+    pub const fn k16_broken(&self) -> u64 {
+        self.k16[0].saturating_sub(self.k16[1] + self.k16[2])
+    }
+}
+
+/// Рахує критерій одного зерна. `ttl_s` — TTL direct: доставка пізніше не зараховується.
+#[must_use]
+pub fn criterion(messages: &[Message], meetings: &[MeetingRecord], ttl_s: u64) -> Criterion {
+    let mut out = Criterion::default();
+    let mut latencies = Vec::new();
+    for m in messages
+        .iter()
+        .filter(|m| m.kind == crate::engine::MessageKind::Criterion && m.bundle_id.is_some())
+    {
+        out.sent += 1;
+        let in_time = m.delivered.filter(|at| at - m.created <= ttl_s);
+        if !m.pair_met_ever {
+            out.never_met.0 += 1;
+            out.never_met.1 += usize::from(in_time.is_some());
+        }
+        if m.direct_contact {
+            continue;
+        }
+        out.eligible += 1;
+        if let Some(at) = in_time {
+            out.delivered += 1;
+            latencies.push(at - m.created);
+            *out.couriers.entry(m.couriers.unwrap_or(0)).or_default() += 1;
+            out.holders += u64::from(m.holders.unwrap_or(0));
+        }
+    }
+    latencies.sort_unstable();
+    out.latency_s = (percentile(&latencies, 50), percentile(&latencies, 95));
+    for meeting in meetings {
+        for (total, value) in out.k16.iter_mut().zip(meeting.k16) {
+            *total += u64::from(value);
+        }
+    }
+    out
+}
+
+fn percent(value: Option<f64>) -> String {
+    value.map_or_else(|| "—".to_owned(), |v| format!("{:.1}", v * 100.0))
+}
+
+fn hours(seconds: Option<u64>) -> String {
+    // Секунди прогону точно подаються в f64.
+    #[allow(clippy::cast_precision_loss)]
+    seconds.map_or_else(|| "—".to_owned(), |s| format!("{:.1}", s as f64 / 3_600.0))
+}
+
+/// Межа відбору: менше повідомлень на зерно — зменшувати радіус (рішення власника).
+pub const MIN_ELIGIBLE: usize = 50;
+/// Поріг критерію: медіана за зернами.
+pub const THRESHOLD: f64 = 0.90;
+
+/// Таблиця критерію за зернами, медіана і висновок дослівно: «досягнуто» або «не досягнуто».
+#[must_use]
+pub fn criterion_table(rows: &[(u64, Criterion)]) -> String {
+    let mut out = String::from(
+        "| Зерно | Надіслано | Відібрано | Доставлено | Доставка, % | Пари без зустрічі: доставлено / усього | Затримка p50, год | p95, год | ≥ 3 кур'єрів, % | Копій на доставку | 16 KiB: розпочато / обірвано |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n",
+    );
+    for (seed, c) in rows {
+        // Кількості точно подаються в f64.
+        #[allow(clippy::cast_precision_loss)]
+        let copies = (c.delivered > 0).then(|| c.holders as f64 / c.delivered as f64);
+        let _ = writeln!(
+            out,
+            "| {seed} | {} | {}{} | {} | {} | {} / {} | {} | {} | {} | {} | {} / {} |",
+            c.sent,
+            c.eligible,
+            if c.eligible < MIN_ELIGIBLE {
+                " (менше 50)"
+            } else {
+                ""
+            },
+            c.delivered,
+            percent(c.ratio()),
+            c.never_met.1,
+            c.never_met.0,
+            hours(c.latency_s.0),
+            hours(c.latency_s.1),
+            percent(c.three_couriers_share()),
+            copies.map_or_else(|| "—".to_owned(), |v| format!("{v:.1}")),
+            c.k16[0],
+            c.k16_broken(),
+        );
+    }
+    let mut ratios: Vec<f64> = rows.iter().filter_map(|(_, c)| c.ratio()).collect();
+    ratios.sort_by(f64::total_cmp);
+    let median = match ratios.len() {
+        0 => None,
+        n if n % 2 == 1 => Some(ratios[n / 2]),
+        n => Some(f64::midpoint(ratios[n / 2 - 1], ratios[n / 2])),
+    };
+    let reached = median.is_some_and(|m| m >= THRESHOLD)
+        && ratios.len() == rows.len()
+        && rows.iter().all(|(_, c)| c.eligible >= MIN_ELIGIBLE);
+    let _ = writeln!(
+        out,
+        "\nМедіана доставки за зернами: {} %. Поріг: 90 %.\n\nВисновок: {}.",
+        percent(median),
+        if reached {
+            "досягнуто"
+        } else {
+            "не досягнуто"
+        }
     );
     out
 }

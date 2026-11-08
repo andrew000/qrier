@@ -21,7 +21,7 @@ use qrier_store::ProfileDir;
 use qrier_sync::{Framing, LinkCaps, LinkClass, Outcome, Role};
 
 use crate::draw::{self, TestRng};
-use crate::scenario::{DAY, Scenario};
+use crate::scenario::{DAY, Journal, Mobility, Scenario};
 use crate::trace::{Contact, Trace, met_between};
 
 /// Помилка прогону: симулятор зупиняється, а не лічить її як результат.
@@ -107,6 +107,11 @@ pub struct Message {
     pub couriers: Option<u32>,
     /// Чи мали джерело й адресат прямий контакт між створенням і доставкою або кінцем прогону.
     pub direct_contact: bool,
+    /// Чи мала пара прямий контакт будь-коли за прогін.
+    pub pair_met_ever: bool,
+    /// Скільки вузлів тримали копію bundle будь-коли, разом із джерелом; лише для bundle, які веде
+    /// журнал.
+    pub holders: Option<u32>,
 }
 
 /// Одна зустріч або спроба.
@@ -138,6 +143,8 @@ pub struct MeetingRecord {
     pub steps: u32,
     /// Тривалість зустрічі в часі лінка, мс: байти за швидкістю плюс очікування.
     pub link_ms: u64,
+    /// Передачі 16 KiB обома напрямками: розпочато, з квитанцією, з відмовою.
+    pub k16: [u32; 3],
 }
 
 /// Виміряний час однієї зустрічі. Окремо від детермінованих даних: залежить від машини.
@@ -155,6 +162,8 @@ pub struct Timing {
     pub transfers: bool,
     /// Журнал і перевірки після зустрічі, мікросекунди.
     pub journal_us: u64,
+    /// Bundle у сховищах `a` і `b` перед зустріччю: для залежності вартості від розміру сховища.
+    pub bundles: [u64; 2],
 }
 
 /// Лічильники прогону.
@@ -282,6 +291,10 @@ fn contact_graph(
         .collect();
     draw::shuffle(rng, &mut candidates);
     candidates.truncate(traffic.criterion_pairs);
+    // Заданий слід задає й пари критерію.
+    if let Mobility::Script(script) = &scenario.mobility {
+        candidates.clone_from(&script.pairs);
+    }
     for &(a, b) in &candidates {
         edges.insert((a.min(b), a.max(b)));
     }
@@ -307,6 +320,8 @@ pub struct Sim<'a> {
     calendar: Calendar,
     /// Хто кому передав копію: `(bundle, вузол) → від кого`.
     parent: BTreeMap<([u8; 32], u32), u32>,
+    /// Хто будь-коли тримав копію bundle, який веде журнал: копії на доставку.
+    ever: BTreeMap<[u8; 32], BTreeSet<u32>>,
     /// Надіслані bundle повідомлень: за ними ACK-bundle знаходить своє повідомлення.
     sent_bundles: Vec<(u32, Bundle)>,
     /// Адресат кожного bundle, який уже з'ясовано; `None`, якщо невідомий.
@@ -415,6 +430,8 @@ impl<'a> Sim<'a> {
                 delivered: None,
                 couriers: None,
                 direct_contact: false,
+                pair_met_ever: false,
+                holders: None,
             });
             calendar.push(created, Event::Send { message: id });
         };
@@ -491,6 +508,7 @@ impl<'a> Sim<'a> {
             traffic_rng,
             calendar,
             parent: BTreeMap::new(),
+            ever: BTreeMap::new(),
             sent_bundles: Vec::new(),
             addressees: BTreeMap::new(),
             meetings: Vec::new(),
@@ -529,6 +547,12 @@ impl<'a> Sim<'a> {
                 message.created,
                 message.delivered.unwrap_or(end),
             );
+            message.pair_met_ever =
+                met_between(&self.trace.contacts, message.src, message.dst, 0, end);
+            message.holders = message
+                .bundle_id
+                .and_then(|id| self.ever.get(&id))
+                .and_then(|nodes| u32::try_from(nodes.len()).ok());
         }
         let Self {
             peers,
@@ -603,6 +627,15 @@ impl<'a> Sim<'a> {
             return Ok(());
         }
         let budget = self.scenario.radio.low_bytes_per_s * (contact.end - t);
+        let mut bundles = [0; 2];
+        for (slot, node) in bundles.iter_mut().zip([a, b]) {
+            *slot = self.peers[node]
+                .node
+                .store()
+                .summary()
+                .map_err(NodeError::Store)?
+                .count;
+        }
         let clock = Instant::now();
         let Some((record, reports)) = self.run_meeting(contact, t, budget)? else {
             self.counters.banned += 1;
@@ -627,6 +660,7 @@ impl<'a> Sim<'a> {
             meeting_us,
             transfers: record.transfer_bytes > 0,
             journal_us,
+            bundles,
         });
         self.meetings.push(record);
         Ok(())
@@ -691,6 +725,7 @@ impl<'a> Sim<'a> {
             transfer_bytes: 0,
             steps: 0,
             link_ms: 0,
+            k16: [0; 3],
         };
         let contact_ms = (contact.end - t) * 1_000;
         let speed = radio.low_bytes_per_s;
@@ -768,6 +803,12 @@ impl<'a> Sim<'a> {
         record.delivered =
             u32::try_from(report_a.received.len() + report_b.received.len()).unwrap_or(u32::MAX);
         record.transfer_bytes = report_a.stats.transfer + report_b.stats.transfer;
+        let (sa, sb) = (&report_a.stats, &report_b.stats);
+        record.k16 = [
+            sa.k16_started + sb.k16_started,
+            sa.k16_received + sb.k16_received,
+            sa.k16_declined + sb.k16_declined,
+        ];
         Ok(Some((record, [report_a, report_b])))
     }
 
@@ -796,12 +837,17 @@ impl<'a> Sim<'a> {
                 let Some(&message) = self.by_bundle.get(&received.bundle_id) else {
                     continue;
                 };
+                let tracked = self.tracked(&received.bundle_id);
                 let record = &mut self.messages[message as usize];
                 if record.dst != node || record.delivered.is_some() {
                     continue;
                 }
                 record.delivered = Some(t);
-                record.couriers = Some(chain(&self.parent, received.bundle_id, other, record.src));
+                // Ланцюг відомий лише для bundle, які веде журнал.
+                if tracked {
+                    record.couriers =
+                        Some(chain(&self.parent, received.bundle_id, other, record.src));
+                }
                 let (kind, src, dst) = (record.kind, record.dst, record.src);
                 if kind == MessageKind::Background
                     && draw::chance(
@@ -826,6 +872,8 @@ impl<'a> Sim<'a> {
                         delivered: None,
                         couriers: None,
                         direct_contact: false,
+                        pair_met_ever: false,
+                        holders: None,
                     });
                     self.calendar.push(t, Event::Send { message: id });
                 }
@@ -922,6 +970,16 @@ impl<'a> Sim<'a> {
         Ok(found)
     }
 
+    /// Чи веде журнал цей bundle: за `journal = "criterion"` лише bundle повідомлень критерію.
+    fn tracked(&self, id: &[u8; 32]) -> bool {
+        match self.scenario.run.journal {
+            Journal::All => true,
+            Journal::Criterion => self.by_bundle.get(id).is_some_and(|&message| {
+                self.messages[message as usize].kind == MessageKind::Criterion
+            }),
+        }
+    }
+
     fn refresh_held(&mut self, node: u32) -> Result<(), SimError> {
         let store = self.peers[node as usize].node.store();
         let mut ids = Vec::new();
@@ -933,8 +991,12 @@ impl<'a> Sim<'a> {
             .map_err(NodeError::Store)?;
         let mut held = BTreeMap::new();
         for id in ids {
+            if !self.tracked(&id) {
+                continue;
+            }
             if let Some(meta) = store.relay_meta(&id).map_err(NodeError::Store)? {
                 held.insert(id, meta.copies_left);
+                self.ever.entry(id).or_default().insert(node);
             }
         }
         self.held[node as usize] = held;

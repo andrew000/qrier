@@ -219,6 +219,8 @@ pub struct Clusters {
 enum Movers {
     Rwp(Rwp, Vec<Walker>),
     Workday(Workday, Vec<Commuter>),
+    /// Заданий слід: положень немає, контакти задано файлом.
+    Script(usize),
 }
 
 /// Положення всіх вузлів у часі.
@@ -253,7 +255,13 @@ impl World {
     #[must_use]
     pub fn new(scenario: &Scenario, rng: &mut TestRng) -> Self {
         let side = scenario.area.side_m;
-        match scenario.mobility {
+        match scenario.mobility.clone() {
+            Mobility::Script(_) => Self {
+                side,
+                movers: Movers::Script(scenario.nodes),
+                clusters: None,
+                time: 0.0,
+            },
             Mobility::Rwp(rwp) => Self {
                 side,
                 movers: Movers::Rwp(
@@ -285,7 +293,11 @@ impl World {
                     .zip(&work_of)
                     .map(|(&home, &work)| {
                         let region = Region::Disc(homes[home], workday.cluster_radius_m);
-                        let pause = uniform(rng, workday.walk.pause_min, workday.walk.pause_max);
+                        let pause = uniform(
+                            rng,
+                            workday.cluster_pause_min_s,
+                            workday.cluster_pause_max_s,
+                        );
                         let at = region.sample(rng);
                         Commuter {
                             home,
@@ -328,6 +340,7 @@ impl World {
     pub fn positions(&self) -> Vec<Point> {
         match &self.movers {
             Movers::Rwp(_, walkers) => walkers.iter().map(|walker| walker.at).collect(),
+            Movers::Script(nodes) => vec![Point { x: 0.0, y: 0.0 }; *nodes],
             Movers::Workday(_, commuters) => commuters
                 .iter()
                 .map(|commuter| commuter.walker.at)
@@ -345,6 +358,7 @@ impl World {
                     walker.advance(dt, region, rwp, rng);
                 }
             }
+            Movers::Script(_) => {}
             Movers::Workday(workday, commuters) => {
                 let clusters = self.clusters.as_ref();
                 if let Some(clusters) = clusters {
@@ -384,6 +398,12 @@ fn commute(
     let home = Region::Disc(clusters.homes[commuter.home], radius);
     let work = Region::Disc(clusters.works[commuter.work], radius);
     let walk = &workday.walk;
+    // У кластері люди здебільшого стоять: та сама швидкість переходу, але довші паузи (РС9 (а)).
+    let stay = Rwp {
+        pause_min: workday.cluster_pause_min_s,
+        pause_max: workday.cluster_pause_max_s,
+        ..*walk
+    };
     let travel = |target: Point, rng: &mut TestRng, at: Point| {
         Walker::heading(at, target, uniform(rng, walk.speed_min, walk.speed_max))
     };
@@ -415,18 +435,18 @@ fn commute(
         _ => {}
     }
     match commuter.activity {
-        Activity::Home => commuter.walker.advance(dt, home, walk, rng),
-        Activity::Work => commuter.walker.advance(dt, work, walk, rng),
+        Activity::Home => commuter.walker.advance(dt, home, &stay, rng),
+        Activity::Work => commuter.walker.advance(dt, work, &stay, rng),
         Activity::Evening { .. } => {
             let spot = Region::Disc(commuter.evening_center, radius);
-            commuter.walker.advance(dt, spot, walk, rng);
+            commuter.walker.advance(dt, spot, &stay, rng);
         }
         Activity::ToWork | Activity::ToEvening | Activity::ToHome => {
             let walker = commuter.walker;
             let at = walker.at.toward(walker.target, walker.speed * dt);
             commuter.walker.at = at;
             if at == walker.target {
-                let pause = uniform(rng, walk.pause_min, walk.pause_max);
+                let pause = uniform(rng, stay.pause_min, stay.pause_max);
                 commuter.walker = Walker::paused(at, pause);
                 commuter.activity = match commuter.activity {
                     Activity::ToWork => Activity::Work,

@@ -52,6 +52,17 @@ pub struct Run {
     pub maintain_every_s: u64,
     /// Строк дії контактних карток від початку прогону, секунди.
     pub card_valid_s: u64,
+    /// Які bundle веде журнал копій (рішення власника РС9 (г)).
+    pub journal: Journal,
+}
+
+/// Обсяг журналу копій.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Journal {
+    /// Усі bundle: V2 для всієї мережі, ланцюги кур'єрів усіх повідомлень.
+    All,
+    /// Лише bundle повідомлень критерію: ланцюги кур'єрів і копії критерію, V2 лише для них.
+    Criterion,
 }
 
 /// Район.
@@ -97,15 +108,31 @@ pub struct Workday {
     pub evening_min_s: u64,
     /// Найбільша тривалість вечірньої поїздки, секунди.
     pub evening_max_s: u64,
+    /// Найменша пауза в кластері (дім, робота, вечір), секунди: люди здебільшого стоять (РС9 (а)).
+    pub cluster_pause_min_s: f64,
+    /// Найбільша пауза в кластері, секунди.
+    pub cluster_pause_max_s: f64,
+}
+
+/// Заданий слід: контакти й пари критерію з файла, без мобільності. Для перевірок із відомою
+/// топологією (V4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Script {
+    /// Контакти `[a, b, початок, кінець]`, секунди від початку прогону.
+    pub contacts: Vec<[u64; 4]>,
+    /// Пари критерію `[джерело, адресат]`.
+    pub pairs: Vec<(u32, u32)>,
 }
 
 /// Модель мобільності.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Mobility {
     /// Random waypoint на всьому районі зі стаціонарного початку.
     Rwp(Rwp),
     /// Кластери «дім/робота».
     Workday(Workday),
+    /// Заданий слід.
+    Script(Script),
 }
 
 /// Радіо: контакт є диском радіуса `range_m` і сталою швидкістю.
@@ -121,6 +148,8 @@ pub struct Radio {
     pub contact_bytes_hint: u32,
     /// Як часто два вузли в тривалому контакті зустрічаються знову, секунди.
     pub remeet_every_s: u64,
+    /// Контакт триває, поки пара не розійдеться за радіус довше за цей час, секунди (РС9 (а)).
+    pub hysteresis_s: u64,
 }
 
 /// Граф контактів і трафік.
@@ -278,6 +307,32 @@ impl<'a> Section<'a> {
             .collect()
     }
 
+    /// Масив масивів невід'ємних цілих довжини `width`.
+    fn rows(&mut self, key: &str, width: usize) -> Result<Vec<Vec<u64>>, ScenarioError> {
+        let array = self
+            .item(key)?
+            .as_array()
+            .ok_or_else(|| self.wrong(key, "масивом масивів"))?;
+        array
+            .iter()
+            .map(|row| {
+                let values: Option<Vec<u64>> = row.as_array().and_then(|row| {
+                    row.iter()
+                        .map(|value| value.as_integer().and_then(|v| u64::try_from(v).ok()))
+                        .collect()
+                });
+                values
+                    .filter(|values| values.len() == width)
+                    .ok_or_else(|| {
+                        self.wrong(
+                            key,
+                            &format!("масивом масивів по {width} невід'ємних цілих"),
+                        )
+                    })
+            })
+            .collect()
+    }
+
     fn sub(&mut self, key: &str) -> Result<Self, ScenarioError> {
         self.used.insert(key.to_owned());
         Self::of(self.table, key, &format!("{}.{key}", self.name))
@@ -350,6 +405,15 @@ impl Scenario {
             check_invariants: run.bool("check_invariants")?,
             maintain_every_s: run.u64("maintain_every_s")?,
             card_valid_s: run.u64("card_valid_s")?,
+            journal: match run.str("journal")? {
+                "all" => Journal::All,
+                "criterion" => Journal::Criterion,
+                other => {
+                    return Err(error(format!(
+                        "run.journal: невідомий обсяг {other:?}; є all і criterion"
+                    )));
+                }
+            },
         };
         let nodes = run.usize("nodes")?;
         run.finish()?;
@@ -390,6 +454,8 @@ impl Scenario {
                     evening_probability: sub.share("evening_probability")?,
                     evening_min_s: sub.u64("evening_min_s")?,
                     evening_max_s: sub.u64("evening_max_s")?,
+                    cluster_pause_min_s: sub.f64("cluster_pause_min_s")?,
+                    cluster_pause_max_s: sub.f64("cluster_pause_max_s")?,
                 };
                 sub.finish()?;
                 if parsed.home_clusters < 2 || parsed.work_clusters < 2 {
@@ -402,6 +468,8 @@ impl Scenario {
                     || parsed.work_end_s + parsed.schedule_jitter_s >= DAY
                     || parsed.schedule_jitter_s > parsed.work_start_s
                     || parsed.evening_min_s > parsed.evening_max_s
+                    || !(parsed.cluster_pause_min_s >= 0.0
+                        && parsed.cluster_pause_min_s <= parsed.cluster_pause_max_s)
                 {
                     return Err(error(
                         "mobility.workday: розклад має вміщатися в добу з урахуванням відхилення",
@@ -409,9 +477,41 @@ impl Scenario {
                 }
                 Mobility::Workday(parsed)
             }
+            "script" => {
+                let mut sub = mobility.sub("script")?;
+                let contacts = sub
+                    .rows("contacts", 4)?
+                    .into_iter()
+                    .map(|row| [row[0], row[1], row[2], row[3]])
+                    .collect::<Vec<_>>();
+                let pairs = sub
+                    .rows("pairs", 2)?
+                    .into_iter()
+                    .map(|row| {
+                        Ok((
+                            u32::try_from(row[0])
+                                .map_err(|_| error("mobility.script.pairs: номер вузла"))?,
+                            u32::try_from(row[1])
+                                .map_err(|_| error("mobility.script.pairs: номер вузла"))?,
+                        ))
+                    })
+                    .collect::<Result<Vec<_>, ScenarioError>>()?;
+                sub.finish()?;
+                let bad = contacts.iter().any(|[a, b, start, end]| {
+                    a == b || *a >= nodes as u64 || *b >= nodes as u64 || start >= end
+                }) || pairs
+                    .iter()
+                    .any(|(a, b)| a == b || *a as usize >= nodes || *b as usize >= nodes);
+                if bad {
+                    return Err(error(
+                        "mobility.script: вузли мають бути різними й меншими за run.nodes, а початок раніше за кінець",
+                    ));
+                }
+                Mobility::Script(Script { contacts, pairs })
+            }
             other => {
                 return Err(error(format!(
-                    "mobility.model: невідома модель {other:?}; є rwp і workday"
+                    "mobility.model: невідома модель {other:?}; є rwp, workday і script"
                 )));
             }
         };
@@ -424,6 +524,7 @@ impl Scenario {
             mtu: radio.u16("mtu")?,
             contact_bytes_hint: radio.u32("contact_bytes_hint")?,
             remeet_every_s: radio.u64("remeet_every_s")?,
+            hysteresis_s: radio.u64("hysteresis_s")?,
         };
         radio.finish()?;
         if parsed_radio.low_bytes_per_s == 0 || parsed_radio.remeet_every_s == 0 {

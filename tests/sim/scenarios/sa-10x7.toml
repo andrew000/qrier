@@ -19,6 +19,8 @@ max_meeting_steps = 100_000
 check_invariants = true
 maintain_every_s = 600
 card_valid_s = 2_592_000
+# Журнал копій: all — усі bundle, criterion — лише повідомлення критерію (РС9 (г)).
+journal = "all"
 
 [area]
 side_m = 2000.0
@@ -40,6 +42,9 @@ schedule_jitter_s = 3_600
 evening_probability = 0.3
 evening_min_s = 3_600
 evening_max_s = 10_800
+# Пауза в кластері. С-А: як у пішохода, тобто люди весь час ходять кластером.
+cluster_pause_min_s = 0.0
+cluster_pause_max_s = 120.0
 
 [radio]
 range_m = 30.0
@@ -50,6 +55,8 @@ mtu = 509
 contact_bytes_hint = 62_500
 # Повторна зустріч у тривалому контакті: ротація ephemeral_id кожні 15 хв робить співрозмовника новим.
 remeet_every_s = 900
+# Гістерезис контакту. С-А: 0, кожен вихід із радіуса закриває контакт.
+hysteresis_s = 0
 
 [traffic]
 contacts_per_node = 5

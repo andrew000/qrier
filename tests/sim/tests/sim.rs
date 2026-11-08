@@ -4,8 +4,10 @@
 use std::collections::BTreeSet;
 
 use qrier_sim::draw;
-use qrier_sim::engine::{MessageKind, Sim};
-use qrier_sim::report::{Header, meetings_csv, messages_csv, percentile};
+use qrier_sim::engine::{Message, MessageKind, Sim};
+use qrier_sim::report::{
+    Header, criterion, criterion_table, meetings_csv, messages_csv, percentile,
+};
 use qrier_sim::scenario::{Mobility, Scenario};
 use qrier_sim::trace::{self, Contact};
 
@@ -115,6 +117,8 @@ fn rwp(nodes: usize, seconds: u64) -> String {
             "evening_probability",
             "evening_min_s",
             "evening_max_s",
+            "cluster_pause_min_s",
+            "cluster_pause_max_s",
         ])
         .any(|key| line.starts_with(&format!("{key} = ")))
     })
@@ -277,4 +281,127 @@ fn same_seed_gives_identical_results_and_checks_hold() {
         ));
     }
     assert_eq!(outputs[0], outputs[1]);
+}
+
+/// Гістерезис зливає короткі виходи з радіуса: контактів не більше, ніж без нього, а між двома
+/// контактами однієї пари проміжок довший за гістерезис (РС9 (а)).
+#[test]
+fn hysteresis_merges_short_gaps() {
+    let without = parse(BASE);
+    let with_gap = parse(&with(&[("hysteresis_s", "60")]));
+    let a = trace::build(&without, &mut draw::stream(4, "mobility", 0));
+    let b = trace::build(&with_gap, &mut draw::stream(4, "mobility", 0));
+    assert!(
+        b.contacts.len() < a.contacts.len(),
+        "{} {}",
+        b.contacts.len(),
+        a.contacts.len()
+    );
+    let mut last: std::collections::BTreeMap<(u32, u32), u64> = std::collections::BTreeMap::new();
+    for contact in &b.contacts {
+        if let Some(end) = last.insert((contact.a, contact.b), contact.end) {
+            assert!(contact.start - end > 60 - 1, "{contact:?} після {end}");
+        }
+    }
+}
+
+/// Сценарій із заданим слідом: ланцюг 0 → 1 → 2 → 3 → 4, джерело й адресат не зустрічаються.
+fn chain(journal: &str) -> Scenario {
+    let dir = std::env::temp_dir().join("qrier-sim-tests");
+    let text = with(&[
+        ("name", &format!("\"chain-{journal}\"")),
+        ("nodes", "5"),
+        ("duration_s", "4_000"),
+        ("profiles_dir", &format!("{:?}", dir.display().to_string())),
+        ("profile_file_bytes", "4_194_304"),
+        ("journal", &format!("\"{journal}\"")),
+        ("contacts_per_node", "0"),
+        ("messages_per_node_per_day", "0.0"),
+        ("criterion_messages", "1"),
+        ("criterion_window_s", "50"),
+        ("criterion_pairs", "1"),
+    ]);
+    let start = text.find("[mobility]").unwrap();
+    let end = text.find("[radio]").unwrap();
+    let script = "[mobility]\nmodel = \"script\"\n\n[mobility.script]\ncontacts = [[0, 1, 100, 400], [1, 2, 1000, 1300], [2, 3, 2000, 2300], [3, 4, 3000, 3300]]\npairs = [[0, 4]]\n\n";
+    parse(&format!("{}{script}{}", &text[..start], &text[end..]))
+}
+
+/// V4: детермінований ланцюг. Повідомлення доходить рівно через трьох кур'єрів у момент останнього
+/// контакту, а пряма зустріч пари не відбувалася.
+#[test]
+fn chain_of_three_couriers_delivers() {
+    for journal in ["all", "criterion"] {
+        let scenario = chain(journal);
+        let trace = trace::build(&scenario, &mut draw::stream(1, "mobility", 0));
+        assert_eq!(trace.contacts.len(), 4);
+        let outcomes = Sim::new(&scenario, &trace, 1).unwrap().run().unwrap();
+        let message = outcomes
+            .messages
+            .iter()
+            .find(|m| m.kind == MessageKind::Criterion)
+            .unwrap();
+        assert_eq!((message.src, message.dst), (0, 4));
+        assert_eq!(message.delivered, Some(3_000), "{journal}");
+        assert_eq!(message.couriers, Some(3), "{journal}");
+        assert!(!message.direct_contact && !message.pair_met_ever);
+        assert_eq!(message.holders, Some(4), "джерело і три кур'єри");
+        assert_eq!(outcomes.counters.copy_violations, 0);
+        let c = criterion(&outcomes.messages, &outcomes.meetings, 604_800);
+        assert_eq!((c.eligible, c.delivered), (1, 1));
+        assert_eq!(c.couriers.get(&3), Some(&1));
+    }
+}
+
+fn message(id: u32, created: u64, delivered: Option<u64>, direct: bool, met: bool) -> Message {
+    Message {
+        id,
+        kind: MessageKind::Criterion,
+        src: 0,
+        dst: 1,
+        created,
+        body_len: 10,
+        full_identity: false,
+        bundle_id: Some([u8::try_from(id).unwrap(); 32]),
+        delivered,
+        couriers: delivered.map(|_| id % 4),
+        direct_contact: direct,
+        pair_met_ever: met,
+        holders: delivered.map(|_| 5),
+    }
+}
+
+/// Відбір постфактум, TTL і висновок дослівно.
+#[test]
+fn criterion_counts_only_messages_without_a_direct_contact() {
+    let messages = [
+        message(1, 0, Some(3_600), false, false),
+        message(2, 0, None, false, true),
+        message(3, 0, Some(60), true, true),
+        message(4, 0, Some(700_000), false, false),
+    ];
+    let c = criterion(&messages, &[], 604_800);
+    assert_eq!((c.sent, c.eligible, c.delivered), (4, 3, 1));
+    assert_eq!(c.never_met, (2, 1));
+    assert_eq!(c.latency_s, (Some(3_600), Some(3_600)));
+    assert_eq!(c.holders, 5);
+    let table = criterion_table(&[(1, c.clone()), (2, c)]);
+    assert!(table.ends_with("Висновок: не досягнуто.\n"), "{table}");
+
+    let good: Vec<Message> = (0..60)
+        .map(|i| message(i, 0, (i < 55).then_some(100), false, false))
+        .collect();
+    let rows: Vec<(u64, _)> = (0..10)
+        .map(|seed| (seed, criterion(&good, &[], 604_800)))
+        .collect();
+    let table = criterion_table(&rows);
+    assert!(
+        table.contains("Медіана доставки за зернами: 91.7 %"),
+        "{table}"
+    );
+    assert!(table.ends_with("Висновок: досягнуто.\n"), "{table}");
+    // Менше 50 відібраних на зерні: критерій не вважається досягнутим, навіть якщо частка висока.
+    let few: Vec<Message> = good.iter().take(40).cloned().collect();
+    let table = criterion_table(&[(1, criterion(&few, &[], 604_800))]);
+    assert!(table.ends_with("Висновок: не досягнуто.\n"), "{table}");
 }
