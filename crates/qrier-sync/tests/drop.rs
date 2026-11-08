@@ -538,9 +538,15 @@ fn large_transfers_are_counted_as_started_and_received_or_broken() {
         bundle(spec)
     };
     let (mut a, mut b) = (node("k16 a"), node("k16 b"));
+    // Передачі інших класів у тій самій зустрічі лічильників 16 KiB не змінюють.
+    let others = [k1(17), k4(18)];
     hold(&mut a, &k16(), 3, 8);
+    for item in &others {
+        hold(&mut a, item, 3, 8);
+    }
     let mut meeting = Meeting::new(&a, &b, BLE);
     meeting.run(&mut a, &mut b);
+    assert!(others.iter().all(|item| holds(&b, item)));
     let stats = *meeting.a.stats();
     assert_eq!(
         (stats.k16_started, stats.k16_received, stats.k16_declined),
