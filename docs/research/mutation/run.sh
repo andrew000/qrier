@@ -1164,7 +1164,7 @@ mutations() {
     mut cli/node "транзитивне від одиниці" 's/on_transitive\(old, p_peer, p_peer_dest/on_transitive(old, 1.0, p_peer_dest/'
     mut cli/node "оцінки співрозмовника не діють" 's/meeting\.policy\.set_peer_estimates\(estimates\);\n//'
     mut cli/node "власні оцінки не оновлюються" 's/meeting\n\s+\.policy\n\s+\.set_own_estimates\(self\.own_estimates\(now\)/drop(\&meeting.policy);\n        drop(self.own_estimates(now)/'
-    mut cli/node "підказки порожні" 's/MeetingPolicy::new\(\n(\s+)self\.hints\.clone\(\),/MeetingPolicy::new(\n$1Hints::new([], config.now),/'
+    mut cli/node "підказки порожні" 's/MeetingPolicy::new\(\n(\s+)self\.hints\.clone\(\),/MeetingPolicy::new(\n$1Hints::default(),/'
     # qrier-cli: текст повідомлення.
     mut cli/message "поля тексту переставлено" 's/u64::from_le_bytes\(\*lamport\),\n(\s+)u64::from_le_bytes\(\*sent_at\),/u64::from_le_bytes(*sent_at),\n$1u64::from_le_bytes(*lamport),/'
     mut cli/message "lamport у BE" 's/out\.extend_from_slice\(&lamport\.to_le_bytes\(\)\);/out.extend_from_slice(\&lamport.to_be_bytes());/'
