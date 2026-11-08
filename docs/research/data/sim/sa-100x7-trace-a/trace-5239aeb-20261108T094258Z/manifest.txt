@@ -1,0 +1,2 @@
+# scenario=sa-100x7-trace-a commit=5239aeb5a00af1dc22f7c0f6a1eabdffb3056e3f rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) scenario_blake3=beabdfd37507808d2538015ef51456905a66798eaba4d4ac0e02a0cc7339383e started=20261108T094258Z
+seed=1 trace_blake3=768c16543d085618fcb49e4590848a259a2199d7511713487f8cea25ac481ffe contacts=266719 pairs=2325 meeting_attempts=266719 contact_s_p50=41 contact_s_p95=128 contact_s_max=646 trace_ms=14409
