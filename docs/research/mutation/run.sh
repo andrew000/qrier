@@ -1176,6 +1176,19 @@ mutations() {
     mut cli/pipe "закрита сесія чекає потоку без кінця" 's/if at\.elapsed\(\) >= CLOSE_GRACE \{/if false {/'
     mut cli/pipe "лінк зник без сесії" 's/meeting\.on_link_lost\(rng\)\?;\n//'
     mut cli/pipe "недописаний запис" 's/Io::Wrote\(written\) => offset \+= written,/Io::Wrote(_) => offset = pending.len(),/'
+    # qrier-cli: команди.
+    mut cli/app "короткий PIN дозволено" 's/if pin\.chars\(\)\.count\(\) < MIN_PIN_LEN \{/if false {/'
+    mut cli/app "межа PIN нестрога" 's/if pin\.chars\(\)\.count\(\) < MIN_PIN_LEN \{/if pin.chars().count() <= MIN_PIN_LEN {/'
+    mut cli/app "секрети перезаписуються" 's/options\.write\(true\)\.create_new\(true\);/options.write(true).create(true).truncate(true);/'
+    mut cli/app "секрети доступні всім" 's/options\.mode\(0o600\);/options.mode(0o644);/'
+    mut cli/app "pepper з другої половини" 's/pepper\.copy_from_slice\(&bytes\[\.\.32\]\);/pepper.copy_from_slice(\&bytes[32..]);/'
+    mut cli/app "довжина секретів не перевіряється" 's/if bytes\.len\(\) != SECRETS_LEN \{/if false {/'
+    mut cli/app "строк картки сталий" 's/let expires_at = env\.now \+ options\.days \* SECONDS_PER_DAY;/let expires_at = env.now + 365 * SECONDS_PER_DAY;/'
+    mut cli/app "картка перезаписується" 's/\.write\(true\)\n(\s+)\.create_new\(true\)\n(\s+)\.open\(path\)\?;/.write(true)\n$1.create(true)\n$2.truncate(true)\n$2.open(path)?;/'
+    mut cli/app "коротка форма завжди" 's/let form = if options\.short \{/let form = if true {/'
+    mut cli/app "вхідні не показуються" 's/for entry in entries \{/for entry in entries.into_iter().take(0) {/'
+    mut cli/app "шістнадцяткові без нуля попереду" 's/write!\(out, "\{byte:02x\}"\)/write!(out, "{byte:x}")/'
+    mut cli/app "цифри node_id переставлено" 's/\(high \* 16 \+ low\) as u8/(low * 16 + high) as u8/'
 }
 
 # Окрема копія коду і окремий target на кожен робочий процес. Час файлів крейтів оновлюється: tar
