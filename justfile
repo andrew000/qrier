@@ -22,9 +22,25 @@ clippy:
 test:
     cargo test --workspace --locked
 
-# Ліцензії, вразливості, заборонені крейти, джерела
+# Ліцензії, вразливості, заборонені крейти, джерела. Виняток advisory без рядка `review-by` або з минулим
+# терміном є помилкою (ADR-0066): дата лежить у коментарі deny.toml, а не в пам'яті.
 deny:
+    #!/usr/bin/env bash
+    set -euo pipefail
     cargo deny --locked check
+    ids=$(grep -cE '^\s*\{ id = "RUSTSEC-' deny.toml || true)
+    dates=$(grep -oE '^\s*# review-by: [0-9]{4}-[0-9]{2}-[0-9]{2}$' deny.toml | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' || true)
+    if [ "$ids" -ne "$(printf '%s' "$dates" | grep -c . || true)" ]; then
+        echo "deny.toml: винятків $ids, а рядків review-by інша кількість (ADR-0066)" >&2
+        exit 1
+    fi
+    today=$(date -u +%F)
+    for d in $dates; do
+        if [[ "$today" > "$d" ]]; then
+            echo "deny.toml: термін перегляду винятку $d минув (ADR-0066, docs/plan-store.md §16)" >&2
+            exit 1
+        fi
+    done
 
 # Документація, попередження є помилками
 doc:
