@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use crate::engine::{MeetingRecord, Message, Outcomes, Timing};
+use crate::engine::{MeetingRecord, Message, Outcomes, Snapshot, Timing};
 use crate::trace::Trace;
 
 /// Що записується в заголовок кожного файла.
@@ -122,6 +122,30 @@ pub fn timings_csv(header: &Header, timings: &[Timing]) -> String {
             t.bundles[1],
             t.acked[0],
             t.acked[1]
+        );
+    }
+    out
+}
+
+/// Знімки за добами (S5, S8): виявлення могильників і спам у сховищах чесних вузлів. Детерміновані.
+#[must_use]
+pub fn snapshots_csv(header: &Header, snapshots: &[Snapshot]) -> String {
+    let mut out = header.line();
+    out.push_str(
+        "at_s,graveyard_edges,graveyard_suspected,honest_edges,honest_suspected,spam_bundles,spam_bytes,foreign_bytes\n",
+    );
+    for s in snapshots {
+        let _ = writeln!(
+            out,
+            "{},{},{},{},{},{},{},{}",
+            s.at,
+            s.graveyard_edges.0,
+            s.graveyard_edges.1,
+            s.honest_edges.0,
+            s.honest_edges.1,
+            s.spam.0,
+            s.spam.1,
+            s.foreign_bytes
         );
     }
     out
@@ -260,6 +284,41 @@ pub fn summary(header: &Header, trace: &Trace, outcomes: &Outcomes) -> String {
         c.strategy_copies,
         c.copies_after_cut
     );
+    let _ = writeln!(
+        out,
+        "копії критерію, що зникли без передачі й доставки (витіснення): {}; bundle, що перевищували L: {}, найбільше перевищення {}",
+        c.criterion_copies_dropped, c.over_l.0, c.over_l.1
+    );
+    if c.buried.0 > 0 || c.spam_meetings > 0 || c.crashes > 0 {
+        let _ = writeln!(
+            out,
+            "S8 поховано чужих direct: {}, з них критерію {}; S5 зустрічей спамера: {}, створено спаму: {}, проковтнуто чесних direct: {}, з них критерію {}; S9 падінь: {}, з них після запису: {}, V6 після перезапуску: {}, пропущено зустрічей через падіння: {}, копії через падіння: {}",
+            c.buried.0,
+            c.buried.1,
+            c.spam_meetings,
+            c.spam_created,
+            c.swallowed.0,
+            c.swallowed.1,
+            c.crashes,
+            c.crashes_after_write,
+            c.crash_invariant_failures,
+            c.skipped_down,
+            c.copies_after_crash
+        );
+    }
+    if let Some(last) = outcomes.snapshots.last() {
+        let _ = writeln!(
+            out,
+            "кінець прогону: ребер до могильників {}, підозрілих {}; чесних ребер {}, хибно підозрілих {}; спаму в чесних {} bundle, {} байтів; чужого в чесних {} байтів",
+            last.graveyard_edges.0,
+            last.graveyard_edges.1,
+            last.honest_edges.0,
+            last.honest_edges.1,
+            last.spam.0,
+            last.spam.1,
+            last.foreign_bytes
+        );
+    }
     out
 }
 

@@ -213,6 +213,18 @@ pub struct Clusters {
     pub home_of: Vec<usize>,
     /// Робочий кластер кожного вузла.
     pub work_of: Vec<usize>,
+    /// Острів кожного домашнього кластера (S4); без островів усі нульові.
+    pub home_island: Vec<usize>,
+    /// Острів кожного робочого кластера.
+    pub work_island: Vec<usize>,
+}
+
+impl Clusters {
+    /// Острів вузла на початку прогону: за його домашнім кластером.
+    #[must_use]
+    pub fn island_of(&self, node: usize) -> usize {
+        self.home_island[self.home_of[node]]
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -230,6 +242,8 @@ pub struct World {
     movers: Movers,
     clusters: Option<Clusters>,
     time: f64,
+    /// Коли вузол 0 переїжджає в кластери острова 1 (S4), секунди; `None` — переїзду немає або вже був.
+    courier_at: Option<f64>,
 }
 
 fn plan_day(workday: &Workday, index: u64, rng: &mut TestRng) -> Day {
@@ -250,6 +264,81 @@ fn plan_day(workday: &Workday, index: u64, rng: &mut TestRng) -> Day {
     }
 }
 
+/// Вузли в домашніх кластерах на початку: пауза й розклад першої доби.
+fn commuters(workday: &Workday, clusters: &Clusters, rng: &mut TestRng) -> Vec<Commuter> {
+    clusters
+        .home_of
+        .iter()
+        .zip(&clusters.work_of)
+        .map(|(&home, &work)| {
+            let region = Region::Disc(clusters.homes[home], workday.cluster_radius_m);
+            let pause = uniform(
+                rng,
+                workday.cluster_pause_min_s,
+                workday.cluster_pause_max_s,
+            );
+            let at = region.sample(rng);
+            Commuter {
+                home,
+                work,
+                activity: Activity::Home,
+                walker: Walker::paused(at, pause),
+                day: plan_day(workday, 0, rng),
+                evening_center: at,
+            }
+        })
+        .collect()
+}
+
+/// Два острови (S4): кожен — квадрат `side`, острів 1 зсунуто праворуч на `side`. Половина кластерів
+/// кожного виду на кожному острові; перша половина вузлів живе й працює на острові 0, друга — на 1.
+fn island_clusters(workday: &Workday, side: f64, nodes: usize, rng: &mut TestRng) -> Clusters {
+    let margin = workday.cluster_radius_m.min(side / 2.0);
+    let split = |count: usize| [count / 2, count - count / 2];
+    let place = |count: usize, rng: &mut TestRng| -> (Vec<Point>, Vec<usize>) {
+        let mut points = Vec::with_capacity(count);
+        let mut islands = Vec::with_capacity(count);
+        for (island, part) in split(count).into_iter().enumerate() {
+            // Номер острова 0 або 1 точно подається в f64.
+            #[allow(clippy::cast_precision_loss)]
+            let x0 = island as f64 * side;
+            for _ in 0..part {
+                points.push(Point {
+                    x: x0 + uniform(rng, margin, side - margin),
+                    y: uniform(rng, margin, side - margin),
+                });
+                islands.push(island);
+            }
+        }
+        (points, islands)
+    };
+    let (homes, home_island) = place(workday.home_clusters, rng);
+    let (works, work_island) = place(workday.work_clusters, rng);
+    let pick = |count: usize, island: usize, rng: &mut TestRng| {
+        let [first, second] = split(count);
+        if island == 0 {
+            index(rng, first)
+        } else {
+            first + index(rng, second)
+        }
+    };
+    let island_of = |node: usize| usize::from(node >= nodes / 2);
+    let home_of = (0..nodes)
+        .map(|node| pick(workday.home_clusters, island_of(node), rng))
+        .collect();
+    let work_of = (0..nodes)
+        .map(|node| pick(workday.work_clusters, island_of(node), rng))
+        .collect();
+    Clusters {
+        homes,
+        works,
+        home_of,
+        work_of,
+        home_island,
+        work_island,
+    }
+}
+
 impl World {
     /// Початковий стан у момент 0.
     #[must_use]
@@ -261,6 +350,7 @@ impl World {
                 movers: Movers::Script(scenario.nodes),
                 clusters: None,
                 time: 0.0,
+                courier_at: None,
             },
             Mobility::Rwp(rwp) => Self {
                 side,
@@ -272,6 +362,7 @@ impl World {
                 ),
                 clusters: None,
                 time: 0.0,
+                courier_at: None,
             },
             Mobility::Workday(workday) => {
                 // Центри кластерів не ближче за радіус до краю району.
@@ -280,47 +371,75 @@ impl World {
                     x: uniform(rng, margin, side - margin),
                     y: uniform(rng, margin, side - margin),
                 };
-                let homes: Vec<Point> = (0..workday.home_clusters).map(|_| center(rng)).collect();
-                let works: Vec<Point> = (0..workday.work_clusters).map(|_| center(rng)).collect();
-                let home_of: Vec<usize> = (0..scenario.nodes)
-                    .map(|_| index(rng, workday.home_clusters))
-                    .collect();
-                let work_of: Vec<usize> = (0..scenario.nodes)
-                    .map(|_| index(rng, workday.work_clusters))
-                    .collect();
-                let commuters = home_of
-                    .iter()
-                    .zip(&work_of)
-                    .map(|(&home, &work)| {
-                        let region = Region::Disc(homes[home], workday.cluster_radius_m);
-                        let pause = uniform(
-                            rng,
-                            workday.cluster_pause_min_s,
-                            workday.cluster_pause_max_s,
-                        );
-                        let at = region.sample(rng);
-                        Commuter {
-                            home,
-                            work,
-                            activity: Activity::Home,
-                            walker: Walker::paused(at, pause),
-                            day: plan_day(&workday, 0, rng),
-                            evening_center: at,
-                        }
-                    })
-                    .collect();
-                Self {
-                    side,
-                    movers: Movers::Workday(workday, commuters),
-                    clusters: Some(Clusters {
+                let clusters = if scenario.variants.islands.is_some() {
+                    island_clusters(&workday, side, scenario.nodes, rng)
+                } else {
+                    let homes: Vec<Point> =
+                        (0..workday.home_clusters).map(|_| center(rng)).collect();
+                    let works: Vec<Point> =
+                        (0..workday.work_clusters).map(|_| center(rng)).collect();
+                    let home_of: Vec<usize> = (0..scenario.nodes)
+                        .map(|_| index(rng, workday.home_clusters))
+                        .collect();
+                    let work_of: Vec<usize> = (0..scenario.nodes)
+                        .map(|_| index(rng, workday.work_clusters))
+                        .collect();
+                    Clusters {
+                        home_island: vec![0; homes.len()],
+                        work_island: vec![0; works.len()],
                         homes,
                         works,
                         home_of,
                         work_of,
-                    }),
+                    }
+                };
+                let commuters = commuters(&workday, &clusters, rng);
+                // Доба в секундах точно подається в f64.
+                #[allow(clippy::cast_precision_loss)]
+                let courier_at = scenario
+                    .variants
+                    .islands
+                    .map(|islands| (islands.courier_day * DAY) as f64);
+                Self {
+                    side,
+                    movers: Movers::Workday(workday, commuters),
+                    clusters: Some(clusters),
                     time: 0.0,
+                    courier_at,
                 }
             }
+        }
+    }
+
+    /// Спамери S5: окремий світ із тими самими кластерами, що й чесні вузли, і власним генератором,
+    /// тож слід чесних не змінюється. Дім і робота кожного спамера — випадкові кластери.
+    #[must_use]
+    pub fn joining(
+        scenario: &Scenario,
+        clusters: &Clusters,
+        count: usize,
+        rng: &mut TestRng,
+    ) -> Self {
+        let Mobility::Workday(workday) = scenario.mobility.clone() else {
+            // Сценарій зі спамерами вимагає моделі workday: це перевіряє розбір.
+            return Self {
+                side: scenario.area.side_m,
+                movers: Movers::Script(count),
+                clusters: None,
+                time: 0.0,
+                courier_at: None,
+            };
+        };
+        let mut own = clusters.clone();
+        own.home_of = (0..count).map(|_| index(rng, own.homes.len())).collect();
+        own.work_of = (0..count).map(|_| index(rng, own.works.len())).collect();
+        let commuters = commuters(&workday, &own, rng);
+        Self {
+            side: scenario.area.side_m,
+            movers: Movers::Workday(workday, commuters),
+            clusters: Some(own),
+            time: 0.0,
+            courier_at: None,
         }
     }
 
@@ -384,6 +503,17 @@ impl World {
             }
             Movers::Script(_) => {}
             Movers::Workday(workday, commuters) => {
+                if let (Some(at), Some(clusters)) = (self.courier_at, self.clusters.as_ref())
+                    && end >= at
+                    && let Some(courier) = commuters.first_mut()
+                {
+                    // Кур'єр S4: вузол 0 отримує дім і роботу на острові 1 і сам іде туди.
+                    let first_home = clusters.home_island.iter().filter(|&&i| i == 0).count();
+                    let first_work = clusters.work_island.iter().filter(|&&i| i == 0).count();
+                    courier.home = first_home + index(rng, clusters.homes.len() - first_home);
+                    courier.work = first_work + index(rng, clusters.works.len() - first_work);
+                    self.courier_at = None;
+                }
                 let clusters = self.clusters.as_ref();
                 if let Some(clusters) = clusters {
                     for commuter in commuters {
@@ -441,9 +571,12 @@ fn commute(
             if commuter.day.evening.is_some() {
                 commuter.activity = Activity::ToEvening;
                 // Як і центри кластерів, не ближче за радіус до краю: інакше диск руху виходить за район.
+                // Вечірня поїздка — на своєму острові (S4); без островів зсув нульовий.
                 let margin = workday.cluster_radius_m.min(side / 2.0);
+                #[allow(clippy::cast_precision_loss)]
+                let x0 = clusters.home_island[commuter.home] as f64 * side;
                 let spot = Point {
-                    x: uniform(rng, margin, side - margin),
+                    x: x0 + uniform(rng, margin, side - margin),
                     y: uniform(rng, margin, side - margin),
                 };
                 commuter.walker = travel(spot, rng, at);

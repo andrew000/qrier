@@ -182,6 +182,67 @@ pub struct Traffic {
     pub criterion_pairs: usize,
 }
 
+/// Два острови зі злиттям (S4): кожен — квадрат `area.side_m`, острів 1 праворуч від острова 0.
+/// Перша половина вузлів живе на острові 0, друга — на острові 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Islands {
+    /// Доба, на початку якої вузол 0 переїжджає в кластери острова 1 і стає кур'єром.
+    pub courier_day: u64,
+    /// Доба, з початку якої острови суміжні: контакт через межу стає можливим. До того пари з різних
+    /// боків межі контакту не мають, хоч би як близько були.
+    pub merge_day: u64,
+}
+
+/// Контакти-могильники (S8): частка чесних вузлів приймає копії й не ретранслює чужих bundle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Graveyards {
+    /// Частка вузлів.
+    pub share: f64,
+    /// Активний могильник (S8b): перед кожною зустріччю ставить оцінку PRoPHET 1,0 усім своїм
+    /// контактам, тож здається тим, хто найкраще знає будь-якого адресата.
+    pub inflate_prophet: bool,
+}
+
+/// Sybil-спамери (S5): окремі вузли поверх чесних, слід чесних не змінюється.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spammers {
+    /// Скільки спамерів.
+    pub count: usize,
+    /// Скільки свіжих bundle 1 KiB спамер має перед кожною зустріччю з чесним вузлом.
+    pub batch: usize,
+    /// TTL спаму, секунди.
+    pub ttl_s: u32,
+}
+
+/// Падіння вузлів посеред зустрічі (S9).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Crashes {
+    /// Частка зустрічей, у яких падає один із вузлів.
+    pub meeting_share: f64,
+    /// Частка падінь саме після запису отримувача до квитанції (ADR-0049); решта — на випадковому
+    /// проході обміну.
+    pub after_write_share: f64,
+    /// Через скільки секунд вузол перезапускається зі свого сховища.
+    pub restart_s: u64,
+}
+
+/// Необов'язкові таблиці сценаріїв С-В (ADR-0065): таблиці немає — варіант вимкнено, тож файли
+/// S1, S2 і їхні хеші не змінюються. Усередині наявної таблиці кожен ключ обов'язковий.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Variants {
+    /// `[islands]`.
+    pub islands: Option<Islands>,
+    /// `[graveyards]`.
+    pub graveyards: Option<Graveyards>,
+    /// `[spammers]`.
+    pub spammers: Option<Spammers>,
+    /// `[crashes]`.
+    pub crashes: Option<Crashes>,
+    /// `[link] contact_bytes = "exact"`: сесія знає справжній залишок бюджету контакту, а не
+    /// `radio.contact_bytes_hint` (S7).
+    pub exact_contact_bytes: bool,
+}
+
 /// Увесь сценарій.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scenario {
@@ -201,6 +262,19 @@ pub struct Scenario {
     pub limits: Limits,
     /// Скільки вузлів.
     pub nodes: usize,
+    /// Пороги підозри ACK-статистики, навіть коли правило вимкнено для рішень: за ними S8 рахує, чи
+    /// виявила б статистика могильника.
+    pub suspicion_rule: Suspicion,
+    /// Варіанти С-В.
+    pub variants: Variants,
+}
+
+impl Scenario {
+    /// Усі вузли разом зі спамерами.
+    #[must_use]
+    pub fn all_nodes(&self) -> usize {
+        self.nodes + self.variants.spammers.map_or(0, |spammers| spammers.count)
+    }
 }
 
 /// Таблиця, що пам'ятає прочитані ключі.
@@ -391,7 +465,18 @@ impl Scenario {
             .map_err(|parse_error| error(format!("TOML: {parse_error}")))?;
         let root = document.as_table();
         let known = [
-            "run", "area", "mobility", "radio", "traffic", "node", "limits",
+            "run",
+            "area",
+            "mobility",
+            "radio",
+            "traffic",
+            "node",
+            "limits",
+            "islands",
+            "graveyards",
+            "spammers",
+            "crashes",
+            "link",
         ];
         if let Some((key, _)) = root.iter().find(|(key, _)| !known.contains(key)) {
             return Err(error(format!("невідома таблиця [{key}]")));
@@ -567,7 +652,8 @@ impl Scenario {
             ));
         }
 
-        let parsed_node = node_params(root)?;
+        let (parsed_node, suspicion_rule) = node_params(root)?;
+        let variants = variants(root, nodes, &parsed_mobility, parsed_run.duration_s)?;
         let mut limits = top(root, "limits")?;
         let tombstone_rows = limits.u64("tombstone_rows")?;
         let parsed_limits = Limits {
@@ -587,14 +673,91 @@ impl Scenario {
             node: parsed_node,
             limits: parsed_limits,
             nodes,
+            suspicion_rule,
+            variants,
         })
     }
+}
+
+/// Необов'язкова таблиця верхнього рівня.
+fn optional<'a>(root: &'a Table, name: &str) -> Result<Option<Section<'a>>, ScenarioError> {
+    root.contains_key(name).then(|| top(root, name)).transpose()
+}
+
+fn variants(
+    root: &Table,
+    nodes: usize,
+    mobility: &Mobility,
+    duration_s: u64,
+) -> Result<Variants, ScenarioError> {
+    let mut out = Variants::default();
+    if let Some(mut table) = optional(root, "islands")? {
+        let islands = Islands {
+            courier_day: table.u64("courier_day")?,
+            merge_day: table.u64("merge_day")?,
+        };
+        table.finish()?;
+        let workday = matches!(mobility, Mobility::Workday(w) if w.home_clusters >= 4 && w.work_clusters >= 4);
+        if !workday
+            || nodes < 4
+            || islands.courier_day == 0
+            || islands.courier_day > islands.merge_day
+            || islands.merge_day * DAY > duration_s
+        {
+            return Err(error(
+                "islands: потрібна модель workday із щонайменше 4 кластерами кожного виду (по 2 на острів), 0 < courier_day ≤ merge_day у межах прогону",
+            ));
+        }
+        out.islands = Some(islands);
+    }
+    if let Some(mut table) = optional(root, "graveyards")? {
+        out.graveyards = Some(Graveyards {
+            share: table.share("share")?,
+            inflate_prophet: table.bool("inflate_prophet")?,
+        });
+        table.finish()?;
+    }
+    if let Some(mut table) = optional(root, "spammers")? {
+        let spammers = Spammers {
+            count: table.usize("count")?,
+            batch: table.usize("batch")?,
+            ttl_s: table.u32("ttl_s")?,
+        };
+        table.finish()?;
+        if spammers.count == 0 || spammers.batch == 0 || !matches!(mobility, Mobility::Workday(_)) {
+            return Err(error(
+                "spammers: count і batch більші за нуль, мобільність workday (спамери ходять кластерами чесних)",
+            ));
+        }
+        out.spammers = Some(spammers);
+    }
+    if let Some(mut table) = optional(root, "crashes")? {
+        out.crashes = Some(Crashes {
+            meeting_share: table.share("meeting_share")?,
+            after_write_share: table.share("after_write_share")?,
+            restart_s: table.u64("restart_s")?,
+        });
+        table.finish()?;
+    }
+    if let Some(mut table) = optional(root, "link")? {
+        out.exact_contact_bytes = match table.str("contact_bytes")? {
+            "exact" => true,
+            "hint" => false,
+            other => {
+                return Err(error(format!(
+                    "link.contact_bytes: {other:?}; є exact і hint"
+                )));
+            }
+        };
+        table.finish()?;
+    }
+    Ok(out)
 }
 
 /// Доба, секунди: одиниця виміру, а не параметр.
 pub const DAY: u64 = 86_400;
 
-fn node_params(root: &Table) -> Result<NodeParams, ScenarioError> {
+fn node_params(root: &Table) -> Result<(NodeParams, Suspicion), ScenarioError> {
     let mut node = top(root, "node")?;
     let mut prophet = node.sub("prophet")?;
     let parsed_prophet = Prophet {
@@ -607,15 +770,13 @@ fn node_params(root: &Table) -> Result<NodeParams, ScenarioError> {
     prophet.finish()?;
 
     let mut suspicion = node.sub("suspicion")?;
-    let parsed_suspicion = suspicion.bool("enabled")?.then_some(Suspicion {
+    let enabled = suspicion.bool("enabled")?;
+    // Пороги читаються й тоді, коли правило вимкнено: за ними S8 рахує виявлення без впливу на рішення.
+    let rule = Suspicion {
         min_settled: suspicion.u64("min_settled")?,
         min_percent: suspicion.u64("min_percent")?,
-    });
-    // Пороги читаються й тоді, коли правило вимкнено: інакше їхній опис у файлі був би невідомим ключем.
-    if parsed_suspicion.is_none() {
-        suspicion.u64("min_settled")?;
-        suspicion.u64("min_percent")?;
-    }
+    };
+    let parsed_suspicion = enabled.then_some(rule);
     suspicion.finish()?;
 
     let mut gc = node.sub("gc")?;
@@ -668,5 +829,5 @@ fn node_params(root: &Table) -> Result<NodeParams, ScenarioError> {
         strategy,
     };
     node.finish()?;
-    Ok(params)
+    Ok((params, rule))
 }

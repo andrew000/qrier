@@ -13,8 +13,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use qrier_sim::draw;
 use qrier_sim::engine::Sim;
 use qrier_sim::report::{
-    Criterion, Header, criterion, criterion_table, hex, meetings_csv, messages_csv, spread,
-    summary, timings_csv,
+    Criterion, Header, criterion, criterion_table, hex, meetings_csv, messages_csv, snapshots_csv,
+    spread, summary, timings_csv,
 };
 use qrier_sim::scenario::Scenario;
 use qrier_sim::trace;
@@ -283,7 +283,11 @@ fn run_seed(context: &Context<'_>, seed: u64) -> Result<SeedResult, String> {
     let mut manifest = String::new();
     {
         let clock = Instant::now();
-        let trace = trace::build(scenario, &mut draw::stream(seed, "mobility", 0));
+        let trace = trace::build_with(
+            scenario,
+            &mut draw::stream(seed, "mobility", 0),
+            &mut draw::stream(seed, "spammers", 0),
+        );
         let trace_ms = clock.elapsed().as_millis();
         let header = Header {
             scenario: scenario.run.name.clone(),
@@ -357,6 +361,12 @@ fn run_seed(context: &Context<'_>, seed: u64) -> Result<SeedResult, String> {
             &out.join(format!("timing-{seed}.csv")),
             &timings_csv(&header, &outcomes.timings),
         )?;
+        if !outcomes.snapshots.is_empty() {
+            write(
+                &out.join(format!("snapshots-{seed}.csv")),
+                &snapshots_csv(&header, &outcomes.snapshots),
+            )?;
+        }
         manifest.push_str(&format!("seed={seed} run_ms={run_ms}\n"));
         Ok(SeedResult {
             manifest,

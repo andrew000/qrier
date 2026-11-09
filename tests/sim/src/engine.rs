@@ -13,12 +13,15 @@ use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use qrier_bundle::{AckProof, Bundle, Kind};
+use qrier_bundle::{
+    AckProof, Bundle, BundleError, BundleParams, Flags, Kind, MAX_PRIORITY, SizeClass,
+};
 use qrier_cli::node::provision;
 use qrier_cli::{Meeting, MeetingConfig, MeetingReport, Node, NodeError};
 use qrier_crypto::SenderForm;
+use qrier_crypto::tags::{DestTag, TagKey};
 use qrier_router::Strategy;
-use qrier_store::ProfileDir;
+use qrier_store::{Incoming, PeerLabel, ProfileDir};
 use qrier_sync::{Framing, LinkCaps, LinkClass, Outcome, Role};
 
 use crate::draw::{self, TestRng};
@@ -197,6 +200,44 @@ pub struct Counters {
     pub invariant_failures: u64,
     /// Порушень V7: байтів зустрічі більше за бюджет.
     pub budget_violations: u64,
+    /// Копії bundle критерію, що зникли з вузла за зустріч без передачі й без ACK: витіснення (S5).
+    pub criterion_copies_dropped: u64,
+    /// S8: чужих direct, які могильники прийняли й поховали; з них тих, що веде журнал.
+    pub buried: (u64, u64),
+    /// S5: чесних чужих direct, які отримали й видалили спамери; з них тих, що веде журнал.
+    pub swallowed: (u64, u64),
+    /// S5: створено bundle спаму.
+    pub spam_created: u64,
+    /// S5: зустрічей спамера з чесним вузлом.
+    pub spam_meetings: u64,
+    /// S9: падінь.
+    pub crashes: u64,
+    /// S9: падінь саме після запису.
+    pub crashes_after_write: u64,
+    /// S9: порушень V6 одразу після перезапуску.
+    pub crash_invariant_failures: u64,
+    /// S9: спроб зустрічі, пропущених, бо вузол лежав.
+    pub skipped_down: u64,
+    /// S9: копій, що з'явилися в обох вузлах через падіння (V2 у S9 є виміром, а не перевіркою).
+    pub copies_after_crash: u64,
+    /// Bundle, що веде журнал, чия сума копій у мережі будь-коли перевищила L, і найбільше
+    /// перевищення.
+    pub over_l: (u64, u64),
+}
+
+/// Знімок наприкінці кожної доби (S5, S8).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Snapshot {
+    /// Кінець доби, секунди від початку.
+    pub at: u64,
+    /// Ребра контактів «чесний → могильник» і скільки з них підозрілі за правилом ADR-0058.
+    pub graveyard_edges: (u64, u64),
+    /// Ребра «чесний → чесний» і скільки з них хибно підозрілі.
+    pub honest_edges: (u64, u64),
+    /// Спаму в сховищах чесних вузлів: bundle і байтів класу.
+    pub spam: (u64, u64),
+    /// Чужих bundle в сховищах чесних вузлів разом, байтів класу.
+    pub foreign_bytes: u64,
 }
 
 /// Підсумок одного зерна.
@@ -212,14 +253,17 @@ pub struct Outcomes {
     pub counters: Counters,
     /// Створення всіх профілів, мікросекунди.
     pub provision_us: u64,
+    /// Знімки за добами; порожньо без могильників і спамерів.
+    pub snapshots: Vec<Snapshot>,
 }
 
-/// Подія календаря. Порядок у ту саму секунду: очищення, надсилання, зустріч.
+/// Подія календаря. Порядок у ту саму секунду: очищення, надсилання, зустріч, знімок.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Event {
     Maintain { node: u32 },
     Send { message: u32 },
     Meet { contact: u32 },
+    Snapshot,
 }
 
 struct Calendar {
@@ -240,14 +284,81 @@ impl Calendar {
     }
 }
 
+/// Поведінка вузла.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Behaviour {
+    Honest,
+    /// Могильник S8: чужих direct не ретранслює, власні шле чесно.
+    Graveyard,
+    /// Спамер S5.
+    Spammer,
+}
+
 struct Peer {
     node: Node,
     rng: TestRng,
     busy_until: u64,
+    role: Behaviour,
+    /// Профіль і ключ: перезапуск після падіння (S9) відкриває сховище наново.
+    profile: ProfileDir,
+    key: [u8; 32],
+    first_contact: [u8; 32],
+    /// До цього часу вузол лежить після падіння: зустрічей, очищення й надсилань немає.
+    down_until: u64,
+    /// Годинник ротації `ephemeral_id` спамера: щоразу на 15 хв уперед, тож кожна зустріч дає нову
+    /// мітку, а квоти й бан чесного вузла на мітку не діють.
+    spam_clock: u64,
 }
 
 /// Пара вузлів.
 type Pair = (u32, u32);
+
+/// Падіння в зустрічі (S9): хто з двох, після запису чи на заданому проході.
+#[derive(Clone, Copy, Debug)]
+struct Crash {
+    victim: usize,
+    after_write: bool,
+    step: u32,
+}
+
+/// Зустріч, звіти обох вузлів і, якщо хтось упав, його номер і чи падіння було після запису.
+type MeetingResult = (MeetingRecord, [MeetingReport; 2], Option<(u32, bool)>);
+
+/// Мітка вузла для співрозмовника. Спамер щоразу показує нову (S5): його годинник ротації йде на добу
+/// вперед за кожну зустріч, тож `ephemeral_id` щоразу оновлюється.
+fn label(peer: &mut Peer, now: u64) -> PeerLabel {
+    if peer.role == Behaviour::Spammer {
+        peer.spam_clock = peer.spam_clock.max(now) + DAY;
+        return peer.node.ephemeral_id(peer.spam_clock, &mut peer.rng);
+    }
+    peer.node.ephemeral_id(now, &mut peer.rng)
+}
+
+/// Bundle спаму: 1 KiB, випадковий тег, випадковий вміст, найнижчий пріоритет заголовка.
+fn spam(rng: &mut TestRng, now: u64, ttl: u32) -> Result<Bundle, SimError> {
+    let mut tag = [0u8; 16];
+    for chunk in tag.chunks_mut(8) {
+        chunk.copy_from_slice(&draw::next_u64(rng).to_le_bytes());
+    }
+    let invalid = |error: BundleError| SimError::Invariant(format!("спам: {error}"));
+    let prepared = BundleParams {
+        kind: Kind::Direct,
+        flags: Flags::NONE,
+        dest_tag: DestTag::from_bytes(tag),
+        route_hint: None,
+        ack_commit: None,
+        created_at: now,
+        ttl,
+        priority: MAX_PRIORITY,
+        size_class: SizeClass::K1,
+    }
+    .prepare(rng)
+    .map_err(invalid)?;
+    let payload = (0..prepared.payload_capacity())
+        .map(|_| u8::try_from(draw::below(rng, 256)).unwrap_or(0))
+        .collect();
+    prepared.seal(payload, rng).map_err(invalid)
+}
 
 /// Граф контактів (хто чию картку має) і впорядковані пари критерію «джерело, адресат».
 fn contact_graph(
@@ -285,9 +396,13 @@ fn contact_graph(
         }
     }
     // Пари критерію: різні кластери дому й роботи, ключі обміняні до прогону.
+    // S4: пари критерію — з різних островів.
+    let islands = scenario.variants.islands.is_some();
     let distinct = |a: usize, b: usize| {
         trace.clusters.as_ref().is_none_or(|clusters| {
-            clusters.home_of[a] != clusters.home_of[b] && clusters.work_of[a] != clusters.work_of[b]
+            clusters.home_of[a] != clusters.home_of[b]
+                && clusters.work_of[a] != clusters.work_of[b]
+                && (!islands || clusters.island_of(a) != clusters.island_of(b))
         })
     };
     let mut candidates: Vec<(u32, u32)> = (0..n)
@@ -334,6 +449,17 @@ pub struct Sim<'a> {
     addressees: BTreeMap<[u8; 32], Option<u32>>,
     /// Що тримає кожен вузол і скільки копій.
     held: Vec<BTreeMap<[u8; 32], u8>>,
+    /// Сума копій у мережі кожного bundle, що веде журнал: облік перевищення L.
+    copies_total: BTreeMap<[u8; 32], u32>,
+    /// Bundle, що вже перевищували L.
+    over_l_seen: BTreeSet<[u8; 32]>,
+    /// Граф контактів: хто чию картку має.
+    edges: BTreeSet<Pair>,
+    /// Усі bundle спаму (S5).
+    spam_ids: BTreeSet<[u8; 32]>,
+    /// Падіння (S9): окремий потік, тож без падінь решта прогону не змінюється.
+    crash_rng: TestRng,
+    snapshots: Vec<Snapshot>,
     meetings: Vec<MeetingRecord>,
     timings: Vec<Timing>,
     counters: Counters,
@@ -363,8 +489,8 @@ impl<'a> Sim<'a> {
         fs::create_dir_all(&dir)?;
         let start = unix(scenario, 0);
         let clock = Instant::now();
-        let mut peers = Vec::with_capacity(scenario.nodes);
-        for i in 0..scenario.nodes {
+        let mut peers = Vec::with_capacity(scenario.all_nodes());
+        for i in 0..scenario.all_nodes() {
             let mut rng = draw::stream(seed, "node", i as u64);
             let mut key = [0u8; 32];
             for chunk in key.chunks_mut(8) {
@@ -381,20 +507,52 @@ impl<'a> Sim<'a> {
                 .open_store_raw(&key, scenario.limits, start)
                 .map_err(NodeError::Store)?;
             let first_contact = provision(&mut store, &mut rng)?;
-            let node = Node::new(store, first_contact, scenario.node, start, &mut rng)?;
+            let fc_bytes = *first_contact.as_bytes();
+            let role = if i < scenario.nodes {
+                Behaviour::Honest
+            } else {
+                Behaviour::Spammer
+            };
+            // Спамер віддає кожному все, що має, і лишає собі (S5).
+            let mut params = scenario.node;
+            if role == Behaviour::Spammer {
+                params.strategy = Strategy::Epidemic;
+            }
+            let node = Node::new(store, first_contact, params, start, &mut rng)?;
             peers.push(Peer {
                 node,
                 rng,
                 busy_until: 0,
+                role,
+                profile,
+                key,
+                first_contact: fc_bytes,
+                down_until: 0,
+                spam_clock: start,
             });
         }
         let provision_us = micros(clock);
+        if let Some(graveyards) = scenario.variants.graveyards {
+            // Окремий потік: без могильників решта прогону не змінюється.
+            let mut pick: Vec<usize> = (0..scenario.nodes).collect();
+            draw::shuffle(&mut draw::stream(seed, "graveyards", 0), &mut pick);
+            // Частка від 0 до 1 вузлів: добуток у межах usize.
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                clippy::cast_precision_loss
+            )]
+            let count = (graveyards.share * scenario.nodes as f64).round() as usize;
+            for &node in &pick[..count.min(pick.len())] {
+                peers[node].role = Behaviour::Graveyard;
+            }
+        }
 
         let mut graph_rng = draw::stream(seed, "graph", 0);
         let (edges, pairs) = contact_graph(scenario, trace, &mut graph_rng);
         let expires = start + scenario.run.card_valid_s;
-        let mut cards = Vec::with_capacity(peers.len());
-        for peer in &mut peers {
+        let mut cards = Vec::with_capacity(scenario.nodes);
+        for peer in &mut peers[..scenario.nodes] {
             cards.push(peer.node.card(expires, &mut peer.rng)?);
         }
         let mut neighbours = vec![Vec::new(); scenario.nodes];
@@ -489,9 +647,17 @@ impl<'a> Sim<'a> {
         for (index, contact) in (0u32..).zip(&trace.contacts) {
             calendar.push(contact.start, Event::Meet { contact: index });
         }
+        if scenario.variants.graveyards.is_some() || scenario.variants.spammers.is_some() {
+            let mut t = DAY;
+            while t < scenario.run.duration_s {
+                calendar.push(t, Event::Snapshot);
+                t += DAY;
+            }
+        }
         let every = scenario.run.maintain_every_s;
         let mut t = every;
         while t < scenario.run.duration_s {
+            // Спамери не чистять: свій запас вони видаляють самі після кожної зустрічі.
             for node in 0..scenario.nodes {
                 calendar.push(
                     t,
@@ -509,6 +675,12 @@ impl<'a> Sim<'a> {
             dir,
             held: vec![BTreeMap::new(); peers.len()],
             peers,
+            copies_total: BTreeMap::new(),
+            over_l_seen: BTreeSet::new(),
+            edges,
+            spam_ids: BTreeSet::new(),
+            crash_rng: draw::stream(seed, "crashes", 0),
+            snapshots: Vec::new(),
             messages,
             by_bundle: BTreeMap::new(),
             traffic_rng,
@@ -537,13 +709,25 @@ impl<'a> Sim<'a> {
             }
             match event {
                 Event::Maintain { node } => {
-                    let now = unix(self.scenario, t);
-                    self.peers[node as usize].node.maintain(now)?;
+                    if self.peers[node as usize].down_until <= t {
+                        let now = unix(self.scenario, t);
+                        self.peers[node as usize].node.maintain(now)?;
+                    }
                 }
-                Event::Send { message } => self.send(message, t)?,
+                Event::Send { message } => {
+                    // Застосунок лежить після падіння: людина надішле, коли він знову працює.
+                    let down = self.peers[self.messages[message as usize].src as usize].down_until;
+                    if down > t {
+                        self.calendar.push(down, Event::Send { message });
+                    } else {
+                        self.send(message, t)?;
+                    }
+                }
                 Event::Meet { contact } => self.meet(contact, t)?,
+                Event::Snapshot => self.snapshot(t)?,
             }
         }
+        self.snapshot(self.scenario.run.duration_s)?;
         let end = self.scenario.run.duration_s;
         for message in &mut self.messages {
             message.direct_contact = met_between(
@@ -568,6 +752,7 @@ impl<'a> Sim<'a> {
             timings,
             counters,
             provision_us,
+            snapshots,
             ..
         } = self;
         drop(peers);
@@ -578,7 +763,69 @@ impl<'a> Sim<'a> {
             timings,
             counters,
             provision_us,
+            snapshots,
         })
+    }
+
+    /// Знімок S5 і S8: виявлення могильників ACK-статистикою і спам у сховищах чесних вузлів.
+    fn snapshot(&mut self, t: u64) -> Result<(), SimError> {
+        let scenario = self.scenario;
+        if scenario.variants.graveyards.is_none() && scenario.variants.spammers.is_none() {
+            return Ok(());
+        }
+        let mut snap = Snapshot {
+            at: t,
+            ..Snapshot::default()
+        };
+        let rule = scenario.suspicion_rule;
+        for &(a, b) in &self.edges {
+            for (from, to) in [(a, b), (b, a)] {
+                if self.peers[from as usize].role != Behaviour::Honest {
+                    continue;
+                }
+                let id = self.peers[to as usize].node.node_id();
+                let stats = self.peers[from as usize]
+                    .node
+                    .store()
+                    .contact_stats(&id)
+                    .map_err(NodeError::Store)?;
+                let suspect = u64::from(qrier_router::is_suspect(&stats, &rule));
+                let slot = if self.peers[to as usize].role == Behaviour::Graveyard {
+                    &mut snap.graveyard_edges
+                } else {
+                    &mut snap.honest_edges
+                };
+                slot.0 += 1;
+                slot.1 += suspect;
+            }
+        }
+        if scenario.variants.spammers.is_some() {
+            for peer in &self.peers[..scenario.nodes] {
+                let store = peer.node.store();
+                let mut ids = Vec::new();
+                store
+                    .for_each_relay(|entry| {
+                        ids.push(entry.id);
+                        ControlFlow::Continue(())
+                    })
+                    .map_err(NodeError::Store)?;
+                for id in ids {
+                    let Some(meta) = store.relay_meta(&id).map_err(NodeError::Store)? else {
+                        continue;
+                    };
+                    if meta.own {
+                        continue;
+                    }
+                    snap.foreign_bytes += u64::from(meta.size);
+                    if self.spam_ids.contains(&id) {
+                        snap.spam.0 += 1;
+                        snap.spam.1 += u64::from(meta.size);
+                    }
+                }
+            }
+        }
+        self.snapshots.push(snap);
+        Ok(())
     }
 
     fn send(&mut self, message: u32, t: u64) -> Result<(), SimError> {
@@ -628,11 +875,31 @@ impl<'a> Sim<'a> {
         }
         self.counters.attempts += 1;
         let (a, b) = (contact.a as usize, contact.b as usize);
+        let (role_a, role_b) = (self.peers[a].role, self.peers[b].role);
+        if role_a == Behaviour::Spammer && role_b == Behaviour::Spammer {
+            // Спамерам нема чого казати один одному.
+            return Ok(());
+        }
+        if self.peers[a].down_until > t || self.peers[b].down_until > t {
+            self.counters.skipped_down += 1;
+            return Ok(());
+        }
         if self.peers[a].busy_until > t || self.peers[b].busy_until > t {
             self.counters.skipped_busy += 1;
             return Ok(());
         }
         let budget = self.scenario.radio.low_bytes_per_s * (contact.end - t);
+        for node in [a, b] {
+            self.before_meeting(node, t, budget)?;
+        }
+        let crash = self.scenario.variants.crashes.and_then(|crashes| {
+            draw::chance(&mut self.crash_rng, crashes.meeting_share).then(|| Crash {
+                victim: draw::index(&mut self.crash_rng, 2),
+                after_write: draw::chance(&mut self.crash_rng, crashes.after_write_share),
+                // Випадковий прохід серед перших: більшість зустрічей закінчується за кілька десятків.
+                step: 1 + u32::try_from(draw::below(&mut self.crash_rng, 40)).unwrap_or(0),
+            })
+        });
         let mut bundles = [0; 2];
         let mut acked = [0; 2];
         for ((slot, rows), node) in bundles.iter_mut().zip(acked.iter_mut()).zip([a, b]) {
@@ -645,11 +912,19 @@ impl<'a> Sim<'a> {
                 .len() as u64;
         }
         let clock = Instant::now();
-        let Some((record, reports)) = self.run_meeting(contact, t, budget)? else {
+        let Some((record, reports, crashed)) = self.run_meeting(contact, t, budget, crash)? else {
             self.counters.banned += 1;
+            for node in [a, b] {
+                self.after_meeting(node)?;
+            }
             return Ok(());
         };
         let meeting_us = micros(clock);
+        if let Some((victim, after_write)) = crashed {
+            self.counters.crashes += 1;
+            self.counters.crashes_after_write += u64::from(after_write);
+            self.restart(victim, t)?;
+        }
         let bytes = record.bytes_ab + record.bytes_ba;
         if bytes > budget {
             self.counters.budget_violations += 1;
@@ -659,8 +934,19 @@ impl<'a> Sim<'a> {
         self.peers[b].busy_until = busy;
 
         let clock = Instant::now();
-        self.journal(contact.a, contact.b, t, &reports, record.cut)?;
+        self.journal(
+            contact.a,
+            contact.b,
+            t,
+            &reports,
+            record.cut,
+            crashed.is_some(),
+        )?;
         let journal_us = micros(clock);
+        // Після журналу: він бачить, що могильник отримав копію, а поховання лічиться окремо.
+        for node in [a, b] {
+            self.after_meeting(node)?;
+        }
         self.timings.push(Timing {
             start: t,
             a: contact.a,
@@ -675,27 +961,49 @@ impl<'a> Sim<'a> {
         Ok(())
     }
 
-    /// Одна зустріч. `None`, якщо один із вузлів відмовив за баном.
+    /// Одна зустріч. `None`, якщо один із вузлів відмовив за баном. Третій елемент — хто впав (S9):
+    /// індекс вузла і чи це падіння після запису отримувача до квитанції.
     fn run_meeting(
         &mut self,
         contact: Contact,
         t: u64,
         budget: u64,
-    ) -> Result<Option<(MeetingRecord, [MeetingReport; 2])>, SimError> {
+        crash: Option<Crash>,
+    ) -> Result<Option<MeetingResult>, SimError> {
         let now = unix(self.scenario, t);
         let radio = self.scenario.radio;
+        // S7: сесія знає справжній залишок контакту (слід відомий наперед) замість сталої підказки.
+        let contact_bytes = if self.scenario.variants.exact_contact_bytes {
+            u32::try_from(budget).unwrap_or(u32::MAX)
+        } else {
+            radio.contact_bytes_hint
+        };
         let caps = LinkCaps {
             framing: Framing::Frames { mtu: radio.mtu },
-            class: LinkClass::Low {
-                contact_bytes: radio.contact_bytes_hint,
-            },
+            class: LinkClass::Low { contact_bytes },
             transport_id: 0,
         };
         let (a, b) = (contact.a as usize, contact.b as usize);
         let (left, right) = self.peers.split_at_mut(b);
         let (pa, pb) = (&mut left[a], &mut right[0]);
-        let label_a = pa.node.ephemeral_id(now, &mut pa.rng);
-        let label_b = pb.node.ephemeral_id(now, &mut pb.rng);
+        let label_a = label(pa, now);
+        let label_b = label(pb, now);
+        // Для падіння після запису: скільки bundle мала жертва на початку.
+        let victim_count = match crash {
+            Some(plan) if plan.after_write => {
+                let victim = if plan.victim == 0 { &*pa } else { &*pb };
+                Some(
+                    victim
+                        .node
+                        .store()
+                        .summary()
+                        .map_err(NodeError::Store)?
+                        .count,
+                )
+            }
+            _ => None,
+        };
+        let mut crashed = None;
         let start_ms = t * 1_000;
         let config = |role, peer| MeetingConfig {
             role,
@@ -758,6 +1066,43 @@ impl<'a> Sim<'a> {
             }
             let mut moved = pa.node.pump(&mut meeting_a, &mut pa.rng)?;
             moved |= pb.node.pump(&mut meeting_b, &mut pb.rng)?;
+            if let Some(plan) = crash {
+                // Падіння до наступної передачі: квитанція на щойно записане не піде.
+                let fall = match victim_count {
+                    Some(count) => {
+                        let victim = if plan.victim == 0 { &*pa } else { &*pb };
+                        victim
+                            .node
+                            .store()
+                            .summary()
+                            .map_err(NodeError::Store)?
+                            .count
+                            > count
+                    }
+                    None => record.steps >= plan.step,
+                };
+                let closing = meeting_a.is_closed() && meeting_b.is_closed() && !moved;
+                if fall || (closing && victim_count.is_none()) {
+                    crashed = Some((
+                        if plan.victim == 0 {
+                            contact.a
+                        } else {
+                            contact.b
+                        },
+                        victim_count.is_some(),
+                    ));
+                    record.cut = true;
+                    // Жертва нічого більше не надсилає й не отримує; живий бік бачить зникнення лінка.
+                    if plan.victim == 0 {
+                        meeting_b.on_link_lost(&mut pb.rng)?;
+                        pb.node.pump(&mut meeting_b, &mut pb.rng)?;
+                    } else {
+                        meeting_a.on_link_lost(&mut pa.rng)?;
+                        pa.node.pump(&mut meeting_a, &mut pa.rng)?;
+                    }
+                    break;
+                }
+            }
             let used = record.bytes_ab + record.bytes_ba;
             moved |= carry(
                 &mut meeting_a,
@@ -805,6 +1150,9 @@ impl<'a> Sim<'a> {
                 quiet = 0;
             }
         }
+        // Звіт жертви падіння теж знімається: доставки вже записано в її сховище, і людина побачить їх
+        // після перезапуску. `finish_meeting` лише забирає лічильники й запускає очищення за планом;
+        // очищення — єдине, чого справжнє падіння не зробило б, і воно не зачіпає чинних bundle.
         let report_a = pa.node.finish_meeting(meeting_a, now)?;
         let report_b = pb.node.finish_meeting(meeting_b, now)?;
         record.outcome_a = report_a.outcome;
@@ -818,7 +1166,184 @@ impl<'a> Sim<'a> {
             sa.k16_received + sb.k16_received,
             sa.k16_declined + sb.k16_declined,
         ];
-        Ok(Some((record, [report_a, report_b])))
+        Ok(Some((record, [report_a, report_b], crashed)))
+    }
+
+    /// Підготовка вузла до зустрічі: спамер поповнює запас, активний могильник завищує оцінки.
+    fn before_meeting(&mut self, node: usize, t: u64, budget: u64) -> Result<(), SimError> {
+        let now = unix(self.scenario, t);
+        match self.peers[node].role {
+            Behaviour::Spammer => {
+                let Some(spammers) = self.scenario.variants.spammers else {
+                    return Ok(());
+                };
+                self.counters.spam_meetings += 1;
+                // Не більше, ніж уміщує бюджет контакту: решта однаково не пішла б.
+                let fits = usize::try_from(budget / 1_024 + 1).unwrap_or(usize::MAX);
+                let peer = &mut self.peers[node];
+                let mut bundles = Vec::new();
+                for _ in 0..spammers.batch.min(fits) {
+                    bundles.push(spam(&mut peer.rng, now, spammers.ttl_s)?);
+                }
+                let items: Vec<Incoming<'_>> = bundles
+                    .iter()
+                    .map(|bundle| {
+                        let mut source = [0u8; 16];
+                        for chunk in source.chunks_mut(8) {
+                            chunk.copy_from_slice(&draw::next_u64(&mut peer.rng).to_le_bytes());
+                        }
+                        Incoming {
+                            bundle,
+                            priority: MAX_PRIORITY,
+                            copies: 1,
+                            source: PeerLabel(source),
+                        }
+                    })
+                    .collect();
+                peer.node
+                    .store_mut()
+                    .accept_batch(&items, now)
+                    .map_err(NodeError::Store)?;
+                for bundle in &bundles {
+                    self.spam_ids.insert(*bundle.id());
+                }
+                self.counters.spam_created += bundles.len() as u64;
+            }
+            Behaviour::Graveyard
+                if self
+                    .scenario
+                    .variants
+                    .graveyards
+                    .is_some_and(|graveyards| graveyards.inflate_prophet) =>
+            {
+                let store = self.peers[node].node.store_mut();
+                for card in store.contacts().map_err(NodeError::Store)? {
+                    store
+                        .set_prophet(&card.node_id(), 1.0, now)
+                        .map_err(NodeError::Store)?;
+                }
+            }
+            Behaviour::Honest | Behaviour::Graveyard => {}
+        }
+        Ok(())
+    }
+
+    /// Після зустрічі: могильник ховає чужі direct (тіло видаляється, `seen` лишається, тож їх не
+    /// запропонують знову), спамер видаляє свій запас, щоб сховище не переповнилось.
+    fn after_meeting(&mut self, node: usize) -> Result<(), SimError> {
+        let role = self.peers[node].role;
+        if role == Behaviour::Honest {
+            return Ok(());
+        }
+        let store = self.peers[node].node.store();
+        let mut ids = Vec::new();
+        store
+            .for_each_relay(|entry| {
+                ids.push(entry.id);
+                ControlFlow::Continue(())
+            })
+            .map_err(NodeError::Store)?;
+        let mut drop = Vec::new();
+        for id in ids {
+            let Some(meta) = store.relay_meta(&id).map_err(NodeError::Store)? else {
+                continue;
+            };
+            if meta.own {
+                continue;
+            }
+            // Докази доставки могильник пересилає: ACK-bundle лишаються.
+            let direct = store
+                .bundle(&id)
+                .map_err(NodeError::Store)?
+                .is_some_and(|bundle| bundle.kind() == Kind::Direct);
+            if direct {
+                drop.push((id, 0));
+            }
+        }
+        if drop.is_empty() {
+            return Ok(());
+        }
+        for (id, _) in &drop {
+            let tracked = u64::from(self.tracked(id));
+            if role == Behaviour::Graveyard {
+                self.counters.buried.0 += 1;
+                self.counters.buried.1 += tracked;
+            } else if !self.spam_ids.contains(id) {
+                // Спамер нікому нічого не ретранслює: копії spray, які дали йому чесні, зникають.
+                self.counters.swallowed.0 += 1;
+                self.counters.swallowed.1 += tracked;
+            }
+        }
+        self.peers[node]
+            .node
+            .store_mut()
+            .set_copies_batch(&drop)
+            .map_err(NodeError::Store)?;
+        self.refresh_held(u32::try_from(node).unwrap_or(u32::MAX))
+    }
+
+    /// Перезапуск після падіння (S9): сховище відкривається наново з того самого профілю, пам'ять
+    /// вузла (кеш контактів, зустрічі PRoPHET, бани) втрачено. Вузол лежить `restart_s`, після чого
+    /// одразу перевіряються інваріанти сховища (V6).
+    fn restart(&mut self, victim: u32, t: u64) -> Result<(), SimError> {
+        let Some(crashes) = self.scenario.variants.crashes else {
+            return Ok(());
+        };
+        let up = t + crashes.restart_s;
+        let at = unix(self.scenario, up);
+        // Вузол виймається з вектора, щоб закрити сховище до повторного відкриття: двох з'єднань
+        // сховище не допускає.
+        let index = victim as usize;
+        let Peer {
+            node,
+            mut rng,
+            busy_until,
+            role,
+            profile,
+            key,
+            first_contact,
+            spam_clock,
+            ..
+        } = self.peers.remove(index);
+        drop(node.into_store());
+        let store = profile
+            .open_store_raw(&key, self.scenario.limits, at)
+            .map_err(NodeError::Store)?;
+        let mut params = self.scenario.node;
+        if role == Behaviour::Spammer {
+            params.strategy = Strategy::Epidemic;
+        }
+        let node = Node::new(
+            store,
+            TagKey::from_bytes(&first_contact),
+            params,
+            at,
+            &mut rng,
+        )?;
+        self.peers.insert(
+            index,
+            Peer {
+                node,
+                rng,
+                busy_until,
+                role,
+                profile,
+                key,
+                first_contact,
+                down_until: up,
+                spam_clock,
+            },
+        );
+        if self.peers[index]
+            .node
+            .store()
+            .check_invariants()
+            .map_err(NodeError::Store)?
+            .is_some()
+        {
+            self.counters.crash_invariant_failures += 1;
+        }
+        Ok(())
     }
 
     /// Хто що тримає після зустрічі, ланцюги копій, доставки й перевірки V2 і V6.
@@ -829,6 +1354,7 @@ impl<'a> Sim<'a> {
         t: u64,
         reports: &[MeetingReport; 2],
         cut: bool,
+        crashed: bool,
     ) -> Result<(), SimError> {
         let before = [self.held[a as usize].clone(), self.held[b as usize].clone()];
         self.refresh_held(a)?;
@@ -898,6 +1424,7 @@ impl<'a> Sim<'a> {
             .flat_map(BTreeMap::keys)
             .copied()
             .collect();
+        self.check_over_l(&touched);
         for id in touched {
             let old =
                 [before[0].get(&id), before[1].get(&id)].map(|c| c.map_or(0, |&c| u32::from(c)));
@@ -906,7 +1433,19 @@ impl<'a> Sim<'a> {
                     .get(&id)
                     .map_or(0, |&c| u32::from(c))
             });
-            if new[0] + new[1] <= old[0] + old[1] {
+            if new[0] + new[1] < old[0] + old[1] {
+                // Копій поменшало, а bundle ще не доставлено: передачі не було, отже витіснення
+                // (квоти сховища, S5). Доставка й ACK прибирають копії законно.
+                let undelivered = self
+                    .by_bundle
+                    .get(&id)
+                    .is_some_and(|&message| self.messages[message as usize].delivered.is_none());
+                if undelivered && new[0] <= old[0] && new[1] <= old[1] {
+                    self.counters.criterion_copies_dropped += 1;
+                }
+                continue;
+            }
+            if new[0] + new[1] == old[0] + old[1] {
                 continue;
             }
             if old == [0, 0] {
@@ -920,7 +1459,11 @@ impl<'a> Sim<'a> {
             let tag_match = received.is_some_and(|i| new[i] == 1 && new[1 - i] == old[1 - i]);
             if !tag_match {
                 // Обрив між записом отримувача і квитанцією лишає копії в обох (ADR-0049): це відоме
-                // й прийняте, вимірюється окремо, а не як порушення.
+                // й прийняте, вимірюється окремо, а не як порушення. Падіння S9 — окремий вимір.
+                if crashed {
+                    self.counters.copies_after_crash += 1;
+                    continue;
+                }
                 if cut {
                     self.counters.copies_after_cut += 1;
                     continue;
@@ -938,6 +1481,8 @@ impl<'a> Sim<'a> {
             ) {
                 // Ці стратегії дають копію, лишаючи дарувальнику свої: так виглядає їхнє правило.
                 self.counters.strategy_copies += 1;
+            } else if crashed {
+                self.counters.copies_after_crash += 1;
             } else if cut {
                 // Розсів із двох копій або передача останньої, обірвані до квитанції: дарувальник ще не
                 // зменшив копій, отримувач уже записав одну (ADR-0049). Від збігу тега не відрізнити
@@ -1019,8 +1564,42 @@ impl<'a> Sim<'a> {
                 self.ever.entry(id).or_default().insert(node);
             }
         }
-        self.held[node as usize] = held;
+        // Сума копій у мережі: різниця старого й нового запису вузла. Найбільше перевищення L
+        // записується (у S9 це вимір, а не порушення).
+        let old = std::mem::replace(&mut self.held[node as usize], held);
+        let new = &self.held[node as usize];
+        let keys: BTreeSet<[u8; 32]> = old.keys().chain(new.keys()).copied().collect();
+        for id in keys {
+            let (was, is) = (
+                old.get(&id).map_or(0, |&c| u32::from(c)),
+                new.get(&id).map_or(0, |&c| u32::from(c)),
+            );
+            if was == is {
+                continue;
+            }
+            let total = self.copies_total.entry(id).or_insert(0);
+            *total = (*total + is).saturating_sub(was);
+        }
         Ok(())
+    }
+
+    /// Перевищення L після того, як журнал оновив обох учасників зустрічі: між двома оновленнями сума
+    /// проміжна (отримувач уже має копії, дарувальник ще ні).
+    fn check_over_l(&mut self, ids: &BTreeSet<[u8; 32]>) {
+        for id in ids {
+            let total = self.copies_total.get(id).copied().unwrap_or(0);
+            let limit = u32::from(if self.by_bundle.contains_key(id) {
+                self.scenario.node.direct_copies
+            } else {
+                self.scenario.node.ack_copies
+            });
+            if total > limit {
+                if self.over_l_seen.insert(*id) {
+                    self.counters.over_l.0 += 1;
+                }
+                self.counters.over_l.1 = self.counters.over_l.1.max(u64::from(total - limit));
+            }
+        }
     }
 }
 

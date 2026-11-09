@@ -8,7 +8,7 @@ use qrier_sim::engine::{Message, MessageKind, Sim};
 use qrier_sim::report::{
     Criterion, Header, criterion, criterion_table, meetings_csv, messages_csv, percentile,
 };
-use qrier_sim::scenario::{Mobility, Scenario};
+use qrier_sim::scenario::{Mobility, Scenario, Variants};
 use qrier_sim::trace::{self, Contact};
 
 const BASE: &str = include_str!("../scenarios/sa-10x1.toml");
@@ -59,6 +59,31 @@ fn committed_scenarios_parse() {
         include_str!("../scenarios/s2-20x7-spray-wait.toml"),
         include_str!("../scenarios/s2-20x7-spray-prophet-keep.toml"),
         include_str!("../scenarios/s2-20x7-epidemic.toml"),
+        include_str!("../scenarios/s3-500x7.toml"),
+        include_str!("../scenarios/s4-islands-100x7.toml"),
+        include_str!("../scenarios/s5-spam-100x7.toml"),
+        include_str!("../scenarios/s6-full-100x7.toml"),
+        include_str!("../scenarios/s7-ack16-20x7.toml"),
+        include_str!("../scenarios/s7-ack4-20x7.toml"),
+        include_str!("../scenarios/s7-beta05-20x7.toml"),
+        include_str!("../scenarios/s7-exact-20x7.toml"),
+        include_str!("../scenarios/s7-gamma095-20x7.toml"),
+        include_str!("../scenarios/s7-gamma099-20x7.toml"),
+        include_str!("../scenarios/s7-gc1024-20x7.toml"),
+        include_str!("../scenarios/s7-gc64-20x7.toml"),
+        include_str!("../scenarios/s7-k2-20x7.toml"),
+        include_str!("../scenarios/s7-k8-20x7.toml"),
+        include_str!("../scenarios/s7-l12-100x7.toml"),
+        include_str!("../scenarios/s7-l16-100x7.toml"),
+        include_str!("../scenarios/s7-l4-100x7.toml"),
+        include_str!("../scenarios/s7-speed50k-20x7.toml"),
+        include_str!("../scenarios/s7-susp10-20x7.toml"),
+        include_str!("../scenarios/s7-susp25-20x7.toml"),
+        include_str!("../scenarios/s7-susp40-20x7.toml"),
+        include_str!("../scenarios/s8-graveyard-100x7.toml"),
+        include_str!("../scenarios/s8-graveyard-nostats-100x7.toml"),
+        include_str!("../scenarios/s8b-graveyard-active-100x7.toml"),
+        include_str!("../scenarios/s9-crash-100x7.toml"),
     ] {
         let scenario = parse(text);
         assert!(matches!(scenario.mobility, Mobility::Workday(_)));
@@ -228,8 +253,12 @@ fn nearest_rank_percentile() {
 
 /// Малий прогін зі справжніми вузлами: 6 вузлів, 3 години, профілі в тимчасовому каталозі.
 fn small(name: &str) -> Scenario {
+    parse(&small_text(name))
+}
+
+fn small_text(name: &str) -> String {
     let dir = std::env::temp_dir().join("qrier-sim-tests");
-    parse(&with(&[
+    with(&[
         ("name", &format!("\"{name}\"")),
         ("nodes", "6"),
         ("duration_s", "10_800"),
@@ -246,7 +275,7 @@ fn small(name: &str) -> Scenario {
         ("home_clusters", "3"),
         ("work_clusters", "3"),
         ("cluster_radius_m", "40.0"),
-    ]))
+    ])
 }
 
 fn header(scenario: &Scenario) -> Header {
@@ -512,4 +541,151 @@ fn criterion_counts_only_messages_without_a_direct_contact() {
     let few: Vec<Message> = good.iter().take(40).cloned().collect();
     let table = criterion_table(&[(1, criterion(&few, &[], 604_800))]);
     assert!(table.ends_with("Висновок: не досягнуто.\n"), "{table}");
+}
+
+/// Таблиці С-В необов'язкові (ADR-0065): без них варіанти вимкнено, а в наявній таблиці кожен ключ
+/// обов'язковий і зайвий є помилкою.
+#[test]
+fn variant_tables_are_optional_and_strict() {
+    let base = parse(BASE);
+    assert_eq!(base.variants, Variants::default());
+    assert_eq!(base.all_nodes(), base.nodes);
+    let missing = Scenario::parse(&format!("{BASE}\n[graveyards]\nshare = 0.1\n")).unwrap_err();
+    assert!(
+        missing.0.contains("graveyards.inflate_prophet"),
+        "{missing}"
+    );
+    let extra = Scenario::parse(&format!(
+        "{BASE}\n[crashes]\nmeeting_share = 0.01\nafter_write_share = 0.5\nrestart_s = 600\nwhen = 1\n"
+    ))
+    .unwrap_err();
+    assert!(extra.0.contains("crashes.when"), "{extra}");
+    let link =
+        Scenario::parse(&format!("{BASE}\n[link]\ncontact_bytes = \"guess\"\n")).unwrap_err();
+    assert!(link.0.contains("link.contact_bytes"), "{link}");
+    // Два острови потребують щонайменше двох кластерів кожного виду на острів.
+    let few = Scenario::parse(&format!(
+        "{}\n[islands]\ncourier_day = 1\nmerge_day = 1\n",
+        with(&[("duration_s", "172_800")])
+    ))
+    .unwrap_err();
+    assert!(few.0.contains("islands"), "{few}");
+    let spam = parse(&format!(
+        "{BASE}\n[spammers]\ncount = 3\nbatch = 8\nttl_s = 86_400\n[link]\ncontact_bytes = \"exact\"\n"
+    ));
+    assert_eq!(spam.all_nodes(), spam.nodes + 3);
+    assert!(spam.variants.exact_contact_bytes);
+}
+
+/// S4: до злиття через межу островів контакт має лише кур'єр (вузол 0) після переїзду, а пари
+/// критерію — з різних островів.
+#[test]
+fn islands_meet_across_the_wall_only_through_the_courier() {
+    let text = format!(
+        "{}\n[islands]\ncourier_day = 1\nmerge_day = 2\n",
+        with(&[
+            ("nodes", "12"),
+            ("duration_s", "259_200"),
+            ("home_clusters", "4"),
+            ("work_clusters", "4"),
+            ("cluster_radius_m", "40.0"),
+            ("side_m", "400.0"),
+        ])
+    );
+    let scenario = parse(&text);
+    let built = trace::build(&scenario, &mut draw::stream(2, "mobility", 0));
+    let clusters = built.clusters.as_ref().unwrap();
+    let island = |node: u32| clusters.island_of(node as usize);
+    assert_eq!(island(0), 0);
+    assert_eq!(island(11), 1);
+    let (day, merge) = (86_400, 172_800);
+    let mut across_before = 0;
+    let mut across_after = 0;
+    for contact in &built.contacts {
+        if island(contact.a) == island(contact.b) {
+            continue;
+        }
+        if contact.start < merge {
+            across_before += 1;
+            assert_eq!(
+                contact.a, 0,
+                "через межу до злиття лише кур'єр: {contact:?}"
+            );
+            assert!(
+                contact.start >= day,
+                "кур'єр переїжджає на 1-й добі: {contact:?}"
+            );
+        } else {
+            across_after += 1;
+        }
+    }
+    assert!(across_before > 0, "кур'єр нікого не зустрів на острові 1");
+    // Після злиття зустрічі через межу можливі, але не обов'язкові: лічильник лише для повідомлення.
+    let _ = across_after;
+}
+
+/// S5: спамери рухаються від окремого генератора, тож контакти чесних вузлів ті самі, що без них.
+#[test]
+fn spammers_leave_the_honest_trace_unchanged() {
+    let text = small_text("spam-trace");
+    let plain = parse(&text);
+    let with_spam = parse(&format!(
+        "{text}\n[spammers]\ncount = 4\nbatch = 8\nttl_s = 86_400\n"
+    ));
+    let before = trace::build_with(
+        &plain,
+        &mut draw::stream(3, "mobility", 0),
+        &mut draw::stream(3, "spammers", 0),
+    );
+    let after = trace::build_with(
+        &with_spam,
+        &mut draw::stream(3, "mobility", 0),
+        &mut draw::stream(3, "spammers", 0),
+    );
+    assert_eq!(before.honest_hash, None);
+    assert_eq!(after.honest_hash, Some(before.hash));
+    assert!(
+        after.contacts.iter().any(|c| c.b >= 6),
+        "спамери нікого не зустріли"
+    );
+}
+
+/// S5, S8, S9 разом на малому прогоні: спам створюється й лежить у сховищах чесних, могильник ховає
+/// чужі direct, падіння трапляються, а сховище після кожного перезапуску цілісне (V6). Два прогони того
+/// самого зерна дають ті самі дані (V5), бо падіння мають власний потік випадковості.
+#[test]
+fn adversaries_and_crashes_are_deterministic_and_keep_stores_whole() {
+    let mut outputs = Vec::new();
+    for run in ["adv-a", "adv-b"] {
+        let text = format!(
+            "{}\n[graveyards]\nshare = 0.34\ninflate_prophet = true\n[spammers]\ncount = 2\nbatch = 16\nttl_s = 86_400\n[crashes]\nmeeting_share = 0.2\nafter_write_share = 0.5\nrestart_s = 600\n",
+            small_text(run)
+        );
+        let scenario = parse(&text);
+        let built = trace::build_with(
+            &scenario,
+            &mut draw::stream(5, "mobility", 0),
+            &mut draw::stream(5, "spammers", 0),
+        );
+        let outcomes = Sim::new(&scenario, &built, 5).unwrap().run().unwrap();
+        let c = outcomes.counters;
+        assert!(c.spam_created > 0, "спаму немає");
+        assert!(c.crashes > 0, "падінь немає");
+        assert_eq!(c.crash_invariant_failures, 0, "V6 після перезапуску");
+        assert_eq!(c.invariant_failures, 0, "V6");
+        assert_eq!(c.budget_violations, 0, "V7");
+        assert!(!outcomes.snapshots.is_empty());
+        let last = outcomes.snapshots.last().unwrap();
+        assert!(last.spam.0 > 0, "спам не дійшов до чесних");
+        assert!(last.graveyard_edges.0 > 0, "немає ребер до могильників");
+        let mut scenario_for_header = scenario.clone();
+        scenario_for_header.run.name = "adv".to_owned();
+        let header = header(&scenario_for_header);
+        outputs.push((
+            messages_csv(&header, &outcomes.messages),
+            meetings_csv(&header, &outcomes.meetings),
+            c,
+        ));
+    }
+    assert_eq!(outputs[0], outputs[1]);
 }

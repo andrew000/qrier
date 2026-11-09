@@ -52,7 +52,7 @@ Qrier не обіцяє анонімності від глобального с�
 | `qrier-sync` | готово: уся зустріч двох вузлів як стан-машина без вводу-виводу ([опис](crates/qrier-sync.md), [протокол](protocol/sync.md)) |
 | `qrier-router` | готово: spray-and-wait, PRoPHET, порядок передачі, вибір лінка, планування очищення, ACK-статистика ([опис](crates/qrier-router.md)) |
 | `qrier-cli` | готово: `Node` над сховищем, зустріччю й маршрутизацією, зустріч через потік `tokio`, команди `init`, `card`, `add-contact`, `send`, `inbox`, `meet` ([опис](crates/qrier-cli.md)) |
-| Симулятор `tests/sim` | зупинка С-А: мобільність, слід контактів, календар подій, справжні вузли, вимір вартості зустрічі; сценаріїв критерію ще немає ([опис](crates/qrier-sim.md)) |
+| Симулятор `tests/sim` | критерій етапу 0 досягнуто: медіана доставки 93,3 % за 10 зернами S1 ([stage0-criterion.md](research/stage0-criterion.md)); зупинка С-В: S3–S9 (щільність, острови, Sybil, параметри, могильники, падіння) ([опис](crates/qrier-sim.md), [результати](research/simulation.md)) |
 
 Транспорти (LAN, BLE тощо), групи, інтерфейс користувача й Android належать до наступних етапів. Наразі можна зібрати проєкт і запустити тести; застосунку ще немає.
 
@@ -159,6 +159,22 @@ docker compose run --rm dev just demo
 
 Ті самі кроки окремими командами описано в [crates/qrier-cli.md](crates/qrier-cli.md#команди). PIN читається зі стандартного вводу, а не з аргументів.
 
+### Симулятор
+
+Симулятор запускає справжні вузли (`qrier-cli`, сховище, зустріч) у одному процесі за слідом контактів, побудованим з моделі мобільності. Усі параметри лежать у файлі сценарію TOML; результати пишуться в окремий каталог разом із копією сценарію, commit і хешем сліду. Найкоротший сценарій — 10 вузлів на 1 добу, близько хвилини після збірки:
+
+```bash
+docker compose run --rm dev just sim
+```
+
+Результати лежать у `dist/sim/sa-10x1/run-<commit>-<час>/`: `manifest.txt` (параметри, хеші), `summary-<зерно>.txt` (лічильники й перевірки V2–V7), `messages-<зерно>.csv` і `meetings-<зерно>.csv` (сирі дані), `criterion.md` (таблиця за зернами, якщо сценарій має пари критерію). Критерій етапу 0 — сценарій S1, 100 вузлів, 7 діб, 10 зерен; на 16 ядрах близько пів години:
+
+```bash
+docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim
+```
+
+Що означає кожен ключ сценарію і кожен файл результату, описано в [crates/qrier-sim.md](crates/qrier-sim.md); методику, таблиці й графіки — у [research/simulation.md](research/simulation.md).
+
 ### Рецепти
 
 | Команда | Призначення | Стан |
@@ -185,7 +201,7 @@ docker compose run --rm dev just demo
 | `docker compose run --rm dev just cli-coverage` | покриття `qrier-cli` власними тестами, дані в `docs/research/data/coverage-qrier-cli*.txt` | працює |
 | `docker compose run --rm dev just boundaries` | перевірка, що `tokio` є лише в `qrier-cli`; входить до `just check` | працює |
 | `docker compose run --rm dev just fuzz-coverage <крейт>` | покриття fuzz-цілями `qrier-crypto`, `qrier-bundle` або `qrier-sync` | працює |
-| `docker compose run --rm dev just sim [сценарій] [каталог] [--trace-only]` | симулятор: типово `tests/sim/scenarios/sa-10x1.toml` (10 вузлів, 1 доба, близько хвилини), результати в `dist/sim`; `--trace-only` лише слід контактів ([опис](crates/qrier-sim.md)) | працює; сценаріїв критерію ще немає |
+| `docker compose run --rm dev just sim [сценарій] [каталог] [--trace-only]` | симулятор: типово `tests/sim/scenarios/sa-10x1.toml` (10 вузлів, 1 доба, близько хвилини), результати в `dist/sim`; `--trace-only` лише слід контактів ([опис](crates/qrier-sim.md)) | працює; сценарії критерію й С-В лежать у `tests/sim/scenarios` |
 | `docker compose run --rm profile just sim-profile [сценарій] [каталог]` | один прогін симулятора під perf: звіти за функціями `perf-self.txt` і `perf-children.txt` | працює, потрібен сервіс `profile` із CAP_SYS_ADMIN |
 | `just sim-plots <timing.csv>` | графік вартості зустрічі від розміру сховищ, PDF і SVG поряд із CSV | працює, запускається на хості: сервіс `plots` із python3 і matplotlib |
 

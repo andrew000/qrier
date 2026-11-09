@@ -39,6 +39,9 @@ pub struct Trace {
     pub hash: [u8; 32],
     /// Середня відносна швидкість пари `E[V*]`, м/с, за кроками сліду: лише для RWP, для V1.
     pub mean_relative_speed: Option<f64>,
+    /// BLAKE3 лише контактів між чесними вузлами (S5): збігається з `hash` сліду без спамерів, тож
+    /// доводить, що порівняння з S1 парне.
+    pub honest_hash: Option<[u8; 32]>,
 }
 
 /// Пари в радіусі: сітка з коміркою в радіус, тому сусід лежить у тій самій або суміжній комірці.
@@ -79,6 +82,13 @@ fn pairs_in_range(positions: &[Point], range: f64) -> BTreeSet<(u32, u32)> {
 /// Будує слід: рух кроками `step_s`, контакт є відрізком кроків, на яких пара в радіусі.
 #[must_use]
 pub fn build(scenario: &Scenario, rng: &mut TestRng) -> Trace {
+    build_with(scenario, rng, &mut crate::draw::stream(0, "spammers", 0))
+}
+
+/// Те саме, а спамери S5 рухаються від окремого генератора `spammers`: слід чесних вузлів від них не
+/// залежить. Спамери мають номери від `scenario.nodes`.
+#[must_use]
+pub fn build_with(scenario: &Scenario, rng: &mut TestRng, spammers: &mut TestRng) -> Trace {
     if let Mobility::Script(script) = &scenario.mobility {
         let mut contacts: Vec<Contact> = script
             .contacts
@@ -100,6 +110,19 @@ pub fn build(scenario: &Scenario, rng: &mut TestRng) -> Trace {
         return finish(contacts, None);
     }
     let mut world = World::new(scenario, rng);
+    let mut spam_world = scenario.variants.spammers.and_then(|spam| {
+        world
+            .clusters()
+            .map(|clusters| World::joining(scenario, clusters, spam.count, spammers))
+    });
+    // Межа островів S4 до злиття: пари з різних боків контакту не мають.
+    #[allow(clippy::cast_precision_loss)]
+    let wall = scenario.variants.islands.map(|islands| {
+        (
+            scenario.area.side_m,
+            islands.merge_day * crate::scenario::DAY,
+        )
+    });
     let step = scenario.run.step_s;
     // Крок і тривалість у секундах точно подаються в f64.
     #[allow(clippy::cast_precision_loss)]
@@ -113,7 +136,18 @@ pub fn build(scenario: &Scenario, rng: &mut TestRng) -> Trace {
     let mut relative = (0.0_f64, 0_u64);
     let mut t = 0;
     loop {
-        let now = pairs_in_range(&world.positions(), range);
+        let mut positions = world.positions();
+        if let Some(spam) = &spam_world {
+            positions.extend(spam.positions());
+        }
+        let mut now = pairs_in_range(&positions, range);
+        if let Some((side, merge)) = wall
+            && t < merge
+        {
+            now.retain(|&(a, b)| {
+                (positions[a as usize].x < side) == (positions[b as usize].x < side)
+            });
+        }
         let ended: Vec<(u32, u32)> = open
             .iter()
             .filter(|(pair, (_, last))| !now.contains(pair) && t - last > hysteresis)
@@ -145,6 +179,9 @@ pub fn build(scenario: &Scenario, rng: &mut TestRng) -> Trace {
             break;
         }
         world.advance(dt, rng);
+        if let Some(spam) = &mut spam_world {
+            spam.advance(dt, spammers);
+        }
     }
     let end = scenario.run.duration_s;
     for ((a, b), (start, last)) in open {
@@ -156,7 +193,17 @@ pub fn build(scenario: &Scenario, rng: &mut TestRng) -> Trace {
         });
     }
     contacts.sort_unstable();
+    let honest_hash = spam_world.is_some().then(|| {
+        let n = u32::try_from(scenario.nodes).unwrap_or(u32::MAX);
+        let honest: Vec<Contact> = contacts
+            .iter()
+            .filter(|contact| contact.b < n)
+            .copied()
+            .collect();
+        finish(honest, None).hash
+    });
     let mut trace = finish(contacts, world.clusters().cloned());
+    trace.honest_hash = honest_hash;
     // Кількість пар у межах 2^53: дійсне подання точне.
     #[allow(clippy::cast_precision_loss)]
     {
@@ -178,6 +225,7 @@ fn finish(contacts: Vec<Contact>, clusters: Option<crate::mobility::Clusters>) -
         clusters,
         hash: *hasher.finalize().as_bytes(),
         mean_relative_speed: None,
+        honest_hash: None,
     }
 }
 
