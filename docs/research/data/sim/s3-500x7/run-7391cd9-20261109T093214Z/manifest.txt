@@ -1,0 +1,7 @@
+# scenario=s3-500x7 commit=7391cd98a48b3b70ab4e1814bc372d7c22a279fc rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) scenario_blake3=34186cdad30eac75007d8b44fcca19c68dedfada2df24eeeb08618015c5d1c5e started=20261109T093214Z
+seed=1 trace_blake3=7d5cd4d680e53127b747fee686d1fc7dcb46c83eaf87f7fc5cf28b04300eb085 contacts=156245 pairs=44056 meeting_attempts=246672 contact_s_p50=57 contact_s_p95=3721 contact_s_max=13926 trace_ms=71495
+seed=1 run_ms=10126714
+seed=2 trace_blake3=ba811411f6a5927f69231c430c8853e8b31b8a2947cd3d1d0068b4f27b1b86db contacts=155794 pairs=44237 meeting_attempts=244121 contact_s_p50=56 contact_s_p95=3716 contact_s_max=14213 trace_ms=71112
+seed=2 run_ms=10021283
+seed=3 trace_blake3=b18ca1938e536d7a63a1859735c1b5beed7cdbedebfb065c674aa97229ce26d6 contacts=153746 pairs=42625 meeting_attempts=243471 contact_s_p50=56 contact_s_p95=3748 contact_s_max=13668 trace_ms=71303
+seed=3 run_ms=9921855
