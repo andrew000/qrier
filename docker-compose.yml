@@ -11,8 +11,9 @@ services:
   dev:
     <<: *image
     working_dir: /workspace
-    # Лише верхня межа: мутаційний прогін тримає файли тестів у /dev/shm (ADR-0035).
-    shm_size: 8g
+    # Лише верхня межа: мутаційний прогін тримає файли тестів у /dev/shm (ADR-0035), S3 — 16 ГіБ
+    # профілів на зерно. Пам'ять займають лише записані файли, але її бере пам'ять Docker.
+    shm_size: 50g
     environment:
       CARGO_TARGET_DIR: /cargo-target
     volumes:
