@@ -1,0 +1,21 @@
+# scenario=s1-100x7 commit=3c70a486037bdda07d6bf5d73c123dc1aed1ec16 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) scenario_blake3=427a89a8fc6a7b07713b15065cb6eb2ef8368f0ad5423043ceeaab74d31d6be0 started=20261110T123501Z workers=10
+seed=1 trace_blake3=9e75066c5edb780fbd8c97102a77f0b976eec6edf499d07f56747c56d36495ed contacts=13114 pairs=1978 meeting_attempts=23278 contact_s_p50=64 contact_s_p95=4134 contact_s_max=10319 trace_ms=7114
+seed=1 run_ms=198356
+seed=2 trace_blake3=e7eac300b2595a1d680a5fc42dd8f34ca521f35593f25032b4da39c88b7fed0d contacts=12894 pairs=2028 meeting_attempts=22917 contact_s_p50=65 contact_s_p95=4144 contact_s_max=11580 trace_ms=6958
+seed=2 run_ms=199421
+seed=3 trace_blake3=16b8006b124f5123f98b3901ac7722d0b46caea25f1a501d721a10243c766146 contacts=12000 pairs=2040 meeting_attempts=21113 contact_s_p50=63 contact_s_p95=4119 contact_s_max=11745 trace_ms=6149
+seed=3 run_ms=182540
+seed=4 trace_blake3=7b0e8796db42c6f46b6f4cf76c7a3f93efab85799d54ab450539f3cdf22b8d23 contacts=11581 pairs=1769 meeting_attempts=20397 contact_s_p50=63 contact_s_p95=4138 contact_s_max=11563 trace_ms=7133
+seed=4 run_ms=184765
+seed=5 trace_blake3=57630d6fc3e35341fe2f8ac410d155cd80eb701e8fbd77e62ce01fff34f2aa00 contacts=12130 pairs=2000 meeting_attempts=21430 contact_s_p50=62 contact_s_p95=4160 contact_s_max=11370 trace_ms=7504
+seed=5 run_ms=186545
+seed=6 trace_blake3=a8be05df4575885542975c8edbe00c5c72b3c9cdfc644f14256d6d25a415797d contacts=12245 pairs=1843 meeting_attempts=21473 contact_s_p50=64 contact_s_p95=4128 contact_s_max=9534 trace_ms=6509
+seed=6 run_ms=183394
+seed=7 trace_blake3=6fd4c8715aab71c17d3288303ec66a76796c23e7c47d4b4210fd42ff56274ba2 contacts=11760 pairs=1911 meeting_attempts=20191 contact_s_p50=62 contact_s_p95=4005 contact_s_max=11587 trace_ms=6326
+seed=7 run_ms=171799
+seed=8 trace_blake3=72881cd1dd48753abc4d0cc0a924cbfacc7c8cdfc43558f875e0084d15bf8633 contacts=11267 pairs=1840 meeting_attempts=19638 contact_s_p50=62 contact_s_p95=4066 contact_s_max=11724 trace_ms=6560
+seed=8 run_ms=167899
+seed=9 trace_blake3=577dfc4c6ae8038e0701e0c44fd5811b9d0c8d9a9426a220ebe56e709b7d749d contacts=13393 pairs=2049 meeting_attempts=23300 contact_s_p50=62 contact_s_p95=4054 contact_s_max=9929 trace_ms=7515
+seed=9 run_ms=196460
+seed=10 trace_blake3=8dcf634e75b93d64ad86c12b3d15352e2e68db84e6531a8667c82ca4ecb0c710 contacts=11455 pairs=1898 meeting_attempts=20083 contact_s_p50=64 contact_s_p95=4124 contact_s_max=10964 trace_ms=6689
+seed=10 run_ms=175389
