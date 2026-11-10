@@ -199,10 +199,21 @@ fn creation_reports_progress_up_to_both_files() {
 #[tokio::test(flavor = "current_thread")]
 async fn closing_the_core_locks_the_profile_and_it_reopens_by_pin() {
     let mut s = Setup::new("core lock");
+    assert!(!profile::exists(&s.profile()));
     let id = s.create("111111");
+    assert!(profile::exists(&s.profile()));
     let opened = s.open("111111").unwrap();
     let core = running(opened, TestRng::new(b"lock run"));
     core.close(NOW + 5).await.unwrap();
+    // Закрите сховище: журналу немає, а всі файли мають той самий заморожений час (ADR-0077).
+    let mut times = Vec::new();
+    for entry in std::fs::read_dir(s.profile()).unwrap() {
+        let path = entry.unwrap().path();
+        assert!(!path.to_string_lossy().ends_with("-wal"), "журнал лишився");
+        times.push(std::fs::metadata(&path).unwrap().modified().unwrap());
+    }
+    assert_eq!(times.len(), 3);
+    assert!(times.windows(2).all(|pair| pair[0] == pair[1]), "{times:?}");
     assert!(matches!(s.open("222222"), Err(CoreError::WrongPin)));
     assert_eq!(s.node_id("111111"), id);
 }

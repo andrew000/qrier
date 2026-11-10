@@ -40,6 +40,9 @@ use crate::error::NodeError;
 use crate::node::{MeetingReport, Node};
 use crate::pipe::{PipeConfig, run_meeting_watched};
 
+/// Роль у зустрічі з [`CoreEvent::MeetingFinished`]: інтерфейс бачить її без залежності від `qrier-sync`.
+pub use qrier_sync::Role as SyncRole;
+
 /// Типовий проміжок між зустрічами з тим самим співрозмовником.
 pub const REMEET: Duration = Duration::from_secs(900);
 /// Найменший проміжок, коли зустріч прискорює нове власне повідомлення.

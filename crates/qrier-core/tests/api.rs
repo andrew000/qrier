@@ -458,14 +458,15 @@ async fn label_status_and_presence_are_kept_in_the_profile() {
 /// ні з ким не зустрічався.
 #[tokio::test(flavor = "current_thread")]
 async fn an_undelivered_message_expires_after_its_ttl() {
-    for (later, expected) in [
-        (1, SentState::Queued),
-        (8 * common::DAY, SentState::Expired),
+    for (later, handed, expected) in [
+        (1, false, SentState::Queued),
+        (1, true, SentState::WithCouriers),
+        (8 * common::DAY, true, SentState::Expired),
     ] {
         let (mut alice, mut bob) = (party("expire alice"), party("expire bob"));
         let (card_b, bob_id) = (bob.card(), bob.id());
         alice.node.add_contact(&card_b, NOW).unwrap();
-        alice
+        let sent = alice
             .node
             .send_recorded(
                 &bob_id,
@@ -475,6 +476,15 @@ async fn an_undelivered_message_expires_after_its_ttl() {
                 &mut alice.rng,
             )
             .unwrap();
+        if handed {
+            // Кур'єр узяв копію: копій менше за L.
+            let left = alice.copies(&sent.bundle_id).unwrap();
+            alice
+                .node
+                .store_mut()
+                .set_copies_batch(&[(sent.bundle_id, left - 1)])
+                .unwrap();
+        }
         let (node, rng, _temp) = split(alice);
         let mut run = config(
             Presence::Passive,
@@ -521,4 +531,46 @@ async fn the_longest_text_fits_the_16_kib_class() {
     let meta = node.store().relay_meta(&sent.bundle_id).unwrap().unwrap();
     assert!(meta.size <= 16 * 1024, "{}", meta.size);
     node.into_store().close(NOW).unwrap();
+}
+
+/// Попередження про заповнення (Я9) приходить раніше, ніж надсилання впирається в повний файл.
+#[tokio::test(flavor = "current_thread")]
+async fn the_storage_warning_comes_before_the_file_is_full() {
+    let (sender, mut receiver) = (party("full sender"), party("full receiver"));
+    let (card, to) = (receiver.card(), receiver.id());
+    let (node, rng, _temp) = split(sender);
+    let (core, mut events) = Core::spawn(
+        node,
+        Vec::new(),
+        config(
+            Presence::Passive,
+            Duration::from_secs(900),
+            Duration::from_secs(30),
+        ),
+        rng,
+    );
+    core.add_contact(card, true).await.unwrap();
+    let text = vec![b'x'; qrier_core::run::MAX_TEXT_BYTES];
+    let mut warned = None;
+    let mut sent = 0;
+    loop {
+        let result = core.send(to, text.clone()).await;
+        while let Ok(event) = events.try_recv() {
+            if let CoreEvent::StorageWarning { percent } = event {
+                warned.get_or_insert(percent);
+            }
+        }
+        if result.is_err() {
+            break;
+        }
+        sent += 1;
+        assert!(sent < 2_000, "файл не заповнився");
+    }
+    let percent = warned.expect("попередження не прийшло до відмови");
+    assert!(percent >= qrier_core::run::STORAGE_WARNING_PERCENT);
+    let status = core.status().await.unwrap();
+    assert!(status.usage.percent() >= qrier_core::run::STORAGE_WARNING_PERCENT);
+    let (node, result) = core.stop().await;
+    result.unwrap();
+    node.unwrap().into_store().close(NOW).unwrap();
 }

@@ -37,7 +37,9 @@ pub use node::{Meeting, MeetingConfig, MeetingReport, Node, NodeParams, Received
 // Типи, які бачить інтерфейс: десктоп залежить у робочому просторі лише від qrier-core і транспорту
 // (відповідь власника 2 до docs/plan-ui.md, вимога Я1).
 pub use qrier_crypto::{NodeId, PreKeyBundle, SlotKind, SlotParams};
-pub use qrier_store::{ContactMarks, LABEL_MAX_CHARS, ProfileSize, Sent, Usage};
+pub use qrier_store::{
+    ContactMarks, LABEL_MAX_CHARS, ProfileSize, Sent, StoreError, Usage, normalize_label,
+};
 pub use qrier_transport::{DynTransport, Presence};
 pub use zeroize::Zeroizing;
 

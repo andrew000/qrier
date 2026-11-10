@@ -1426,6 +1426,15 @@ fn usage_counts_pages_up_to_the_file_limit() {
         .percent(),
         99
     );
+    assert_eq!(
+        Usage {
+            used_bytes: 3000,
+            capacity_bytes: 1000
+        }
+        .percent(),
+        100,
+        "не більше 100"
+    );
 }
 
 #[test]

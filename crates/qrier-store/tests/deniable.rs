@@ -801,3 +801,23 @@ fn closing_after_a_duress_pin_added_meanwhile_freezes_the_renamed_file() {
         );
     }
 }
+
+/// Завершений профіль видно за файлом слотів, який пишеться останнім.
+#[test]
+fn a_profile_is_created_only_once_the_slot_file_exists() {
+    let temp = TempDir::new("is created");
+    let path = temp.path().join("profile");
+    assert!(!ProfileDir::is_created(&path));
+    std::fs::create_dir_all(&path).unwrap();
+    assert!(
+        !ProfileDir::is_created(&path),
+        "порожній каталог — не профіль"
+    );
+    ProfileDir::create_raw(&path, &KEY_A, FILE_LEN, &mut TestRng::new(b"is created")).unwrap();
+    assert!(ProfileDir::is_created(&path));
+    std::fs::remove_file(path.join("slots.bin")).unwrap();
+    assert!(
+        !ProfileDir::is_created(&path),
+        "без слотів створення не завершене"
+    );
+}
