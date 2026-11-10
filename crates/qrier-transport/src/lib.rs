@@ -269,6 +269,65 @@ pub trait Transport: Send + Sync {
     ) -> impl Future<Output = Result<Box<dyn LinkIo>, TransportError>> + Send;
 }
 
+/// Майбутнє в купі: те, що повертають методи [`DynTransport`].
+pub type BoxFuture<'a, T> = core::pin::Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// [`Transport`] без `impl Future` у сигнатурах, тож його можна тримати як `Box<dyn DynTransport>` і
+/// мати кілька різних транспортів в одному списку (рішення власника 2026-11-10, `docs/plan-core.md`).
+/// Реалізовано для кожного [`Transport`]; новий транспорт нічого окремо не реалізує.
+pub trait DynTransport: Send + Sync {
+    /// Як [`Transport::transport_id`].
+    fn transport_id(&self) -> u16;
+
+    /// Як [`Transport::set_identity`].
+    ///
+    /// # Помилки
+    ///
+    /// [`TransportError`].
+    fn set_identity(&mut self, ephemeral: Ephemeral) -> Result<(), TransportError>;
+
+    /// Як [`Transport::set_presence`].
+    ///
+    /// # Помилки
+    ///
+    /// [`TransportError`].
+    fn set_presence(&mut self, presence: Presence) -> Result<(), TransportError>;
+
+    /// Як [`Transport::next_event`].
+    fn next_event(&mut self) -> BoxFuture<'_, Result<TransportEvent, TransportError>>;
+
+    /// Як [`Transport::connect`].
+    fn connect<'a>(
+        &'a self,
+        addr: &'a PeerAddr,
+    ) -> BoxFuture<'a, Result<Box<dyn LinkIo>, TransportError>>;
+}
+
+impl<T: Transport> DynTransport for T {
+    fn transport_id(&self) -> u16 {
+        Transport::transport_id(self)
+    }
+
+    fn set_identity(&mut self, ephemeral: Ephemeral) -> Result<(), TransportError> {
+        Transport::set_identity(self, ephemeral)
+    }
+
+    fn set_presence(&mut self, presence: Presence) -> Result<(), TransportError> {
+        Transport::set_presence(self, presence)
+    }
+
+    fn next_event(&mut self) -> BoxFuture<'_, Result<TransportEvent, TransportError>> {
+        Box::pin(Transport::next_event(self))
+    }
+
+    fn connect<'a>(
+        &'a self,
+        addr: &'a PeerAddr,
+    ) -> BoxFuture<'a, Result<Box<dyn LinkIo>, TransportError>> {
+        Box::pin(Transport::connect(self, addr))
+    }
+}
+
 /// Чи цей вузол з'єднується першим. Коли обидва анонсуються й бачать одне одного, з'єднується той, у
 /// кого менший `ephemeral_id`, і зустріч одна. Пасивного вузла ніхто не бачить, тому він з'єднується
 /// завжди.
@@ -315,6 +374,57 @@ mod tests {
         signal.clone().done();
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
         HandshakeSignal::default().done();
+    }
+
+    /// Фальшивий транспорт: одна подія і з'єднання, що не вдається.
+    struct Fake {
+        identity: Option<Ephemeral>,
+    }
+
+    impl Transport for Fake {
+        fn transport_id(&self) -> u16 {
+            9
+        }
+
+        fn set_identity(&mut self, ephemeral: Ephemeral) -> Result<(), TransportError> {
+            self.identity = Some(ephemeral);
+            Ok(())
+        }
+
+        fn set_presence(&mut self, _presence: Presence) -> Result<(), TransportError> {
+            Err(TransportError::Closed)
+        }
+
+        async fn next_event(&mut self) -> Result<TransportEvent, TransportError> {
+            Ok(TransportEvent::PeerGone {
+                ephemeral: self.identity.unwrap_or_default(),
+            })
+        }
+
+        async fn connect(&self, _addr: &PeerAddr) -> Result<Box<dyn LinkIo>, TransportError> {
+            Err(TransportError::Unreachable)
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn every_transport_is_a_dyn_transport() {
+        let mut list: Vec<Box<dyn DynTransport>> = vec![Box::new(Fake { identity: None })];
+        let transport = &mut list[0];
+        assert_eq!(transport.transport_id(), 9);
+        transport.set_identity([3; 16]).unwrap();
+        assert!(matches!(
+            transport.set_presence(Presence::Passive),
+            Err(TransportError::Closed)
+        ));
+        assert!(matches!(
+            transport.next_event().await,
+            Ok(TransportEvent::PeerGone { ephemeral }) if ephemeral == [3; 16]
+        ));
+        let addr = PeerAddr::new(9, vec![]);
+        assert!(matches!(
+            transport.connect(&addr).await,
+            Err(TransportError::Unreachable)
+        ));
     }
 
     #[test]
