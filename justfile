@@ -241,11 +241,13 @@ lan-test:
     docker compose --profile lan run --rm lan-a bash tests/lan/verify-courier.sh
 
 # Windows-версія: лише на Windows-хості, не в контейнері (AGENTS.md §4; вимоги до хоста — docs/overview.md,
-# «Збірка під Windows»). LNK4099 від статичного OpenSSL приглушує .cargo/config.toml.
+# «Збірка під Windows»). LNK4099 від статичного OpenSSL приглушує .cargo/config.toml. Після збірки
+# tools/build-windows-report.ps1 друкує SHA-256 і версії інструментів та попереджає, якщо вони
+# відрізняються від записаних в overview.md; збірку це не зупиняє (рішення власника 2026-11-10).
 [windows]
 build-windows:
     cargo build --release --locked -p qrier-cli
-    certutil -hashfile target/release/qrier-cli.exe SHA256
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-windows-report.ps1
 
 # Дві чисті release-збірки і порівняння sha256 (запуск на хості)
 build-repro:
