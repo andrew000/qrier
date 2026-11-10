@@ -16,11 +16,15 @@ services:
     shm_size: 50g
     environment:
       CARGO_TARGET_DIR: /cargo-target
+      QRIER_DISK_PROBE: ${QRIER_DISK_PROBE:-}
     volumes:
       - .:/workspace
       - cargo-registry:/usr/local/cargo/registry
       - cargo-git:/usr/local/cargo/git
       - cargo-target:/cargo-target
+      # Каталог із диска хоста, де Docker тримає свій віртуальний диск: запобіжник місця
+      # (tools/disk-guard.sh). Без QRIER_DISK_PROBE — dist, і перевіряється лише диск робочого каталогу.
+      - ${QRIER_DISK_PROBE:-./dist}:/host-disk:ro
       # Мутаційні збірки окремо від робочих (AGENTS.md §8): OpenSSL і SQLCipher збираються один раз.
       - mutation-target:/mutation-target
 
@@ -43,7 +47,9 @@ services:
       - SYS_ADMIN
     environment:
       CARGO_TARGET_DIR: /profile-target
+      QRIER_DISK_PROBE: ${QRIER_DISK_PROBE:-}
     volumes:
+      - ${QRIER_DISK_PROBE:-./dist}:/host-disk:ro
       - .:/workspace
       - cargo-registry:/usr/local/cargo/registry
       - cargo-git:/usr/local/cargo/git
@@ -63,9 +69,12 @@ services:
   repro:
     <<: *image
     working_dir: /workspace
+    environment:
+      QRIER_DISK_PROBE: ${QRIER_DISK_PROBE:-}
     volumes:
       - .:/workspace:ro
       - ./dist:/out
+      - ${QRIER_DISK_PROBE:-./dist}:/host-disk:ro
 
   # Двоконтейнерний тест LAN (just lan-test, ADR-0069): два вузли в окремій мережі, mDNS через multicast
   # у ній. Бінарник — збірка dev у томі cargo-target, профілі — у томі lan-data.

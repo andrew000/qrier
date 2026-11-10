@@ -7,6 +7,7 @@
 //! qrier-cli card <профіль> <секрети> <файл.qrier-card> [--days N]
 //! qrier-cli add-contact <профіль> <секрети> <файл.qrier-card> [--mutual]
 //! qrier-cli verify <профіль> <секрети> <node_id>
+//! qrier-cli fingerprint <node_id> | fingerprint <профіль> <секрети>
 //! qrier-cli send <профіль> <секрети> <node_id> <текст> [--short]
 //! qrier-cli inbox <профіль> <секрети>
 //! qrier-cli pin <профіль> <секрети> --duress|--nuke
@@ -30,6 +31,7 @@ use std::path::Path;
 use qrier_core::NodeError;
 use qrier_core::api::Core;
 use qrier_core::card;
+use qrier_core::fingerprint::Fingerprint;
 use qrier_core::node::{MeetingReport, Node, NodeParams};
 use qrier_core::pipe::{PipeConfig, run_meeting};
 use qrier_core::profile::{self, CoreError, Size};
@@ -218,6 +220,26 @@ where
             add_contact(profile, secrets, file, &options, env)
         }
         ("verify", [profile, secrets, peer]) => verify(profile, secrets, peer, &options, env),
+        ("fingerprint", [peer]) => {
+            let node = node_id_of(peer)?;
+            writeln!(env.out, "fingerprint {}", Fingerprint::of(&node))?;
+            Ok(())
+        }
+        ("fingerprint", [profile, secrets]) => {
+            let node = open(
+                profile,
+                secrets,
+                &options,
+                env.pin(PIN)?,
+                env.out,
+                env.now,
+                env.rng,
+            )?;
+            let own = node.node_id();
+            close(node, env.now)?;
+            writeln!(env.out, "fingerprint {}", Fingerprint::of(&own))?;
+            Ok(())
+        }
         ("send", [profile, secrets, peer, text]) => {
             send(profile, secrets, peer, text, &options, env)
         }
@@ -244,6 +266,7 @@ pub fn usage() -> String {
         "  qrier-cli card <профіль> <секрети> <файл.qrier-card> [--days N]",
         "  qrier-cli add-contact <профіль> <секрети> <файл.qrier-card> [--mutual]",
         "  qrier-cli verify <профіль> <секрети> <node_id>",
+        "  qrier-cli fingerprint <node_id> | fingerprint <профіль> <секрети>",
         "  qrier-cli send <профіль> <секрети> <node_id> <текст> [--short]",
         "  qrier-cli inbox <профіль> <секрети>",
         "  qrier-cli pin <профіль> <секрети> --duress|--nuke",

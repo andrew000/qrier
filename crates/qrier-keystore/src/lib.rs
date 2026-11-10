@@ -4,8 +4,9 @@
 //! профіль, і pepper, той перебирає PIN офлайн з обмеженням лише Argon2id. Механізми:
 //! - **Windows** — DPAPI (`CryptProtectData`, область користувача): шифрований блоб у файлі поза
 //!   каталогом профілю; розшифрувати його може лише той самий користувач Windows;
-//! - **Linux** — secret-service чекає рішення власника про крейт (`docs/pr-core.md`); до того
-//!   [`system`] на Linux відмовляє;
+//! - **Linux** — служба Secret Service (gnome-keyring, KeePassXC, KWallet) через D-Bus сеансу,
+//!   сеанс `plain`, власний клієнт поверх `zbus`; замкнену колекцію відмикає запит (`Prompt`). Без
+//!   сеансу D-Bus чи служби [`system`] відмовляє;
 //! - **запасний файл** 0600 — лише явно ([`insecure_file`]), з попередженням, як ADR-0061. Тихого
 //!   переходу з keystore на файл немає.
 //!
@@ -27,6 +28,8 @@
 
 #[cfg(windows)]
 mod dpapi;
+#[cfg(all(target_os = "linux", feature = "secret-service"))]
+mod secret_service;
 
 use core::fmt;
 use std::fs;
@@ -89,6 +92,8 @@ impl fmt::Debug for Secrets {
 pub enum Kind {
     /// Windows DPAPI.
     Dpapi,
+    /// Служба Secret Service через D-Bus сеансу (Linux).
+    SecretService,
     /// Запасний файл 0600: захищений лише правами файлової системи.
     InsecureFile,
 }
@@ -168,18 +173,23 @@ pub trait SecretStore {
     fn destroy(&self) -> Result<(), KeystoreError>;
 }
 
-/// Keystore ОС для секретів, що лежатимуть у `path` (поза каталогом профілю).
+/// Keystore ОС для секретів профілю. Під Windows `path` — файл DPAPI-блоба поза каталогом профілю; під
+/// Linux — ключ елемента в Secret Service (абсолютний шлях як атрибут), файла немає.
 ///
 /// # Помилки
 ///
-/// [`KeystoreError::Unavailable`], якщо keystore ОС на цій платформі не підтримується: тоді лише явний
-/// [`insecure_file`].
+/// [`KeystoreError::Unavailable`], якщо keystore ОС недоступний (немає сеансу D-Bus чи служби Secret
+/// Service) або на цій платформі не підтримується: тоді лише явний [`insecure_file`].
 pub fn system(path: &Path) -> Result<Box<dyn SecretStore>, KeystoreError> {
     #[cfg(windows)]
     {
         Ok(Box::new(dpapi::DpapiStore::new(path)))
     }
-    #[cfg(not(windows))]
+    #[cfg(all(target_os = "linux", feature = "secret-service"))]
+    {
+        Ok(Box::new(secret_service::connect(path)?))
+    }
+    #[cfg(not(any(windows, all(target_os = "linux", feature = "secret-service"))))]
     {
         let _ = path;
         Err(KeystoreError::Unavailable(

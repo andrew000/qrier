@@ -102,18 +102,84 @@ fn length_never_changes_and_the_other_file_is_not_touched() {
 }
 
 #[test]
-fn close_gives_both_files_the_same_modification_time() {
-    let (_temp, _path, dir) = create("times");
+fn files_keep_the_frozen_creation_time() {
+    // Рішення власника 2026-11-10 (ADR-0077): поточний час видавав би момент останнього
+    // використання, тож обидва файли й файл слотів назавжди мають момент створення профілю.
+    let (_temp, path, mut dir) = create("times");
+    let seconds = |file: &Path| {
+        let metadata = std::fs::metadata(file).unwrap();
+        let at = |time: std::time::SystemTime| {
+            time.duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs()
+        };
+        (
+            at(metadata.modified().unwrap()),
+            at(metadata.accessed().unwrap()),
+        )
+    };
+    let created = seconds(&dir.files()[0]).0;
+    let all_frozen = |dir: &ProfileDir, frozen: u64| {
+        for file in dir.files().iter().chain([&path.join("slots.bin")]) {
+            assert_eq!(seconds(file), (frozen, frozen), "{}", file.display());
+        }
+    };
+
     let store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
-    store.close(NOW + 7).unwrap();
-    let [first, second] = dir.files();
-    let first = std::fs::metadata(first).unwrap().modified().unwrap();
-    let second = std::fs::metadata(second).unwrap().modified().unwrap();
-    assert_eq!(first, second);
     assert_eq!(
-        first,
-        std::time::UNIX_EPOCH + std::time::Duration::from_secs(NOW + 7)
+        store.created_at(),
+        created,
+        "момент створення — час файлу до відкриття"
     );
+    // Уже відкриття ставить файлам момент створення, а не `now`.
+    all_frozen(&dir, created);
+    store.close(NOW + 7).unwrap();
+    all_frozen(&dir, created);
+
+    // Файл слотів, чий час змінили ззовні (чи профіль зі старішої версії), вирівнюється наступним
+    // відкриттям.
+    let other_time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(created + 999);
+    std::fs::File::options()
+        .write(true)
+        .open(path.join("slots.bin"))
+        .unwrap()
+        .set_times(
+            std::fs::FileTimes::new()
+                .set_modified(other_time)
+                .set_accessed(other_time),
+        )
+        .unwrap();
+
+    // Пізніше відкриття й закриття іншим часом нічого не змінюють.
+    let mut store = dir
+        .open_store_raw(&KEY_A, Limits::default(), NOW + 1_000)
+        .unwrap();
+    let item = bundle(Spec::new(1, 1));
+    store
+        .accept(
+            &Incoming {
+                bundle: &item,
+                priority: 3,
+                copies: 1,
+                source: label(1),
+            },
+            NOW + 1_000,
+        )
+        .unwrap();
+    assert_eq!(store.created_at(), created);
+    store.close(NOW + 2_000).unwrap();
+    all_frozen(&dir, created);
+
+    // Duress: заголовок у другому файлі й нова база не змінюють часу.
+    dir.prepare_duress_raw(&KEY_A, &KEY_B, &mut TestRng::new(b"times duress"))
+        .unwrap();
+    all_frozen(&dir, created);
+    let store = dir
+        .open_store_raw(&KEY_B, Limits::default(), NOW + 3_000)
+        .unwrap();
+    assert_eq!(store.created_at(), created);
+    store.close(NOW + 4_000).unwrap();
+    all_frozen(&dir, created);
 }
 
 #[test]
@@ -159,7 +225,7 @@ fn every_setting_of_the_file_is_in_force() {
         ("page_size", "4096"),
         ("max_page_count", "512"),
         ("application_id", "1364347218"),
-        ("user_version", "3"),
+        ("user_version", "4"),
     ] {
         assert_eq!(store.pragma_text(name).unwrap(), expected, "{name}");
     }
@@ -628,7 +694,9 @@ fn full_path_with_pin_slots_and_a_real_size() {
         .open_store(session.profile_key(), Limits::default(), NOW)
         .unwrap();
     assert_eq!(store.foreign_quota(), 256 * 1024 * 1024 / 100 * 50);
+    let frozen = std::time::UNIX_EPOCH + std::time::Duration::from_secs(store.created_at());
     store.close(NOW).unwrap();
+    let modified = |file: &Path| std::fs::metadata(file).unwrap().modified().unwrap();
 
     // Порядок із документації: спершу другий файл, потім файл слотів.
     let duress = slots
@@ -641,6 +709,10 @@ fn full_path_with_pin_slots_and_a_real_size() {
         .add_slot(&session, b"000000", &pepper, SlotKind::Nuke, &mut rng)
         .unwrap();
     dir.write_slots(&slots, &mut rng).unwrap();
+    // Додавання PIN не видає себе часом файлів навіть до наступного відкриття (ADR-0077).
+    for file in dir.files().iter().chain([&path.join("slots.bin")]) {
+        assert_eq!(modified(file), frozen, "{}", file.display());
+    }
 
     let dir = ProfileDir::open(&path, &mut fast).unwrap();
     let slots = dir.read_slots().unwrap();

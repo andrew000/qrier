@@ -15,3 +15,6 @@
 *.db-shm
 *.db-wal
 *.sqlite
+
+# Локальні налаштування docker compose (QRIER_DISK_PROBE тощо): шляхи цієї машини
+/.env

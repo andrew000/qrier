@@ -20,12 +20,12 @@
 | --- | --- |
 | `Session`, `Stage` | `new`, `handle`, `poll_transmit`, `poll_command`, `poll_event`, `stage`, `is_closed`, `peer_filter`, `stats`, `violations` |
 | `Role`, `LinkCaps`, `LinkClass`, `Framing` | параметри зустрічі |
-| `Input`, `Event`, `Outcome`, `PeerSummary`, `PhaseStats` | вхід і вихід стан-машини; `PhaseStats` лічить байти за фазами і передачі 16 KiB: розпочаті, з квитанцією, з відмовою. Різниця є обривами, які вимірює симулятор (`plan-router-sim.md` §7.6) |
+| `Input`, `Event`, `Outcome`, `PeerSummary`, `PhaseStats` | вхід і вихід стан-машини; `PhaseStats` лічить байти за фазами і передачі 16 KiB: розпочаті, з квитанцією, з відмовою. Різниця є обривами, які вимірює симулятор (`plan-router-sim.md` §7.6). `tag_cut` — bundle, не початі через відсічений тег (ADR-0076) |
 | `recognition_window`, `RECOGNITION_EPOCHS`, `RECOGNITION_TTL_DAYS`, `CLOCK_SKEW_DAYS` | вікно впізнавання тегів 12 епох для фільтра адресата й розкриття (ADR-0059) |
 | `Command`, `Reply`, `Local`, `SessionKeys`, `Summary`, `IncomingBundle`, `execute` | команди до сховища; `Command::SetCopiesBatch::to` несе вузол розкритого контакта, тоді `execute` пише й ACK-статистику (ADR-0058) |
 | `Policy`, `RelayCandidate`, `RelayDecision`, `RelayClass`, `EvenSpray` | рішення про ретрансляцію, їх викликає `execute` (ADR-0047, ADR-0050) |
 | `Offer`, `OfferClass`, `LARGE_BUNDLE` | черга передачі як дані |
-| `Message`, `Hello`, `Chunk`, `DeclineReason`, `AbortReason` | `Message::decode`, `Message::encode`, без стану |
+| `Message`, `Hello`, `Chunk`, `DeclineReason`, `AbortReason` | `Message::decode`, `Message::encode`, без стану. `DeclineReason::InitiationLimit` (код 5) — перше повідомлення понад ліміт сесії; кур'єр до кінця сесії не починає bundle з тим самим `dest_tag` (знахідка №9, ADR-0076) |
 | `Filter`, `FilterClass` | `build`, `parse`, `contains`, `has_half_weight` |
 | `derive_link_keys`, `LinkKeys` | виведення ключів rekey |
 | `reveal_slot`, `contact_prefix` | слот розкриття і префікс контакту |
@@ -90,7 +90,7 @@ docker compose run --rm dev just test
 
 **Fuzz:** `sync_wire`: прийняте кодується назад у той самий вхід. `sync_filter`: прийнятий фільтр має рівно половину одиниць. `sync_session`: будь-які повідомлення й події на будь-якому стані ініціатора, цілі bundle в обидва боки, відповіді сховища задає вхід; без паніки, незаписане обмежено, сесія завжди закривається; під `cfg(fuzzing)` відкритий текст подається повз Noise. По годині кожної цілі без падінь, `sync_session` двічі: 338 824 виконання до посилення й 291 254 після, близько 81 виконання за секунду ([дані](../research/data/fuzz-qrier-sync.txt)). Ціль не дає стороні-відповідачу довільних байтів і не має сесій чи контактів, тому розкриття покрито лише на 35,64 %, а `command.rs` і `policy.rs` на 0 %, бо сховища в ній немає. Перевірку «команди лише дозволені для стану» власник відніс до симулятора, де є справжнє сховище й контакти ([план](../plan-router-sim.md)) ([покриття корпусом](../research/data/coverage-qrier-sync-fuzz.txt), [розбір](../pr-qrier-sync.md#fuzz)).
 
-**Мутації:** 308 мутацій, 306 виявлено, 2 еквівалентні, таймаутів немає, [дані](../research/data/mutation-qrier-sync.txt), [методика](../research/mutation-testing.md#qrier-sync). Цикли сесії в тестах падають після 10 000 кроків (`common::Steps`): сесія, що не зупиняється, виявляється за секунди.
+**Мутації:** 313 мутацій, 311 виявлено, 2 еквівалентні, таймаутів немає (останній прогін — гілка `core-followup`), [дані](../research/data/mutation-qrier-sync.txt), [методика](../research/mutation-testing.md#qrier-sync). Цикли сесії в тестах падають після 10 000 кроків (`common::Steps`): сесія, що не зупиняється, виявляється за секунди.
 
 **Покриття власними тестами:** commit `5360816`, рядки 98,09 %, функції 99,74 %, області 96,97 %; лише код поза модулями `tests`: рядки 98,06 %, функції 100 %, області 94,29 % ([таблиця](../research/data/coverage-qrier-sync-no-tests.txt)) ([таблиця](../research/data/coverage-qrier-sync.txt), [непокриті рядки](../research/data/coverage-qrier-sync-missed.txt), `just sync-coverage`).
 
