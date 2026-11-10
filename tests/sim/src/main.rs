@@ -321,6 +321,13 @@ fn run_seed(context: &Context<'_>, seed: u64) -> Result<SeedResult, String> {
         println!("{line}");
         manifest.push_str(&line);
         manifest.push('\n');
+        if let Some(honest) = trace.honest_hash {
+            // Слід лише чесних вузлів (S5): має збігтися з `trace_blake3` того самого зерна в S1.
+            let honest = format!("seed={seed} trace_blake3_honest={}", hex(&honest));
+            println!("{honest}");
+            manifest.push_str(&honest);
+            manifest.push('\n');
+        }
         if let Some(speed) = trace.mean_relative_speed {
             let v1 = v1_line(scenario, &trace, speed);
             println!("{v1}");
