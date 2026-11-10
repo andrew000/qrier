@@ -58,7 +58,7 @@ boundaries:
     done
     cargo tree -p qrier-cli -e normal --locked --prefix none | grep -qE '^tokio '
     # Транспорт не знає ядра і сховища, а з ними й C-коду SQLCipher (ADR-0069).
-    for crate in qrier-transport qrier-transport-lan; do
+    for crate in qrier-transport qrier-transport-lan qrier-keystore; do
         if cargo tree -p "$crate" -e normal --locked --prefix none | grep -E '^(qrier-(sync|store|crypto|bundle|router)|rusqlite|libsqlite3-sys|openssl-sys)( |$)'; then
             echo "$crate тягне ядро або сховище" >&2
             exit 1
@@ -68,8 +68,8 @@ boundaries:
 # Транспорт перевіряється під Windows без лінкування: target запечено в образ (Dockerfile), MSVC не
 # потрібен, бо транспортні крейти не тягнуть C-коду (ADR-0069).
 windows:
-    cargo check --locked --target x86_64-pc-windows-msvc -p qrier-transport -p qrier-transport-lan
-    cargo clippy --locked --target x86_64-pc-windows-msvc -p qrier-transport -p qrier-transport-lan -- -D warnings
+    cargo check --locked --target x86_64-pc-windows-msvc -p qrier-transport -p qrier-transport-lan -p qrier-keystore
+    cargo clippy --locked --target x86_64-pc-windows-msvc -p qrier-transport -p qrier-transport-lan -p qrier-keystore -- -D warnings
 
 # Фаззинг цілі t; типова тривалість — 1 година. Nightly лише тут (ADR-0004)
 fuzz t seconds="3600":
