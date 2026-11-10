@@ -16,10 +16,12 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+pub mod card;
 mod error;
 pub mod message;
 pub mod node;
 pub mod pipe;
+pub mod profile;
 pub mod run;
 
 #[cfg(test)]

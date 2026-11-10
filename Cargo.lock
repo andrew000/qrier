@@ -959,6 +959,7 @@ dependencies = [
  "qrier-bundle",
  "qrier-core",
  "qrier-crypto",
+ "qrier-keystore",
  "qrier-router",
  "qrier-store",
  "qrier-sync",
