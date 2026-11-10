@@ -1,0 +1,7 @@
+# scenario=v1-rwp-50x1 commit=9814e2d39a29a604b23dd9b9021dc4067f3b0db9 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) scenario_blake3=d1cd94e0c14319830309520ff1e5903ccc61e258d0334d52a6f7044509c2e57a started=20261108T150715Z
+seed=1 trace_blake3=35b88a4f266d06a514cd42e33107969ae06bbc338cf149d4d8a449950240a750 contacts=2603 pairs=1072 meeting_attempts=2603 contact_s_p50=33 contact_s_p95=86 contact_s_max=417 trace_ms=2318
+v1 mean_relative_speed_mps=1.2103 rate_measured=2.4594e-5 rate_theory=2.4842e-5 deviation_percent=-1.0
+seed=2 trace_blake3=137902111684e738fcfc9946cf41878b01574a6f8ad59aa2c6a73e3d9ef79290 contacts=2655 pairs=1080 meeting_attempts=2655 contact_s_p50=32 contact_s_p95=87 contact_s_max=369 trace_ms=2270
+v1 mean_relative_speed_mps=1.2221 rate_measured=2.5085e-5 rate_theory=2.5083e-5 deviation_percent=0.0
+seed=3 trace_blake3=28de9d21ca9866d92a20035c98d2ff54459cd94b709b825bd99a9a3893940590 contacts=2620 pairs=1096 meeting_attempts=2620 contact_s_p50=31 contact_s_p95=87 contact_s_max=344 trace_ms=2313
+v1 mean_relative_speed_mps=1.2174 rate_measured=2.4754e-5 rate_theory=2.4986e-5 deviation_percent=-0.9

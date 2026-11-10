@@ -554,9 +554,23 @@ fn large_match_is_deferred_while_small_bundles_arrive() {
     }
     let mut meeting = Meeting::new(&a, &b, caps(509, 62_500));
     meeting.run(&mut a, &mut b);
+    // Тег збігся, а розшифрувати ці bundle B не може, тому не зберігає їх (ADR-0063): прихід видно
+    // з подій.
+    let arrived: Vec<[u8; 32]> = meeting
+        .events_b
+        .iter()
+        .filter_map(|event| match event {
+            Event::Mine { bundle, .. } => Some(*bundle.id()),
+            _ => None,
+        })
+        .collect();
     for item in &small {
-        assert!(holds(&b, item));
+        assert!(arrived.contains(item.id()));
+        assert!(!holds(&b, item));
+        // Збіг копій не витрачає: кур'єр лишається з усіма.
+        assert_eq!(a.store.copies_left(item.id()).unwrap(), Some(8));
     }
+    assert!(!arrived.contains(large.id()));
     assert!(!holds(&b, &large));
     assert!(
         meeting

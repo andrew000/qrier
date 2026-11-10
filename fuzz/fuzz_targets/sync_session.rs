@@ -190,19 +190,12 @@ fn serve(session: &mut Session, script: Script, rng: &mut TestRng) {
             session.handle(Input::Reply(reply), rng).unwrap();
         }
         while let Some(event) = session.poll_event() {
-            if let Event::Mine {
-                transfer_id,
-                bundle,
-            } = event
-            {
+            if let Event::Mine { transfer_id, .. } = event {
                 moved = true;
                 let reply = if script.delivered {
                     Reply::Delivered { transfer_id }
                 } else {
-                    Reply::NotMine {
-                        transfer_id,
-                        bundle,
-                    }
+                    Reply::NotMine { transfer_id }
                 };
                 session.handle(Input::Reply(reply), rng).unwrap();
             }
@@ -254,7 +247,15 @@ fuzz_target!(|bytes: &[u8]| {
     let caps = LINK[usize::from(link & 1)];
     let script = Script::new(script);
     let start = |role, tag: TagKey, rng: &mut TestRng| {
-        Session::new(role, caps, &LinkKey::generate(rng), PeerLabel([1; 16]), tag, 0).unwrap()
+        Session::new(
+            role,
+            caps,
+            &LinkKey::generate(rng),
+            PeerLabel([1; 16]),
+            tag,
+            0,
+        )
+        .unwrap()
     };
     let own_key = TagKey::from_bytes(ITEMS.tag_key.as_bytes());
     let peer_key = TagKey::generate(&mut rng);

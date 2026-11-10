@@ -4,12 +4,12 @@
 //! bundle, не знає його `bundle_id` (ADR-0021). Сам секрет потрібен фазі обміну ACK: він уже
 //! опублікований і нічого більше не захищає.
 
-use qrier_bundle::{AckProof, MAX_TTL_SECONDS};
+use qrier_bundle::{AckProof, Bundle, MAX_TTL_SECONDS};
 use qrier_crypto::AckSecret;
 use qrier_crypto::tags::AckCommit;
 use rusqlite::{Connection, TransactionBehavior, params};
 
-use crate::accept::trim_tombstones;
+use crate::accept::{remember_seen, trim_tombstones};
 use crate::store::{Resolved, SEEN_RETENTION_SECONDS, to_i64};
 use crate::{Store, StoreError, failpoint, handoff};
 
@@ -93,6 +93,29 @@ impl Store {
     /// [`StoreError::Full`].
     pub fn apply_ack(&mut self, proof: &AckProof, now: u64) -> Result<AckResult, StoreError> {
         self.apply_acks(core::slice::from_ref(proof), now)
+    }
+
+    /// ACK-bundle, адресований цьому вузлу: доказ застосовується, а тіло не зберігається, лишається лише
+    /// `seen`, як для доставленого direct. Ретранслювати його нікому: адресат ACK — сам вузол
+    /// (ADR-0063). Тіло, якщо воно вже лежало як чуже, видаляється.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::InvalidArgument`], якщо bundle не є ACK або `now` поза межами `i64`;
+    /// [`StoreError::Sql`], [`StoreError::Full`].
+    pub fn accept_own_ack(&mut self, bundle: &Bundle, now: u64) -> Result<AckResult, StoreError> {
+        let proof =
+            AckProof::from_bundle(bundle).map_err(|_| StoreError::InvalidArgument("ack"))?;
+        let now = to_i64(now, "now")?;
+        let limits = self.limits;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let result = apply_in(&tx, &limits, &proof, now)?;
+        tx.execute("DELETE FROM bundles WHERE id = ?1", [&bundle.id()[..]])?;
+        remember_seen(&tx, &limits, bundle, now)?;
+        tx.commit()?;
+        Ok(result)
     }
 
     /// Застосовує кілька доказів однією транзакцією: один fsync на повідомлення лінка замість

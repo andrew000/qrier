@@ -1,0 +1,115 @@
+# Зупинка С-А: 10 вузлів, 1 доба, модель «дім/робота». Мета — вартість однієї зустрічі зі справжнім
+# стеком (РС9), а не доставка. Значення взято з docs/plan-router-sim.md §7.1; жодне не виміряне на
+# телефонах. Ключ, якого бракує, і невідомий ключ є помилкою.
+
+[run]
+name = "sa-10x1"
+seeds = [1]
+# Одне зерно за раз: вимірюється час зустрічі, тож інших потоків поряд немає.
+workers = 1
+nodes = 10
+duration_s = 86_400
+step_s = 1
+# 2026-11-02 00:00:00 UTC, понеділок.
+start_unix = 1_793_577_600
+# Профілі в пам'яті контейнера, а не на томі хоста: fsync там змінює виміряний час.
+profiles_dir = "/dev/shm/qrier-sim"
+# S: розмір кожного з двох файлів профілю, 16 МіБ.
+profile_file_bytes = 16_777_216
+max_meeting_steps = 100_000
+# V6: check_invariants обох сховищ після кожної зустрічі.
+check_invariants = true
+maintain_every_s = 600
+card_valid_s = 2_592_000
+# Журнал копій: all — усі bundle, criterion — лише повідомлення критерію (РС9 (г)).
+journal = "all"
+
+[area]
+side_m = 2000.0
+
+[mobility]
+model = "workday"
+
+[mobility.workday]
+speed_min_mps = 0.5
+speed_max_mps = 1.5
+pause_min_s = 0.0
+pause_max_s = 120.0
+home_clusters = 3
+work_clusters = 2
+cluster_radius_m = 100.0
+work_start_s = 32_400
+work_end_s = 64_800
+schedule_jitter_s = 3_600
+evening_probability = 0.3
+evening_min_s = 3_600
+evening_max_s = 10_800
+# Пауза в кластері. С-А: як у пішохода, тобто люди весь час ходять кластером.
+cluster_pause_min_s = 0.0
+cluster_pause_max_s = 120.0
+
+[radio]
+range_m = 30.0
+# 12,5 КБ/с [Ref 58], С10.
+low_bytes_per_s = 12_500
+mtu = 509
+# LOW_CONTACT_BYTES: справжньої тривалості контакту вузол не знає.
+contact_bytes_hint = 62_500
+# Повторна зустріч у тривалому контакті: ротація ephemeral_id кожні 15 хв робить співрозмовника новим.
+remeet_every_s = 900
+# Гістерезис контакту. С-А: 0, кожен вихід із радіуса закриває контакт.
+hysteresis_s = 0
+
+[traffic]
+contacts_per_node = 5
+in_cluster_share = 0.8
+messages_per_node_per_day = 4.0
+reply_probability = 0.5
+full_identity_share = 0.2
+body_min_bytes = 20
+body_max_bytes = 280
+criterion_messages = 20
+criterion_window_s = 86_400
+criterion_pairs = 5
+
+[node]
+# Обрана стратегія; решта лише для порівняння (plan-router-sim.md §7.5).
+strategy = "spray_prophet"
+direct_copies = 8
+ack_copies = 8
+direct_ttl_s = 604_800
+ack_ttl_s = 172_800
+
+[node.prophet]
+p_encounter = 0.5
+delta = 0.01
+beta = 0.9
+min_interval_s = 3_600
+gamma_per_hour = 0.98
+
+[node.suspicion]
+enabled = true
+min_settled = 20
+min_percent = 10
+
+[node.gc]
+interval_s = 3_600
+budget = 256
+
+[node.session]
+kem_every_k = 4
+max_kem_every_k = 8
+max_skip = 1_000
+max_skipped_total = 2_000
+
+# Доказ роботи потрібен лише каналам, а на етапі 0 їх немає (ADR-0011): значення не діють.
+[node.pow]
+mem_kib = 8
+iterations = 1
+difficulty_bits = 4
+
+[limits]
+foreign_percent = 50
+peer_divisor = 8
+# 0: межа сховища за замовчуванням (TOMBSTONE_PERCENT від S).
+tombstone_rows = 0

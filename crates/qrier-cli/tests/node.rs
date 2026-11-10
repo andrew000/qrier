@@ -10,7 +10,7 @@ use qrier_bundle::{BundleParams, Envelope, Flags, Kind, SizeClass, pad, split_fr
 use qrier_cli::node::{BAN_SECONDS, LINK_ROTATION_SECONDS};
 use qrier_cli::{NodeError, NodeParams};
 use qrier_crypto::{Epoch, SenderForm};
-use qrier_router::{Gc, Suspicion, initial_copies, ttl_of};
+use qrier_router::{Gc, Strategy, Suspicion, initial_copies, ttl_of};
 use qrier_store::{Incoming, Outgoing};
 use qrier_sync::{Framing, LinkCaps, LinkClass, Outcome, Stage};
 
@@ -307,8 +307,10 @@ fn hold(party: &mut Party, bundle: &qrier_bundle::Bundle) {
         .unwrap();
 }
 
+/// Тег збігся, а розшифрувати не вдалося: bundle не зберігається взагалі, а кур'єр копій не втрачає
+/// (ADR-0063).
 #[test]
-fn undecryptable_bundle_with_my_tag_stays_foreign() {
+fn undecryptable_bundle_with_my_tag_is_not_stored() {
     let (mut a, mut b) = (party("foreign a"), party("foreign b"));
     talk(&mut a, &mut b, NOW);
     let epoch = Epoch::from_unix(NOW);
@@ -331,12 +333,16 @@ fn undecryptable_bundle_with_my_tag_stays_foreign() {
     assert_eq!(report_b.store_failures, 0);
     assert_eq!(report_b.outcome, Some(Outcome::Completed));
     assert_eq!(b.bodies(), inbox);
-    assert!(b.holds(by_session.id()), "bundle лишається чужим");
-    assert!(b.holds(by_first.id()), "bundle лишається чужим");
+    for id in [by_session.id(), by_first.id()] {
+        assert!(!b.holds(id));
+        assert!(!b.node.store().has_seen(id).unwrap());
+        assert_eq!(a.copies(id), Some(4));
+    }
 }
 
+/// Текст не розбирається: доставки немає, bundle не зберігається (ADR-0063), а ratchet не зсувається.
 #[test]
-fn malformed_text_in_a_valid_session_stays_foreign() {
+fn malformed_text_in_a_valid_session_is_not_stored() {
     let (mut a, mut b) = (party("short a"), party("short b"));
     talk(&mut a, &mut b, NOW);
     let reply = b.send(&a.id(), b"reply", NOW);
@@ -383,7 +389,11 @@ fn malformed_text_in_a_valid_session_stays_foreign() {
     assert_eq!(report_b.received, []);
     assert_eq!(report_b.store_failures, 0);
     assert_eq!(b.bodies(), inbox);
-    assert!(b.holds(&bundle_id), "bundle лишається чужим");
+    assert!(!b.holds(&bundle_id));
+    assert!(
+        a.holds(&bundle_id),
+        "власний лишається у відправника до ACK"
+    );
 
     // Стан ratchet не зсунувся: наступне справжнє повідомлення доставляється.
     a.send(&b.id(), b"after", NOW + 120);
@@ -394,6 +404,44 @@ fn malformed_text_in_a_valid_session_stays_foreign() {
 // -----------------------------------------------------------------------------------------------
 // Маршрутизація
 // -----------------------------------------------------------------------------------------------
+
+/// Доказ доходить до відправника лише ACK-bundle: у кур'єра немає рядка `acked` (так буває, коли його
+/// витіснила межа рядків `seen` і `acked`), але є сам ACK-bundle. Відправник застосовує доказ, бачить
+/// доставку й лишає лише `seen` (ADR-0063).
+#[test]
+fn ack_bundle_alone_confirms_delivery_and_keeps_only_seen() {
+    let (mut a, mut b, mut courier) = (
+        party("ack only a"),
+        party("ack only b"),
+        party("ack only courier"),
+    );
+    befriend(&mut a, &mut b);
+    let id = a.send(&b.id(), b"x", NOW);
+    meet(&mut a, &mut b, NOW);
+    assert!(a.holds(&id), "доказ ще не дійшов");
+    let mut acks = Vec::new();
+    b.node
+        .store()
+        .for_each_relay(|entry| {
+            acks.push(entry.id);
+            core::ops::ControlFlow::Continue(())
+        })
+        .unwrap();
+    let ack = acks
+        .iter()
+        .filter_map(|ack| b.node.store().bundle(ack).unwrap())
+        .find(|bundle| bundle.kind() == Kind::Ack)
+        .expect("ACK-bundle у адресата повідомлення");
+    assert!(courier.node.store_mut().queue_own(&ack, 8, NOW).unwrap());
+
+    let (report_a, _) = meet(&mut a, &mut courier, NOW + 60);
+    assert_eq!(report_a.own_acked, [id]);
+    assert!(report_a.removed_by_acks >= 1);
+    assert!(!a.holds(&id));
+    assert!(!a.holds(ack.id()));
+    assert!(a.node.store().has_seen(ack.id()).unwrap());
+    a.assert_consistent();
+}
 
 #[test]
 fn courier_spray_carries_a_message_between_nodes_that_never_meet() {
@@ -423,6 +471,32 @@ fn courier_spray_carries_a_message_between_nodes_that_never_meet() {
     let (_, report_a) = meet(&mut courier, &mut a, NOW + 180);
     assert_eq!(report_a.own_acked, [id]);
     assert!(!a.holds(&id));
+    // ACK-bundle адресата не лежить у нього як чужий: лишився лише `seen` (ADR-0063).
+    assert_eq!(a.node.store().summary().unwrap().count, 0);
+    a.assert_consistent();
+}
+
+/// Стратегія з параметрів доходить до рішень зустрічі: «лише адресат» нічого не ретранслює, тоді як
+/// обрана віддає кур'єру половину копій.
+#[test]
+fn strategy_from_the_params_decides_the_relay() {
+    for (strategy, courier_copies) in [
+        (Strategy::SprayProphet, Some(4)),
+        (Strategy::AddresseeOnly, None),
+    ] {
+        let mut params = NodeParams::new(POW);
+        params.strategy = strategy;
+        let name = format!("strategy {strategy:?}");
+        let mut a = party_with(&format!("{name} a"), params);
+        let (mut courier, mut c) = (
+            party(&format!("{name} courier")),
+            party(&format!("{name} c")),
+        );
+        befriend(&mut a, &mut c);
+        let id = a.send(&c.id(), b"through", NOW);
+        meet(&mut a, &mut courier, NOW);
+        assert_eq!(courier.copies(&id), courier_copies, "{strategy:?}");
+    }
 }
 
 #[test]

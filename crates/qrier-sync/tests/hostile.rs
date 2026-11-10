@@ -5,7 +5,7 @@ mod common;
 
 use common::{
     BLE, Established, FakeStore, Peer, ROOM, STREAM, Spec, TestRng, bundle, chunk_of, commands,
-    drain_plain, events, expect_abort, framed, local_with, reveal_message, revealed_contact,
+    drain_plain, events, expect_abort, framed, holds, local_with, reveal_message, revealed_contact,
     stranger, tagged_bundle, up_to_reveal, whole,
 };
 use qrier_bundle::{FrameLimits, HEADER_LEN, Kind, MAX_STREAM_LEN, SizeClass, split_frames};
@@ -244,6 +244,42 @@ fn bundle_refused_by_the_store_is_declined_as_invalid() {
     }
 }
 
+/// Bundle з `copies = 0` кур'єр передає лише за збігом фільтра. Тег не наш, отже збіг хибний: bundle
+/// не йде до сховища взагалі, а кур'єр отримує квитанцію, бо копій не витрачав (ADR-0063). Той самий
+/// bundle з однією копією є ретрансляцією і пишеться як чужий.
+#[test]
+fn false_match_is_acknowledged_and_not_stored() {
+    for (copies, stored) in [(0u8, false), (1, true)] {
+        let (mut session, mut peer) = stranger(STREAM, b"false match", 0);
+        let item = k1(1).to_bytes();
+        let chunk = Message::Chunk(Chunk {
+            transfer_id: 0,
+            seq: 0,
+            last: true,
+            copies,
+            data: &item,
+        })
+        .encode()
+        .unwrap();
+        peer.send(&mut session, &chunk);
+        peer.send(&mut session, &[0x50]);
+        let store = serve(&mut session);
+        let writes = store
+            .seen
+            .iter()
+            .filter(|command| matches!(command, Command::AcceptBatch { .. }))
+            .count();
+        assert_eq!(writes, usize::from(stored), "copies {copies}");
+        assert!(drain_plain(&mut session, &mut peer).contains(&received(&[0])));
+        assert!(
+            events(&mut session)
+                .iter()
+                .all(|event| !matches!(event, Event::Mine { .. }))
+        );
+        assert_eq!(session.violations(), 0);
+    }
+}
+
 /// Відповідь без відповідної передачі нічого не змінює: її може дати лише власний виконавець.
 #[test]
 fn answers_for_an_unknown_transfer_change_nothing() {
@@ -252,10 +288,7 @@ fn answers_for_an_unknown_transfer_change_nothing() {
     commands(&mut session);
     let replies = [
         Reply::Delivered { transfer_id: 9 },
-        Reply::NotMine {
-            transfer_id: 9,
-            bundle: Box::new(k1(1)),
-        },
+        Reply::NotMine { transfer_id: 9 },
         Reply::Pow {
             transfer_id: 9,
             valid: true,
@@ -528,7 +561,8 @@ fn proof_of_work_checks_stop_at_the_limit_for_each_link() {
     }
 }
 
-/// Частини чесні, а перших повідомлень забагато: решта лишається як чужі, бо KEM дорогий.
+/// Частини чесні, а перших повідомлень забагато: KEM дорогий, тому понад ліміт вони не йдуть до
+/// розшифрування. Прийшли вони за збігом фільтра, тож це не копії, і B не зберігає жодного (ADR-0063).
 #[test]
 fn initiations_stop_going_to_mine_at_the_limit() {
     let (mut a, mut b) = (common::node("init a"), common::node("init b"));
@@ -545,11 +579,11 @@ fn initiations_stop_going_to_mine_at_the_limit() {
         .filter(|event| matches!(event, Event::Mine { .. }))
         .count();
     assert_eq!(mine, qrier_sync::INITIATIONS as usize);
-    // Усі лишились у B як чужі: вони не розшифрувалися, або не дійшли до розшифрування.
-    assert_eq!(
-        b.store.summary().unwrap().count,
-        u64::from(qrier_sync::INITIATIONS) + 2
-    );
+    // Ті, що дійшли до розшифрування, не розшифрувалися; решта дістала відмову за лімітом.
+    assert_eq!(b.store.summary().unwrap().count, 0);
+    for seed in 1..=u64::from(qrier_sync::INITIATIONS) + 2 {
+        assert!(holds(&a, &tagged_bundle(seed, seed, tag, SizeClass::K1)));
+    }
 }
 
 // Квитанції: відправник приймає лише правду про свої передачі.
@@ -728,6 +762,12 @@ fn decline_stops_the_transfer_and_second_decline_is_a_violation() {
     peer.send(&mut session, &received(&[0]));
     assert_eq!(session.violations(), 2);
     assert!(commands(&mut session).is_empty());
+    // Відмова на передачу 16 KiB лічиться окремо від квитанції: це не обрив.
+    let stats = *session.stats();
+    assert_eq!(
+        (stats.k16_started, stats.k16_received, stats.k16_declined),
+        (1, 0, 1)
+    );
     let _ = item;
 }
 
@@ -1109,6 +1149,67 @@ fn first_contact_tag_is_limited_like_a_strangers() {
             .any(|event| matches!(event, Event::Mine { .. })),
         "тег справді впізнано як перший контакт"
     );
+}
+
+/// Перше повідомлення понад ліміт за сесію приходить як копія (epidemic, частка spray), а не за збігом
+/// фільтра. Збережене як чуже, воно лишилося б у сховищі адресата нерозшифрованим: звіряння далі каже
+/// «вже маю», і ніхто не запропонує його знову. Тому відмова за лімітом, як і за збігом (ADR-0064).
+#[test]
+fn initiation_over_the_limit_with_copies_is_not_stored_as_foreign() {
+    let mut rng = TestRng::new(b"first tag");
+    let first_contact = qrier_crypto::TagKey::generate(&mut TestRng::new(b"first tag"));
+    let tag = *first_contact
+        .dest_tag(qrier_crypto::Epoch::from_unix(common::NOW))
+        .as_bytes();
+    let keys = common::session_keys(&mut rng, 0x70);
+    let local = local_with(vec![keys], Vec::new());
+    let Established {
+        mut session,
+        mut peer,
+        ..
+    } = up_to_reveal(STREAM, b"first tag", local, &[], 0);
+    let reveal = reveal_message(&mut peer.rng, &[]);
+    peer.send(&mut session, &reveal);
+    let mut store = FakeStore::default();
+    for index in 0..=qrier_sync::INITIATIONS {
+        let seed = u64::from(index) + 1;
+        // `whole` ставить `copies = 1`: це передача копії, а не збіг фільтра.
+        peer.send(
+            &mut session,
+            &whole(index as u16, &tagged_bundle(seed, seed, tag, SizeClass::K1)),
+        );
+        store.serve(&mut session, &mut rng);
+    }
+    // Пакет чужих скидається за BATCH_MS.
+    session
+        .handle(
+            Input::Tick {
+                now_ms: qrier_sync::BATCH_MS,
+            },
+            &mut rng,
+        )
+        .unwrap();
+    store.serve(&mut session, &mut rng);
+    let mine = events(&mut session)
+        .iter()
+        .filter(|event| matches!(event, Event::Mine { .. }))
+        .count();
+    assert_eq!(mine, qrier_sync::INITIATIONS as usize);
+    let foreign: usize = store
+        .seen
+        .iter()
+        .map(|command| match command {
+            Command::AcceptBatch { items, .. } => items.len(),
+            _ => 0,
+        })
+        .sum();
+    assert_eq!(foreign, 0, "власне перше повідомлення не стає чужим");
+    // Кур'єр дістає відмову за лімітом і лишає копії собі; порушенням це не є.
+    assert!(drain_plain(&mut session, &mut peer).contains(&decline(
+        qrier_sync::INITIATIONS as u16,
+        DeclineReason::RateLimit
+    )));
+    assert_eq!(session.violations(), 0);
 }
 
 /// Чесний кур'єр із понад 50 bundle одного тега не дістає бану: він зупиняє ретрансляцію раніше.

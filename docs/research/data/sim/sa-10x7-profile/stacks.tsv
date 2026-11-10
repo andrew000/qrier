@@ -1,0 +1,23 @@
+# commit=3fd26ea scenario=tests/sim/scenarios/sa-10x7.toml; docs/research/perf-stacks.sh
+# зразків: 199032
+# функція у стеку	частка зразків, %
+Sim>::meet	97.8
+check_invariants	16.4
+command::execute	73.8
+ack::apply_in	65.9
+ mlock	33.6
+ munlock	25.7
+sqlite3Prepare	26.6
+scan_tags	0.0
+for_each_tag	0.0
+for_each_relay	0.0
+for_each_seen_newest	0.0
+acked_proofs	0.0
+Store>::accept	0.5
+Store>::deliver	0.0
+qrier_crypto	3.5
+# усередині ack::apply_in
+apply_in і sqlite3Prepare	16.1
+apply_in і mlock	24.5
+apply_in і munlock	18.5
+apply_in і trim_tombstones	3.1

@@ -1,0 +1,627 @@
+2026-11-08T18:32:48Z begin всього=308 commit=326f2d48d98c1f94f383ab613afb7ce03911a899 змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=dist/mutation-qrier-sync.txt
+2026-11-08T18:32:48Z control start qrier-sync
+2026-11-08T18:32:56Z control qrier-sync збірка=8s
+2026-11-08T18:33:31Z control qrier-sync тестів=335 разом=43s найповільніший=15s sync_follows_the_model
+2026-11-08T18:33:36Z прогрів worker=0 4s
+2026-11-08T18:33:36Z start worker=0 sync/link | контекст r2i змінено
+2026-11-08T18:34:11Z прогрів worker=3 39s
+2026-11-08T18:34:11Z start worker=3 sync/link | handshake_hash не входить до виведення
+2026-11-08T18:34:20Z прогрів worker=1 48s
+2026-11-08T18:34:20Z start worker=1 sync/link | контекст binding змінено
+2026-11-08T18:34:21Z прогрів worker=4 49s
+2026-11-08T18:34:21Z прогрів worker=5 49s
+2026-11-08T18:34:21Z start worker=4 sync/link | ss не входить до виведення
+2026-11-08T18:34:21Z start worker=5 sync/link | контекст i2r змінено
+2026-11-08T18:34:30Z прогрів worker=2 58s
+2026-11-08T18:34:30Z start worker=2 sync/link | ключі напрямків переставлені
+2026-11-08T18:34:41Z done=1/308 worker=0 caught 65s (збірка 5s, найдовший тест 29s published_table_is_current) sync/link | контекст r2i змінено
+2026-11-08T18:34:41Z start worker=0 sync/link | версія не входить до prologue
+2026-11-08T18:35:38Z done=2/308 worker=3 caught 87s (збірка 29s, найдовший тест 25s sync_follows_the_model) sync/link | handshake_hash не входить до виведення
+2026-11-08T18:35:38Z start worker=3 sync/link | відповідач міняє ключі до PqResp
+2026-11-08T18:35:58Z done=3/308 worker=2 caught 88s (збірка 28s, найдовший тест 28s published_table_is_current) sync/link | ключі напрямків переставлені
+2026-11-08T18:35:58Z start worker=2 sync/filter | сіль не входить до індексів
+2026-11-08T18:35:58Z done=4/308 worker=5 caught 97s (збірка 37s, найдовший тест 28s published_table_is_current) sync/link | контекст i2r змінено
+2026-11-08T18:35:58Z start worker=5 sync/link | payload рукостискання приймається
+2026-11-08T18:35:59Z done=5/308 worker=1 caught 99s (збірка 38s, найдовший тест 28s published_table_is_current) sync/link | контекст binding змінено
+2026-11-08T18:35:59Z start worker=1 sync/link | транспорт не входить до prologue
+2026-11-08T18:36:00Z done=6/308 worker=4 caught 99s (збірка 38s, найдовший тест 28s published_table_is_current) sync/link | ss не входить до виведення
+2026-11-08T18:36:00Z start worker=4 sync/link | rekey не виконується
+2026-11-08T18:36:06Z done=7/308 worker=3 caught 28s (збірка 4s, найдовший тест 13s published_table_is_current) sync/link | відповідач міняє ключі до PqResp
+2026-11-08T18:36:06Z start worker=3 sync/filter | елемент не входить до індексів
+2026-11-08T18:36:13Z done=8/308 worker=0 caught 92s (збірка 33s, найдовший тест 26s sync_follows_the_model) sync/link | версія не входить до prologue
+2026-11-08T18:36:13Z start worker=0 sync/filter | межа ваги при побудові зсунута
+2026-11-08T18:36:53Z done=9/308 worker=3 caught 47s (збірка 11s, найдовший тест 20s published_table_is_current) sync/filter | елемент не входить до індексів
+2026-11-08T18:36:53Z start worker=3 sync/filter | contains перевіряє лише перший індекс
+2026-11-08T18:37:11Z done=10/308 worker=2 caught 73s (збірка 8s, найдовший тест 31s published_table_is_current) sync/filter | сіль не входить до індексів
+2026-11-08T18:37:11Z start worker=2 sync/filter | вага перевіряється як не більша
+2026-11-08T18:37:14Z done=11/308 worker=5 caught 76s (збірка 11s, найдовший тест 28s published_table_is_current) sync/link | payload рукостискання приймається
+2026-11-08T18:37:14Z start worker=5 sync/filter | вага понад половину приймається при побудові
+2026-11-08T18:37:14Z done=12/308 worker=1 caught 75s (збірка 11s, найдовший тест 29s published_table_is_current) sync/link | транспорт не входить до prologue
+2026-11-08T18:37:14Z start worker=1 sync/filter | вага не перевіряється на прийомі
+2026-11-08T18:37:22Z done=13/308 worker=4 caught 82s (збірка 23s, найдовший тест 26s published_table_is_current) sync/link | rekey не виконується
+2026-11-08T18:37:22Z start worker=4 sync/filter | доповнення не доводить вагу до половини
+2026-11-08T18:37:24Z done=14/308 worker=0 survived 71s (збірка 11s, найдовший тест 27s published_table_is_current) sync/filter | межа ваги при побудові зсунута
+2026-11-08T18:37:24Z start worker=0 sync/filter | власні теги не входять до фільтра
+2026-11-08T18:37:29Z done=15/308 worker=3 caught 36s (збірка 10s, найдовший тест 16s published_table_is_current) sync/filter | contains перевіряє лише перший індекс
+2026-11-08T18:37:29Z start worker=3 sync/framing | номер потоку не росте
+2026-11-08T18:38:34Z done=16/308 worker=2 caught 83s (збірка 8s, найдовший тест 23s published_table_is_current) sync/filter | вага перевіряється як не більша
+2026-11-08T18:38:34Z start worker=2 sync/framing | нульова довжина приймається
+2026-11-08T18:38:37Z done=17/308 worker=5 caught 83s (збірка 12s, найдовший тест 24s sync_follows_the_model) sync/filter | вага понад половину приймається при побудові
+2026-11-08T18:38:37Z start worker=5 sync/filter | доповнення бере перші нулі
+2026-11-08T18:38:59Z done=18/308 worker=3 caught 90s (збірка 66s, найдовший тест 17s published_table_is_current) sync/framing | номер потоку не росте
+2026-11-08T18:38:59Z start worker=3 sync/session | межа порушень зсунута
+2026-11-08T18:38:59Z done=19/308 worker=4 caught 97s (збірка 73s, найдовший тест 17s published_table_is_current) sync/filter | доповнення не доводить вагу до половини
+2026-11-08T18:38:59Z start worker=4 sync/filter | межа класу зсунута
+2026-11-08T18:39:27Z done=20/308 worker=0 caught 123s (збірка 71s, найдовший тест 24s published_table_is_current) sync/filter | власні теги не входять до фільтра
+2026-11-08T18:39:28Z start worker=0 sync/framing | межа часу потоку зсунута
+2026-11-08T18:39:42Z done=21/308 worker=1 caught 148s (збірка 80s, найдовший тест 24s published_table_is_current) sync/filter | вага не перевіряється на прийомі
+2026-11-08T18:39:42Z start worker=1 sync/framing | довжина на потоці little-endian
+2026-11-08T18:39:50Z done=22/308 worker=5 caught 73s (збірка 23s, найдовший тест 22s sync_follows_the_model) sync/filter | доповнення бере перші нулі
+2026-11-08T18:39:50Z start worker=5 sync/framing | незавершений потік не завершується за часом
+2026-11-08T18:39:51Z done=23/308 worker=2 caught 77s (збірка 26s, найдовший тест 22s sync_follows_the_model) sync/framing | нульова довжина приймається
+2026-11-08T18:39:51Z start worker=2 sync/session | Hello приймається вдруге
+2026-11-08T18:40:23Z done=24/308 worker=4 caught 84s (збірка 31s, найдовший тест 23s sync_follows_the_model) sync/filter | межа класу зсунута
+2026-11-08T18:40:23Z start worker=4 sync/framing | номер потоку не звільняється
+2026-11-08T18:40:34Z done=25/308 worker=3 caught 95s (збірка 40s, найдовший тест 25s published_table_is_current) sync/session | межа порушень зсунута
+2026-11-08T18:40:34Z start worker=3 sync/session | зведення точне: час без округлення
+2026-11-08T18:40:43Z done=26/308 worker=0 caught 75s (збірка 26s, найдовший тест 22s published_table_is_current) sync/framing | межа часу потоку зсунута
+2026-11-08T18:40:44Z start worker=0 sync/session | простій не закриває
+2026-11-08T18:41:08Z done=27/308 worker=5 caught 78s (збірка 25s, найдовший тест 21s published_table_is_current) sync/framing | незавершений потік не завершується за часом
+2026-11-08T18:41:08Z start worker=5 sync/session | порядок за часом до rekey
+2026-11-08T18:41:08Z done=28/308 worker=2 caught 77s (збірка 24s, найдовший тест 20s published_table_is_current) sync/session | Hello приймається вдруге
+2026-11-08T18:41:08Z start worker=2 sync/session | Abort не надсилається
+2026-11-08T18:41:45Z done=29/308 worker=1 caught 123s (збірка 78s, найдовший тест 22s published_table_is_current) sync/framing | довжина на потоці little-endian
+2026-11-08T18:41:45Z start worker=1 sync/session | Hello до rekey
+2026-11-08T18:42:11Z done=30/308 worker=4 caught 108s (збірка 50s, найдовший тест 23s sync_follows_the_model) sync/framing | номер потоку не звільняється
+2026-11-08T18:42:11Z done=31/308 worker=0 caught 87s (збірка 32s, найдовший тест 23s sync_follows_the_model) sync/session | простій не закриває
+2026-11-08T18:42:11Z done=32/308 worker=3 caught 97s (збірка 39s, найдовший тест 24s sync_follows_the_model) sync/session | зведення точне: час без округлення
+2026-11-08T18:42:12Z start worker=0 sync/wire | порядок годин не перевіряється
+2026-11-08T18:42:12Z start worker=3 sync/wire | NaN приймається
+2026-11-08T18:42:12Z start worker=4 sync/session | підробка не лічиться порушенням
+2026-11-08T18:42:30Z done=33/308 worker=1 caught 44s (збірка 19s, найдовший тест 13s published_table_is_current) sync/session | Hello до rekey
+2026-11-08T18:42:30Z start worker=1 sync/session | усі сесії йдуть до фільтра
+2026-11-08T18:42:38Z done=34/308 worker=5 caught 90s (збірка 37s, найдовший тест 22s published_table_is_current) sync/session | порядок за часом до rekey
+2026-11-08T18:42:38Z start worker=5 sync/wire | порожнє сховище з ненульовими годинами
+2026-11-08T18:42:47Z done=35/308 worker=2 caught 99s (збірка 48s, найдовший тест 24s published_table_is_current) sync/session | Abort не надсилається
+2026-11-08T18:42:47Z start worker=2 sync/wire | вага Hello не перевіряється
+2026-11-08T18:43:30Z done=36/308 worker=0 caught 78s (збірка 30s, найдовший тест 21s sync_follows_the_model) sync/wire | порядок годин не перевіряється
+2026-11-08T18:43:30Z start worker=0 sync/wire | копії на першій частині без межі
+2026-11-08T18:43:36Z done=37/308 worker=4 caught 84s (збірка 36s, найдовший тест 23s sync_follows_the_model) sync/session | підробка не лічиться порушенням
+2026-11-08T18:43:36Z start worker=4 sync/wire | зайві байти приймаються
+2026-11-08T18:44:18Z done=38/308 worker=3 caught 126s (збірка 70s, найдовший тест 24s published_table_is_current) sync/wire | NaN приймається
+2026-11-08T18:44:18Z start worker=3 sync/reveal | binding не входить до слота
+2026-11-08T18:44:19Z done=39/308 worker=1 caught 109s (збірка 54s, найдовший тест 23s sync_follows_the_model) sync/session | усі сесії йдуть до фільтра
+2026-11-08T18:44:19Z start worker=1 sync/wire | межа count_log2 зсунута
+2026-11-08T18:44:20Z done=40/308 worker=5 caught 102s (збірка 46s, найдовший тест 23s sync_follows_the_model) sync/wire | порожнє сховище з ненульовими годинами
+2026-11-08T18:44:20Z start worker=5 sync/wire | зарезервований байт приймається
+2026-11-08T18:44:22Z done=41/308 worker=2 caught 95s (збірка 39s, найдовший тест 24s sync_follows_the_model) sync/wire | вага Hello не перевіряється
+2026-11-08T18:44:22Z start worker=2 sync/wire | порожні дані частини приймаються
+2026-11-08T18:44:48Z done=42/308 worker=0 caught 78s (збірка 23s, найдовший тест 24s published_table_is_current) sync/wire | копії на першій частині без межі
+2026-11-08T18:44:48Z start worker=0 sync/reveal | ключ recv не входить до слота
+2026-11-08T18:45:06Z done=43/308 worker=4 caught 90s (збірка 39s, найдовший тест 23s published_table_is_current) sync/wire | зайві байти приймаються
+2026-11-08T18:45:06Z start worker=4 sync/wire | від'ємний нуль приймається
+2026-11-08T18:45:16Z done=44/308 worker=3 caught 58s (збірка 11s, найдовший тест 20s published_table_is_current) sync/reveal | binding не входить до слота
+2026-11-08T18:45:16Z start worker=3 sync/reveal | binding не входить до префікса
+2026-11-08T18:45:44Z done=45/308 worker=1 caught 85s (збірка 37s, найдовший тест 22s sync_follows_the_model) sync/wire | межа count_log2 зсунута
+2026-11-08T18:45:44Z start worker=1 sync/wire | copies 0 на першій відкидається
+2026-11-08T18:46:22Z done=46/308 worker=5 caught 122s (збірка 64s, найдовший тест 23s sync_follows_the_model) sync/wire | зарезервований байт приймається
+2026-11-08T18:46:22Z start worker=5 sync/reveal | ключ send не входить до слота
+2026-11-08T18:46:23Z done=47/308 worker=2 caught 121s (збірка 62s, найдовший тест 23s sync_follows_the_model) sync/wire | порожні дані частини приймаються
+2026-11-08T18:46:23Z start worker=2 sync/reveal | контекст contact змінено
+2026-11-08T18:46:25Z done=48/308 worker=0 caught 97s (збірка 38s, найдовший тест 25s sync_follows_the_model) sync/reveal | ключ recv не входить до слота
+2026-11-08T18:46:25Z start worker=0 sync/reveal | порожні слоти нульові
+2026-11-08T18:46:38Z done=49/308 worker=4 caught 92s (збірка 35s, найдовший тест 24s sync_follows_the_model) sync/wire | від'ємний нуль приймається
+2026-11-08T18:46:38Z start worker=4 sync/reveal | роль не входить до слота
+2026-11-08T18:46:57Z done=50/308 worker=1 caught 73s (збірка 11s, найдовший тест 23s sync_follows_the_model) sync/wire | copies 0 на першій відкидається
+2026-11-08T18:46:57Z start worker=1 sync/reveal | контекст reveal змінено
+2026-11-08T18:46:59Z done=51/308 worker=3 caught 103s (збірка 44s, найдовший тест 25s published_table_is_current) sync/reveal | binding не входить до префікса
+2026-11-08T18:46:59Z start worker=3 sync/reveal | перевіряється лише перший слот
+2026-11-08T18:47:38Z done=52/308 worker=5 caught 76s (збірка 12s, найдовший тест 23s published_table_is_current) sync/reveal | ключ send не входить до слота
+2026-11-08T18:47:38Z start worker=5 sync/reveal | кандидатів менше за 8
+2026-11-08T18:47:38Z done=53/308 worker=0 caught 73s (збірка 17s, найдовший тест 23s published_table_is_current) sync/reveal | порожні слоти нульові
+2026-11-08T18:47:38Z start worker=0 sync/session | роль відправника власна
+2026-11-08T18:47:38Z done=54/308 worker=2 caught 75s (збірка 17s, найдовший тест 24s published_table_is_current) sync/reveal | контекст contact змінено
+2026-11-08T18:47:38Z start worker=2 sync/reveal | ключі слота не розвернуто під час перевірки
+2026-11-08T18:47:53Z done=55/308 worker=4 caught 75s (збірка 23s, найдовший тест 22s published_table_is_current) sync/reveal | роль не входить до слота
+2026-11-08T18:47:53Z start worker=4 sync/reveal | кандидат за одним тегом
+2026-11-08T18:48:22Z done=56/308 worker=1 caught 85s (збірка 30s, найдовший тест 21s sync_follows_the_model) sync/reveal | контекст reveal змінено
+2026-11-08T18:48:22Z start worker=1 sync/reveal | слоти не тасуються
+2026-11-08T18:48:32Z done=57/308 worker=3 caught 93s (збірка 44s, найдовший тест 21s published_table_is_current) sync/reveal | перевіряється лише перший слот
+2026-11-08T18:48:32Z start worker=3 sync/session | усі контакти вважаються спільними
+2026-11-08T18:48:48Z done=58/308 worker=2 caught 70s (збірка 15s, найдовший тест 21s published_table_is_current) sync/reveal | ключі слота не розвернуто під час перевірки
+2026-11-08T18:48:48Z start worker=2 sync/session | межа Contacts не перевіряється
+2026-11-08T18:49:06Z done=59/308 worker=0 caught 88s (збірка 34s, найдовший тест 20s published_table_is_current) sync/session | роль відправника власна
+2026-11-08T18:49:06Z start worker=0 sync/session | список контактів без межі
+2026-11-08T18:49:11Z done=60/308 worker=4 caught 78s (збірка 30s, найдовший тест 20s sync_follows_the_model) sync/reveal | кандидат за одним тегом
+2026-11-08T18:49:11Z start worker=4 sync/reveal | будь-який слот збігається
+2026-11-08T18:49:36Z done=61/308 worker=1 caught 74s (збірка 27s, найдовший тест 21s published_table_is_current) sync/reveal | слоти не тасуються
+2026-11-08T18:49:36Z start worker=1 sync/session | Contacts приймається вдруге
+2026-11-08T18:49:44Z done=62/308 worker=5 caught 126s (збірка 75s, найдовший тест 20s sync_follows_the_model) sync/reveal | кандидатів менше за 8
+2026-11-08T18:49:44Z start worker=5 sync/session | розкриття не взаємне
+2026-11-08T18:49:54Z done=63/308 worker=3 caught 82s (збірка 39s, найдовший тест 19s published_table_is_current) sync/session | усі контакти вважаються спільними
+2026-11-08T18:49:54Z start worker=3 sync/session | чужому надсилається як контакту
+2026-11-08T18:50:43Z done=64/308 worker=2 caught 115s (збірка 67s, найдовший тест 20s published_table_is_current) sync/session | межа Contacts не перевіряється
+2026-11-08T18:50:43Z start worker=2 sync/session | оцінка за чужим префіксом пропускається
+2026-11-08T18:50:48Z done=65/308 worker=4 caught 97s (збірка 50s, найдовший тест 20s published_table_is_current) sync/reveal | будь-який слот збігається
+2026-11-08T18:50:48Z start worker=4 sync/session | співрозмовник у списку контактів
+2026-11-08T18:51:03Z done=66/308 worker=0 caught 117s (збірка 66s, найдовший тест 20s published_table_is_current) sync/session | список контактів без межі
+2026-11-08T18:51:03Z start worker=0 sync/session | порушення понад квоту не лічиться
+2026-11-08T18:51:38Z done=67/308 worker=1 caught 122s (збірка 67s, найдовший тест 22s sync_follows_the_model) sync/session | Contacts приймається вдруге
+2026-11-08T18:51:38Z start worker=1 sync/session | Prophet приймається вдруге
+2026-11-08T18:51:42Z done=68/308 worker=5 caught 118s (збірка 67s, найдовший тест 22s published_table_is_current) sync/session | розкриття не взаємне
+2026-11-08T18:51:42Z start worker=5 sync/session | співрозмовник вважається спільним
+2026-11-08T18:51:46Z done=69/308 worker=3 caught 112s (збірка 61s, найдовший тест 22s published_table_is_current) sync/session | чужому надсилається як контакту
+2026-11-08T18:51:47Z start worker=3 sync/session | Reconcile приймається вдруге
+2026-11-08T18:52:09Z done=70/308 worker=0 caught 66s (збірка 16s, найдовший тест 21s published_table_is_current) sync/session | порушення понад квоту не лічиться
+2026-11-08T18:52:09Z start worker=0 sync/session | збій сховища не закриває
+2026-11-08T18:52:17Z done=71/308 worker=2 caught 94s (збірка 46s, найдовший тест 20s sync_follows_the_model) sync/session | оцінка за чужим префіксом пропускається
+2026-11-08T18:52:17Z start worker=2 sync/session | докази без дії не лічаться
+2026-11-08T18:52:57Z done=72/308 worker=4 caught 129s (збірка 75s, найдовший тест 23s sync_follows_the_model) sync/session | співрозмовник у списку контактів
+2026-11-08T18:52:57Z start worker=4 sync/session | квота контакту для чужого
+2026-11-08T18:52:58Z done=73/308 worker=1 caught 80s (збірка 26s, найдовший тест 23s sync_follows_the_model) sync/session | Prophet приймається вдруге
+2026-11-08T18:52:58Z start worker=1 sync/session | квота не обмежує застосування
+2026-11-08T18:53:02Z done=74/308 worker=5 caught 80s (збірка 24s, найдовший тест 23s published_table_is_current) sync/session | співрозмовник вважається спільним
+2026-11-08T18:53:03Z start worker=5 sync/session | квота чужого для контакту
+2026-11-08T18:53:13Z done=75/308 worker=3 caught 86s (збірка 34s, найдовший тест 24s published_table_is_current) sync/session | Reconcile приймається вдруге
+2026-11-08T18:53:14Z start worker=3 sync/session | простій Reveal не закриває
+2026-11-08T18:53:41Z done=76/308 worker=0 caught 92s (збірка 35s, найдовший тест 21s published_table_is_current) sync/session | збій сховища не закриває
+2026-11-08T18:53:41Z start worker=0 sync/session | Reconcile читає фільтр із k = 10
+2026-11-08T18:53:42Z done=77/308 worker=2 caught 85s (збірка 34s, найдовший тест 20s published_table_is_current) sync/session | докази без дії не лічаться
+2026-11-08T18:53:42Z start worker=2 sync/session | простій обміну є збоєм
+2026-11-08T18:54:32Z done=78/308 worker=4 caught 95s (збірка 44s, найдовший тест 22s sync_follows_the_model) sync/session | квота контакту для чужого
+2026-11-08T18:54:32Z start worker=4 sync/session | межа довжини Reconcile не перевіряється
+2026-11-08T18:54:33Z done=79/308 worker=1 caught 95s (збірка 44s, найдовший тест 21s sync_follows_the_model) sync/session | квота не обмежує застосування
+2026-11-08T18:54:33Z start worker=1 sync/session | збій запису під час закриття чекає на час
+2026-11-08T18:54:57Z done=80/308 worker=3 caught 103s (збірка 45s, найдовший тест 23s sync_follows_the_model) sync/session | простій Reveal не закриває
+2026-11-08T18:54:57Z start worker=3 sync/command | скан бере збіги
+2026-11-08T18:54:57Z done=81/308 worker=5 caught 114s (збірка 53s, найдовший тест 24s sync_follows_the_model) sync/session | квота чужого для контакту
+2026-11-08T18:54:57Z start worker=5 sync/session | фільтр іде порожньому сховищу
+2026-11-08T18:55:23Z done=82/308 worker=0 caught 102s (збірка 49s, найдовший тест 23s published_table_is_current) sync/session | Reconcile читає фільтр із k = 10
+2026-11-08T18:55:23Z start worker=0 sync/command | співрозмовники сесій не є контактами
+2026-11-08T18:55:27Z done=83/308 worker=2 caught 105s (збірка 48s, найдовший тест 23s sync_follows_the_model) sync/session | простій обміну є збоєм
+2026-11-08T18:55:28Z start worker=2 sync/session | Hello читає фільтр із k = 9
+2026-11-08T18:55:40Z done=84/308 worker=4 caught 68s (збірка 16s, найдовший тест 23s published_table_is_current) sync/session | межа довжини Reconcile не перевіряється
+2026-11-08T18:55:40Z start worker=4 sync/session | зустріч не записується
+2026-11-08T18:55:45Z done=85/308 worker=1 caught 72s (збірка 24s, найдовший тест 22s published_table_is_current) sync/session | збій запису під час закриття чекає на час
+2026-11-08T18:55:45Z start worker=1 sync/session | Hello читає фільтр із k = 11
+2026-11-08T18:56:08Z done=86/308 worker=3 caught 71s (збірка 40s, найдовший тест 16s published_table_is_current) sync/command | скан бере збіги
+2026-11-08T18:56:08Z start worker=3 sync/command | докази застосовуються лише перші
+2026-11-08T18:56:29Z done=87/308 worker=5 caught 92s (збірка 40s, найдовший тест 23s published_table_is_current) sync/session | фільтр іде порожньому сховищу
+2026-11-08T18:56:29Z start worker=5 sync/session | Reconcile будує фільтр із k = 10
+2026-11-08T18:56:39Z done=88/308 worker=0 caught 76s (збірка 27s, найдовший тест 21s published_table_is_current) sync/command | співрозмовники сесій не є контактами
+2026-11-08T18:56:39Z start worker=0 sync/quota | межа без дії чужого більша
+2026-11-08T18:56:42Z done=89/308 worker=2 caught 74s (збірка 27s, найдовший тест 20s published_table_is_current) sync/session | Hello читає фільтр із k = 9
+2026-11-08T18:56:42Z start worker=2 sync/command | зустріч не пишеться у сховище
+2026-11-08T18:57:17Z done=90/308 worker=4 caught 97s (збірка 43s, найдовший тест 22s sync_follows_the_model) sync/session | зустріч не записується
+2026-11-08T18:57:17Z start worker=4 sync/command | seen без межі
+2026-11-08T18:57:27Z done=91/308 worker=1 caught 102s (збірка 53s, найдовший тест 21s published_table_is_current) sync/session | Hello читає фільтр із k = 11
+2026-11-08T18:57:27Z start worker=1 sync/command | контакт дублюється
+2026-11-08T18:57:47Z done=92/308 worker=5 caught 78s (збірка 30s, найдовший тест 21s sync_follows_the_model) sync/session | Reconcile будує фільтр із k = 10
+2026-11-08T18:57:47Z start worker=5 sync/command | контакти з карток не читаються
+2026-11-08T18:58:04Z done=93/308 worker=0 caught 85s (збірка 32s, найдовший тест 22s sync_follows_the_model) sync/quota | межа без дії чужого більша
+2026-11-08T18:58:04Z start worker=0 sync/filter | довжина фільтра звіряння завжди найбільша
+2026-11-08T18:58:15Z done=94/308 worker=3 caught 127s (збірка 75s, найдовший тест 21s sync_follows_the_model) sync/command | докази застосовуються лише перші
+2026-11-08T18:58:15Z start worker=3 sync/quota | порушення без дії повторюється
+2026-11-08T18:58:39Z done=95/308 worker=2 caught 117s (збірка 56s, найдовший тест 22s sync_follows_the_model) sync/command | зустріч не пишеться у сховище
+2026-11-08T18:58:39Z start worker=2 sync/quota | межа без дії зсунута
+2026-11-08T18:58:50Z done=96/308 worker=4 caught 93s (збірка 37s, найдовший тест 21s sync_follows_the_model) sync/command | seen без межі
+2026-11-08T18:58:50Z start worker=4 sync/quota | межа чужого більша
+2026-11-08T18:58:56Z done=97/308 worker=1 caught 89s (збірка 38s, найдовший тест 21s sync_follows_the_model) sync/command | контакт дублюється
+2026-11-08T18:58:56Z start worker=1 sync/quota | межа без дії контакту більша
+2026-11-08T18:59:13Z done=98/308 worker=0 caught 69s (збірка 18s, найдовший тест 21s published_table_is_current) sync/filter | довжина фільтра звіряння завжди найбільша
+2026-11-08T18:59:13Z start worker=0 sync/schedule | порожня частина наприкінці
+2026-11-08T18:59:32Z done=99/308 worker=5 caught 105s (збірка 52s, найдовший тест 22s sync_follows_the_model) sync/command | контакти з карток не читаються
+2026-11-08T18:59:32Z start worker=5 sync/quota | межа контакту більша
+2026-11-08T18:59:53Z done=100/308 worker=2 caught 74s (збірка 21s, найдовший тест 21s sync_follows_the_model) sync/quota | межа без дії зсунута
+2026-11-08T18:59:53Z start worker=2 sync/schedule | вартість кадрів без заголовка
+2026-11-08T19:00:09Z done=101/308 worker=3 caught 114s (збірка 59s, найдовший тест 23s sync_follows_the_model) sync/quota | порушення без дії повторюється
+2026-11-08T19:00:09Z start worker=3 sync/schedule | вартість потоку без довжини
+2026-11-08T19:00:12Z done=102/308 worker=4 caught 82s (збірка 30s, найдовший тест 22s published_table_is_current) sync/quota | межа чужого більша
+2026-11-08T19:00:13Z start worker=4 sync/quota | після вичерпання докази застосовуються
+2026-11-08T19:00:38Z done=103/308 worker=1 caught 102s (збірка 48s, найдовший тест 22s published_table_is_current) sync/quota | межа без дії контакту більша
+2026-11-08T19:00:38Z start worker=1 sync/filter | ємність звіряння рахує k = 10
+2026-11-08T19:00:38Z done=104/308 worker=0 caught 85s (збірка 31s, найдовший тест 22s published_table_is_current) sync/schedule | порожня частина наприкінці
+2026-11-08T19:00:39Z start worker=0 sync/schedule | той самий bundle двічі
+2026-11-08T19:01:15Z done=105/308 worker=5 caught 103s (збірка 53s, найдовший тест 20s sync_follows_the_model) sync/quota | межа контакту більша
+2026-11-08T19:01:15Z start worker=5 sync/quota | дієві докази лічаться як без дії
+2026-11-08T19:01:17Z done=106/308 worker=2 caught 84s (збірка 38s, найдовший тест 19s published_table_is_current) sync/schedule | вартість кадрів без заголовка
+2026-11-08T19:01:17Z start worker=2 sync/schedule | черга без класів
+2026-11-08T19:01:26Z done=107/308 worker=4 caught 73s (збірка 28s, найдовший тест 21s published_table_is_current) sync/quota | після вичерпання докази застосовуються
+2026-11-08T19:01:26Z start worker=4 sync/schedule | поріг униз
+2026-11-08T19:02:01Z done=108/308 worker=3 caught 112s (збірка 64s, найдовший тест 22s sync_follows_the_model) sync/schedule | вартість потоку без довжини
+2026-11-08T19:02:01Z start worker=3 sync/schedule | черга без пріоритету
+2026-11-08T19:02:27Z done=109/308 worker=1 caught 109s (збірка 50s, найдовший тест 24s sync_follows_the_model) sync/filter | ємність звіряння рахує k = 10
+2026-11-08T19:02:27Z start worker=1 sync/schedule | докази: строга межа місця
+2026-11-08T19:02:31Z done=110/308 worker=0 caught 112s (збірка 59s, найдовший тест 23s published_table_is_current) sync/schedule | той самий bundle двічі
+2026-11-08T19:02:31Z start worker=0 sync/schedule | великий рахується терміновим
+2026-11-08T19:02:44Z done=111/308 worker=5 caught 89s (збірка 34s, найдовший тест 24s published_table_is_current) sync/quota | дієві докази лічаться як без дії
+2026-11-08T19:02:45Z start worker=5 sync/schedule | поріг без запасу
+2026-11-08T19:02:47Z done=112/308 worker=4 caught 81s (збірка 26s, найдовший тест 24s published_table_is_current) sync/schedule | поріг униз
+2026-11-08T19:02:47Z start worker=4 sync/schedule | черга без порядку політики
+2026-11-08T19:02:49Z done=113/308 worker=2 caught 92s (збірка 40s, найдовший тест 22s published_table_is_current) sync/schedule | черга без класів
+2026-11-08T19:02:49Z start worker=2 sync/schedule | ретрансляція після відмови
+2026-11-08T19:03:22Z done=114/308 worker=3 caught 81s (збірка 34s, найдовший тест 19s published_table_is_current) sync/schedule | черга без пріоритету
+2026-11-08T19:03:22Z start worker=3 sync/schedule | відмова забирає збіги
+2026-11-08T19:04:21Z done=115/308 worker=1 caught 114s (збірка 61s, найдовший тест 23s sync_follows_the_model) sync/schedule | докази: строга межа місця
+2026-11-08T19:04:21Z start worker=1 sync/schedule | відмова лишає ретрансляцію
+2026-11-08T19:04:25Z done=116/308 worker=0 caught 114s (збірка 59s, найдовший тест 23s sync_follows_the_model) sync/schedule | великий рахується терміновим
+2026-11-08T19:04:25Z start worker=0 sync/schedule | пропущений не лічиться
+2026-11-08T19:04:37Z done=117/308 worker=4 caught 110s (збірка 52s, найдовший тест 25s published_table_is_current) sync/schedule | черга без порядку політики
+2026-11-08T19:04:37Z done=118/308 worker=2 caught 108s (збірка 50s, найдовший тест 25s published_table_is_current) sync/schedule | ретрансляція після відмови
+2026-11-08T19:04:37Z start worker=4 sync/schedule | терміновий до пріоритету 3
+2026-11-08T19:04:37Z start worker=2 sync/schedule | межа великих 16 KiB
+2026-11-08T19:04:37Z done=119/308 worker=5 caught 112s (збірка 54s, найдовший тест 25s published_table_is_current) sync/schedule | поріг без запасу
+2026-11-08T19:04:37Z start worker=5 sync/schedule | порядок політики важливіший за пріоритет
+2026-11-08T19:05:11Z done=120/308 worker=3 caught 109s (збірка 55s, найдовший тест 22s published_table_is_current) sync/schedule | відмова забирає збіги
+2026-11-08T19:05:11Z start worker=3 sync/schedule | дрібні не випереджають великого
+2026-11-08T19:05:13Z done=121/308 worker=1 caught 52s (збірка 3s, найдовший тест 22s published_table_is_current) sync/schedule | відмова лишає ретрансляцію
+2026-11-08T19:05:13Z start worker=1 sync/schedule | межа великих 4 KiB
+2026-11-08T19:05:27Z done=122/308 worker=0 caught 62s (збірка 13s, найдовший тест 21s published_table_is_current) sync/schedule | пропущений не лічиться
+2026-11-08T19:05:27Z start worker=0 sync/transfer | зміщення зобов'язання
+2026-11-08T19:06:05Z done=123/308 worker=5 caught 88s (збірка 35s, найдовший тест 24s sync_follows_the_model) sync/schedule | порядок політики важливіший за пріоритет
+2026-11-08T19:06:05Z start worker=5 sync/schedule | терміновий до пріоритету 1
+2026-11-08T19:06:26Z done=124/308 worker=4 caught 109s (збірка 49s, найдовший тест 25s sync_follows_the_model) sync/schedule | терміновий до пріоритету 3
+2026-11-08T19:06:26Z start worker=4 sync/schedule | без порога залишку
+2026-11-08T19:06:27Z done=125/308 worker=2 caught 110s (збірка 48s, найдовший тест 26s sync_follows_the_model) sync/schedule | межа великих 16 KiB
+2026-11-08T19:06:27Z start worker=2 sync/schedule | правило на широкому лінку
+2026-11-08T19:06:34Z done=126/308 worker=3 caught 83s (збірка 23s, найдовший тест 24s sync_follows_the_model) sync/schedule | дрібні не випереджають великого
+2026-11-08T19:06:34Z start worker=3 sync/transfer | зміщення id
+2026-11-08T19:06:46Z done=127/308 worker=1 caught 93s (збірка 34s, найдовший тест 25s published_table_is_current) sync/schedule | межа великих 4 KiB
+2026-11-08T19:06:46Z done=128/308 worker=0 caught 79s (збірка 21s, найдовший тест 26s published_table_is_current) sync/transfer | зміщення зобов'язання
+2026-11-08T19:06:46Z start worker=1 sync/schedule | пропущений лишається в черзі
+2026-11-08T19:06:46Z start worker=0 sync/transfer | частина чужої передачі
+2026-11-08T19:07:05Z done=129/308 worker=5 caught 60s (збірка 13s, найдовший тест 22s published_table_is_current) sync/schedule | терміновий до пріоритету 1
+2026-11-08T19:07:05Z start worker=5 sync/schedule | поріг залишку строгий
+2026-11-08T19:07:51Z done=130/308 worker=4 caught 85s (збірка 39s, найдовший тест 19s sync_follows_the_model) sync/schedule | без порога залишку
+2026-11-08T19:07:51Z start worker=4 sync/transfer | зміщення виду
+2026-11-08T19:08:07Z done=131/308 worker=2 caught 100s (збірка 47s, найдовший тест 21s sync_follows_the_model) sync/schedule | правило на широкому лінку
+2026-11-08T19:08:07Z start worker=2 sync/transfer | клас 3 як 16 KiB
+2026-11-08T19:08:36Z done=132/308 worker=3 caught 122s (збірка 68s, найдовший тест 23s sync_follows_the_model) sync/transfer | зміщення id
+2026-11-08T19:08:36Z start worker=3 sync/transfer | сума понад клас
+2026-11-08T19:08:41Z done=133/308 worker=0 caught 115s (збірка 62s, найдовший тест 24s published_table_is_current) sync/transfer | частина чужої передачі
+2026-11-08T19:08:41Z start worker=0 sync/transfer | відмова не звільняє
+2026-11-08T19:08:42Z done=134/308 worker=1 caught 116s (збірка 62s, найдовший тест 24s published_table_is_current) sync/schedule | пропущений лишається в черзі
+2026-11-08T19:08:42Z start worker=1 sync/transfer | зміщення класу
+2026-11-08T19:08:49Z done=135/308 worker=5 caught 104s (збірка 49s, найдовший тест 24s published_table_is_current) sync/schedule | поріг залишку строгий
+2026-11-08T19:08:50Z start worker=5 sync/transfer | зміщення тега
+2026-11-08T19:09:03Z done=136/308 worker=4 caught 72s (збірка 20s, найдовший тест 22s published_table_is_current) sync/transfer | зміщення виду
+2026-11-08T19:09:03Z start worker=4 sync/transfer | позначка останньої без перевірки
+2026-11-08T19:09:35Z done=137/308 worker=2 caught 88s (збірка 41s, найдовший тест 20s sync_follows_the_model) sync/transfer | клас 3 як 16 KiB
+2026-11-08T19:09:36Z start worker=2 sync/transfer | номер передачі без перевірки
+2026-11-08T19:09:40Z done=138/308 worker=3 caught 64s (збірка 18s, найдовший тест 20s sync_follows_the_model) sync/transfer | сума понад клас
+2026-11-08T19:09:40Z start worker=3 sync/transfer | перша без заголовка
+2026-11-08T19:09:45Z done=139/308 worker=1 caught 63s (збірка 42s, найдовший тест 15s published_table_is_current) sync/transfer | зміщення класу
+2026-11-08T19:09:45Z start worker=1 sync/transfer | нова поверх незавершеної
+2026-11-08T19:10:10Z done=140/308 worker=0 caught 89s (збірка 28s, найдовший тест 19s sync_follows_the_model) sync/transfer | відмова не звільняє
+2026-11-08T19:10:10Z start worker=0 sync/session | записане без квитанції
+2026-11-08T19:10:53Z done=141/308 worker=5 caught 123s (збірка 63s, найдовший тест 21s sync_follows_the_model) sync/transfer | зміщення тега
+2026-11-08T19:10:53Z start worker=5 sync/transfer | номер частини без перевірки
+2026-11-08T19:10:53Z done=142/308 worker=4 caught 110s (збірка 50s, найдовший тест 20s sync_follows_the_model) sync/transfer | позначка останньої без перевірки
+2026-11-08T19:10:53Z start worker=4 sync/transfer | відмовлена дає bundle
+2026-11-08T19:11:24Z done=143/308 worker=0 caught 74s (збірка 43s, найдовший тест 24s published_table_is_current) sync/session | записане без квитанції
+2026-11-08T19:11:24Z start worker=0 sync/session | повторна відмова без порушення
+2026-11-08T19:11:38Z done=144/308 worker=2 caught 122s (збірка 62s, найдовший тест 23s sync_follows_the_model) sync/transfer | номер передачі без перевірки
+2026-11-08T19:11:38Z done=145/308 worker=3 caught 118s (збірка 60s, найдовший тест 24s sync_follows_the_model) sync/transfer | перша без заголовка
+2026-11-08T19:11:38Z start worker=2 sync/transfer | відмовлена вважається незавершеною
+2026-11-08T19:11:38Z done=146/308 worker=1 caught 113s (збірка 53s, найдовший тест 24s sync_follows_the_model) sync/transfer | нова поверх незавершеної
+2026-11-08T19:11:38Z start worker=3 sync/transfer | останній номер повторюється
+2026-11-08T19:11:38Z start worker=1 sync/transfer | відмова будь-якій передачі
+2026-11-08T19:12:10Z done=147/308 worker=4 caught 77s (збірка 24s, найдовший тест 23s sync_follows_the_model) sync/transfer | відмовлена дає bundle
+2026-11-08T19:12:10Z start worker=4 sync/session | квитанція до запису
+2026-11-08T19:12:11Z done=148/308 worker=5 caught 78s (збірка 26s, найдовший тест 23s sync_follows_the_model) sync/transfer | номер частини без перевірки
+2026-11-08T19:12:11Z start worker=5 sync/transfer | відмовлена накопичує
+2026-11-08T19:12:26Z done=149/308 worker=0 caught 62s (збірка 14s, найдовший тест 20s published_table_is_current) sync/session | повторна відмова без порушення
+2026-11-08T19:12:27Z start worker=0 sync/session | перший контакт не обмежено
+2026-11-08T19:12:57Z done=150/308 worker=2 caught 79s (збірка 29s, найдовший тест 21s sync_follows_the_model) sync/transfer | відмовлена вважається незавершеною
+2026-11-08T19:12:57Z start worker=2 sync/session | копії за повторну квитанцію
+2026-11-08T19:13:21Z done=151/308 worker=3 caught 103s (збірка 46s, найдовший тест 23s sync_follows_the_model) sync/transfer | останній номер повторюється
+2026-11-08T19:13:21Z start worker=3 sync/session | квитанція незавершеної
+2026-11-08T19:13:21Z done=152/308 worker=1 caught 103s (збірка 45s, найдовший тест 22s sync_follows_the_model) sync/transfer | відмова будь-якій передачі
+2026-11-08T19:13:21Z start worker=1 sync/session | копії не зменшуються
+2026-11-08T19:13:24Z done=153/308 worker=4 caught 74s (збірка 47s, найдовший тест 17s published_table_is_current) sync/session | квитанція до запису
+2026-11-08T19:13:24Z start worker=4 sync/session | квитанція майбутньої
+2026-11-08T19:13:37Z done=154/308 worker=5 caught 86s (збірка 34s, найдовший тест 22s sync_follows_the_model) sync/transfer | відмовлена накопичує
+2026-11-08T19:13:37Z start worker=5 sync/session | квитанція свого до доставки
+2026-11-08T19:14:11Z done=155/308 worker=0 caught 104s (збірка 55s, найдовший тест 22s published_table_is_current) sync/session | перший контакт не обмежено
+2026-11-08T19:14:11Z start worker=0 sync/session | Done не пише пакет
+2026-11-08T19:14:13Z done=156/308 worker=2 caught 76s (збірка 24s, найдовший тест 21s sync_follows_the_model) sync/session | копії за повторну квитанцію
+2026-11-08T19:14:13Z start worker=2 sync/session | немає місця не зупиняє ретрансляцію
+2026-11-08T19:14:43Z done=157/308 worker=1 caught 82s (збірка 34s, найдовший тест 19s sync_follows_the_model) sync/session | копії не зменшуються
+2026-11-08T19:14:43Z start worker=1 sync/session | відмова не зупиняє частини
+2026-11-08T19:14:49Z done=158/308 worker=3 caught 88s (збірка 42s, найдовший тест 22s published_table_is_current) sync/session | квитанція незавершеної
+2026-11-08T19:14:50Z start worker=3 sync/session | квота не зупиняє ретрансляцію
+2026-11-08T19:15:06Z done=159/308 worker=5 caught 89s (збірка 32s, найдовший тест 22s published_table_is_current) sync/session | квитанція свого до доставки
+2026-11-08T19:15:06Z start worker=5 sync/session | відмова майбутньої
+2026-11-08T19:15:30Z done=160/308 worker=4 caught 126s (збірка 78s, найдовший тест 21s published_table_is_current) sync/session | квитанція майбутньої
+2026-11-08T19:15:30Z start worker=4 sync/session | ліміт частоти не зупиняє ретрансляцію
+2026-11-08T19:15:52Z done=161/308 worker=2 caught 99s (збірка 37s, найдовший тест 22s published_table_is_current) sync/session | немає місця не зупиняє ретрансляцію
+2026-11-08T19:15:52Z start worker=2 sync/session | після Done приймається все
+2026-11-08T19:16:02Z done=162/308 worker=3 caught 71s (збірка 24s, найдовший тест 21s published_table_is_current) sync/session | квота не зупиняє ретрансляцію
+2026-11-08T19:16:02Z start worker=3 sync/session | пакет 17
+2026-11-08T19:16:18Z done=163/308 worker=0 caught 127s (збірка 75s, найдовший тест 21s sync_follows_the_model) sync/session | Done не пише пакет
+2026-11-08T19:16:18Z start worker=0 sync/session | закриття не чекає квитанцій
+2026-11-08T19:16:18Z done=164/308 worker=1 caught 95s (збірка 43s, найдовший тест 20s published_table_is_current) sync/session | відмова не зупиняє частини
+2026-11-08T19:16:18Z start worker=1 sync/session | Done посеред передачі
+2026-11-08T19:16:42Z done=165/308 worker=5 caught 96s (збірка 46s, найдовший тест 21s sync_follows_the_model) sync/session | відмова майбутньої
+2026-11-08T19:16:43Z start worker=5 sync/session | свій тег обмежено
+2026-11-08T19:17:19Z done=166/308 worker=4 caught 109s (збірка 55s, найдовший тест 22s sync_follows_the_model) sync/session | ліміт частоти не зупиняє ретрансляцію
+2026-11-08T19:17:19Z done=167/308 worker=2 caught 87s (збірка 33s, найдовший тест 22s sync_follows_the_model) sync/session | після Done приймається все
+2026-11-08T19:17:19Z start worker=4 sync/session | час пакета 251
+2026-11-08T19:17:19Z start worker=2 sync/session | кінець не пише пакет
+2026-11-08T19:17:47Z done=168/308 worker=3 caught 105s (збірка 48s, найдовший тест 23s sync_follows_the_model) sync/session | пакет 17
+2026-11-08T19:17:47Z start worker=3 sync/session | кінець лишає читання
+2026-11-08T19:17:49Z done=169/308 worker=0 caught 91s (збірка 41s, найдовший тест 25s published_table_is_current) sync/session | закриття не чекає квитанцій
+2026-11-08T19:17:49Z start worker=0 sync/session | Abort не записує завершене
+2026-11-08T19:17:59Z done=170/308 worker=1 caught 101s (збірка 46s, найдовший тест 24s published_table_is_current) sync/session | Done посеред передачі
+2026-11-08T19:17:59Z start worker=1 sync/session | пізній bundle чекає після Done
+2026-11-08T19:18:12Z done=171/308 worker=5 caught 89s (збірка 37s, найдовший тест 23s sync_follows_the_model) sync/session | свій тег обмежено
+2026-11-08T19:18:12Z start worker=5 sync/session | час пакета строгий
+2026-11-08T19:18:47Z done=172/308 worker=4 caught 88s (збірка 28s, найдовший тест 24s published_table_is_current) sync/session | час пакета 251
+2026-11-08T19:18:47Z done=173/308 worker=2 caught 88s (збірка 28s, найдовший тест 23s published_table_is_current) sync/session | кінець не пише пакет
+2026-11-08T19:18:47Z start worker=4 sync/session | кінець не чекає запису
+2026-11-08T19:18:47Z done=174/308 worker=0 caught 58s (збірка 9s, найдовший тест 21s published_table_is_current) sync/session | Abort не записує завершене
+2026-11-08T19:18:47Z start worker=2 sync/session | закриття без Done співрозмовника
+2026-11-08T19:18:47Z start worker=0 sync/session | повідомлення після закриття обробляються
+2026-11-08T19:19:08Z done=175/308 worker=3 caught 81s (збірка 34s, найдовший тест 20s sync_follows_the_model) sync/session | кінець лишає читання
+2026-11-08T19:19:09Z start worker=3 sync/session | простій обриває передачу
+2026-11-08T19:19:16Z done=176/308 worker=1 caught 77s (збірка 52s, найдовший тест 18s published_table_is_current) sync/session | пізній bundle чекає після Done
+2026-11-08T19:19:16Z start worker=1 sync/session | закриття не чекає записів
+2026-11-08T19:19:54Z done=177/308 worker=0 survived 67s (збірка 17s, найдовший тест 24s sync_follows_the_model) sync/session | повідомлення після закриття обробляються
+2026-11-08T19:19:54Z start worker=0 sync/session | квота сховища без порушення
+2026-11-08T19:19:54Z done=178/308 worker=5 caught 102s (збірка 53s, найдовший тест 23s sync_follows_the_model) sync/session | час пакета строгий
+2026-11-08T19:19:55Z start worker=5 sync/session | кінець без межі часу
+2026-11-08T19:19:56Z done=179/308 worker=2 caught 69s (збірка 39s, найдовший тест 22s published_table_is_current) sync/session | закриття без Done співрозмовника
+2026-11-08T19:19:56Z start worker=2 sync/session | немає місця під час запису є неправильним
+2026-11-08T19:20:20Z done=180/308 worker=4 caught 93s (збірка 45s, найдовший тест 22s published_table_is_current) sync/session | кінець не чекає запису
+2026-11-08T19:20:20Z start worker=4 sync/session | надсилання після Abort
+2026-11-08T19:20:26Z done=181/308 worker=1 caught 70s (збірка 23s, найдовший тест 20s published_table_is_current) sync/session | закриття не чекає записів
+2026-11-08T19:20:26Z start worker=1 sync/session | варіанти без порушення
+2026-11-08T19:20:48Z done=182/308 worker=3 caught 99s (збірка 55s, найдовший тест 19s published_table_is_current) sync/session | простій обриває передачу
+2026-11-08T19:20:48Z start worker=3 sync/session | відхилений сховищем без відмови
+2026-11-08T19:21:38Z done=183/308 worker=2 caught 102s (збірка 53s, найдовший тест 20s sync_follows_the_model) sync/session | немає місця під час запису є неправильним
+2026-11-08T19:21:38Z start worker=2 sync/session | збій KEM у PqResp приймається
+2026-11-08T19:21:38Z done=184/308 worker=0 caught 104s (збірка 55s, найдовший тест 20s sync_follows_the_model) sync/session | квота сховища без порушення
+2026-11-08T19:21:38Z start worker=0 sync/session | незаписане не зменшується
+2026-11-08T19:21:53Z done=185/308 worker=5 caught 118s (збірка 66s, найдовший тест 22s sync_follows_the_model) sync/session | кінець без межі часу
+2026-11-08T19:21:53Z start worker=5 sync/session | надсилання без лінка
+2026-11-08T19:22:29Z done=186/308 worker=3 caught 101s (збірка 45s, найдовший тест 24s sync_follows_the_model) sync/session | відхилений сховищем без відмови
+2026-11-08T19:22:29Z start worker=3 sync/session | заголовок без квот
+2026-11-08T19:22:29Z done=187/308 worker=1 caught 123s (збірка 67s, найдовший тест 23s sync_follows_the_model) sync/session | варіанти без порушення
+2026-11-08T19:22:29Z start worker=1 sync/session | бан посеред квитанції не зупиняє список
+2026-11-08T19:22:29Z done=188/308 worker=4 caught 129s (збірка 73s, найдовший тест 23s sync_follows_the_model) sync/session | надсилання після Abort
+2026-11-08T19:22:29Z start worker=4 sync/session | читання під час закриття виконується
+2026-11-08T19:22:48Z done=189/308 worker=5 caught 55s (збірка 29s, найдовший тест 5s link_lost_after_every_frame_leaves_both_stores_correct_and_the_next_meeting_finishes) sync/session | надсилання без лінка
+2026-11-08T19:22:48Z start worker=5 sync/session | закрита сесія приймає відповіді
+2026-11-08T19:22:48Z done=190/308 worker=0 caught 70s (збірка 17s, найдовший тест 23s published_table_is_current) sync/session | незаписане не зменшується
+2026-11-08T19:22:48Z start worker=0 sync/session | перше повідомлення як звичайне
+2026-11-08T19:22:59Z done=191/308 worker=2 caught 81s (збірка 28s, найдовший тест 24s published_table_is_current) sync/session | збій KEM у PqResp приймається
+2026-11-08T19:22:59Z start worker=2 sync/session | неправильний bundle без порушення
+2026-11-08T19:24:08Z done=192/308 worker=4 caught 99s (збірка 51s, найдовший тест 23s sync_follows_the_model) sync/session | читання під час закриття виконується
+2026-11-08T19:24:08Z start worker=4 sync/session | підтвердження лічить варіанти
+2026-11-08T19:24:16Z done=193/308 worker=1 caught 107s (збірка 54s, найдовший тест 24s sync_follows_the_model) sync/session | бан посеред квитанції не зупиняє список
+2026-11-08T19:24:16Z start worker=1 sync/session | відмова не зупиняє збирання
+2026-11-08T19:24:44Z done=194/308 worker=2 caught 105s (збірка 48s, найдовший тест 24s published_table_is_current) sync/session | неправильний bundle без порушення
+2026-11-08T19:24:44Z start worker=2 sync/session | теги сесій не впізнаються
+2026-11-08T19:24:48Z done=195/308 worker=3 caught 139s (збірка 80s, найдовший тест 23s sync_follows_the_model) sync/session | заголовок без квот
+2026-11-08T19:24:48Z done=196/308 worker=0 caught 120s (збірка 61s, найдовший тест 24s published_table_is_current) sync/session | перше повідомлення як звичайне
+2026-11-08T19:24:48Z start worker=0 sync/reveal | розкриття за поточною добою
+2026-11-08T19:24:48Z start worker=3 sync/session | незаписане без межі
+2026-11-08T19:24:48Z done=197/308 worker=5 caught 120s (збірка 62s, найдовший тест 23s sync_follows_the_model) sync/session | закрита сесія приймає відповіді
+2026-11-08T19:24:49Z start worker=5 sync/session | квота peer без порушення
+2026-11-08T19:25:17Z done=198/308 worker=4 caught 69s (збірка 14s, найдовший тест 23s sync_follows_the_model) sync/session | підтвердження лічить варіанти
+2026-11-08T19:25:18Z start worker=4 sync/session | межа незаписаного вдвічі
+2026-11-08T19:25:18Z done=199/308 worker=1 caught 62s (збірка 8s, найдовший тест 23s sync_follows_the_model) sync/session | відмова не зупиняє збирання
+2026-11-08T19:25:19Z start worker=1 sync/session | Initiation без межі
+2026-11-08T19:25:41Z done=200/308 worker=2 caught 57s (збірка 3s, найдовший тест 24s published_table_is_current) sync/session | теги сесій не впізнаються
+2026-11-08T19:25:41Z start worker=2 sync/filter | вікно без минулого TTL
+2026-11-08T19:25:50Z done=201/308 worker=5 caught 61s (збірка 17s, найдовший тест 19s published_table_is_current) sync/session | квота peer без порушення
+2026-11-08T19:25:50Z start worker=5 sync/session | розмір без незаписаного
+2026-11-08T19:26:14Z done=202/308 worker=0 caught 86s (збірка 39s, найдовший тест 21s sync_follows_the_model) sync/reveal | розкриття за поточною добою
+2026-11-08T19:26:14Z start worker=0 sync/session | перше понад ліміт з копіями зберігається як чуже
+2026-11-08T19:26:29Z done=203/308 worker=3 caught 101s (збірка 49s, найдовший тест 17s sync_follows_the_model) sync/session | незаписане без межі
+2026-11-08T19:26:30Z start worker=3 sync/session | теги першого контакту не впізнаються
+2026-11-08T19:27:00Z done=204/308 worker=4 caught 102s (збірка 54s, найдовший тест 25s sync_follows_the_model) sync/session | межа незаписаного вдвічі
+2026-11-08T19:27:00Z start worker=4 sync/session | свої теги за send
+2026-11-08T19:27:09Z done=205/308 worker=5 caught 79s (збірка 30s, найдовший тест 22s sync_follows_the_model) sync/session | розмір без незаписаного
+2026-11-08T19:27:09Z start worker=5 sync/session | тег за часом зустрічі
+2026-11-08T19:27:31Z done=206/308 worker=2 caught 110s (збірка 56s, найдовший тест 24s published_table_is_current) sync/filter | вікно без минулого TTL
+2026-11-08T19:27:31Z start worker=2 sync/session | збіг без власника зберігається
+2026-11-08T19:27:40Z done=207/308 worker=1 caught 141s (збірка 87s, найдовший тест 22s sync_follows_the_model) sync/session | Initiation без межі
+2026-11-08T19:27:40Z start worker=1 sync/transfer | зміщення created_at
+2026-11-08T19:27:40Z done=208/308 worker=0 caught 86s (збірка 33s, найдовший тест 22s sync_follows_the_model) sync/session | перше понад ліміт з копіями зберігається як чуже
+2026-11-08T19:27:40Z start worker=0 sync/session | канал без доказу роботи
+2026-11-08T19:28:00Z done=209/308 worker=3 caught 90s (збірка 42s, найдовший тест 22s published_table_is_current) sync/session | теги першого контакту не впізнаються
+2026-11-08T19:28:01Z start worker=3 sync/filter | вікно без запасу назад
+2026-11-08T19:28:16Z done=210/308 worker=5 caught 67s (збірка 22s, найдовший тест 19s published_table_is_current) sync/session | тег за часом зустрічі
+2026-11-08T19:28:16Z start worker=5 sync/filter | фільтр за старим вікном
+2026-11-08T19:28:55Z done=211/308 worker=2 caught 84s (збірка 37s, найдовший тест 23s sync_follows_the_model) sync/session | збіг без власника зберігається
+2026-11-08T19:28:56Z start worker=2 sync/session | квитанція 16 KiB не лічиться
+2026-11-08T19:29:04Z done=212/308 worker=4 caught 124s (збірка 72s, найдовший тест 22s sync_follows_the_model) sync/session | свої теги за send
+2026-11-08T19:29:05Z start worker=4 sync/filter | ємність за п'ятьма тегами
+2026-11-08T19:29:28Z done=213/308 worker=1 caught 108s (збірка 52s, найдовший тест 24s sync_follows_the_model) sync/transfer | зміщення created_at
+2026-11-08T19:29:28Z start worker=1 sync/session | NotMine без квитанції
+2026-11-08T19:29:28Z done=214/308 worker=0 caught 108s (збірка 53s, найдовший тест 23s sync_follows_the_model) sync/session | канал без доказу роботи
+2026-11-08T19:29:29Z start worker=0 sync/session | частина High
+2026-11-08T19:29:55Z done=215/308 worker=3 caught 114s (збірка 57s, найдовший тест 23s published_table_is_current) sync/filter | вікно без запасу назад
+2026-11-08T19:29:55Z start worker=3 sync/session | будь-яке не своє відкидається
+2026-11-08T19:30:07Z done=216/308 worker=2 caught 71s (збірка 16s, найдовший тест 23s published_table_is_current) sync/session | квитанція 16 KiB не лічиться
+2026-11-08T19:30:07Z start worker=2 sync/session | неправильний доказ роботи проходить
+2026-11-08T19:30:07Z done=217/308 worker=5 caught 111s (збірка 46s, найдовший тест 23s published_table_is_current) sync/filter | фільтр за старим вікном
+2026-11-08T19:30:07Z start worker=5 sync/session | збіг понад ліміт зберігається
+2026-11-08T19:30:14Z done=218/308 worker=4 caught 69s (збірка 18s, найдовший тест 22s published_table_is_current) sync/filter | ємність за п'ятьма тегами
+2026-11-08T19:30:14Z start worker=4 sync/session | хибний збіг без квитанції
+2026-11-08T19:31:02Z done=219/308 worker=1 caught 94s (збірка 22s, найдовший тест 23s sync_follows_the_model) sync/session | NotMine без квитанції
+2026-11-08T19:31:02Z done=220/308 worker=0 caught 93s (збірка 38s, найдовший тест 23s sync_follows_the_model) sync/session | частина High
+2026-11-08T19:31:02Z start worker=1 sync/session | 16 KiB не лічаться
+2026-11-08T19:31:02Z start worker=0 sync/session | докази не йдуть посеред
+2026-11-08T19:31:05Z done=221/308 worker=3 caught 70s (збірка 44s, найдовший тест 17s published_table_is_current) sync/session | будь-яке не своє відкидається
+2026-11-08T19:31:05Z start worker=3 sync/session | відмова 16 KiB не лічиться
+2026-11-08T19:31:11Z done=222/308 worker=2 caught 64s (збірка 13s, найдовший тест 22s published_table_is_current) sync/session | неправильний доказ роботи проходить
+2026-11-08T19:31:11Z start worker=2 sync/session | частка High без межі
+2026-11-08T19:31:31Z done=223/308 worker=5 caught 84s (збірка 31s, найдовший тест 21s sync_follows_the_model) sync/session | збіг понад ліміт зберігається
+2026-11-08T19:31:31Z start worker=5 sync/session | підтвердження без межі
+2026-11-08T19:31:47Z done=224/308 worker=4 caught 93s (збірка 48s, найдовший тест 21s published_table_is_current) sync/session | хибний збіг без квитанції
+2026-11-08T19:31:47Z start worker=4 sync/session | лічиться не лише 16 KiB
+2026-11-08T19:32:45Z done=225/308 worker=3 caught 100s (збірка 48s, найдовший тест 23s sync_follows_the_model) sync/session | відмова 16 KiB не лічиться
+2026-11-08T19:32:45Z start worker=3 sync/session | неправильний доказ без порушення
+2026-11-08T19:32:57Z done=226/308 worker=1 caught 115s (збірка 57s, найдовший тест 24s sync_follows_the_model) sync/session | 16 KiB не лічаться
+2026-11-08T19:32:57Z start worker=1 sync/session | доказ роботи без межі
+2026-11-08T19:33:09Z done=227/308 worker=2 caught 118s (збірка 53s, найдовший тест 26s sync_follows_the_model) sync/session | частка High без межі
+2026-11-08T19:33:09Z done=228/308 worker=0 caught 127s (збірка 71s, найдовший тест 25s sync_follows_the_model) sync/session | докази не йдуть посеред
+2026-11-08T19:33:09Z start worker=2 sync/session | Done без сканування тегів
+2026-11-08T19:33:09Z start worker=0 sync/session | Done двічі
+2026-11-08T19:33:13Z done=229/308 worker=4 caught 86s (збірка 31s, найдовший тест 23s sync_follows_the_model) sync/session | лічиться не лише 16 KiB
+2026-11-08T19:33:13Z start worker=4 sync/session | перехід не лічиться
+2026-11-08T19:33:36Z done=230/308 worker=5 caught 125s (збірка 65s, найдовший тест 25s published_table_is_current) sync/session | підтвердження без межі
+2026-11-08T19:33:36Z start worker=5 sync/session | частина Low
+2026-11-08T19:33:43Z done=231/308 worker=0 caught 34s (збірка 9s, найдовший тест 18s published_table_is_current) sync/session | Done двічі
+2026-11-08T19:33:43Z start worker=0 sync/session | лінк сесії не передається у сканування
+2026-11-08T19:33:44Z done=232/308 worker=3 caught 59s (збірка 4s, найдовший тест 25s published_table_is_current) sync/session | неправильний доказ без порушення
+2026-11-08T19:33:44Z start worker=3 sync/session | перші докази High чекають
+2026-11-08T19:33:51Z done=233/308 worker=1 caught 54s (збірка 3s, найдовший тест 25s published_table_is_current) sync/session | доказ роботи без межі
+2026-11-08T19:33:51Z start worker=1 sync/session | частка доказів удвічі
+2026-11-08T19:34:40Z done=234/308 worker=2 caught 91s (збірка 41s, найдовший тест 20s sync_follows_the_model) sync/session | Done без сканування тегів
+2026-11-08T19:34:40Z start worker=2 sync/session | про великі не повідомляється
+2026-11-08T19:34:40Z done=235/308 worker=4 caught 87s (збірка 38s, найдовший тест 20s sync_follows_the_model) sync/session | перехід не лічиться
+2026-11-08T19:34:41Z start worker=4 sync/session | частка від усього контакту
+2026-11-08T19:35:10Z done=236/308 worker=1 caught 79s (збірка 20s, найдовший тест 22s sync_follows_the_model) sync/session | частка доказів удвічі
+2026-11-08T19:35:10Z start worker=1 sync/session | решта доказів не йде
+2026-11-08T19:35:25Z done=237/308 worker=0 caught 102s (збірка 47s, найдовший тест 22s published_table_is_current) sync/session | лінк сесії не передається у сканування
+2026-11-08T19:35:25Z done=238/308 worker=5 caught 109s (збірка 53s, найдовший тест 23s published_table_is_current) sync/session | частина Low
+2026-11-08T19:35:25Z start worker=0 sync/session | стан сесії завжди обмін
+2026-11-08T19:35:25Z start worker=5 sync/session | залишок без отриманого
+2026-11-08T19:36:02Z done=239/308 worker=3 caught 138s (збірка 89s, найдовший тест 23s sync_follows_the_model) sync/session | перші докази High чекають
+2026-11-08T19:36:02Z start worker=3 sync/session | Done до чужого фільтра
+2026-11-08T19:36:07Z done=240/308 worker=4 caught 87s (збірка 37s, найдовший тест 22s sync_follows_the_model) sync/session | частка від усього контакту
+2026-11-08T19:36:07Z start worker=4 sync/session | Done до власного фільтра
+2026-11-08T19:36:19Z done=241/308 worker=2 caught 99s (збірка 45s, найдовший тест 24s published_table_is_current) sync/session | про великі не повідомляється
+2026-11-08T19:36:19Z start worker=2 sync/session | сканування чужого теж чекає
+2026-11-08T19:36:49Z done=242/308 worker=5 caught 84s (збірка 17s, найдовший тест 26s sync_follows_the_model) sync/session | залишок без отриманого
+2026-11-08T19:36:49Z start worker=5 sync/session | Done до оцінок
+2026-11-08T19:37:00Z done=243/308 worker=0 caught 95s (збірка 38s, найдовший тест 24s published_table_is_current) sync/session | стан сесії завжди обмін
+2026-11-08T19:37:00Z start worker=0 sync/command | квота peer не перевіряється
+2026-11-08T19:37:01Z done=244/308 worker=1 caught 111s (збірка 53s, найдовший тест 25s published_table_is_current) sync/session | решта доказів не йде
+2026-11-08T19:37:01Z start worker=1 sync/session | звіряння раніше за докази
+2026-11-08T19:37:02Z done=245/308 worker=3 caught 60s (збірка 32s, найдовший тест 21s published_table_is_current) sync/session | Done до чужого фільтра
+2026-11-08T19:37:02Z start worker=3 sync/session | сканування без межі байтів
+2026-11-08T19:37:03Z done=246/308 worker=2 caught 44s (збірка 14s, найдовший тест 20s published_table_is_current) sync/session | сканування чужого теж чекає
+2026-11-08T19:37:03Z start worker=2 sync/command | скан лишає старші
+2026-11-08T19:37:08Z done=247/308 worker=4 caught 61s (збірка 7s, найдовший тест 25s published_table_is_current) sync/session | Done до власного фільтра
+2026-11-08T19:37:09Z start worker=4 sync/session | контакт не передається у пакет
+2026-11-08T19:37:55Z done=248/308 worker=5 caught 66s (збірка 21s, найдовший тест 17s sync_follows_the_model) sync/session | Done до оцінок
+2026-11-08T19:37:55Z start worker=5 sync/session | контакт не передається у сканування
+2026-11-08T19:37:57Z done=249/308 worker=0 caught 57s (збірка 14s, найдовший тест 18s sync_follows_the_model) sync/command | квота peer не перевіряється
+2026-11-08T19:37:57Z start worker=0 sync/command | збіг витрачає копії
+2026-11-08T19:38:32Z done=250/308 worker=2 caught 89s (збірка 43s, найдовший тест 20s sync_follows_the_model) sync/command | скан лишає старші
+2026-11-08T19:38:32Z start worker=2 sync/command | теги без межі кількості
+2026-11-08T19:38:50Z done=251/308 worker=4 caught 101s (збірка 47s, найдовший тест 19s sync_follows_the_model) sync/session | контакт не передається у пакет
+2026-11-08T19:38:50Z start worker=4 sync/session | оцінки не відпускають сканування
+2026-11-08T19:39:00Z done=252/308 worker=3 caught 118s (збірка 71s, найдовший тест 19s sync_follows_the_model) sync/session | сканування без межі байтів
+2026-11-08T19:39:00Z start worker=3 sync/session | сканування чекає вже отриманих оцінок
+2026-11-08T19:39:35Z done=253/308 worker=5 caught 100s (збірка 44s, найдовший тест 23s sync_follows_the_model) sync/session | контакт не передається у сканування
+2026-11-08T19:39:35Z start worker=5 sync/session | Done не відпускає сканування
+2026-11-08T19:39:44Z done=254/308 worker=0 caught 107s (збірка 53s, найдовший тест 24s sync_follows_the_model) sync/command | збіг витрачає копії
+2026-11-08T19:39:44Z start worker=0 sync/command | копії лишаються незмінними
+2026-11-08T19:39:44Z done=255/308 worker=1 caught 163s (збірка 110s, найдовший тест 22s sync_follows_the_model) sync/session | звіряння раніше за докази
+2026-11-08T19:39:44Z start worker=1 sync/session | сканування контакта не чекає оцінок
+2026-11-08T19:40:15Z done=256/308 worker=2 caught 103s (збірка 48s, найдовший тест 22s sync_follows_the_model) sync/command | теги без межі кількості
+2026-11-08T19:40:15Z done=257/308 worker=4 caught 85s (збірка 30s, найдовший тест 22s published_table_is_current) sync/session | оцінки не відпускають сканування
+2026-11-08T19:40:15Z start worker=4 sync/command | скан від найстаріших
+2026-11-08T19:40:15Z start worker=2 sync/command | клас контакту як решта
+2026-11-08T19:40:33Z done=258/308 worker=3 caught 93s (збірка 35s, найдовший тест 21s published_table_is_current) sync/session | сканування чекає вже отриманих оцінок
+2026-11-08T19:40:33Z start worker=3 sync/command | скан без межі
+2026-11-08T19:40:44Z done=259/308 worker=5 caught 69s (збірка 15s, найдовший тест 23s sync_follows_the_model) sync/session | Done не відпускає сканування
+2026-11-08T19:40:44Z start worker=5 sync/command | відомий не відхиляється
+2026-11-08T19:41:09Z done=260/308 worker=0 caught 85s (збірка 32s, найдовший тест 22s sync_follows_the_model) sync/command | копії лишаються незмінними
+2026-11-08T19:41:09Z start worker=0 sync/command | власність не доходить до політики
+2026-11-08T19:41:09Z done=261/308 worker=1 caught 85s (збірка 32s, найдовший тест 23s sync_follows_the_model) sync/session | сканування контакта не чекає оцінок
+2026-11-08T19:41:09Z start worker=1 sync/session | квота чужого для контакту
+2026-11-08T19:41:26Z done=262/308 worker=2 caught 71s (збірка 21s, найдовший тест 21s published_table_is_current) sync/command | клас контакту як решта
+2026-11-08T19:41:26Z start worker=2 sync/command | віддає більше, ніж є
+2026-11-08T19:42:01Z done=263/308 worker=3 caught 79s (збірка 24s, найдовший тест 21s sync_follows_the_model) sync/command | скан без межі
+2026-11-08T19:42:02Z done=264/308 worker=4 caught 107s (збірка 52s, найдовший тест 19s published_table_is_current) sync/command | скан від найстаріших
+2026-11-08T19:42:02Z start worker=3 sync/command | теги без межі байтів
+2026-11-08T19:42:02Z start worker=4 sync/command | великий вичерпує бюджет сканування
+2026-11-08T19:42:13Z done=265/308 worker=5 caught 89s (збірка 42s, найдовший тест 18s sync_follows_the_model) sync/command | відомий не відхиляється
+2026-11-08T19:42:13Z start worker=5 sync/command | клас 64 KiB витрачає бюджет сканування
+2026-11-08T19:42:56Z done=266/308 worker=0 caught 107s (збірка 56s, найдовший тест 22s published_table_is_current) sync/command | власність не доходить до політики
+2026-11-08T19:42:56Z done=267/308 worker=2 caught 90s (збірка 39s, найдовший тест 23s published_table_is_current) sync/command | віддає більше, ніж є
+2026-11-08T19:42:56Z done=268/308 worker=1 caught 107s (збірка 56s, найдовший тест 23s published_table_is_current) sync/session | квота чужого для контакту
+2026-11-08T19:42:56Z start worker=1 sync/command | теги без фільтра
+2026-11-08T19:42:56Z start worker=2 sync/command | лінк із команди не передається
+2026-11-08T19:42:56Z start worker=0 sync/command | копії не записуються
+2026-11-08T19:43:49Z done=269/308 worker=4 caught 107s (збірка 56s, найдовший тест 21s sync_follows_the_model) sync/command | великий вичерпує бюджет сканування
+2026-11-08T19:43:49Z start worker=4 sync/command | остання копія власного йде
+2026-11-08T19:43:49Z done=270/308 worker=3 caught 107s (збірка 56s, найдовший тест 22s sync_follows_the_model) sync/command | теги без межі байтів
+2026-11-08T19:43:49Z start worker=3 sync/command | політика не вирішує
+2026-11-08T19:43:54Z done=271/308 worker=1 caught 58s (збірка 32s, найдовший тест 15s published_table_is_current) sync/command | теги без фільтра
+2026-11-08T19:43:54Z start worker=1 sync/command | збіг передається як копія
+2026-11-08T19:44:18Z done=272/308 worker=0 caught 82s (збірка 33s, найдовший тест 23s published_table_is_current) sync/command | копії не записуються
+2026-11-08T19:44:18Z start worker=0 sync/quota | тег контакту 501
+2026-11-08T19:44:21Z done=273/308 worker=5 caught 128s (збірка 76s, найдовший тест 24s published_table_is_current) sync/command | клас 64 KiB витрачає бюджет сканування
+2026-11-08T19:44:21Z start worker=5 sync/command | нуль копій передається
+2026-11-08T19:44:34Z done=274/308 worker=2 caught 98s (збірка 46s, найдовший тест 22s published_table_is_current) sync/command | лінк із команди не передається
+2026-11-08T19:44:34Z start worker=2 sync/command | мітка peer не передається
+2026-11-08T19:45:10Z done=275/308 worker=3 caught 81s (збірка 28s, найдовший тест 23s sync_follows_the_model) sync/command | політика не вирішує
+2026-11-08T19:45:10Z start worker=3 sync/command | лишає більше, ніж є
+2026-11-08T19:45:11Z done=276/308 worker=4 caught 82s (збірка 29s, найдовший тест 22s sync_follows_the_model) sync/command | остання копія власного йде
+2026-11-08T19:45:11Z start worker=4 sync/command | порядок не від політики
+2026-11-08T19:45:35Z done=277/308 worker=0 caught 77s (збірка 19s, найдовший тест 25s sync_follows_the_model) sync/quota | тег контакту 501
+2026-11-08T19:45:35Z done=278/308 worker=1 caught 101s (збірка 43s, найдовший тест 25s sync_follows_the_model) sync/command | збіг передається як копія
+2026-11-08T19:45:36Z start worker=1 sync/command | контакт не доходить до політики
+2026-11-08T19:45:36Z start worker=0 sync/quota | межа варіантів включно
+2026-11-08T19:45:56Z done=279/308 worker=2 caught 82s (збірка 29s, найдовший тест 24s published_table_is_current) sync/command | мітка peer не передається
+2026-11-08T19:45:57Z start worker=2 sync/quota | підтвердження контакту як чужого
+2026-11-08T19:45:57Z done=280/308 worker=5 caught 96s (збірка 42s, найдовший тест 25s published_table_is_current) sync/command | нуль копій передається
+2026-11-08T19:45:57Z start worker=5 sync/command | підказка не доходить до політики
+2026-11-08T19:46:13Z done=281/308 worker=4 caught 62s (збірка 11s, найдовший тест 22s sync_follows_the_model) sync/command | порядок не від політики
+2026-11-08T19:46:14Z start worker=4 sync/command | контакт не доходить до пріоритету
+2026-11-08T19:46:23Z done=282/308 worker=3 caught 73s (збірка 24s, найдовший тест 20s sync_follows_the_model) sync/command | лишає більше, ніж є
+2026-11-08T19:46:23Z start worker=3 sync/command | пріоритет не від політики
+2026-11-08T19:46:51Z done=283/308 worker=0 caught 75s (збірка 24s, найдовший тест 22s sync_follows_the_model) sync/quota | межа варіантів включно
+2026-11-08T19:46:52Z start worker=0 sync/policy | розсів лишає все
+2026-11-08T19:47:01Z done=284/308 worker=1 caught 85s (збірка 36s, найдовший тест 21s sync_follows_the_model) sync/command | контакт не доходить до політики
+2026-11-08T19:47:01Z start worker=1 sync/command | лінк не доходить до політики
+2026-11-08T19:47:24Z done=285/308 worker=5 caught 87s (збірка 28s, найдовший тест 22s sync_follows_the_model) sync/command | підказка не доходить до політики
+2026-11-08T19:47:24Z done=286/308 worker=2 caught 87s (збірка 28s, найдовший тест 23s published_table_is_current) sync/quota | підтвердження контакту як чужого
+2026-11-08T19:47:24Z start worker=2 sync/quota | контакт із межами чужого: варіанти
+2026-11-08T19:47:24Z start worker=5 sync/command | доказ роботи без перевірки
+2026-11-08T19:48:00Z done=287/308 worker=0 caught 68s (збірка 16s, найдовший тест 21s published_table_is_current) sync/policy | розсів лишає все
+2026-11-08T19:48:00Z done=288/308 worker=4 caught 106s (збірка 43s, найдовший тест 23s sync_follows_the_model) sync/command | контакт не доходить до пріоритету
+2026-11-08T19:48:00Z start worker=4 sync/quota | варіанти контакту 9
+2026-11-08T19:48:11Z done=289/308 worker=3 caught 108s (збірка 58s, найдовший тест 23s published_table_is_current) sync/command | пріоритет не від політики
+2026-11-08T19:48:11Z start worker=3 sync/quota | варіанти чужого 3
+2026-11-08T19:48:21Z done=290/308 worker=1 caught 80s (збірка 29s, найдовший тест 22s sync_follows_the_model) sync/command | лінк не доходить до політики
+2026-11-08T19:48:21Z start worker=1 sync/command | пакет лише перший
+2026-11-08T19:48:50Z done=291/308 worker=2 caught 86s (збірка 36s, найдовший тест 22s sync_follows_the_model) sync/quota | контакт із межами чужого: варіанти
+2026-11-08T19:48:50Z start worker=2 sync/policy | пріоритет без заголовка
+2026-11-08T19:48:54Z done=292/308 worker=5 caught 90s (збірка 38s, найдовший тест 24s sync_follows_the_model) sync/command | доказ роботи без перевірки
+2026-11-08T19:48:54Z start worker=5 sync/quota | тег чужого 51
+2026-11-08T19:49:11Z done=293/308 worker=1 caught 50s (збірка 23s, найдовший тест 18s published_table_is_current) sync/command | пакет лише перший
+2026-11-08T19:49:11Z start worker=1 sync/quota | Initiation 9
+2026-11-08T19:49:13Z done=294/308 worker=4 caught 73s (збірка 19s, найдовший тест 24s sync_follows_the_model) sync/quota | варіанти контакту 9
+2026-11-08T19:49:13Z start worker=4 sync/quota | доказ роботи Low 9
+2026-11-08T19:49:29Z done=295/308 worker=3 caught 78s (збірка 25s, найдовший тест 23s published_table_is_current) sync/quota | варіанти чужого 3
+2026-11-08T19:49:29Z start worker=3 sync/quota | підтвердження межа включно
+2026-11-08T19:49:42Z done=296/308 worker=2 caught 52s (збірка 4s, найдовший тест 22s published_table_is_current) sync/policy | пріоритет без заголовка
+2026-11-08T19:50:01Z done=297/308 worker=5 caught 67s (збірка 16s, найдовший тест 19s sync_follows_the_model) sync/quota | тег чужого 51
+2026-11-08T19:50:01Z start worker=5 sync/quota | доказ роботи High 65
+2026-11-08T19:50:26Z done=298/308 worker=4 caught 73s (збірка 27s, найдовший тест 19s sync_follows_the_model) sync/quota | доказ роботи Low 9
+2026-11-08T19:50:26Z start worker=4 sync/quota | відхилений лічиться
+2026-11-08T19:50:36Z done=299/308 worker=1 caught 85s (збірка 33s, найдовший тест 21s sync_follows_the_model) sync/quota | Initiation 9
+2026-11-08T19:50:36Z start worker=1 sync/quota | межа тега включно
+2026-11-08T19:50:48Z done=300/308 worker=3 caught 79s (збірка 33s, найдовший тест 19s published_table_is_current) sync/quota | підтвердження межа включно
+2026-11-08T19:50:49Z start worker=3 sync/quota | контакт із межами чужого: тег
+2026-11-08T19:50:55Z done=301/308 worker=5 caught 54s (збірка 9s, найдовший тест 19s published_table_is_current) sync/quota | доказ роботи High 65
+2026-11-08T19:50:55Z start worker=5 sync/policy | розсів віддає все
+2026-11-08T19:51:28Z done=302/308 worker=1 caught 52s (збірка 9s, найдовший тест 19s published_table_is_current) sync/quota | межа тега включно
+2026-11-08T19:51:28Z start worker=1 sync/policy | остання копія кандидат
+2026-11-08T19:51:38Z done=303/308 worker=4 caught 72s (збірка 25s, найдовший тест 22s sync_follows_the_model) sync/quota | відхилений лічиться
+2026-11-08T19:51:38Z start worker=4 sync/session | контакт не передається у запис копій
+2026-11-08T19:51:53Z done=304/308 worker=5 caught 58s (збірка 24s, найдовший тест 22s published_table_is_current) sync/policy | розсів віддає все
+2026-11-08T19:51:53Z start worker=5 sync/command | передача контакту не пише статистику
+2026-11-08T19:52:10Z done=305/308 worker=3 caught 81s (збірка 29s, найдовший тест 23s published_table_is_current) sync/quota | контакт із межами чужого: тег
+2026-11-08T19:52:21Z done=306/308 worker=1 caught 53s (збірка 3s, найдовший тест 23s published_table_is_current) sync/policy | остання копія кандидат
+2026-11-08T19:52:26Z done=307/308 worker=4 caught 48s (збірка 2s, найдовший тест 21s published_table_is_current) sync/session | контакт не передається у запис копій
+2026-11-08T19:52:38Z done=308/308 worker=5 caught 45s (збірка 3s, найдовший тест 18s published_table_is_current) sync/command | передача контакту не пише статистику
+2026-11-08T19:52:41Z finished найбільше_в_пам'яті=515МіБ

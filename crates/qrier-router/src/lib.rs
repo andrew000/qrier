@@ -32,7 +32,7 @@ mod params;
 mod prophet;
 mod suspicion;
 
-pub use decide::{MeetingPolicy, split_copies};
+pub use decide::{MeetingPolicy, Strategy, split_copies};
 pub use gc::{Gc, gc_due};
 pub use hints::Hints;
 pub use link::choose_link;

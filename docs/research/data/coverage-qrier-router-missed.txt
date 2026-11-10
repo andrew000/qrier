@@ -1,1 +1,1 @@
-# рядки crates/qrier-router/src, які не виконав жоден тест; commit=f531ed547473fb874d408f18d258a9e51152b6fb
+# рядки crates/qrier-router/src, які не виконав жоден тест; commit=3d29df3eabd15ded6a8e2ebb8fcd463e118c8d05

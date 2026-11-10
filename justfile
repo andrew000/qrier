@@ -22,9 +22,25 @@ clippy:
 test:
     cargo test --workspace --locked
 
-# Ліцензії, вразливості, заборонені крейти, джерела
+# Ліцензії, вразливості, заборонені крейти, джерела. Виняток advisory без рядка `review-by` або з минулим
+# терміном є помилкою (ADR-0066): дата лежить у коментарі deny.toml, а не в пам'яті.
 deny:
+    #!/usr/bin/env bash
+    set -euo pipefail
     cargo deny --locked check
+    ids=$(grep -cE '^\s*\{ id = "RUSTSEC-' deny.toml || true)
+    dates=$(grep -oE '^\s*# review-by: [0-9]{4}-[0-9]{2}-[0-9]{2}$' deny.toml | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' || true)
+    if [ "$ids" -ne "$(printf '%s' "$dates" | grep -c . || true)" ]; then
+        echo "deny.toml: винятків $ids, а рядків review-by інша кількість (ADR-0066)" >&2
+        exit 1
+    fi
+    today=$(date -u +%F)
+    for d in $dates; do
+        if [[ "$today" > "$d" ]]; then
+            echo "deny.toml: термін перегляду винятку $d минув (ADR-0066, docs/plan-store.md §16)" >&2
+            exit 1
+        fi
+    done
 
 # Документація, попередження є помилками
 doc:
@@ -138,13 +154,54 @@ demo:
     printf '111111\n222222\n' | "$cli" meet "$demo/alice" "$demo/alice.secrets" "$demo/bob" "$demo/bob.secrets"
     echo 222222 | "$cli" inbox "$demo/bob" "$demo/bob.secrets"
 
+# Один профільний прогін симулятора під perf (лише сервіс profile: потрібен CAP_SYS_ADMIN). Збірка з кадрами
+# стека й номерами рядків іде в окремий target; perf.data лишається в каталозі результатів, а звіт за функціями
+# (власний час і разом із викликаними) пишеться поряд текстом.
+sim-profile scenario="tests/sim/scenarios/sa-10x7.toml" out="dist/sim-profile":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export CARGO_PROFILE_RELEASE_STRIP=false CARGO_PROFILE_RELEASE_DEBUG=line-tables-only RUSTFLAGS="-Cforce-frame-pointers=yes"
+    cargo build --release --locked -p qrier-sim
+    commit=$(git -c safe.directory=/workspace rev-parse HEAD)
+    if [ -n "$(git -c safe.directory=/workspace status --porcelain --untracked-files=no)" ]; then commit="$commit-dirty"; fi
+    mkdir -p {{ out }}
+    # perf.data лише в томі target: запис perf на змонтований каталог хоста падає з «Bad address».
+    data="${CARGO_TARGET_DIR:-target}/perf.data"
+    QRIER_COMMIT="$commit" QRIER_RUSTC="$(rustc --version)" perf record -e cpu-clock -F 199 -g -o "$data" "${CARGO_TARGET_DIR:-target}/release/qrier-sim" {{ scenario }} {{ out }}
+    {
+        echo "# commit=$commit scenario={{ scenario }} perf record -e cpu-clock -F 199 -g; власний час"
+        perf report -i "$data" --no-children --sort sym --stdio --percent-limit 0.3 2>/dev/null
+    } > {{ out }}/perf-self.txt
+    {
+        echo "# commit=$commit scenario={{ scenario }} perf record -e cpu-clock -F 199 -g; разом із викликаними"
+        perf report -i "$data" --children --sort sym --stdio --percent-limit 1 -g none 2>/dev/null
+    } > {{ out }}/perf-children.txt
+    # Ланцюги викликів для функцій, що ростуть зі сховищем: розбір за викликачами.
+    {
+        echo "# commit=$commit scenario={{ scenario }} perf report --no-children -g graph,0.5,callee, поріг 2 %"
+        perf report -i "$data" --no-children --sort sym --stdio --percent-limit 2 -g graph,0.5,callee,function,percent 2>/dev/null
+    } > {{ out }}/perf-callers.txt
+
+# Графік вартості зустрічі від часу прогону й розміру сховищ із timing-<зерно>.csv (на хості: сервіс plots,
+# РС7); png — необов'язковий шлях копії для перегляду
+sim-plots timing png="":
+    docker compose run --rm plots python3 -I docs/research/plots/meeting_cost.py {{ timing }} {{ png }}
+
 # Видаляє dist/: журнали, результати прогонів, демонстрацію, відтворювану збірку; docs/research/data не чіпає
 clean:
     rm -rf dist/* dist/.[!.]*
 
-# Симулятор із параметрами за замовчуванням (крейт tests/sim, поки відсутній)
-sim:
-    cargo run --release --locked -p qrier-sim
+# Симулятор: сценарій TOML (усі параметри там) і каталог результатів; --trace-only будує лише слід.
+# Commit і rustc ідуть у заголовок кожного файла результату; зміни відстежуваних файлів позначаються -dirty.
+sim scenario="tests/sim/scenarios/sa-10x1.toml" out="dist/sim" *flags="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo build --release --locked -p qrier-sim
+    commit=$(git -c safe.directory=/workspace rev-parse HEAD)
+    # Невідстежувані файли не рахуються: результати попереднього прогону лягають у робоче дерево, а текст
+    # сценарію й так копіюється в результати разом із BLAKE3.
+    if [ -n "$(git -c safe.directory=/workspace status --porcelain --untracked-files=no)" ]; then commit="$commit-dirty"; fi
+    QRIER_COMMIT="$commit" QRIER_RUSTC="$(rustc --version)" "${CARGO_TARGET_DIR:-target}/release/qrier-sim" {{ scenario }} {{ out }} {{ flags }}
 
 # Повна перевірка перед злиттям
 check: fmt clippy boundaries test deny doc fuzz-build
@@ -174,9 +231,10 @@ _repro-once slot:
     export RUSTFLAGS="--remap-path-prefix=/workspace=/qrier --remap-path-prefix=/tmp/vendor=/vendor --remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$RUSTUP_HOME=/rustup"
     mkdir -p "/out/{{ slot }}"
     cargo vendor --locked --versioned-dirs /tmp/vendor > /tmp/vendor.toml
-    cargo build --release --locked --offline --workspace --config /tmp/vendor.toml
-    # Workspace поки має лише бібліотеки: порівнюються їхні rlib і один зібраний бінарний файл, що
-    # лінкує SQLCipher і OpenSSL (ADR-0024).
+    # Симулятор виключено: він вмикає test-support у qrier-cli, і об'єднання фіч у спільній збірці
+    # внесло б малі профілі й мінімальний Argon2 у бінарник qrier-cli.
+    cargo build --release --locked --offline --workspace --exclude qrier-sim --config /tmp/vendor.toml
+    # Порівнюються rlib, бінарник qrier-cli і приклад сховища, що лінкує SQLCipher і OpenSSL (ADR-0024).
     cargo build --release --locked --offline -p qrier-store --example bench_reconcile --config /tmp/vendor.toml
     find "$CARGO_TARGET_DIR/release" -maxdepth 1 -type f -executable -exec cp -t "/out/{{ slot }}" {} +
     cp "$CARGO_TARGET_DIR/release/examples/bench_reconcile" "/out/{{ slot }}/"

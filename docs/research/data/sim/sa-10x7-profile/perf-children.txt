@@ -1,0 +1,180 @@
+# commit=3fd26ea869a0dcf85c70e0e40d7060c68675e1d8 scenario=tests/sim/scenarios/sa-10x7.toml perf record -e cpu-clock -F 199 -g; разом із викликаними
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 199K of event 'cpu-clock'
+# Event count (approx.): 1000160679000
+#
+# Children      Self  Symbol                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   
+# ........  ........  .........................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+#
+    98.53%     0.00%  [.] 0x000073382f5941f5
+    90.42%     0.01%  [.] std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+    90.42%     0.00%  [.] <std::sys::thread::unix::Thread>::new::thread_start
+    90.42%     0.00%  [.] <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+    89.95%     0.03%  [.] <qrier_sim::engine::Sim>::meet
+    70.72%     0.02%  [.] <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+    70.06%     0.05%  [.] qrier_sync::command::execute
+    63.43%     0.07%  [.] qrier_store::ack::apply_in
+    55.53%     0.00%  [.] 0xffffffff9b00012f
+    55.33%     0.01%  [.] <rusqlite::Connection>::execute::<&[&dyn rusqlite::types::to_sql::ToSql]>
+    52.73%     0.11%  [.] sqlite3_step
+    52.62%     0.02%  [.] 0xffffffff9c3956e3
+    52.06%     1.77%  [.] sqlite3VdbeExec
+    43.32%     0.02%  [.] 0xffffffff9b5bf862
+    42.74%     0.01%  [.] <rusqlite::statement::Statement>::execute_with_bound_parameters
+    33.59%     1.95%  [.] mlock
+    31.85%     0.15%  [.] sqlite3Malloc.part.0
+    31.70%     0.13%  [.] sqlcipher_mem_malloc
+    30.37%     0.13%  [.] sqlite3_free
+    29.96%     0.01%  [.] 0xffffffff9b2097a8
+    29.93%     0.01%  [.] 0xffffffff9b5c134f
+    27.41%     1.40%  [.] sqlcipher_mem_free
+    26.35%     0.00%  [.] 0xffffffff9b5bf651
+    25.68%     1.98%  [.] munlock
+    25.65%     0.02%  [.] 0xffffffff9b5e22e1
+    24.56%     0.00%  [.] 0xffffffff9b5bfb15
+    23.96%     0.05%  [.] sqlite3LockAndPrepare
+    23.93%     0.02%  [.] sqlite3_prepare_v3
+    23.88%     0.07%  [.] <rusqlite::Connection>::prepare_with_flags
+    23.86%     0.18%  [.] sqlite3Prepare
+    23.38%     1.24%  [.] sqlite3RunParser
+    22.23%     0.01%  [.] 0xffffffff9b20a3ab
+    21.78%     0.95%  [.] yy_reduce.constprop.0
+    21.75%     0.00%  [.] 0xffffffff9b5c14f1
+    21.58%     0.14%  [.] sqlite3VdbeHalt
+    19.63%     0.04%  [.] sqlite3BtreeSavepoint.part.0
+    19.62%     0.02%  [.] vdbeCloseStatement
+    19.50%     0.07%  [.] sqlite3PagerSavepoint.part.0
+    18.70%     0.07%  [.] subjournalPageIfRequired
+    18.37%     0.15%  [.] memjrnlWrite
+    13.83%     0.14%  [.] sqlite3BtreeInsert
+    13.47%     0.00%  [.] <qrier_store::store::Store>::check_invariants
+    10.65%     0.00%  [.] 0xffffffff9b5e0673
+     9.42%     0.03%  [.] dbMallocRawFinish
+     9.38%     0.02%  [.] <rusqlite::row::Rows as fallible_streaming_iterator::FallibleStreamingIterator>::advance
+     8.38%     0.03%  [.] sqlite3BtreeDelete
+     8.31%     0.02%  [.] 0xffffffff9b5bf6e6
+     8.28%     0.00%  [.] 0xffffffff9b5cde73
+     8.11%     0.00%  [.] std::sys::backtrace::__rust_begin_short_backtrace::<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>
+     8.11%     0.00%  [.] <std::sys::thread::unix::Thread>::new::thread_start
+     8.11%     0.00%  [.] <std::thread::lifecycle::spawn_unchecked<qrier_sim::run::{closure#6}::{closure#0}::{closure#0}, alloc::vec::Vec<(usize, core::result::Result<qrier_sim::SeedResult, alloc::string::String>)>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+     7.86%     0.00%  [.] <qrier_sim::engine::Sim>::meet
+     6.77%     0.00%  [.] 0xffffffff9b5e04df
+     6.66%     0.03%  [.] core::ptr::drop_glue::<rusqlite::statement::Statement>
+     6.63%     0.06%  [.] sqlite3_finalize
+     6.58%     0.26%  [.] sqlite3VdbeDelete
+     6.14%     0.18%  [.] sqlite3Insert
+     5.62%     0.02%  [.] 0xffffffff9b5bf6eb
+     5.50%     0.26%  [.] sqlite3Select
+     5.50%     0.00%  [.] 0xffffffff9b57311e
+     5.38%     0.01%  [.] 0xffffffff9b5cdd97
+     5.33%     0.04%  [.] sqlite3Pragma
+     5.30%     0.02%  [.] btreeOverwriteContent
+     5.23%     0.01%  [.] 0xffffffff9b5c0c40
+     5.11%     0.00%  [.] 0xffffffff9b5cdac4
+     4.92%     0.00%  [.] 0xffffffff9b5e089e
+     4.91%     0.01%  [.] 0xffffffff9b5dfcd0
+     4.78%     0.00%  [.] 0xffffffff9b5bfbc0
+     4.25%     0.02%  [.] 0xffffffff9c37c141
+     4.14%     4.11%  [k] 0xffffffff9c3aad79
+     4.14%     0.00%  [.] 0xffffffff9b5c075f
+     3.84%     0.00%  [.] <qrier_cli::node::Node>::pump::<qrier_sim::test_rng::TestRng>
+     3.76%     0.00%  [.] qrier_sync::command::execute
+     3.75%     0.02%  [.] 0xffffffff9b5cd3d5
+     3.62%     0.00%  [.] 0xffffffff9b5ad39f
+     3.33%     0.02%  [.] <qrier_store::store::Store>::relay_meta
+     3.24%     0.00%  [.] 0xffffffff9b5acf0d
+     3.10%     0.04%  [.] <qrier_sim::engine::Sim>::refresh_held
+     3.02%     0.01%  [.] qrier_store::accept::trim_tombstones
+     2.95%     0.00%  [.] <qrier_store::store::Store>::check_invariants
+     2.90%     0.05%  [.] growOp3
+     2.85%     0.00%  [.] 0xffffffff9b5dfae0
+     2.84%     0.01%  [.] sqlite3_step
+     2.82%     0.02%  [.] dbReallocFinish
+     2.77%     0.16%  [.] sqlite3VdbeExec
+     2.74%     0.00%  [.] sqlite3LockAndPrepare
+     2.74%     0.01%  [.] sqlite3Prepare
+     2.72%     0.00%  [.] sqlite3_prepare_v3
+     2.70%     0.09%  [.] sqlite3RunParser
+     2.70%     0.01%  [.] <rusqlite::Connection>::prepare_with_flags
+     2.70%     0.00%  [.] 0xffffffff9b5dfeed
+     2.67%     0.00%  [.] 0xffffffff9c37bdf4
+     2.65%     0.03%  [.] <qrier_sync::session::Session>::handle::<qrier_sim::test_rng::TestRng>
+     2.63%     0.04%  [.] sqlite3CompleteInsertion
+     2.62%     0.01%  [.] addOp4IntSlow
+     2.59%     0.06%  [.] yy_reduce.constprop.0
+     2.43%     0.01%  [.] qrier_store::ack::apply_in
+     2.43%     0.00%  [.] qrier_sim::engine::carry
+     2.39%     0.07%  [.] sqlite3FinishCoding
+     2.36%     0.01%  [.] sqlite3Malloc.part.0
+     2.35%     0.01%  [.] sqlcipher_mem_malloc
+     2.28%     0.01%  [.] sqlite3_free
+     2.28%     0.12%  [.] sqlite3VdbeMakeReady
+     2.24%     0.39%  [.] sqlite3WhereBegin
+     2.16%     0.00%  [.] <qrier_store::store::Store>::contacts
+     2.14%     0.01%  [.] balance
+     2.13%     0.11%  [.] sqlcipher_mem_free
+     2.09%     0.02%  [.] 0xffffffff9b5c22b3
+     2.09%     0.00%  [.] 0xffffffff9b5dfcbe
+     2.08%     0.00%  [.] <rusqlite::Connection>::execute::<&[&dyn rusqlite::types::to_sql::ToSql]>
+     2.01%     0.00%  [.] 0xffffffff9b5df9e8
+     2.00%     0.32%  [.] sqlite3GenerateConstraintChecks
+     1.94%     1.92%  [.] xoshiro_next
+     1.93%     0.01%  [.] <qrier_crypto::identity::IdentityPublic>::from_bytes
+     1.86%     0.01%  [.] 0xffffffff9b5dffdb
+     1.82%     0.00%  [.] 0xffffffff9b5e0025
+     1.78%     0.05%  [.] pagerOpenSavepoint
+     1.73%     0.02%  [.] sqlite3ExprListDup.constprop.0
+     1.68%     0.00%  [.] 0xffffffff9b5dfe76
+     1.62%     0.15%  [.] exprDup.constprop.0
+     1.57%     0.63%  [.] sqlite3BtreeIndexMoveto
+     1.56%     0.06%  [.] moveToRoot
+     1.56%     0.27%  [.] sqlite3Update.constprop.0
+     1.54%     0.00%  [.] <rusqlite::statement::Statement>::execute_with_bound_parameters
+     1.52%     0.01%  [.] sqlite3BtreeClearTable
+     1.52%     0.11%  [.] sqlite3GenerateColumnNames
+     1.50%     0.00%  [.] 0x000073382f65db05
+     1.49%     0.01%  [.] sqlite3Pragma
+     1.49%     1.49%  [.] 0x0000000000152b05
+     1.46%     0.01%  [.] saveCursorsOnList
+     1.39%     0.00%  [.] 0xffffffff9b5a9afd
+     1.37%     0.07%  [.] exprListDeleteNN
+     1.37%     0.00%  [.] 0xffffffff9b5dfbcf
+     1.36%     1.35%  [k] 0xffffffff9c3956b8
+     1.33%     0.01%  [.] 0xffffffff9b5dfe13
+     1.32%     0.01%  [.] dbMallocRawFinish
+     1.28%     0.01%  [.] 0xffffffff9b5df90f
+     1.27%     0.01%  [.] 0xffffffff9c377da2
+     1.27%     0.25%  [.] qrier_sync::filter::fill_to_half::<qrier_sim::test_rng::TestRng>
+     1.24%     0.01%  [.] 0xffffffff9b6077e0
+     1.23%     0.00%  [.] <rusqlite::row::Rows as fallible_streaming_iterator::FallibleStreamingIterator>::advance
+     1.20%     0.01%  [.] sqlite3CodeRowTrigger
+     1.20%     0.01%  [.] <rusqlite::Connection>::execute::<[&[u8]; 1]>
+     1.19%     0.01%  [.] sqlite3CodeRowTriggerDirect
+     1.18%     0.05%  [.] balance_nonroot
+     1.17%     0.02%  [.] 0xffffffff9b5cdcda
+     1.17%     0.03%  [.] codeRowTrigger
+     1.15%     0.02%  [.] sqlite3SelectPrep
+     1.15%     1.13%  [k] 0xffffffff9b5a4b43
+     1.15%     0.01%  [.] <qrier_sync::session::Session>::try_send_hello::<qrier_sim::test_rng::TestRng>
+     1.14%     0.01%  [.] 0xffffffff9b5dfbe3
+     1.13%     0.00%  [.] 0xffffffff9b5d49e7
+     1.12%     0.04%  [.] sqlite3MPrintf
+     1.12%     0.01%  [.] sqlite3VdbeHalt
+     1.12%     0.01%  [.] 0xffffffff9b5d4bcd
+     1.11%     0.04%  [.] <blake3::OutputReader>::fill
+     1.09%     0.08%  [.] sqlite3WalkSelect
+     1.04%     0.14%  [.] sqlite3WalkExprNN
+     1.03%     0.00%  [.] <ml_dsa::algebra::NttMatrix<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B1>, typenum::bit::B0>, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>>>::from_fn::<ml_dsa::sampling::expand_a<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B1>, typenum::bit::B0>, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>>::{closure#0}>
+     1.02%     0.05%  [.] sqlite3VdbeSetNumCols
+     1.02%     0.00%  [.] 0xffffffff9b5aef16
+     1.01%     0.14%  [.] sqlite3ExprDeleteNN
+     1.00%     0.19%  [.] ml_dsa::sampling::rej_ntt_poly
+
+
+#
+# (Tip: If you have debuginfo enabled, try: perf report -s sym,srcline)
+#

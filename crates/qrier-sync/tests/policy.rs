@@ -514,7 +514,7 @@ fn tag_scan_stops_at_its_limits_and_takes_only_matches() {
     assert!(all.iter().all(|offer| offer.class == OfferClass::Match));
     assert!(
         all.iter()
-            .all(|offer| offer.give == 1 && offer.keep.is_none())
+            .all(|offer| offer.give == 0 && offer.keep.is_none())
     );
     assert_eq!(scan(&mut a, 2, u64::MAX).len(), 2);
     // Бюджет досягнуто після другого bundle.
