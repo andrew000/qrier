@@ -1,0 +1,13 @@
+2026-11-10T19:47:09Z begin всього=1 commit=15c09d7552c6b88f802276f26393df86f0a6ef33 змінених=1 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-followup-fix.txt
+2026-11-10T19:48:06Z control start qrier-sync
+2026-11-10T19:48:07Z control qrier-sync збірка=1s
+2026-11-10T19:48:29Z control qrier-sync тестів=337 разом=23s найповільніший=10s sync_follows_the_model
+2026-11-10T19:49:20Z прогрів worker=2 5s
+2026-11-10T19:49:20Z прогрів worker=1 5s
+2026-11-10T19:49:20Z start worker=2 sync/session | тег відсікається за будь-якою відмовою
+2026-11-10T19:49:21Z прогрів worker=3 5s
+2026-11-10T19:49:22Z прогрів worker=5 3s
+2026-11-10T19:49:24Z прогрів worker=4 2s
+2026-11-10T19:49:25Z прогрів worker=0 2s
+2026-11-10T19:49:45Z done=1/1 worker=2 caught 25s (збірка 2s, найдовший тест 10s sync_follows_the_model) sync/session | тег відсікається за будь-якою відмовою
+2026-11-10T19:49:45Z finished найбільше_в_пам'яті=81МіБ
