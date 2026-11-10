@@ -1254,9 +1254,21 @@ fn history_is_trimmed_oldest_delivered_first_and_read_in_order() {
     let first = send_text(&mut w, sid, &big, true, &mut rng);
     let second = send_text(&mut w, sid, &big, true, &mut rng);
     w.store.mark_delivered(&[second], NOW).unwrap();
-    for _ in 0..3 {
+    for _ in 0..2 {
         send_text(&mut w, sid, &big, true, &mut rng);
     }
+    // Четвертий запис не вміщається: іде доставлене друге, хоча перше старше.
+    let ids: Vec<_> = w
+        .store
+        .outbox(&peer, 100)
+        .unwrap()
+        .iter()
+        .map(|entry| entry.bundle_id)
+        .collect();
+    assert_eq!(ids.len(), 3);
+    assert!(!ids.contains(&second), "доставлене видаляється першим");
+    assert!(ids.contains(&first), "недоставлене старше лишається");
+    send_text(&mut w, sid, &big, true, &mut rng);
     let entries = w.store.outbox(&peer, 100).unwrap();
     let used: u64 = entries
         .iter()

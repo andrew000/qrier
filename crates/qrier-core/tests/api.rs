@@ -1,7 +1,7 @@
 //! API ядра наскрізно: два `Core` у одному рантаймі, з'єднані фальшивим транспортом у пам'яті
 //! (`tokio::io::duplex`). Перевіряє доставку й ACK через команди й події, історію розмови, позначку
 //! «від контакта прийшло повідомлення», правило «раніше при новому повідомленні» і форму першого
-//! повідомлення.
+//! повідомлення, а також кур'єра з двома транспортами.
 
 mod common;
 
@@ -272,6 +272,69 @@ async fn a_message_sent_through_core_is_delivered_and_acknowledged() {
     result_b.unwrap();
     node_a.unwrap().into_store().close(NOW).unwrap();
     node_b.unwrap().into_store().close(NOW).unwrap();
+}
+
+/// Кур'єр із двома транспортами (рішення власника 2026-11-10: кілька транспортів в одному циклі). A і B
+/// бачать лише C, кожен через свій транспорт; обидва транспорти C повідомляють того самого
+/// `ephemeral_id`, тож C розрізняє співрозмовників лише за парою (транспорт, `ephemeral_id`). Повідомлення
+/// A доходить до B, а ACK — назад до A, лише через C.
+#[tokio::test(flavor = "current_thread")]
+async fn a_courier_with_two_transports_carries_a_message_and_its_ack() {
+    let (mut alice, mut bob, carol) = (
+        party("courier alice"),
+        party("courier bob"),
+        party("courier carol"),
+    );
+    let (card_a, card_b) = (alice.card(), bob.card());
+    let (alice_id, bob_id) = (alice.id(), bob.id());
+    let (node_a, rng_a, _temp_a) = split(alice);
+    let (node_b, rng_b, _temp_b) = split(bob);
+    let (node_c, rng_c, _temp_c) = split(carol);
+    let (to_alice, at_alice, connects_alice) = pair();
+    let (to_bob, at_bob, connects_bob) = pair();
+    let listener = config(
+        Presence::Announce,
+        Duration::from_secs(900),
+        Duration::from_secs(1),
+    );
+    let (core_a, mut events_a) = Core::spawn(node_a, vec![Box::new(at_alice)], listener, rng_a);
+    let (core_b, mut events_b) = Core::spawn(node_b, vec![Box::new(at_bob)], listener, rng_b);
+    core_a.add_contact(card_b, true).await.unwrap();
+    core_b.add_contact(card_a, true).await.unwrap();
+    let sent = core_a.send(bob_id, b"via carol".to_vec()).await.unwrap();
+    // Кур'єр зустрічається з кожним раз на секунду: так порядок перших зустрічей не важить.
+    let (core_c, _events_c) = Core::spawn(
+        node_c,
+        vec![Box::new(to_alice), Box::new(to_bob)],
+        config(
+            Presence::Passive,
+            Duration::from_secs(1),
+            Duration::from_secs(1),
+        ),
+        rng_c,
+    );
+    assert!(
+        wait_for(&mut events_b, |e| *e
+            == CoreEvent::MessageReceived { from: alice_id })
+        .await,
+        "кур'єр не доніс повідомлення"
+    );
+    assert!(
+        wait_for(&mut events_a, |e| *e
+            == CoreEvent::Delivered {
+                bundle_id: sent.bundle_id
+            })
+        .await,
+        "кур'єр не доніс ACK"
+    );
+    assert!(connects_alice.load(Ordering::SeqCst) >= 1);
+    assert!(connects_bob.load(Ordering::SeqCst) >= 1);
+
+    for core in [core_a, core_b, core_c] {
+        let (node, result) = core.stop().await;
+        result.unwrap();
+        node.unwrap().into_store().close(NOW).unwrap();
+    }
 }
 
 /// Форма першого повідомлення (вимога 24): без підстави вважати, що контакт має нашу картку, —

@@ -1227,11 +1227,9 @@ mutations() {
     mut core/message "поля тексту переставлено" 's/u64::from_le_bytes\(\*lamport\),\n(\s+)u64::from_le_bytes\(\*sent_at\),/u64::from_le_bytes(*sent_at),\n$1u64::from_le_bytes(*lamport),/'
     mut core/message "lamport у BE" 's/out\.extend_from_slice\(&lamport\.to_le_bytes\(\)\);/out.extend_from_slice(\&lamport.to_be_bytes());/'
     mut core/message "заголовок 8 байтів" 's/let \(sent_at, body\) = rest\.split_first_chunk::<8>\(\)\?;/let (sent_at, body) = (\&[0u8; 8], rest);/'
-    mut core/message "версія не перевіряється" 's/if *version != VERSION || *kind != KIND_TEXT {/if *kind != KIND_TEXT {/'
-    mut core/message "вид не перевіряється" 's/if *version != VERSION || *kind != KIND_TEXT {/if *version != VERSION {/'
-    mut core/message "версія не пишеться" 's/    out.push(VERSION);
-/    out.push(0);
-/'
+    mut core/message "версія не перевіряється" 's/if \*version != VERSION \|\| \*kind != KIND_TEXT \{/if *kind != KIND_TEXT {/'
+    mut core/message "вид не перевіряється" 's/if \*version != VERSION \|\| \*kind != KIND_TEXT \{/if *version != VERSION {/'
+    mut core/message "версія не пишеться" 's/    out\.push\(VERSION\);\n//'
     # qrier-cli: цикл потоку.
     mut core/pipe "кінець потоку не втрата" 's/Io::Closed\n(\s+)\} else \{\n(\s+)Io::Read\(filled\)/Io::Tick\n$1} else {\n$2Io::Read(filled)/'
     mut core/pipe "помилка запису ігнорується" 's/Poll::Ready\(Ok\(0\) \| Err\(_\)\) => return Poll::Ready\(Io::Closed\),/Poll::Ready(Ok(0) | Err(_)) => {}/'
@@ -1279,10 +1277,11 @@ mutations() {
     mut core/run "доставка не позначається" 's/    node\.store_mut\(\)\.mark_delivered\(&report\.own_acked, now\)\?;\n//'
     mut core/run "позначка heard не ставиться" 's/            marks\.heard = true;\n            node\.store_mut\(\)\.set_contact_marks\(&from, marks\)\?;/            let _ = marks;/'
     mut core/run "позначка mutual не ставиться" 's/                    marks\.mutual = true;\n                    node\.store_mut\(\)\.set_contact_marks\(&id, marks\)\?;/                    let _ = marks;/'
+    mut core/run "співрозмовник лише за ephemeral_id" 's/if peers\.seen\.insert\(\(index, ephemeral\), addr\)\.is_none\(\)/if peers.seen.insert((0, ephemeral), addr).is_none()/'
 
     # qrier-cli: цикл LAN і сигнал рукостискання (ADR-0069).
     mut core/run "кличе раніше за проміжок" 's/at\.elapsed\(\) >= remeet/at.elapsed() >= Duration::ZERO/'
-    mut core/run "кличе всіх знайдених" 's/\.filter\(\|\(peer, _\)\| dials_first\(own, peer, presence\)\)//'
+    mut core/run "кличе всіх знайдених" 's/\.filter\(\|\(\(_, peer\), _\)\| dials_first\(own, peer, presence\)\)//'
     mut core/run "кадровий лінк веде потоковий цикл" 's/if info\.framing != Framing::Stream \{\n        return None;\n    \}//'
     mut core/run "ролі переставлено" 's/qrier_transport::Role::Dialer => qrier_sync::Role::Initiator,/qrier_transport::Role::Dialer => qrier_sync::Role::Responder,/'
     mut core/pipe "сигнал рукостискання не подається" 's/            on_handshake\(\);/            let _ = \&mut on_handshake;/'
