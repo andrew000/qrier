@@ -222,6 +222,11 @@ sim scenario="tests/sim/scenarios/sa-10x1.toml" out="dist/sim" *flags="":
     if [ -n "$(git -c safe.directory=/workspace status --porcelain --untracked-files=no)" ]; then commit="$commit-dirty"; fi
     QRIER_COMMIT="$commit" QRIER_RUSTC="$(rustc --version)" "${CARGO_TARGET_DIR:-target}/release/qrier-sim" {{ scenario }} {{ out }} {{ flags }}
 
+# Регресія S1: прогін має бути побайтово як базова таблиця етапу 1 (рішення власника 2026-11-10,
+# docs/research/data/sim/s1-100x7/README.md).
+s1-check run:
+    bash tests/sim/baseline.sh check {{ run }} docs/research/data/sim/s1-100x7/run-e65cdbb-20261110T200306Z/data.sha256
+
 # Повна перевірка перед злиттям
 check: fmt clippy boundaries windows test deny doc fuzz-build
 
