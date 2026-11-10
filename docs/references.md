@@ -113,4 +113,4 @@
 - **[Ref 68]** RustSec. *RUSTSEC-2026-0459* (крейт `libsqlite3-sys`, CVE-2026-119375). <https://rustsec.org/advisories/RUSTSEC-2026-0459.html>
 - **[Ref 69]** NIST NVD. *CVE-2026-119375.* <https://nvd.nist.gov/vuln/detail/CVE-2026-119375>
 - **[Ref 70]** S. Cheshire, M. Krochmal. *DNS-Based Service Discovery.* RFC 6763, IETF, 2013. <https://www.rfc-editor.org/rfc/rfc6763>
-- **[Ref 71]** ISO/IEC 18004:2015. *Information technology — Automatic identification and data capture techniques — QR Code bar code symbology specification.* Таблиця 7: місткість символів (версія 40-L — 2 953 байти в режимі байтів).
+- **[Ref 71]** ISO/IEC 18004:2015. *Information technology — Automatic identification and data capture techniques — QR Code bar code symbology specification.* Місткість символу версії 40 з рівнем корекції L — 2 953 байти в режимі байтів.
