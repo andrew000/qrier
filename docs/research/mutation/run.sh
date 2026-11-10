@@ -677,6 +677,13 @@ mutations() {
     mut store/history "позначка heard не замінюється" 's/verified = excluded\.verified, heard = excluded\.heard/verified = excluded.verified/'
     mut store/session "send_recorded не пише історії" 's/self\.send_in\(sid, now, Some\(body\), seal\)/{ let _ = body; self.send_in(sid, now, None, seal) }/'
     mut store/store "межа історії вдвічі більша" 's/file_len \/ 100 \* crate::history::OUTBOX_PERCENT/file_len \/ 100 * 2 * crate::history::OUTBOX_PERCENT/'
+    # Заморожений момент створення профілю на часі файлів (ADR-0077).
+    mut store/store "відкриття ставить поточний час" 's/align_times\(path, other, created_at\)\?;/align_times(path, other, now)?;/'
+    mut store/store "закриття ставить поточний час" 's/align_times\(&path, other\.as_deref\(\), created_at\)/align_times(\&path, other.as_deref(), now)/'
+    mut store/store "момент створення перезаписується" 's/if let Some\(stored\) = stored \{/if let Some(stored) = stored.filter(|_| false) {/'
+    mut store/store "файл слотів без часу" 's/&& slots\.exists\(\)/\&\& false/'
+    mut store/profile "файл слотів із часом запису" 's/        file\.set_times\(times_of\(&self\.files\[0\]\)\?\)\?;\n//'
+    mut store/profile "заголовок duress змінює час" 's/        file\.set_times\(times_of\(&self\.path\.join\(file_name\(active\)\)\)\?\)\?;\n//'
     mut store/ack "apply_acks: фіксація на кожному доказі" 's/failpoint::hit\("acks:between_items"\);/tx.execute_batch("COMMIT; BEGIN IMMEDIATE;")?;\n            failpoint::hit("acks:between_items");/'
     mut store/ack "ACK адресата зберігає тіло" 's/tx\.execute\("DELETE FROM bundles WHERE id = \?1", \[&bundle\.id\(\)\[\.\.\]\]\)\?;\n\s+remember_seen\(&tx/remember_seen(\&tx/'
     mut store/ack "ACK адресата не пише seen" 's/remember_seen\(&tx, &limits, bundle, now\)\?;\n//'
@@ -1051,6 +1058,12 @@ mutations() {
     mut store/relay "час запису не округлено" 's/let at = floor_hour\(to_i64\(now, "now"\)\?\);/let at = to_i64(now, "now")?;/'
     mut store/relay "передачі без межі рядків" 's/if to\.is_some\(\) \{\n\s+handoff::trim_in\(&tx, &limits\)\?;\n\s+\}/let _ = limits;/'
     mut sync/session "контакт не передається у запис копій" 's/to: self\.revealed\.as_ref\(\)\.map\(\|revealed\| revealed\.node\),/to: None,/'
+    # Знахідка №9: окрема відмова за лімітом перших повідомлень і відсікання тега (ADR-0076).
+    mut sync/session "ліміт перших повідомлень як ліміт частоти" 's/self\.refuse\(transfer_id, DeclineReason::InitiationLimit\);/self.refuse(transfer_id, DeclineReason::RateLimit);/'
+    mut sync/session "тег не відсікається" 's/self\.outbound\.cut_tags\.insert\(tag\);/let _ = tag;/'
+    mut sync/session "відсічений тег передається" 's/if self\.outbound\.cut_tags\.contains\(&tag\) \{/if false {/'
+    mut sync/session "тег відсікається за будь-якою відмовою" 's/if reason == DeclineReason::InitiationLimit\n/if true\n/'
+    mut sync/wire "причина 5 не розбирається" 's/            5 => Some\(Self::InitiationLimit\),\n//'
     mut sync/command "передача контакту не пише статистику" 's/Some\(contact\) => store\.hand_over_batch\(&items, &contact, now\)\?,/Some(_) => store.set_copies_batch(\&items)?,/'
     # qrier-router: параметри.
     mut router/params "L direct 9" 's/Kind::Direct \| Kind::Ack => Some\(8\)/Kind::Direct | Kind::Ack => Some(9)/'
@@ -1256,6 +1269,15 @@ mutations() {
     mut keystore/lib "секрети доступні всім" 's/options\.mode\(0o600\);/options.mode(0o644);/'
     mut keystore/lib "pepper з другої половини" 's/self\.bytes\[\.\.32\]\.try_into\(\)/self.bytes[32..].try_into()/'
     mut keystore/lib "знищені секрети лишаються у файлі" 's/    fs::remove_file\(path\)\?;\n    Ok\(\(\)\)/    Ok(())/'
+    # Linux: Secret Service поверх zbus (ADR-0072, рішення власника 2026-11-10).
+    mut keystore/secret_service "сеанс не plain" 's/\.open_session\("plain", /.open_session("dh-ietf1024-sha256-aes128-cbc-pkcs7", /'
+    mut keystore/secret_service "замкнені не відмикаються" 's/    if !locked\.is_empty\(\) \{/    if false {/'
+    mut keystore/secret_service "відхилений запит прийнято" 's/    if \*args\.dismissed\(\) \{/    if false {/'
+    mut keystore/secret_service "запит не виконується" 's/    if prompt\.as_str\(\) == NONE \{/    if true {/'
+    mut keystore/secret_service "наявні секрети перезаписуються" 's/    if !items\(connection, &service, id\)\.await\?\.is_empty\(\) \{/    if false {/'
+    mut keystore/secret_service "замкнена колекція не відмикається" 's/    if collection\.locked\(\)\.await\.map_err\(bus\)\? \{/    if false {/'
+    mut keystore/secret_service "профіль не в атрибутах" 's/HashMap::from\(\[\("application", "qrier"\), \(ATTRIBUTE, id\)\]\)/HashMap::from([("application", "qrier")])/'
+    mut keystore/secret_service "знищення не видаляє" 's/        let prompt = item\(connection, &path\)\.await\?\.delete\(\)\.await\.map_err\(bus\)\?;\n        complete\(connection, &prompt\)\.await\?;/        let _ = path;/'
 
     # qrier-core: файл картки (ADR-0073).
     mut core/card "магія не перевіряється" 's/    if magic != MAGIC \{\n        return Err\(CardFileError::NotACard\);\n    \}\n//'
@@ -1263,6 +1285,14 @@ mutations() {
     mut core/card "зайві байти приймаються" 's/if len > MAX_CARD_LEN \|\| len != body\.len\(\) \{/if len > MAX_CARD_LEN || len > body.len() {/'
     mut core/card "межа довжини не діє" 's/if len > MAX_CARD_LEN \|\| len != body\.len\(\) \{/if len != body.len() {/'
     mut core/card "версія файла не пишеться" 's/    out\.push\(VERSION\);\n/    out.push(0);\n/'
+    # Відбиток node_id із шести слів BIP-39 (ADR-0075).
+    mut core/fingerprint "біти з молодшого кінця" 's/let shift = 128 - BITS_PER_WORD \* \(position as u32 \+ 1\);/let shift = BITS_PER_WORD * position as u32;/'
+    mut core/fingerprint "маска 10 бітів" 's/& 0x7ff/\& 0x3ff/'
+    mut core/fingerprint "скорочення з трьох літер" 's/lower\.len\(\) >= 4/lower.len() >= 3/'
+    mut core/fingerprint "регістр важить" 's/let lower = text\.to_ascii_lowercase\(\);/let lower = text.to_owned();/'
+    mut core/fingerprint "кількість слів не перевіряється" 's/if words\.len\(\) != WORDS \{/if false {/'
+    mut core/fingerprint "будь-який відбиток збігається" 's/\*self == Self::of\(node\)/true/'
+    mut core/api "власний відбиток чужого вузла" 's/Fingerprint::of\(&self\.node_id\)/Fingerprint::of(\&NodeId::from_bytes([0; 32]))/'
 
     # qrier-core: профілі normal/duress/nuke (ADR-0072).
     mut core/profile "короткий PIN приймається" 's/if pin\.len\(\) < MIN_PIN_LEN \{/if pin.len() < 1 {/'
