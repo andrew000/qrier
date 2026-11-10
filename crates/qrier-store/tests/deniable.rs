@@ -136,6 +136,20 @@ fn files_keep_the_frozen_creation_time() {
     store.close(NOW + 7).unwrap();
     all_frozen(&dir, created);
 
+    // Файл слотів, чий час змінили ззовні (чи профіль зі старішої версії), вирівнюється наступним
+    // відкриттям.
+    let other_time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(created + 999);
+    std::fs::File::options()
+        .write(true)
+        .open(path.join("slots.bin"))
+        .unwrap()
+        .set_times(
+            std::fs::FileTimes::new()
+                .set_modified(other_time)
+                .set_accessed(other_time),
+        )
+        .unwrap();
+
     // Пізніше відкриття й закриття іншим часом нічого не змінюють.
     let mut store = dir
         .open_store_raw(&KEY_A, Limits::default(), NOW + 1_000)
