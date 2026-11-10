@@ -95,7 +95,7 @@ IF DENIED: відбиток base32 (RFC 4648) з перших 80 бітів node
 **Перевірено на цьому хості:**
 - `just build-windows`: 5 хв 36 с з нуля, жодного LNK4099 і жодного попередження у виводі, SHA-256 друкується.
 - Спочатку хеш рахував `Get-FileHash`. Він не завантажився в `powershell.exe`, запущеному з PowerShell 7, тож рецепт тепер використовує `certutil`.
-- Linux-збірка цього прапорця не отримує (`cargo build -v` у контейнері). `_repro-once` задає власні `RUSTFLAGS`, тож `build-repro` конфіг не читає.
+- Linux-збірка цього прапорця не отримує (`cargo build -v` у контейнері). `_repro-once` задає власні `RUSTFLAGS`, тож `build-repro` конфіг не читає. `just build-repro` на `7d9a0a0` зелений: дві чисті збірки побайтово однакові, 15 артефактів, `qrier-cli` `436e2e4a…`.
 
 **Вимоги до хоста** ([overview.md](overview.md#збірка-під-windows)): Visual Studio Community 2026 18.11.3 з MSVC x64 і Windows 11 SDK, Strawberry Perl 5.42.3, `just` 1.59.0, тулчейн із `rust-toolchain.toml`. NASM не потрібен. Strawberry Perl є в `C:\Strawberry`, але в `PATH` оболонки, з якої я збирав, його не було, тож я додав його вручну.
 
