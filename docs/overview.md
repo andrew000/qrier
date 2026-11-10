@@ -167,10 +167,10 @@ docker compose run --rm dev just demo
 docker compose run --rm dev just sim
 ```
 
-Результати лежать у `dist/sim/sa-10x1/run-<commit>-<час>/`: `manifest.txt` (параметри, хеші), `summary-<зерно>.txt` (лічильники й перевірки V2–V7), `messages-<зерно>.csv` і `meetings-<зерно>.csv` (сирі дані), `criterion.md` (таблиця за зернами, якщо сценарій має пари критерію). Критерій етапу 0 — сценарій S1, 100 вузлів, 7 діб, 10 зерен; на 16 ядрах близько пів години:
+Результати лежать у `dist/sim/sa-10x1/run-<commit>-<час>/`: `manifest.txt` (параметри, хеші), `summary-<зерно>.txt` (лічильники й перевірки V2–V7), `messages-<зерно>.csv` і `meetings-<зерно>.csv` (сирі дані), `criterion.md` (таблиця за зернами, якщо сценарій має пари критерію). Критерій етапу 0 — сценарій S1, 100 вузлів, 7 діб, 10 зерен; з `--workers 10` на 16 ядрах і 50 ГіБ `/dev/shm` близько 4–5 хв (за типового `workers = 2` — довше):
 
 ```bash
-docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim
+docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim --workers 10
 ```
 
 Що означає кожен ключ сценарію і кожен файл результату, описано в [crates/qrier-sim.md](crates/qrier-sim.md); методику, таблиці й графіки — у [research/simulation.md](research/simulation.md).
