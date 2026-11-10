@@ -816,7 +816,7 @@ mutations() {
     mut sync/session "оцінка за чужим префіксом пропускається" 's/let Some\(\(_, node\)\) = known else \{\n\s+self\.fail\(AbortReason::Malformed, Outcome::Malformed\);\n\s+return;\n\s+\};/let Some((_, node)) = known else {\n                continue;\n            };/'
     mut sync/session "чужому надсилається як контакту" 's/let send_limit = if node\.is_some\(\) \{/let send_limit = if true {/'
     mut sync/session "квота контакту для чужого" 's/ProofQuota::new\(node\.is_some\(\)\)/ProofQuota::new(true)/'
-    mut sync/session "квота чужого для контакту" 's/ProofQuota::new\(node\.is_some\(\)\)/ProofQuota::new(false)/'
+    mut sync/session "квота доказів чужого для контакту" 's/ProofQuota::new\(node\.is_some\(\)\)/ProofQuota::new(false)/'
     mut sync/session "порушення понад квоту не лічиться" 's/if admitted\.violation \{\n\s+self\.add_violations\(1\);\n\s+\}//'
     mut sync/session "квота не обмежує застосування" 's/\n\s+\.take\(admitted\.count\)//'
     mut sync/session "докази без дії не лічаться" 's/&& quota\.record\(applied, result\.removed\)/\&\& { let _ = (quota, applied); false }/'
@@ -1004,7 +1004,7 @@ mutations() {
     mut sync/session "оцінки не відпускають сканування" 's/(Event::ProphetReceived\(estimates\)\);)\n\s+if let Some\(filter\) = self\.outbound\.relay_waiting\.take\(\) \{\n\s+self\.push_relay_scan\(filter\);\n\s+\}/$1/'
     mut sync/session "Done не відпускає сканування" 's/(сканування не чекає \(ADR-0051\)\.)\n\s+if let Some\(filter\) = self\.outbound\.relay_waiting\.take\(\) \{\n\s+self\.push_relay_scan\(filter\);\n\s+\}/$1/'
     mut sync/session "стан сесії завжди обмін" 's/pub const fn stage\(&self\) -> Stage \{\n\s+self\.stage/pub const fn stage(\&self) -> Stage {\n        Stage::Exchange/'
-    mut sync/session "квота чужого для контакту" 's/self\.bundles = BundleQuota::new\(node\.is_some\(\), self\.class\.pow_checks\(\)\);/self.bundles = BundleQuota::new(false, self.class.pow_checks());/'
+    mut sync/session "квота bundle чужого для контакту" 's/self\.bundles = BundleQuota::new\(node\.is_some\(\), self\.class\.pow_checks\(\)\);/self.bundles = BundleQuota::new(false, self.class.pow_checks());/'
 
     # qrier-sync, зупинка 3: команди.
     mut sync/command "скан лишає старші" 's/newest\.pop_front\(\);\n(\s+\}\n\s+newest\.push_back)/newest.pop_back();\n$1/'
