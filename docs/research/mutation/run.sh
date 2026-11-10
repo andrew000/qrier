@@ -125,6 +125,10 @@ mut() {
             crate=qrier-cli
             stem="${module#cli/}"
             ;;
+        keystore/*)
+            crate=qrier-keystore
+            stem="${module#keystore/}"
+            ;;
         core/*)
             crate=qrier-core
             stem="${module#core/}"
@@ -1238,16 +1242,43 @@ mutations() {
     # qrier-cli: команди.
     mut cli/app "короткий PIN дозволено" 's/if pin\.chars\(\)\.count\(\) < MIN_PIN_LEN \{/if false {/'
     mut cli/app "межа PIN нестрога" 's/if pin\.chars\(\)\.count\(\) < MIN_PIN_LEN \{/if pin.chars().count() <= MIN_PIN_LEN {/'
-    mut cli/app "секрети перезаписуються" 's/options\.write\(true\)\.create_new\(true\);/options.write(true).create(true).truncate(true);/'
-    mut cli/app "секрети доступні всім" 's/options\.mode\(0o600\);/options.mode(0o644);/'
-    mut cli/app "pepper з другої половини" 's/pepper\.copy_from_slice\(&bytes\[\.\.32\]\);/pepper.copy_from_slice(\&bytes[32..]);/'
-    mut cli/app "довжина секретів не перевіряється" 's/if bytes\.len\(\) != SECRETS_LEN \{/if false {/'
+    mut cli/app "попередження про файл секретів не друкується" 's/        writeln!\(out, "\{INSECURE_WARNING\}"\)\?;\n//'
+    mut cli/app "файл секретів без прапорця" 's/    if options\.insecure \{/    if true {/'
     mut cli/app "строк картки сталий" 's/let expires_at = env\.now \+ options\.days \* SECONDS_PER_DAY;/let expires_at = env.now + 365 * SECONDS_PER_DAY;/'
     mut cli/app "картка перезаписується" 's/\.write\(true\)\n(\s+)\.create_new\(true\)\n(\s+)\.open\(path\)\?;/.write(true)\n$1.create(true)\n$2.truncate(true)\n$2.open(path)?;/'
     mut cli/app "коротка форма завжди" 's/let form = if options\.short \{/let form = if true {/'
     mut cli/app "вхідні не показуються" 's/for entry in entries \{/for entry in entries.into_iter().take(0) {/'
     mut cli/app "шістнадцяткові без нуля попереду" 's/write!\(out, "\{byte:02x\}"\)/write!(out, "{byte:x}")/'
     mut cli/app "цифри node_id переставлено" 's/\(high \* 16 \+ low\) as u8/(low * 16 + high) as u8/'
+
+    # qrier-keystore: запасний файл секретів (ADR-0072; перенесено з cli/app).
+    mut keystore/lib "секрети перезаписуються" 's/options\.write\(true\)\.create_new\(true\);/options.write(true).create(true).truncate(true);/'
+    mut keystore/lib "секрети доступні всім" 's/options\.mode\(0o600\);/options.mode(0o644);/'
+    mut keystore/lib "pepper з другої половини" 's/self\.bytes\[\.\.32\]\.try_into\(\)/self.bytes[32..].try_into()/'
+    mut keystore/lib "знищені секрети лишаються у файлі" 's/    fs::remove_file\(path\)\?;\n    Ok\(\(\)\)/    Ok(())/'
+
+    # qrier-core: файл картки (ADR-0073).
+    mut core/card "магія не перевіряється" 's/    if magic != MAGIC \{\n        return Err\(CardFileError::NotACard\);\n    \}\n//'
+    mut core/card "версія файла не перевіряється" 's/    if version != VERSION \{\n        return Err\(CardFileError::Version\(version\)\);\n    \}\n//'
+    mut core/card "зайві байти приймаються" 's/if len > MAX_CARD_LEN \|\| len != body\.len\(\) \{/if len > MAX_CARD_LEN || len > body.len() {/'
+    mut core/card "межа довжини не діє" 's/if len > MAX_CARD_LEN \|\| len != body\.len\(\) \{/if len != body.len() {/'
+    mut core/card "версія файла не пишеться" 's/    out\.push\(VERSION\);\n/    out.push(0);\n/'
+
+    # qrier-core: профілі normal/duress/nuke (ADR-0072).
+    mut core/profile "короткий PIN приймається" 's/if pin\.len\(\) < MIN_PIN_LEN \{/if pin.len() < 1 {/'
+    mut core/profile "decoy без ідентичності" 's/            if store\.identity\(\)\?\.is_none\(\) \{\n[^\n]*\n                provision\(&mut store, rng\)\?;\n            \}\n//'
+    mut core/profile "nuke не знищує секрети" 's/            secrets\.destroy\(\)\?;\n            dir\.wipe\(\)\?;/            dir.wipe()?;/'
+    mut core/profile "duress без підготовки файла" 's/    if kind == SlotKind::Duress \{\n        dir\.prepare_duress\(session\.profile_key\(\), &key, rng\)\?;\n    \}\n//'
+    mut core/profile "PIN додає не лише Normal" 's/    if session\.kind\(\) != SlotKind::Normal \{\n        return Err\(CoreError::WrongPin\);\n    \}\n//'
+    mut core/profile "wipe лишає секрети" 's/    secrets\.destroy\(\)\?;\n    let dir = ProfileDir::open\(path, rng\)\?;/    let dir = ProfileDir::open(path, rng)?;/'
+
+    # qrier-core: цикл і API (рішення власника 2026-11-10).
+    mut core/run "раніше при повідомленні не діє" 's/                            peers\.hurry\(config\.remeet, config\.min_remeet\);/                            let _ = \&peers;/'
+    mut core/run "форма завжди повна" 's/Ok\(if marks\.mutual \|\| marks\.heard \{/Ok(if false {/'
+    mut core/run "форма завжди коротка" 's/Ok\(if marks\.mutual \|\| marks\.heard \{/Ok(if true {/'
+    mut core/run "доставка не позначається" 's/    node\.store_mut\(\)\.mark_delivered\(&report\.own_acked, now\)\?;\n//'
+    mut core/run "позначка heard не ставиться" 's/            marks\.heard = true;\n            node\.store_mut\(\)\.set_contact_marks\(&from, marks\)\?;/            let _ = marks;/'
+    mut core/run "позначка mutual не ставиться" 's/                    marks\.mutual = true;\n                    node\.store_mut\(\)\.set_contact_marks\(&id, marks\)\?;/                    let _ = marks;/'
 
     # qrier-cli: цикл LAN і сигнал рукостискання (ADR-0069).
     mut core/run "кличе раніше за проміжок" 's/at\.elapsed\(\) >= remeet/at.elapsed() >= Duration::ZERO/'

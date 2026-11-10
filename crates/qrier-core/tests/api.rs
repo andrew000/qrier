@@ -1,0 +1,310 @@
+//! API ядра наскрізно: два `Core` у одному рантаймі, з'єднані фальшивим транспортом у пам'яті
+//! (`tokio::io::duplex`). Перевіряє доставку й ACK через команди й події, історію розмови, позначку
+//! «від контакта прийшло повідомлення», правило «раніше при новому повідомленні» і форму першого
+//! повідомлення.
+
+mod common;
+
+use core::pin::Pin;
+use core::task::{Context, Poll};
+use std::io;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use common::{NOW, Party, party};
+use qrier_core::api::Core;
+use qrier_core::run::{CoreEvent, HistoryItem, RunConfig};
+use qrier_transport::{
+    Ephemeral, Framing, HandshakeSignal, LinkClass, LinkInfo, LinkIo, PeerAddr, Presence, Role,
+    Transport, TransportError, TransportEvent,
+};
+use tokio::io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf};
+use tokio::sync::mpsc;
+
+/// Лінк у пам'яті.
+struct DuplexLink {
+    stream: DuplexStream,
+    role: Role,
+}
+
+impl LinkIo for DuplexLink {
+    fn info(&self) -> LinkInfo {
+        LinkInfo {
+            framing: Framing::Stream,
+            class: LinkClass::High,
+            transport_id: 7,
+            role: self.role,
+        }
+    }
+
+    fn peer(&self) -> Option<Ephemeral> {
+        None
+    }
+
+    fn handshake_signal(&self) -> HandshakeSignal {
+        HandshakeSignal::default()
+    }
+}
+
+impl AsyncRead for DuplexLink {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for DuplexLink {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.stream).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
+}
+
+/// Транспорт пари: той, хто бачить співрозмовника, кличе; той, хто не бачить, лише приймає.
+struct PairTransport {
+    seen: Option<Ephemeral>,
+    incoming: mpsc::UnboundedReceiver<DuplexStream>,
+    outgoing: mpsc::UnboundedSender<DuplexStream>,
+    connects: Arc<AtomicUsize>,
+}
+
+impl Transport for PairTransport {
+    fn transport_id(&self) -> u16 {
+        7
+    }
+
+    fn set_identity(&mut self, _ephemeral: Ephemeral) -> Result<(), TransportError> {
+        Ok(())
+    }
+
+    fn set_presence(&mut self, _presence: Presence) -> Result<(), TransportError> {
+        Ok(())
+    }
+
+    async fn next_event(&mut self) -> Result<TransportEvent, TransportError> {
+        if let Some(ephemeral) = self.seen.take() {
+            return Ok(TransportEvent::PeerSeen {
+                addr: PeerAddr::new(7, vec![1]),
+                ephemeral,
+            });
+        }
+        // Співрозмовника зупинено: вхідних більше не буде, але транспорт не закритий.
+        let Some(stream) = self.incoming.recv().await else {
+            return core::future::pending().await;
+        };
+        Ok(TransportEvent::Incoming(Box::new(DuplexLink {
+            stream,
+            role: Role::Listener,
+        })))
+    }
+
+    async fn connect(&self, _addr: &PeerAddr) -> Result<Box<dyn LinkIo>, TransportError> {
+        self.connects.fetch_add(1, Ordering::SeqCst);
+        let (near, far) = tokio::io::duplex(64 * 1024);
+        self.outgoing
+            .send(far)
+            .map_err(|_| TransportError::Closed)?;
+        Ok(Box::new(DuplexLink {
+            stream: near,
+            role: Role::Dialer,
+        }))
+    }
+}
+
+/// Пара транспортів: перший бачить другого й кличе (пасивний), другий лише приймає.
+fn pair() -> (PairTransport, PairTransport, Arc<AtomicUsize>) {
+    let (to_b, from_a) = mpsc::unbounded_channel();
+    let (to_a, from_b) = mpsc::unbounded_channel();
+    let connects = Arc::new(AtomicUsize::new(0));
+    let a = PairTransport {
+        seen: Some([0xbb; 16]),
+        incoming: from_b,
+        outgoing: to_b,
+        connects: Arc::clone(&connects),
+    };
+    let b = PairTransport {
+        seen: None,
+        incoming: from_a,
+        outgoing: to_a,
+        connects: Arc::new(AtomicUsize::new(0)),
+    };
+    (a, b, connects)
+}
+
+fn config(presence: Presence, remeet: Duration, min_remeet: Duration) -> RunConfig {
+    RunConfig {
+        presence,
+        remeet,
+        min_remeet,
+        run_for: None,
+        started_unix: NOW,
+    }
+}
+
+/// Чекає подію, що задовольняє `wanted`, не довше за 30 с.
+async fn wait_for(
+    events: &mut mpsc::UnboundedReceiver<CoreEvent>,
+    wanted: impl Fn(&CoreEvent) -> bool,
+) -> bool {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while let Some(event) = events.recv().await {
+            if wanted(&event) {
+                return true;
+            }
+        }
+        false
+    })
+    .await
+    .unwrap_or(false)
+}
+
+fn split(party: Party) -> (qrier_core::Node, common::TestRng, common::TempDir) {
+    (party.node, party.rng, party.temp)
+}
+
+/// `remeet` 900 с: після першої зустрічі наступної не було б 15 хв. Повідомлення доходить лише тому, що
+/// нове власне повідомлення скорочує проміжок до `min_remeet` (рішення власника 2026-11-10); ACK
+/// повертається на ще одній такій зустрічі після наступного повідомлення A.
+#[tokio::test(flavor = "current_thread")]
+async fn a_message_sent_through_core_is_delivered_and_acknowledged() {
+    let (mut alice, mut bob) = (party("api alice"), party("api bob"));
+    let (card_a, card_b) = (alice.card(), bob.card());
+    let (alice_id, bob_id) = (alice.id(), bob.id());
+    let (node_a, rng_a, _temp_a) = split(alice);
+    let (node_b, rng_b, _temp_b) = split(bob);
+    let (transport_a, transport_b, connects) = pair();
+    let (core_a, mut events_a) = Core::spawn(
+        node_a,
+        vec![Box::new(transport_a)],
+        config(
+            Presence::Passive,
+            Duration::from_secs(900),
+            Duration::from_secs(1),
+        ),
+        rng_a,
+    );
+    let (core_b, mut events_b) = Core::spawn(
+        node_b,
+        vec![Box::new(transport_b)],
+        config(
+            Presence::Announce,
+            Duration::from_secs(900),
+            Duration::from_secs(1),
+        ),
+        rng_b,
+    );
+    core_a.add_contact(card_b, true).await.unwrap();
+    core_b.add_contact(card_a, true).await.unwrap();
+    // Перша зустріч — одразу після появи співрозмовника, ще до повідомлення.
+    assert!(
+        wait_for(&mut events_a, |e| matches!(
+            e,
+            CoreEvent::MeetingFinished { .. }
+        ))
+        .await
+    );
+    assert_eq!(connects.load(Ordering::SeqCst), 1);
+
+    let sent = core_a
+        .send(bob_id, b"hello through core".to_vec())
+        .await
+        .unwrap();
+    assert!(
+        wait_for(&mut events_b, |e| *e
+            == CoreEvent::MessageReceived { from: alice_id })
+        .await,
+        "повідомлення не дійшло: правило «раніше при новому повідомленні» не спрацювало"
+    );
+    // ACK повертається на наступній зустрічі. B нікого не бачить і не кличе, тож її прискорює нове
+    // повідомлення A.
+    core_a.send(bob_id, b"second".to_vec()).await.unwrap();
+    assert!(
+        wait_for(&mut events_a, |e| *e
+            == CoreEvent::Delivered {
+                bundle_id: sent.bundle_id
+            })
+        .await,
+        "ACK не повернувся"
+    );
+
+    let history = core_a.conversation(bob_id).await.unwrap();
+    assert!(history.iter().any(|item| matches!(
+        item,
+        HistoryItem::Sent { text, delivered_at: Some(_), .. } if text == b"hello through core"
+    )));
+    let history = core_b.conversation(alice_id).await.unwrap();
+    assert!(history.iter().any(|item| matches!(
+        item,
+        HistoryItem::Received { text, .. } if text == b"hello through core"
+    )));
+    let contacts = core_b.contacts().await.unwrap();
+    assert!(
+        contacts
+            .iter()
+            .any(|c| c.node_id == alice_id && c.marks.heard && c.marks.mutual)
+    );
+    core_a.verify(bob_id).await.unwrap();
+    let contacts = core_a.contacts().await.unwrap();
+    assert!(
+        contacts
+            .iter()
+            .any(|c| c.node_id == bob_id && c.marks.verified)
+    );
+
+    let (node_a, result_a) = core_a.stop().await;
+    let (node_b, result_b) = core_b.stop().await;
+    result_a.unwrap();
+    result_b.unwrap();
+    node_a.unwrap().into_store().close(NOW).unwrap();
+    node_b.unwrap().into_store().close(NOW).unwrap();
+}
+
+/// Форма першого повідомлення (вимога 24): без підстави вважати, що контакт має нашу картку, —
+/// `FullIdentity` (клас 16 KiB); після взаємного обміну картками — `NodeIdOnly` (4 KiB).
+#[tokio::test(flavor = "current_thread")]
+async fn first_message_form_follows_the_mutual_mark() {
+    let mut sizes = Vec::new();
+    for mutual in [false, true] {
+        let (sender, mut receiver) = (party("form sender"), party("form receiver"));
+        let card = receiver.card();
+        let to = receiver.id();
+        let (node, rng, _temp) = split(sender);
+        let (core, _events) = Core::spawn(
+            node,
+            Vec::new(),
+            config(
+                Presence::Passive,
+                Duration::from_secs(900),
+                Duration::from_secs(30),
+            ),
+            rng,
+        );
+        core.add_contact(card, mutual).await.unwrap();
+        let sent = core.send(to, b"first".to_vec()).await.unwrap();
+        let (node, result) = core.stop().await;
+        result.unwrap();
+        let node = node.unwrap();
+        let meta = node.store().relay_meta(&sent.bundle_id).unwrap().unwrap();
+        sizes.push(meta.size);
+        node.into_store().close(NOW).unwrap();
+    }
+    assert!(
+        sizes[0] > sizes[1],
+        "повна форма більша за коротку: {sizes:?}"
+    );
+}
