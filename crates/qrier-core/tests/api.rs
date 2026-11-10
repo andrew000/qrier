@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use common::{NOW, Party, party};
 use qrier_core::api::Core;
-use qrier_core::run::{CoreEvent, HistoryItem, RunConfig};
+use qrier_core::run::{CoreEvent, HistoryItem, RunConfig, SentState};
 use qrier_transport::{
     Ephemeral, Framing, HandshakeSignal, LinkClass, LinkInfo, LinkIo, PeerAddr, Presence, Role,
     Transport, TransportError, TransportEvent,
@@ -225,8 +225,10 @@ async fn a_message_sent_through_core_is_delivered_and_acknowledged() {
         .await
         .unwrap();
     assert!(
-        wait_for(&mut events_b, |e| *e
-            == CoreEvent::MessageReceived { from: alice_id })
+        wait_for(&mut events_b, |e| matches!(
+            e,
+            CoreEvent::MessageReceived { from, lamport: 1, sent_at } if *from == alice_id && *sent_at >= NOW
+        ))
         .await,
         "повідомлення не дійшло: правило «раніше при новому повідомленні» не спрацювало"
     );
@@ -306,6 +308,14 @@ async fn a_courier_with_two_transports_carries_a_message_and_its_ack() {
     core_a.add_contact(card_b, true).await.unwrap();
     core_b.add_contact(card_a, true).await.unwrap();
     let sent = core_a.send(bob_id, b"via carol".to_vec()).await.unwrap();
+    // Статуси (ADR-0079): поки кур'єра немає — «у черзі».
+    assert!(matches!(
+        core_a.conversation(bob_id).await.unwrap().as_slice(),
+        [HistoryItem::Sent {
+            state: SentState::Queued,
+            ..
+        }]
+    ));
     // Кур'єр зустрічається з кожним раз на секунду: так порядок перших зустрічей не важить.
     let (core_c, _events_c) = Core::spawn(
         node_c,
@@ -318,10 +328,21 @@ async fn a_courier_with_two_transports_carries_a_message_and_its_ack() {
         rng_c,
     );
     assert!(
-        wait_for(&mut events_b, |e| *e
-            == CoreEvent::MessageReceived { from: alice_id })
+        wait_for(&mut events_b, |e| matches!(
+            e,
+            CoreEvent::MessageReceived { from, .. } if *from == alice_id
+        ))
         .await,
         "кур'єр не доніс повідомлення"
+    );
+    // Копію взяв кур'єр раніше, ніж повернувся ACK.
+    assert!(
+        wait_for(&mut events_a, |e| matches!(
+            e,
+            CoreEvent::HandedOver { bundle_ids } if bundle_ids.contains(&sent.bundle_id)
+        ))
+        .await,
+        "немає події «у кур'єрів»"
     );
     assert!(
         wait_for(&mut events_a, |e| *e
@@ -331,6 +352,14 @@ async fn a_courier_with_two_transports_carries_a_message_and_its_ack() {
         .await,
         "кур'єр не доніс ACK"
     );
+    assert!(matches!(
+        core_a.conversation(bob_id).await.unwrap().as_slice(),
+        [HistoryItem::Sent {
+            state: SentState::Delivered,
+            delivered_at: Some(_),
+            ..
+        }]
+    ));
     assert!(connects_alice.load(Ordering::SeqCst) >= 1);
     assert!(connects_bob.load(Ordering::SeqCst) >= 1);
 
@@ -374,4 +403,122 @@ async fn first_message_form_follows_the_mutual_mark() {
         sizes[0] > sizes[1],
         "повна форма більша за коротку: {sizes:?}"
     );
+}
+
+/// Мітка контакта, стан вузла й пасивний режим лежать у профілі (відповіді власника 4 і 7, Я7, Я9).
+#[tokio::test(flavor = "current_thread")]
+async fn label_status_and_presence_are_kept_in_the_profile() {
+    let (alice, mut bob) = (party("label alice"), party("label bob"));
+    let (card_b, bob_id) = (bob.card(), bob.id());
+    let (node, rng, _temp) = split(alice);
+    assert_eq!(node.stored_presence().unwrap(), Presence::Announce);
+    let (core, _events) = Core::spawn(
+        node,
+        Vec::new(),
+        config(
+            Presence::Announce,
+            Duration::from_secs(900),
+            Duration::from_secs(30),
+        ),
+        rng,
+    );
+    core.add_contact(card_b, false).await.unwrap();
+    assert_eq!(core.contacts().await.unwrap()[0].label, None);
+    core.set_label(bob_id, "  Боб  ".to_owned()).await.unwrap();
+    assert_eq!(
+        core.contacts().await.unwrap()[0].label.as_deref(),
+        Some("Боб")
+    );
+    assert!(
+        core.set_label(bob_id, "a\u{202e}b".to_owned())
+            .await
+            .is_err()
+    );
+    assert!(
+        core.set_label(bob_id, "я".repeat(qrier_core::LABEL_MAX_CHARS + 1))
+            .await
+            .is_err()
+    );
+
+    let status = core.status().await.unwrap();
+    assert_eq!(status.presence, Presence::Announce);
+    assert_eq!(status.profile_bytes, common::FILE_LEN);
+    assert!(status.usage.used_bytes > 0 && status.usage.used_bytes < status.usage.capacity_bytes);
+    core.set_presence(Presence::Passive).await.unwrap();
+    assert_eq!(core.status().await.unwrap().presence, Presence::Passive);
+
+    let (node, result) = core.stop().await;
+    result.unwrap();
+    let node = node.unwrap();
+    assert_eq!(node.stored_presence().unwrap(), Presence::Passive);
+    node.into_store().close(NOW).unwrap();
+}
+
+/// «Строк минув» (Я11): TTL рахується від часу надсилання, навіть якщо очищення ще не було, бо вузол
+/// ні з ким не зустрічався.
+#[tokio::test(flavor = "current_thread")]
+async fn an_undelivered_message_expires_after_its_ttl() {
+    for (later, expected) in [
+        (1, SentState::Queued),
+        (8 * common::DAY, SentState::Expired),
+    ] {
+        let (mut alice, mut bob) = (party("expire alice"), party("expire bob"));
+        let (card_b, bob_id) = (bob.card(), bob.id());
+        alice.node.add_contact(&card_b, NOW).unwrap();
+        alice
+            .node
+            .send_recorded(
+                &bob_id,
+                b"too late",
+                qrier_crypto::SenderForm::FullIdentity,
+                NOW,
+                &mut alice.rng,
+            )
+            .unwrap();
+        let (node, rng, _temp) = split(alice);
+        let mut run = config(
+            Presence::Passive,
+            Duration::from_secs(900),
+            Duration::from_secs(30),
+        );
+        run.started_unix = NOW + later;
+        let (core, _events) = Core::spawn(node, Vec::new(), run, rng);
+        let history = core.conversation(bob_id).await.unwrap();
+        assert!(
+            matches!(history.as_slice(), [HistoryItem::Sent { state, .. }] if *state == expected),
+            "{later}: {history:?}"
+        );
+        let (node, result) = core.stop().await;
+        result.unwrap();
+        node.unwrap().into_store().close(NOW).unwrap();
+    }
+}
+
+/// Найдовший текст інтерфейсу в першому повідомленні з повною ідентичністю вміщується в клас 16 KiB, а
+/// не 64 KiB, який чекав би кращого лінка.
+#[tokio::test(flavor = "current_thread")]
+async fn the_longest_text_fits_the_16_kib_class() {
+    let (sender, mut receiver) = (party("longest sender"), party("longest receiver"));
+    let (card, to) = (receiver.card(), receiver.id());
+    let (node, rng, _temp) = split(sender);
+    let (core, _events) = Core::spawn(
+        node,
+        Vec::new(),
+        config(
+            Presence::Passive,
+            Duration::from_secs(900),
+            Duration::from_secs(30),
+        ),
+        rng,
+    );
+    core.add_contact(card, false).await.unwrap();
+    let text = "ї".repeat(qrier_core::run::MAX_TEXT_BYTES / 2).into_bytes();
+    assert_eq!(text.len(), qrier_core::run::MAX_TEXT_BYTES);
+    let sent = core.send(to, text).await.unwrap();
+    let (node, result) = core.stop().await;
+    result.unwrap();
+    let node = node.unwrap();
+    let meta = node.store().relay_meta(&sent.bundle_id).unwrap().unwrap();
+    assert!(meta.size <= 16 * 1024, "{}", meta.size);
+    node.into_store().close(NOW).unwrap();
 }

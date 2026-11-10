@@ -9,10 +9,18 @@ use rand_core::CryptoRng;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
+use std::path::Path;
+
+use qrier_keystore::SecretStore;
+use qrier_store::StoreError;
+
 use crate::NodeError;
 use crate::fingerprint::Fingerprint;
 use crate::node::Node;
-use crate::run::{Command, ContactInfo, CoreEvent, HistoryItem, RunConfig, RunError, serve};
+use crate::profile::{CoreError, wipe};
+use crate::run::{
+    Command, ContactInfo, CoreEvent, HistoryItem, RunConfig, RunError, Status, serve,
+};
 
 /// Скільки команд чекає в черзі завдання вузла.
 const COMMAND_QUEUE: usize = 64;
@@ -24,6 +32,12 @@ pub enum ApiError {
     Node(NodeError),
     /// Завдання вузла вже зупинено.
     Stopped,
+    /// Цикл закінчився помилкою (під час [`Core::close`]).
+    Run(RunError),
+    /// Сховище не закрилося.
+    Store(StoreError),
+    /// Профіль не стерто.
+    Profile(CoreError),
 }
 
 impl core::fmt::Display for ApiError {
@@ -31,6 +45,9 @@ impl core::fmt::Display for ApiError {
         match self {
             Self::Node(error) => write!(f, "{error}"),
             Self::Stopped => f.write_str("вузол зупинено"),
+            Self::Run(error) => write!(f, "{error}"),
+            Self::Store(error) => write!(f, "сховище: {error}"),
+            Self::Profile(error) => write!(f, "{error}"),
         }
     }
 }
@@ -189,16 +206,35 @@ impl Core {
             .await
     }
 
-    /// Анонс або пасивний режим.
+    /// Анонс або пасивний режим; режим зберігається в профілі й діє після наступного розблокування
+    /// ([`Node::stored_presence`]).
     ///
     /// # Помилки
     ///
-    /// [`ApiError::Stopped`].
+    /// [`ApiError`].
     pub async fn set_presence(&self, presence: Presence) -> Result<(), ApiError> {
-        self.commands
-            .send(Command::SetPresence(presence))
+        self.ask(|reply| Command::SetPresence { presence, reply })
             .await
-            .map_err(|_| ApiError::Stopped)
+    }
+
+    /// Ставить локальну мітку контакта; порожній рядок знімає її. Довжина — до
+    /// [`crate::LABEL_MAX_CHARS`] символів, без керівних символів.
+    ///
+    /// # Помилки
+    ///
+    /// [`ApiError`]; недопустима мітка — [`NodeError::Store`].
+    pub async fn set_label(&self, node: NodeId, label: String) -> Result<(), ApiError> {
+        self.ask(|reply| Command::SetLabel { node, label, reply })
+            .await
+    }
+
+    /// Заповнення файлу, розмір профілю й режим присутності (вимога Я9).
+    ///
+    /// # Помилки
+    ///
+    /// [`ApiError`].
+    pub async fn status(&self) -> Result<Status, ApiError> {
+        self.ask(|reply| Command::Status { reply }).await
     }
 
     /// Чекає кінця завдання (минув `run_for` або [`Self::stop`]) і віддає вузол, щоб закрити сховище.
@@ -218,5 +254,39 @@ impl Core {
     pub async fn stop(self) -> (Option<Node>, Result<(), RunError>) {
         let _ = self.commands.send(Command::Stop).await;
         self.join().await
+    }
+
+    /// Блокування (вимога Я3): зупиняє цикл, закриває сховище з замороженим часом файлів (ADR-0077) і
+    /// звільняє ключі сховища з пам'яті разом із вузлом. Після нього вузол знову відкривається лише за PIN.
+    ///
+    /// # Помилки
+    ///
+    /// [`ApiError::Store`], якщо сховище не закрилося; [`ApiError::Run`], якщо цикл закінчився помилкою
+    /// (сховище тоді все одно закрите); [`ApiError::Stopped`], якщо завдання вузла впало.
+    pub async fn close(self, now: u64) -> Result<(), ApiError> {
+        let (node, result) = self.stop().await;
+        let node = node.ok_or(ApiError::Stopped)?;
+        node.into_store().close(now).map_err(ApiError::Store)?;
+        result.map_err(ApiError::Run)
+    }
+
+    /// Знищення з налаштувань (вимога Я4): [`Self::close`], далі [`crate::profile::wipe`] — спершу
+    /// секрети в keystore, потім файли. Помилка циклу стиранню не заважає: профіль знищується однаково.
+    ///
+    /// # Помилки
+    ///
+    /// [`ApiError::Profile`], якщо секрети чи файли не стерто; [`ApiError::Store`].
+    pub async fn wipe<R: CryptoRng + ?Sized>(
+        self,
+        path: &Path,
+        secrets: &dyn SecretStore,
+        now: u64,
+        rng: &mut R,
+    ) -> Result<(), ApiError> {
+        match self.close(now).await {
+            Ok(()) | Err(ApiError::Run(_)) => {}
+            Err(error) => return Err(error),
+        }
+        wipe(path, secrets, rng).map_err(ApiError::Profile)
     }
 }

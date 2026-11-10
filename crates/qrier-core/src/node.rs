@@ -61,6 +61,14 @@ pub struct NodeParams {
     pub strategy: Strategy,
 }
 
+/// Параметри доказу роботи для застосунків (CLI, десктоп). Доказ роботи потрібен лише каналам, а на етапі 1
+/// їх немає (ADR-0011): значення не діють.
+pub const APP_POW: PowParams = PowParams {
+    mem_kib: 8,
+    iterations: 1,
+    difficulty_bits: 4,
+};
+
 impl NodeParams {
     /// Значення з архітектури й ADR-0052, ADR-0058. Значення для видів `Direct` і `Ack` задано завжди,
     /// тому запасні значення тут не діють, а тест звіряє їх із `qrier-router`.
@@ -117,6 +125,9 @@ pub struct MeetingReport {
     pub received: Vec<Received>,
     /// Власні bundle, про доставку яких дізнався вузол: статус «доставлено».
     pub own_acked: Vec<[u8; 32]>,
+    /// Власні повідомлення з історії без ACK, копію яких за цю зустріч прийняв інший вузол: статус «у
+    /// кур'єрів» (ADR-0079). Повідомлення поза історією (`send` без запису) сюди не потрапляють.
+    pub own_handed: Vec<[u8; 32]>,
     /// Власні bundle, що закінчили TTL без ACK: очищення наприкінці зустрічі.
     pub own_expired: Vec<[u8; 32]>,
     /// Скільки bundle видалено за доказами.
@@ -286,6 +297,20 @@ impl Node {
     #[must_use]
     pub const fn params(&self) -> &NodeParams {
         &self.params
+    }
+
+    /// Збережений режим присутності: пасивний, якщо його ввімкнено в цьому профілі (відповідь власника 7
+    /// до `docs/plan-ui.md`); інакше анонс.
+    ///
+    /// # Помилки
+    ///
+    /// [`NodeError::Store`].
+    pub fn stored_presence(&self) -> Result<qrier_transport::Presence, NodeError> {
+        Ok(if self.store.passive()? {
+            qrier_transport::Presence::Passive
+        } else {
+            qrier_transport::Presence::Announce
+        })
     }
 
     /// Закриває вузол і повертає сховище.
@@ -571,6 +596,11 @@ impl Node {
     }
 
     fn run_command(&mut self, command: Command, meeting: &mut Meeting) -> Reply {
+        // Які bundle віддають копію: після виконання серед них шукаються власні недоставлені.
+        let handed: Vec<[u8; 32]> = match &command {
+            Command::SetCopiesBatch { items, .. } => items.iter().map(|(id, _)| *id).collect(),
+            _ => Vec::new(),
+        };
         // `execute` бере типове γ, а вузол має передавати оцінки зі своїм значенням (сценарій S7).
         let result = if let Command::ProphetShared { common } = &command {
             self.store
@@ -579,6 +609,18 @@ impl Node {
         } else {
             execute(&mut self.store, command, &meeting.policy, meeting.now)
         };
+        if result.is_ok() && !handed.is_empty() {
+            match self.store.undelivered_own(&handed) {
+                Ok(own) => {
+                    for id in own {
+                        if !meeting.report.own_handed.contains(&id) {
+                            meeting.report.own_handed.push(id);
+                        }
+                    }
+                }
+                Err(_) => meeting.report.store_failures += 1,
+            }
+        }
         result.unwrap_or_else(|_| {
             meeting.report.store_failures += 1;
             Reply::Failed
