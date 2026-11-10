@@ -13,9 +13,9 @@ for side in alice bob; do
     [ "$received" -ge 1 ] || { echo "$side нічого не отримав" >&2; fail=1; }
     [ "$acked" -ge 1 ] || { echo "$side не отримав ACK" >&2; fail=1; }
 done
-echo 111111 | "$cli" inbox alice alice.secrets | grep -q "hello alice from container b" \
+echo 111111 | "$cli" inbox alice alice.secrets --insecure-secrets-file | grep -q "hello alice from bob" \
     || { echo "немає повідомлення у вхідних alice" >&2; fail=1; }
-echo 222222 | "$cli" inbox bob bob.secrets | grep -q "hello bob from container a" \
+echo 222222 | "$cli" inbox bob bob.secrets --insecure-secrets-file | grep -q "hello bob from alice" \
     || { echo "немає повідомлення у вхідних bob" >&2; fail=1; }
 [ "$fail" -eq 0 ] && echo "lan-test: ok"
 exit "$fail"

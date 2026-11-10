@@ -234,6 +234,9 @@ lan-test:
     docker compose --profile lan run --rm lan-a bash tests/lan/prepare.sh
     docker compose --profile lan up lan-a lan-b-passive
     docker compose --profile lan run --rm lan-a bash tests/lan/verify.sh
+    docker compose --profile lan run --rm lan-a bash tests/lan/prepare.sh
+    docker compose --profile lan up lan-a-courier lan-b-courier lan-c-courier
+    docker compose --profile lan run --rm lan-a bash tests/lan/verify-courier.sh
 
 # Дві чисті release-збірки і порівняння sha256 (запуск на хості)
 build-repro:
