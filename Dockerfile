@@ -51,3 +51,9 @@ RUN apt-get update \
 # Стандартна бібліотека Windows для `cargo check` транспортних крейтів без лінкування (рішення власника,
 # гілка transport-lan): несумісність із Windows видно одразу, а MSVC і лінкер не потрібні.
 RUN rustup target add --toolchain 1.99.1 x86_64-pc-windows-msvc
+
+# `ip` лише для `just lan-test` (вказівка власника 2026-11-10): контейнер вузла з NET_ADMIN видаляє маршрут
+# за замовчуванням, і тест доводить, що вузли працюють без виходу назовні.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends iproute2=6.1.0-3 \
+    && rm -rf /var/lib/apt/lists/*

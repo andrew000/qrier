@@ -6,6 +6,7 @@ cd /lan
 sum() { awk -v f="$2" '$1 == "meeting" { for (i = 1; i < NF; i++) if ($i == f) s += $(i + 1) } END { print s + 0 }' "$1"; }
 fail=0
 for side in alice bob; do
+    grep -q '^offline: ' "$side.log" || { echo "$side працював без перевірки офлайну" >&2; fail=1; }
     received=$(sum "$side.log" received)
     acked=$(sum "$side.log" acked)
     echo "$side: meetings $(grep -c '^meeting ' "$side.log" || true), received $received, acked $acked"

@@ -86,9 +86,8 @@ async fn connections_over_the_pending_limit_are_closed_at_once() {
     let mut first = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     let _held = incoming(&mut a).await;
     let mut second = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-    // Друге з'єднання транспорт приймає й одразу закриває, подія не з'являється.
-    let event = timeout(Duration::from_millis(500), a.next_event()).await;
-    assert!(event.is_err(), "понад ліміт подій немає");
+    // Друге з'єднання транспорт приймає й одразу закриває, вхідного лінка не з'являється.
+    assert!(no_event(&mut a).await, "понад ліміт вхідних немає");
     let mut byte = [0; 1];
     let read = timeout(WAIT, second.read(&mut byte)).await.unwrap();
     assert!(
@@ -225,11 +224,18 @@ async fn closed(stream: &mut TcpStream) -> bool {
     )
 }
 
-/// Подій немає протягом пів секунди: відхилене з'єднання транспорт не показує.
+/// Вхідного лінка немає протягом пів секунди: відхилене з'єднання транспорт не показує. Анонси інших
+/// тестів у тій самій мережі (`PeerSeen`, `PeerGone`) пропускаються.
 async fn no_event(transport: &mut LanTransport) -> bool {
-    timeout(Duration::from_millis(500), transport.next_event())
-        .await
-        .is_err()
+    let incoming = timeout(Duration::from_millis(500), async {
+        loop {
+            if let TransportEvent::Incoming(_) = transport.next_event().await.unwrap() {
+                return;
+            }
+        }
+    })
+    .await;
+    incoming.is_err()
 }
 
 #[tokio::test(flavor = "current_thread")]
