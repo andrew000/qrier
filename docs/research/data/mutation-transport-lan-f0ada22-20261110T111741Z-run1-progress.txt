@@ -1,0 +1,77 @@
+2026-11-10T11:17:41Z begin всього=33 commit=f0ada220e27788fe05a6869df3d6d8b656810f3d змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-qrier-transport-lan.txt
+2026-11-10T11:17:56Z control start qrier-transport-lan
+2026-11-10T11:17:56Z control qrier-transport-lan збірка=0s
+2026-11-10T11:18:03Z control qrier-transport-lan тестів=19 разом=7s найповільніший=6s own_announcement_and_other_versions_are_not_reported
+2026-11-10T11:18:23Z прогрів worker=1 2s
+2026-11-10T11:18:23Z start worker=1 lan/announce | ім.я хоста без .local
+2026-11-10T11:18:23Z прогрів worker=4 2s
+2026-11-10T11:18:23Z прогрів worker=2 2s
+2026-11-10T11:18:23Z start worker=4 lan/announce | довжина імені не перевіряється
+2026-11-10T11:18:23Z start worker=2 lan/addr | IPv6 першим
+2026-11-10T11:18:23Z прогрів worker=3 1s
+2026-11-10T11:18:23Z start worker=3 lan/announce | тип служби _udp
+2026-11-10T11:18:23Z done=1/33 worker=1 caught 0s (збірка 0s, найдовший тест 0s unfinished_handshake_is_cut_after_the_timeout_even_unread) lan/announce | ім.я хоста без .local
+2026-11-10T11:18:23Z start worker=1 lan/addr | scope_id IPv6 губиться
+2026-11-10T11:18:23Z прогрів worker=5 1s
+2026-11-10T11:18:23Z start worker=5 lan/announce | великі літери в імені
+2026-11-10T11:18:23Z прогрів worker=0 0s
+2026-11-10T11:18:23Z start worker=0 lan/announce | версія будь-яка
+2026-11-10T11:18:31Z done=2/33 worker=3 caught 8s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/announce | тип служби _udp
+2026-11-10T11:18:31Z start worker=3 lan/addr | нульовий порт приймається
+2026-11-10T11:18:31Z done=3/33 worker=5 caught 8s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/announce | великі літери в імені
+2026-11-10T11:18:31Z start worker=5 lan/addr | адреса чужого транспорту
+2026-11-10T11:18:31Z done=4/33 worker=1 caught 8s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | scope_id IPv6 губиться
+2026-11-10T11:18:31Z start worker=1 lan/admit | частота без межі
+2026-11-10T11:18:31Z done=5/33 worker=0 caught 8s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/announce | версія будь-яка
+2026-11-10T11:18:31Z start worker=0 lan/addr | групова адреса придатна
+2026-11-10T11:18:31Z done=6/33 worker=4 caught 8s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/announce | довжина імені не перевіряється
+2026-11-10T11:18:31Z start worker=4 lan/addr | межа адрес не перевіряється
+2026-11-10T11:18:31Z done=7/33 worker=2 caught 8s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | IPv6 першим
+2026-11-10T11:18:31Z start worker=2 lan/link | ліміт нестрогий
+2026-11-10T11:18:38Z done=8/33 worker=1 caught 7s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/admit | частота без межі
+2026-11-10T11:18:38Z start worker=1 lan/admit | місце адреси не звільняється
+2026-11-10T11:18:39Z done=9/33 worker=3 caught 8s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | нульовий порт приймається
+2026-11-10T11:18:39Z start worker=3 lan/link | звільнення двічі
+2026-11-10T11:18:39Z done=10/33 worker=5 caught 8s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | адреса чужого транспорту
+2026-11-10T11:18:39Z start worker=5 lan/link | сигнал не звільняє місце
+2026-11-10T11:18:39Z done=11/33 worker=4 caught 8s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | межа адрес не перевіряється
+2026-11-10T11:18:39Z start worker=4 lan/link | сторож не закриває сокет
+2026-11-10T11:18:39Z done=12/33 worker=0 caught 8s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | групова адреса придатна
+2026-11-10T11:18:39Z start worker=0 lan/link | вихідний лінк — слухач
+2026-11-10T11:18:39Z done=13/33 worker=2 caught 8s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/link | ліміт нестрогий
+2026-11-10T11:18:39Z start worker=2 lan/admit | частота нестрога
+2026-11-10T11:18:47Z done=14/33 worker=3 caught 8s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/link | звільнення двічі
+2026-11-10T11:18:47Z start worker=3 lan/admit | відхилені не лічаться
+2026-11-10T11:18:47Z done=15/33 worker=0 caught 8s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/link | вихідний лінк — слухач
+2026-11-10T11:18:47Z start worker=0 lan/admit | загальний ліміт не діє
+2026-11-10T11:18:47Z done=16/33 worker=5 caught 8s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/link | сигнал не звільняє місце
+2026-11-10T11:18:47Z start worker=5 lan/admit | кілька лінків з адреси
+2026-11-10T11:18:54Z done=17/33 worker=5 caught 7s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/admit | кілька лінків з адреси
+2026-11-10T11:18:54Z start worker=5 lan/lib | загальна межа не передається
+2026-11-10T11:18:55Z done=18/33 worker=3 caught 8s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/admit | відхилені не лічаться
+2026-11-10T11:18:55Z start worker=3 lan/admit | адреси без межі
+2026-11-10T11:18:55Z done=19/33 worker=0 caught 8s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/admit | загальний ліміт не діє
+2026-11-10T11:18:55Z start worker=0 lan/lib | частота не передається
+2026-11-10T11:19:00Z done=20/33 worker=2 caught 21s (збірка 0s, найдовший тест 20s new_connections_from_one_address_are_rate_limited) lan/admit | частота нестрога
+2026-11-10T11:19:00Z start worker=2 lan/admit | загальне місце не звільняється
+2026-11-10T11:19:02Z done=21/33 worker=1 caught 24s (збірка 1s, найдовший тест 21s second_link_from_the_same_address_waits_until_the_first_ends) lan/admit | місце адреси не звільняється
+2026-11-10T11:19:02Z start worker=1 lan/lib | пасивний слухає
+2026-11-10T11:19:02Z done=22/33 worker=0 caught 7s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | частота не передається
+2026-11-10T11:19:02Z done=23/33 worker=4 caught 23s (збірка 0s, найдовший тест 20s unfinished_handshake_is_cut_after_the_timeout_even_unread) lan/link | сторож не закриває сокет
+2026-11-10T11:19:02Z start worker=4 lan/admit | вікно не забуває
+2026-11-10T11:19:02Z done=24/33 worker=3 caught 7s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/admit | адреси без межі
+2026-11-10T11:19:02Z start worker=3 lan/lib | власний анонс повідомляється
+2026-11-10T11:19:02Z done=25/33 worker=5 caught 8s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | загальна межа не передається
+2026-11-10T11:19:02Z start worker=5 lan/lib | ротація лишає старий порт
+2026-11-10T11:19:08Z done=26/33 worker=2 caught 8s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/admit | загальне місце не звільняється
+2026-11-10T11:19:08Z start worker=2 lan/lib | ліміт незавершених не діє
+2026-11-10T11:19:09Z done=27/33 worker=1 caught 7s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | пасивний слухає
+2026-11-10T11:19:24Z done=28/33 worker=3 caught 22s (збірка 1s, найдовший тест 21s neighbour_sees_the_old_identity_go_and_the_new_one_come) lan/lib | власний анонс повідомляється
+2026-11-10T11:19:24Z done=29/33 worker=4 caught 22s (збірка 0s, найдовший тест 21s neighbour_sees_the_old_identity_go_and_the_new_one_come) lan/admit | вікно не забуває
+2026-11-10T11:19:24Z start worker=4 lan/lib | межа адреси не передається
+2026-11-10T11:19:24Z done=30/33 worker=5 caught 22s (збірка 1s, найдовший тест 21s neighbour_sees_the_old_identity_go_and_the_new_one_come) lan/lib | ротація лишає старий порт
+2026-11-10T11:19:27Z done=31/33 worker=2 caught 19s (збірка 0s, найдовший тест 19s neighbour_sees_the_old_identity_go_and_the_new_one_come) lan/lib | ліміт незавершених не діє
+2026-11-10T11:19:32Z done=32/33 worker=4 caught 8s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | межа адреси не передається
+2026-11-10T11:19:32Z start worker=4 lan/lib | інша версія повідомляється
+2026-11-10T11:19:40Z done=33/33 worker=4 caught 8s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | інша версія повідомляється
+2026-11-10T11:19:40Z finished найбільше_в_пам'яті=МіБ

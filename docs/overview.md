@@ -39,7 +39,7 @@ Qrier не обіцяє анонімності від глобального с�
 
 ## Поточний стан
 
-Проєкт перебуває на **етапі 0: ядро без радіо**.
+Етап 0 (ядро без радіо) закрито 2026-11-10, тег `v0.1.0-stage0` ([підсумок](research/stage0-summary.md)). Зараз іде **етап 1**: два комп'ютери в одній LAN без інтернету обмінюються повідомленнями через десктоп-застосунок (`AGENTS.md` §1). Зроблено прискорення симулятора (`perf-sim`) і LAN-транспорт (`transport-lan`); далі `qrier-core` і UI.
 
 > **Етап 0 — не для реального використання, pepper у файлі.** `qrier-cli` зберігає pepper і ключ тегів першого контакту у звичайному файлі з правами 0600, а не в сховищі ключів ОС (keystore). Хто скопіює цей файл разом із профілем, може перебирати PIN офлайн. Duress і nuke CLI не створює, радіо немає. Не встановлюйте етап 0 для справжнього листування ([ADR-0061](decisions/ADR-0061-cli-secrets-file.md)).
 
@@ -51,7 +51,9 @@ Qrier не обіцяє анонімності від глобального с�
 | `qrier-store` | готово: файли профілів однакового розміру, шифрована база SQLCipher, квоти, витіснення, ACK, сесії, pre-key, `inbox`, оцінки PRoPHET, доставка, надсилання ([опис](crates/qrier-store.md)) |
 | `qrier-sync` | готово: уся зустріч двох вузлів як стан-машина без вводу-виводу ([опис](crates/qrier-sync.md), [протокол](protocol/sync.md)) |
 | `qrier-router` | готово: spray-and-wait, PRoPHET, порядок передачі, вибір лінка, планування очищення, ACK-статистика ([опис](crates/qrier-router.md)) |
-| `qrier-cli` | готово: `Node` над сховищем, зустріччю й маршрутизацією, зустріч через потік `tokio`, команди `init`, `card`, `add-contact`, `send`, `inbox`, `meet` ([опис](crates/qrier-cli.md)) |
+| `qrier-cli` | готово: `Node` над сховищем, зустріччю й маршрутизацією, зустріч через потік `tokio`, команди `init`, `card`, `add-contact`, `send`, `inbox`, `meet`, `lan` ([опис](crates/qrier-cli.md)) |
+| `qrier-transport` (етап 1) | готово: трейти `Transport` і `LinkIo`, правило «хто кличе», сигнал рукостискання ([опис](crates/qrier-transport.md)) |
+| `qrier-transport-lan` (етап 1) | готово: mDNS `_qrier._tcp` і TCP, ліміт незавершених рукостискань, пасивний режим ([опис](crates/qrier-transport-lan.md), [протокол](protocol/lan.md), [ADR-0069](decisions/ADR-0069-lan-over-tcp.md)) |
 | Симулятор `tests/sim` | критерій етапу 0 досягнуто: медіана доставки 93,3 % за 10 зернами S1 ([stage0-criterion.md](research/stage0-criterion.md)); зупинка С-В: S3–S9 (щільність, острови, Sybil, параметри, могильники, падіння) ([опис](crates/qrier-sim.md), [результати](research/simulation.md)); підсумок етапу — [stage0-summary.md](research/stage0-summary.md) |
 
 Транспорти (LAN, BLE тощо), групи, інтерфейс користувача й Android належать до наступних етапів. Наразі можна зібрати проєкт і запустити тести; застосунку ще немає.
@@ -186,6 +188,8 @@ docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim 
 | `docker compose run --rm dev just doc` | документація, попередження є помилками | працює |
 | `docker compose run --rm dev just check` | усе перелічене вище; `clippy` двома проходами, плюс збірка fuzz-цілей | працює |
 | `docker compose run --rm ci just ci` | локальний прогін GitHub Actions через `act` | працює |
+| `just lan-test` | два контейнери без виходу назовні (маршрут за замовчуванням видалено, зовнішня адреса недосяжна): mDNS, зустріч TCP, повідомлення в обидва боки, ACK; потім те саме з пасивним вузлом (запуск на хості) | працює |
+| `docker compose run --rm dev just windows` | `cargo check` і `clippy` транспортних крейтів під `x86_64-pc-windows-msvc` без лінкування; входить до `just check` | працює |
 | `just build-repro` | дві чисті збірки і порівняння sha256, результат у `dist/` | працює, запускається на хості |
 | `docker compose run --rm dev just fuzz <ціль> [секунд]` | фаззинг на окремому nightly-компіляторі, типово 1 година; цілі лежать у `fuzz/fuzz_targets` | працює |
 | `docker compose run --rm dev just mutation` | мутаційна перевірка всіх крейтів або частини через `MUTATION_ONLY`; стан у `dist/mutation-progress.txt`, файли кожного прогону лишаються в `docs/research/data`, [методика і результати](research/mutation-testing.md) | працює; весь список на всіх крейтах у цьому режимі не вимірювався |

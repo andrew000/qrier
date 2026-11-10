@@ -30,7 +30,11 @@ use qrier_sync::{LinkClass, Role};
 use rand_core::CryptoRng;
 use zeroize::Zeroizing;
 
+use qrier_transport::{Presence, TransportError};
+use qrier_transport_lan::LanTransport;
+
 use crate::error::NodeError;
+use crate::lan::{self, LanConfig};
 use crate::node::{MeetingReport, Node, NodeParams, provision};
 use crate::pipe::{PipeConfig, run_meeting};
 
@@ -66,6 +70,8 @@ pub enum CliError {
     Io(io::Error),
     /// Вузол.
     Node(NodeError),
+    /// Транспорт.
+    Transport(TransportError),
 }
 
 impl fmt::Display for CliError {
@@ -77,6 +83,7 @@ impl fmt::Display for CliError {
             Self::BadInput(what) => write!(f, "неправильні дані: {what}"),
             Self::Io(error) => write!(f, "введення або виведення: {error}"),
             Self::Node(error) => write!(f, "{error}"),
+            Self::Transport(error) => write!(f, "транспорт: {error}"),
         }
     }
 }
@@ -86,6 +93,12 @@ impl std::error::Error for CliError {}
 impl From<io::Error> for CliError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
+    }
+}
+
+impl From<TransportError> for CliError {
+    fn from(error: TransportError) -> Self {
+        Self::Transport(error)
     }
 }
 
@@ -140,6 +153,7 @@ pub fn run<R: CryptoRng + Send + ?Sized>(
             send(profile, secrets, peer, text, &options, env)
         }
         ("inbox", [profile, secrets]) => inbox(profile, secrets, env),
+        ("lan", [profile, secrets]) => lan_node(profile, secrets, &options, env),
         ("meet", [profile_a, secrets_a, profile_b, secrets_b]) => {
             meet([profile_a, secrets_a], [profile_b, secrets_b], env)
         }
@@ -158,6 +172,7 @@ pub fn usage() -> String {
         "  qrier-cli send <профіль> <секрети> <node_id> <текст> [--short]",
         "  qrier-cli inbox <профіль> <секрети>",
         "  qrier-cli meet <профіль A> <секрети A> <профіль B> <секрети B>",
+        "  qrier-cli lan <профіль> <секрети> [--passive] [--seconds N] [--remeet N]",
         "PIN читається зі стандартного вводу, по рядку на профіль.",
     ]
     .join("\n")
@@ -169,6 +184,9 @@ struct Options {
     size: ProfileSize,
     days: u64,
     short: bool,
+    passive: bool,
+    seconds: Option<u64>,
+    remeet: u64,
     #[cfg(feature = "test-support")]
     test: Option<TestProfile>,
 }
@@ -200,6 +218,9 @@ impl Options {
             size: ProfileSize::M256,
             days: CARD_DAYS,
             short: false,
+            passive: false,
+            seconds: None,
+            remeet: lan::REMEET.as_secs(),
             #[cfg(feature = "test-support")]
             test: None,
         };
@@ -215,6 +236,14 @@ impl Options {
                         .ok_or_else(|| CliError::Usage("--days: від 1 до 365".into()))?;
                 }
                 "--short" => options.short = true,
+                "--passive" => options.passive = true,
+                "--seconds" => {
+                    options.seconds =
+                        Some(positive(next_value(&mut args, "--seconds")?, "--seconds")?)
+                }
+                "--remeet" => {
+                    options.remeet = positive(next_value(&mut args, "--remeet")?, "--remeet")?
+                }
                 #[cfg(feature = "test-support")]
                 "--test-file-len" => {
                     let file_len = next_value(&mut args, "--test-file-len")?
@@ -230,6 +259,14 @@ impl Options {
         }
         Ok(options)
     }
+}
+
+/// Ціле число секунд від 1.
+fn positive(text: &str, name: &str) -> Result<u64, CliError> {
+    text.parse()
+        .ok()
+        .filter(|value| *value > 0)
+        .ok_or_else(|| CliError::Usage(format!("{name}: ціле число секунд від 1")))
 }
 
 fn next_value<'a>(
@@ -506,6 +543,7 @@ fn meet<R: CryptoRng + Send + ?Sized>(
         class: LinkClass::High,
         peer,
         now: env.now,
+        transport_id: 0,
     };
     let (config_a, config_b) = (
         config(Role::Initiator, label_b),
@@ -528,6 +566,39 @@ fn meet<R: CryptoRng + Send + ?Sized>(
         write_report(env.out, name, &node_id, &report)?;
     }
     Ok(())
+}
+
+/// Вузол у LAN (mDNS + TCP, ADR-0069): анонс або пасивний режим, зустрічі з усіма знайденими, доки
+/// не мине `--seconds`. Кожна зустріч — рядок `meeting <мітка> <роль> outcome … received … acked …`.
+fn lan_node<R: CryptoRng + ?Sized>(
+    profile: &str,
+    secrets: &str,
+    options: &Options,
+    env: &mut Env<'_, R>,
+) -> Result<(), CliError> {
+    let mut node = open(profile, secrets, env.input, env.now, env.rng)?;
+    let presence = if options.passive {
+        Presence::Passive
+    } else {
+        Presence::Announce
+    };
+    let config = LanConfig {
+        presence,
+        remeet: core::time::Duration::from_secs(options.remeet),
+        run_for: options.seconds.map(core::time::Duration::from_secs),
+        started_unix: env.now,
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()?;
+    let result = runtime.block_on(async {
+        let mut transport = LanTransport::new(presence, qrier_transport_lan::Limits::default())?;
+        lan::serve(&mut node, &mut transport, config, env.out, env.rng).await
+    });
+    let elapsed = options.seconds.unwrap_or(0);
+    close(node, env.now + elapsed)?;
+    result
 }
 
 fn meet_one<R: CryptoRng + Send + ?Sized>(

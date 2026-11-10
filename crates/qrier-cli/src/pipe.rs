@@ -17,7 +17,7 @@ use core::time::Duration;
 use std::future::{Future, poll_fn};
 
 use qrier_store::PeerLabel;
-use qrier_sync::{Framing, LinkCaps, LinkClass, Role};
+use qrier_sync::{Framing, LinkCaps, LinkClass, Role, Stage};
 use rand_core::CryptoRng;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::time::{Instant, sleep_until, timeout};
@@ -45,6 +45,8 @@ pub struct PipeConfig {
     pub peer: PeerLabel,
     /// Час Unix, секунди.
     pub now: u64,
+    /// Ідентифікатор транспорту для `prologue` Noise: 0 — потік у пам'яті, 1 — LAN (ADR-0069).
+    pub transport_id: u16,
 }
 
 /// Що сталося на потоці.
@@ -103,7 +105,7 @@ async fn next_io<S: AsyncRead + AsyncWrite + Unpin>(
 /// викликів.
 pub async fn run_meeting<S, R>(
     node: &mut Node,
-    mut stream: S,
+    stream: S,
     config: PipeConfig,
     rng: &mut R,
 ) -> Result<MeetingReport, NodeError>
@@ -111,12 +113,34 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     R: CryptoRng + ?Sized,
 {
+    run_meeting_watched(node, stream, config, rng, || {}).await
+}
+
+/// Те саме, що [`run_meeting`], але `on_handshake` викликається один раз, щойно сесія пройшла
+/// рукостискання Noise: транспорт знімає з вхідного лінка обмеження незавершеного з'єднання
+/// (ADR-0069).
+///
+/// # Помилки
+///
+/// Як [`run_meeting`].
+pub async fn run_meeting_watched<S, R, F>(
+    node: &mut Node,
+    mut stream: S,
+    config: PipeConfig,
+    rng: &mut R,
+    mut on_handshake: F,
+) -> Result<MeetingReport, NodeError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    R: CryptoRng + ?Sized,
+    F: FnMut(),
+{
     let mut meeting = node.begin_meeting(MeetingConfig {
         role: config.role,
         caps: LinkCaps {
             framing: Framing::Stream,
             class: config.class,
-            transport_id: 0,
+            transport_id: config.transport_id,
         },
         peer: config.peer,
         now: config.now,
@@ -129,9 +153,14 @@ where
     let mut offset = 0;
     let mut link_open = true;
     let mut closed_at = None;
+    let mut handshake_signalled = false;
 
     loop {
         node.pump(&mut meeting, rng)?;
+        if !handshake_signalled && !matches!(meeting.stage(), Stage::Handshake | Stage::Closed) {
+            handshake_signalled = true;
+            on_handshake();
+        }
         if offset == pending.len() {
             pending = meeting.poll_transmit(ROOM).unwrap_or_default();
             offset = 0;

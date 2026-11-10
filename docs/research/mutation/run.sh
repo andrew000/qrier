@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Мутаційна перевірка qrier-crypto, qrier-bundle, qrier-store, qrier-sync, qrier-router і qrier-cli. Методику описано в docs/research/mutation-testing.md.
+# Мутаційна перевірка qrier-crypto, qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-cli, qrier-transport і qrier-transport-lan. Методику описано в docs/research/mutation-testing.md.
 # Запуск у контейнері: docker compose run --rm dev just mutation [файл результату]
 #
 # Кожна мутація застосовується до окремої копії коду в /tmp і збирається в окремому target-томі
@@ -102,7 +102,7 @@ mut() {
     if [ -n "${MUTATION_ONLY:-}" ] && ! [[ "$module|$name" =~ $MUTATION_ONLY ]]; then
         return 0
     fi
-    # Модулі `bundle/x`, `store/x`, `sync/x`, `router/x` і `cli/x` належать крейтам qrier-bundle, qrier-store, qrier-sync, qrier-router і qrier-cli, решта qrier-crypto.
+    # Модулі `bundle/x`, `store/x`, `sync/x`, `router/x`, `cli/x`, `transport/x` і `lan/x` належать крейтам qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-cli, qrier-transport і qrier-transport-lan, решта qrier-crypto.
     local crate=qrier-crypto stem="$module"
     case "$module" in
         bundle/*)
@@ -124,6 +124,14 @@ mut() {
         cli/*)
             crate=qrier-cli
             stem="${module#cli/}"
+            ;;
+        transport/*)
+            crate=qrier-transport
+            stem="${module#transport/}"
+            ;;
+        lan/*)
+            crate=qrier-transport-lan
+            stem="${module#lan/}"
             ;;
     esac
     if [ "$PLAN" -eq 1 ]; then
@@ -1222,6 +1230,56 @@ mutations() {
     mut cli/app "вхідні не показуються" 's/for entry in entries \{/for entry in entries.into_iter().take(0) {/'
     mut cli/app "шістнадцяткові без нуля попереду" 's/write!\(out, "\{byte:02x\}"\)/write!(out, "{byte:x}")/'
     mut cli/app "цифри node_id переставлено" 's/\(high \* 16 \+ low\) as u8/(low * 16 + high) as u8/'
+
+    # qrier-cli: цикл LAN і сигнал рукостискання (ADR-0069).
+    mut cli/lan "кличе раніше за проміжок" 's/at\.elapsed\(\) >= remeet/at.elapsed() >= Duration::ZERO/'
+    mut cli/lan "кличе всіх знайдених" 's/\.filter\(\|\(peer, _\)\| dials_first\(own, peer, presence\)\)//'
+    mut cli/lan "кадровий лінк веде потоковий цикл" 's/if info\.framing != Framing::Stream \{\n        return None;\n    \}//'
+    mut cli/lan "ролі переставлено" 's/qrier_transport::Role::Dialer => qrier_sync::Role::Initiator,/qrier_transport::Role::Dialer => qrier_sync::Role::Responder,/'
+    mut cli/pipe "сигнал рукостискання не подається" 's/            on_handshake\(\);/            let _ = \&mut on_handshake;/'
+    mut cli/pipe "сигнал до кінця рукостискання" 's/!matches!\(meeting\.stage\(\), Stage::Handshake \| Stage::Closed\)/!matches!(meeting.stage(), Stage::Closed)/'
+    mut cli/pipe "transport_id не доходить до Noise" 's/transport_id: config\.transport_id,/transport_id: 0,/'
+
+    # qrier-transport: хто кличе першим, сигнал рукостискання.
+    mut transport/lib "пасивний не кличе" 's/Presence::Passive => true,/Presence::Passive => false,/'
+    mut transport/lib "кличе більший" 's/Presence::Announce => own < peer,/Presence::Announce => own > peer,/'
+    mut transport/lib "кличе й рівний" 's/Presence::Announce => own < peer,/Presence::Announce => own <= peer,/'
+    mut transport/lib "сигнал нічого не робить" 's/            on_done\(\);/            let _ = on_done;/'
+
+    # qrier-transport-lan: анонс, адреси, межі незавершених з'єднань, пасивний режим (ADR-0069).
+    mut lan/announce "тип служби _udp" 's/pub const SERVICE_TYPE: &str = "_qrier\._tcp\.local\.";/pub const SERVICE_TYPE: \&str = "_qrier._udp.local.";/'
+    mut lan/announce "довжина імені не перевіряється" 's/    if bytes\.len\(\) != 2 \* EPHEMERAL_LEN \{\n        return None;\n    \}\n//'
+    mut lan/announce "великі літери в імені" 's/(b\x27a\x27\.\.=b\x27f\x27 => Some\(byte - b\x27a\x27 \+ 10\),)/$1\n        b\x27A\x27..=b\x27F\x27 => Some(byte - b\x27A\x27 + 10),/'
+    mut lan/announce "версія будь-яка" 's/value == Some\(VERSION\)/value.is_some()/'
+    mut lan/announce "ім.я хоста без .local" 's/format!\("\{\}\.local\.", instance_name\(ephemeral\)\)/instance_name(ephemeral)/'
+    mut lan/addr "IPv6 першим" 's/sorted\.sort_by_key\(\|addr\| \(addr\.is_ipv6\(\), \*addr\)\);/sorted.sort_by_key(|addr| (addr.is_ipv4(), *addr));/'
+    mut lan/addr "нульовий порт приймається" 's/if socket\.port\(\) == 0 \|\| out\.len\(\) == MAX_ADDRS \{/if out.len() == MAX_ADDRS {/'
+    mut lan/addr "межа адрес не перевіряється" 's/if socket\.port\(\) == 0 \|\| out\.len\(\) == MAX_ADDRS \{/if socket.port() == 0 {/'
+    mut lan/addr "адреса чужого транспорту" 's/    if addr\.transport_id\(\) != TRANSPORT_ID \{\n        return Err\(TransportError::BadAddr\);\n    \}\n//'
+    mut lan/addr "групова адреса придатна" 's/v4\.is_broadcast\(\) \|\| v4\.is_multicast\(\)/v4.is_broadcast()/'
+    mut lan/addr "scope_id IPv6 губиться" 's/SocketAddrV6::new\(ip, port, 0, scope\)/SocketAddrV6::new(ip, port, 0, 0)/'
+    mut lan/link "ліміт нестрогий" 's/\(taken < limit\)\.then_some/(taken <= limit).then_some/'
+    mut lan/link "звільнення двічі" 's/let first = !self\.released\.swap\(true, Ordering::SeqCst\);/let first = { self.released.store(true, Ordering::SeqCst); true };/'
+    mut lan/link "сторож не закриває сокет" 's/                let _ = watch\.shutdown\(Shutdown::Both\);/                let _ = \&watch;/'
+    mut lan/link "сигнал не звільняє місце" 's/                    slot\.release\(\);/                    let _ = \&slot;/'
+    mut lan/link "вихідний лінк — слухач" 's/            role: Role::Dialer,/            role: Role::Listener,/'
+    mut lan/admit "частота без межі" 's/if times\.len\(\) > limits\.per_addr_per_window \{/if false \&\& times.len() > limits.per_addr_per_window {/'
+    mut lan/admit "частота нестрога" 's/times\.len\(\) > limits\.per_addr_per_window/times.len() >= limits.per_addr_per_window/'
+    mut lan/admit "відхилені не лічаться" 's/        times\.push_back\(now\);\n        if times\.len\(\) > limits\.per_addr_per_window \{\n            return Err\(Refusal::Rate\);\n        \}/        if times.len() + 1 > limits.per_addr_per_window {\n            return Err(Refusal::Rate);\n        }\n        times.push_back(now);/'
+    mut lan/admit "вікно не забуває" 's/\.is_some_and\(\|first\| now\.duration_since\(\*first\) >= RATE_WINDOW\)/.is_some_and(|first| now.duration_since(*first) >= RATE_WINDOW \&\& false)/'
+    mut lan/admit "кілька лінків з адреси" 's/>= limits\.per_addr_open \{/>= limits.per_addr_open + 1 {/'
+    mut lan/admit "загальний ліміт не діє" 's/if state\.open >= limits\.open \{/if false \&\& state.open >= limits.open {/'
+    mut lan/admit "місце адреси не звільняється" 's/            \*count = count\.saturating_sub\(1\);/            let _ = \&count;/'
+    mut lan/admit "загальне місце не звільняється" 's/        state\.open = state\.open\.saturating_sub\(1\);//'
+    mut lan/admit "адреси без межі" 's/if !state\.recent\.contains_key\(&addr\) && state\.recent\.len\(\) >= MAX_TRACKED_ADDRS \{/if false {/'
+    mut lan/lib "межа адреси не передається" 's/per_addr_open: self\.limits\.per_addr_open,/per_addr_open: usize::MAX,/'
+    mut lan/lib "загальна межа не передається" 's/            open: self\.limits\.open,/            open: usize::MAX,/'
+    mut lan/lib "частота не передається" 's/per_addr_per_window: self\.limits\.per_addr_per_minute,/per_addr_per_window: usize::MAX,/'
+    mut lan/lib "пасивний слухає" 's/        if self\.presence == Presence::Passive \{\n            return Ok\(\(\)\);\n        \}\n//'
+    mut lan/lib "ліміт незавершених не діє" 's/let slot = self\.pending\.try_take\(self\.limits\.pending\)\?;/let slot = self.pending.try_take(usize::MAX)?;/'
+    mut lan/lib "власний анонс повідомляється" 's/if Some\(ephemeral\) == self\.ephemeral\n\s+\|\| /if /'
+    mut lan/lib "інша версія повідомляється" 's/\n\s+\|\| !version_matches\(service\.get_property_val_str\(VERSION_KEY\)\)//'
+    mut lan/lib "ротація лишає старий порт" 's/        self\.withdraw\(\);\n        let Some\(ephemeral\) = self\.ephemeral else \{/        let Some(ephemeral) = self.ephemeral else {/'
 }
 
 # Окрема копія коду і окремий target на кожен робочий процес. Час файлів крейтів оновлюється: tar
