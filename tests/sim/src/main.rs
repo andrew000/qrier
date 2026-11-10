@@ -1,4 +1,4 @@
-//! Точка входу симулятора: `qrier-sim <сценарій.toml> <каталог результатів> [--trace-only]`.
+//! Точка входу симулятора: `qrier-sim <сценарій.toml> <каталог результатів> [--trace-only] [--workers N]`.
 //!
 //! Commit і версію компілятора передає рецепт `just sim` через `QRIER_COMMIT` і `QRIER_RUSTC`:
 //! `build.rs` не читає середовища (`AGENTS.md` §6).
@@ -69,19 +69,46 @@ fn write(path: &Path, text: &str) -> Result<(), String> {
 /// Внутрішній режим дочірнього процесу одного зерна: `--seed-of <каталог прогону> <зерно>`.
 const CHILD_FLAG: &str = "--seed-of";
 
+const USAGE: &str =
+    "використання: qrier-sim <сценарій.toml> <каталог результатів> [--trace-only] [--workers N]";
+
 fn run(args: &[String]) -> Result<(), String> {
     match args {
-        [scenario, out] => run_all(scenario, out, false),
-        [scenario, out, flag] if flag == "--trace-only" => run_all(scenario, out, true),
         [flag, dir, seed] if flag == CHILD_FLAG => run_child(Path::new(dir), seed, false),
         [flag, dir, seed, trace] if flag == CHILD_FLAG && trace == "--trace-only" => {
             run_child(Path::new(dir), seed, true)
         }
-        _ => Err(
-            "використання: qrier-sim <сценарій.toml> <каталог результатів> [--trace-only]"
-                .to_owned(),
-        ),
+        [scenario, out, flags @ ..] if !scenario.starts_with("--") => {
+            let (trace_only, workers) = parse_flags(flags)?;
+            run_all(scenario, out, trace_only, workers)
+        }
+        _ => Err(USAGE.to_owned()),
     }
+}
+
+/// Прапорці батьківського процесу: `--trace-only` і `--workers N`. Кількість процесів перекриває
+/// `run.workers` сценарію, але не входить у `scenario_blake3`: від неї не залежать ні слід, ні
+/// результати (тест `workers_do_not_change_the_results`), тож той самий файл сценарію лишається тим
+/// самим прогоном.
+fn parse_flags(flags: &[String]) -> Result<(bool, Option<usize>), String> {
+    let mut trace_only = false;
+    let mut workers = None;
+    let mut rest = flags.iter();
+    while let Some(flag) = rest.next() {
+        match flag.as_str() {
+            "--trace-only" if !trace_only => trace_only = true,
+            "--workers" if workers.is_none() => {
+                let count = rest
+                    .next()
+                    .and_then(|value| value.parse::<usize>().ok())
+                    .filter(|&count| count > 0)
+                    .ok_or_else(|| format!("--workers: потрібне ціле число > 0; {USAGE}"))?;
+                workers = Some(count);
+            }
+            _ => return Err(USAGE.to_owned()),
+        }
+    }
+    Ok((trace_only, workers))
 }
 
 /// Сценарій із тексту, BLAKE3 тексту, commit і rustc з оточення рецепта.
@@ -194,7 +221,12 @@ fn run_children(
     Ok(results)
 }
 
-fn run_all(scenario_path: &str, out_root: &str, trace_only: bool) -> Result<(), String> {
+fn run_all(
+    scenario_path: &str,
+    out_root: &str,
+    trace_only: bool,
+    workers: Option<usize>,
+) -> Result<(), String> {
     let text =
         fs::read_to_string(scenario_path).map_err(|error| format!("{scenario_path}: {error}"))?;
     let (scenario, scenario_hash, commit, rustc) = load(&text, scenario_path)?;
@@ -209,8 +241,12 @@ fn run_all(scenario_path: &str, out_root: &str, trace_only: bool) -> Result<(), 
         .join(format!("{mode}-{short}-{}", stamp(started)));
     fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     write(&out.join("scenario.toml"), &text)?;
+    // Одне зерно за раз — у цьому процесі (так його бачить і perf); інакше — дочірні процеси.
+    let workers = workers
+        .unwrap_or(scenario.run.workers)
+        .min(scenario.run.seeds.len());
     let mut manifest = format!(
-        "# scenario={} commit={commit} rustc={rustc} scenario_blake3={scenario_hash} started={}\n",
+        "# scenario={} commit={commit} rustc={rustc} scenario_blake3={scenario_hash} started={} workers={workers}\n",
         scenario.run.name,
         stamp(started)
     );
@@ -223,9 +259,7 @@ fn run_all(scenario_path: &str, out_root: &str, trace_only: bool) -> Result<(), 
         out: &out,
         trace_only,
     };
-    // Одне зерно за раз — у цьому процесі (так його бачить і perf); інакше — дочірні процеси.
     // Результати збираються за порядком зерен у файлі сценарію.
-    let workers = scenario.run.workers.min(scenario.run.seeds.len());
     let results = if workers == 1 {
         scenario
             .run
@@ -383,6 +417,10 @@ fn run_seed(context: &Context<'_>, seed: u64) -> Result<SeedResult, String> {
 }
 
 fn main() -> ExitCode {
+    // Захист пам'яті SQLCipher не впливає на дані, а `mlock` і `munlock` на кожне виділення були
+    // більшою частиною часу зустрічі (знахідка №5): у симуляторі він вимкнений для всього процесу.
+    // Продукт цього перемикача не має (фіча `test-support`).
+    qrier_store::set_memory_security(false);
     let args: Vec<String> = std::env::args().skip(1).collect();
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,

@@ -353,13 +353,18 @@ fn criterion_line_round_trips() {
 
 /// `run.workers` змінює лише те, скільки зерен іде одночасно (дочірніми процесами): детерміновані файли
 /// й таблиця критерію ті самі, що за одного зерна за раз. Порівнюється все, крім рядка заголовка, де
-/// стоять назва й BLAKE3 сценарію.
+/// стоять назва й BLAKE3 сценарію. Третій прогін — файл із `workers = 1` і `--workers 2`: прапорець
+/// перекриває файл, а `scenario_blake3` і весь `criterion.md` лишаються тими самими, що без нього.
 #[test]
 fn workers_do_not_change_the_results() {
     let root = std::env::temp_dir().join("qrier-sim-workers");
     let _ = std::fs::remove_dir_all(&root);
     let mut outputs = Vec::new();
-    for workers in ["1", "2"] {
+    let mut headers = Vec::new();
+    for (case, (workers, flag)) in [("1", None), ("2", None), ("1", Some("2"))]
+        .into_iter()
+        .enumerate()
+    {
         let name = format!("workers-{workers}");
         let text = with(&[
             ("name", &format!("\"{name}\"")),
@@ -387,13 +392,15 @@ fn workers_do_not_change_the_results() {
         let path = root.join(format!("{name}.toml"));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(&path, text).unwrap();
-        let status = std::process::Command::new(env!("CARGO_BIN_EXE_qrier-sim"))
-            .arg(&path)
-            .arg(root.join("out"))
-            .status()
-            .unwrap();
-        assert!(status.success(), "workers = {workers}");
-        let run = std::fs::read_dir(root.join("out").join(&name))
+        let out = root.join(format!("out-{case}"));
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_qrier-sim"));
+        command.arg(&path).arg(&out);
+        if let Some(count) = flag {
+            command.args(["--workers", count]);
+        }
+        let status = command.status().unwrap();
+        assert!(status.success(), "workers = {workers}, прапорець {flag:?}");
+        let run = std::fs::read_dir(out.join(&name))
             .unwrap()
             .next()
             .unwrap()
@@ -415,9 +422,22 @@ fn workers_do_not_change_the_results() {
             !run.join("part-5.txt").exists(),
             "частини дочірніх процесів прибрано"
         );
+        let manifest = std::fs::read_to_string(run.join("manifest.txt")).unwrap();
+        let expected = format!(" workers={}", flag.unwrap_or(workers));
+        assert!(
+            manifest.lines().next().unwrap().ends_with(&expected),
+            "{manifest}"
+        );
+        let criterion = std::fs::read_to_string(run.join("criterion.md")).unwrap();
+        headers.push(criterion.lines().next().unwrap().to_owned());
         outputs.push(output);
     }
     assert_eq!(outputs[0], outputs[1]);
+    assert_eq!(outputs[0], outputs[2]);
+    assert_eq!(
+        headers[0], headers[2],
+        "прапорець не змінює заголовка й BLAKE3 сценарію"
+    );
 }
 
 /// Гістерезис зливає короткі виходи з радіуса: контактів не більше, ніж без нього, а між двома
