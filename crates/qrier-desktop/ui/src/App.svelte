@@ -1,18 +1,125 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import { onDestroy, onMount } from "svelte";
+  import { api, failureText, onCoreEvent } from "./lib/ipc";
+  import type { AppState, CoreEvent } from "./lib/types";
+  import Create from "./screens/Create.svelte";
+  import Unlock from "./screens/Unlock.svelte";
+  import Contacts from "./screens/Contacts.svelte";
+  import Conversation from "./screens/Conversation.svelte";
+  import Nearby from "./screens/Nearby.svelte";
+  import Settings from "./screens/Settings.svelte";
 
-  let state = $state("…");
-  invoke<string>("profile_state").then((value) => (state = value));
+  type Tab = "contacts" | "nearby" | "settings";
+
+  let appState = $state<AppState | null>(null);
+  let tab = $state<Tab>("contacts");
+  let open = $state<string | null>(null);
+  let banner = $state<string | null>(null);
+  let loadError = $state<string | null>(null);
+  // Лічильник подій: екрани перечитують дані, коли він змінюється.
+  let lastEvent = $state<CoreEvent | null>(null);
+  let unlisten: (() => void) | null = null;
+
+  async function refresh() {
+    try {
+      appState = await api.state();
+      loadError = null;
+      if (appState.phase !== "Unlocked") {
+        open = null;
+        tab = "contacts";
+      }
+    } catch (error) {
+      loadError = failureText(error);
+    }
+  }
+
+  function onEvent(event: CoreEvent) {
+    lastEvent = event;
+    if (event.kind === "storageWarning") {
+      banner = `Файл профілю заповнено на ${event.percent} %: скоро надсилання зупиниться.`;
+    } else if (event.kind === "stopped") {
+      banner = event.message;
+      void api.lock().catch(() => undefined).then(refresh);
+    }
+  }
+
+  onMount(async () => {
+    unlisten = await onCoreEvent(onEvent);
+    await refresh();
+  });
+
+  onDestroy(() => unlisten?.());
 </script>
 
-<main>
-  <h1>Qrier</h1>
-  <p>Стан профілю: {state}</p>
-</main>
+{#if loadError}
+  <div class="narrow panel"><p class="error">{loadError}</p></div>
+{:else if appState === null}
+  <div class="narrow"><p class="muted">Завантаження…</p></div>
+{:else if appState.phase === "NoProfile"}
+  <Create info={appState} done={refresh} />
+{:else if appState.phase === "Locked"}
+  <Unlock info={appState} done={refresh} />
+{:else}
+  <div class="shell">
+    <nav>
+      <h1>Qrier</h1>
+      <button class:current={tab === "contacts"} onclick={() => ((tab = "contacts"), (open = null))}>
+        Контакти
+      </button>
+      <button class:current={tab === "nearby"} onclick={() => ((tab = "nearby"), (open = null))}>
+        Вузли поруч
+      </button>
+      <button class:current={tab === "settings"} onclick={() => ((tab = "settings"), (open = null))}>
+        Налаштування
+      </button>
+    </nav>
+    <main>
+      {#if banner}
+        <div class="warning row">
+          <span>{banner}</span>
+          <button onclick={() => (banner = null)}>Закрити</button>
+        </div>
+      {/if}
+      {#if open !== null}
+        <Conversation node={open} info={appState} event={lastEvent} back={() => (open = null)} />
+      {:else if tab === "contacts"}
+        <Contacts info={appState} event={lastEvent} select={(node) => (open = node)} />
+      {:else if tab === "nearby"}
+        <Nearby event={lastEvent} />
+      {:else}
+        <Settings info={appState} changed={refresh} />
+      {/if}
+    </main>
+  </div>
+{/if}
 
 <style>
+  .shell {
+    display: grid;
+    grid-template-columns: 13rem 1fr;
+    min-height: 100vh;
+  }
+
+  nav {
+    border-right: 1px solid var(--line);
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    background: var(--panel);
+  }
+
+  nav button {
+    text-align: left;
+    border-color: transparent;
+  }
+
+  nav button.current {
+    border-color: var(--accent);
+  }
+
   main {
-    font-family: system-ui, sans-serif;
-    padding: 2rem;
+    padding: 1.2rem 1.5rem;
+    max-width: 60rem;
   }
 </style>

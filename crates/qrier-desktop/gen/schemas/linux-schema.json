@@ -177,16 +177,220 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the add_contact command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-add-contact",
+          "markdownDescription": "Enables the add_contact command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the add_pin command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-add-pin",
+          "markdownDescription": "Enables the add_pin command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the contacts command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-contacts",
+          "markdownDescription": "Enables the contacts command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the conversation command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-conversation",
+          "markdownDescription": "Enables the conversation command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the create_profile command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-create-profile",
+          "markdownDescription": "Enables the create_profile command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the export_my_card command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-export-my-card",
+          "markdownDescription": "Enables the export_my_card command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the inspect_card command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-inspect-card",
+          "markdownDescription": "Enables the inspect_card command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the lock command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-lock",
+          "markdownDescription": "Enables the lock command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the my_fingerprint command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-my-fingerprint",
+          "markdownDescription": "Enables the my_fingerprint command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the nearby command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-nearby",
+          "markdownDescription": "Enables the nearby command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the nuke command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-nuke",
+          "markdownDescription": "Enables the nuke command without any pre-configured scope."
+        },
+        {
           "description": "Enables the profile_state command without any pre-configured scope.",
           "type": "string",
           "const": "allow-profile-state",
           "markdownDescription": "Enables the profile_state command without any pre-configured scope."
         },
         {
+          "description": "Enables the send command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-send",
+          "markdownDescription": "Enables the send command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_label command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-label",
+          "markdownDescription": "Enables the set_label command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_presence command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-presence",
+          "markdownDescription": "Enables the set_presence command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-status",
+          "markdownDescription": "Enables the status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the unlock command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-unlock",
+          "markdownDescription": "Enables the unlock command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the verify command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-verify",
+          "markdownDescription": "Enables the verify command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the add_contact command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-add-contact",
+          "markdownDescription": "Denies the add_contact command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the add_pin command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-add-pin",
+          "markdownDescription": "Denies the add_pin command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the contacts command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-contacts",
+          "markdownDescription": "Denies the contacts command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the conversation command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-conversation",
+          "markdownDescription": "Denies the conversation command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the create_profile command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-create-profile",
+          "markdownDescription": "Denies the create_profile command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the export_my_card command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-export-my-card",
+          "markdownDescription": "Denies the export_my_card command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the inspect_card command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-inspect-card",
+          "markdownDescription": "Denies the inspect_card command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the lock command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-lock",
+          "markdownDescription": "Denies the lock command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the my_fingerprint command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-my-fingerprint",
+          "markdownDescription": "Denies the my_fingerprint command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the nearby command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-nearby",
+          "markdownDescription": "Denies the nearby command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the nuke command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-nuke",
+          "markdownDescription": "Denies the nuke command without any pre-configured scope."
+        },
+        {
           "description": "Denies the profile_state command without any pre-configured scope.",
           "type": "string",
           "const": "deny-profile-state",
           "markdownDescription": "Denies the profile_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the send command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-send",
+          "markdownDescription": "Denies the send command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_label command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-label",
+          "markdownDescription": "Denies the set_label command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_presence command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-presence",
+          "markdownDescription": "Denies the set_presence command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-status",
+          "markdownDescription": "Denies the status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the unlock command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-unlock",
+          "markdownDescription": "Denies the unlock command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the verify command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-verify",
+          "markdownDescription": "Denies the verify command without any pre-configured scope."
         },
         {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",

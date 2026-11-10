@@ -72,6 +72,19 @@ boundaries:
         fi
     done
     cargo tree -p qrier-cli -e normal --locked --prefix none | grep -qE '^tokio '
+    # Десктоп бачить робочий простір лише через qrier-core і LAN-транспорт (відповідь власника 2 до
+    # docs/plan-ui.md); ядро й крейти нижче не знають Tauri.
+    direct=$(cargo tree -p qrier-desktop -e normal --locked --depth 1 --prefix none | grep -oE '^qrier-[a-z-]+' | sort -u | xargs)
+    if [ "$direct" != "qrier-core qrier-desktop qrier-transport-lan" ]; then
+        echo "qrier-desktop залежить від: $direct" >&2
+        exit 1
+    fi
+    for crate in qrier-core qrier-cli qrier-store qrier-sync qrier-crypto qrier-transport-lan; do
+        if cargo tree -p "$crate" -e normal --locked --prefix none | grep -E '^tauri'; then
+            echo "$crate тягне Tauri" >&2
+            exit 1
+        fi
+    done
     # Транспорт не знає ядра і сховища, а з ними й C-коду SQLCipher (ADR-0069).
     for crate in qrier-transport qrier-transport-lan qrier-keystore; do
         if cargo tree -p "$crate" -e normal --locked --prefix none | grep -E '^(qrier-(sync|store|crypto|bundle|router)|rusqlite|libsqlite3-sys|openssl-sys)( |$)'; then
@@ -275,7 +288,8 @@ lan-test:
 # відрізняються від записаних в overview.md; збірку це не зупиняє (рішення власника 2026-11-10).
 [windows]
 build-windows:
-    cargo build --release --locked -p qrier-cli
+    if (-not (Test-Path crates/qrier-desktop/ui/dist/index.html)) { Write-Host 'Немає ui/dist: спершу docker compose run --rm dev just ui-dist (фронтенд збирає контейнер, Node на хост не ставиться)'; exit 1 }
+    cargo build --release --locked -p qrier-cli -p qrier-desktop
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-windows-report.ps1
 
 # Дві чисті release-збірки і порівняння sha256 (запуск на хості)
@@ -300,10 +314,18 @@ _repro-once slot:
     export RUSTFLAGS="--remap-path-prefix=/workspace=/qrier --remap-path-prefix=/tmp/vendor=/vendor --remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$RUSTUP_HOME=/rustup"
     mkdir -p "/out/{{ slot }}"
     cargo vendor --locked --versioned-dirs /tmp/vendor > /tmp/vendor.toml
+    # Фронтенд десктопа: код лише для читання, тож копія ui поза ним; npm ci за package-lock.json без
+    # скриптів пакетів, той самий vite build, що в just ui-dist. tauri-build бере ui/dist звідти через
+    # TAURI_CONFIG (злиття з tauri.conf.json).
+    rm -rf /tmp/ui && mkdir -p /tmp/ui
+    cp -r crates/qrier-desktop/ui/package.json crates/qrier-desktop/ui/package-lock.json crates/qrier-desktop/ui/index.html crates/qrier-desktop/ui/vite.config.ts crates/qrier-desktop/ui/tsconfig.json crates/qrier-desktop/ui/src /tmp/ui/
+    (cd /tmp/ui && npm ci --ignore-scripts --no-audit --no-fund && npx vite build)
+    export TAURI_CONFIG='{"build":{"frontendDist":"/tmp/ui/dist"}}'
     # Симулятор виключено: він вмикає test-support у qrier-cli, і об'єднання фіч у спільній збірці
     # внесло б малі профілі й мінімальний Argon2 у бінарник qrier-cli.
     cargo build --release --locked --offline --workspace --exclude qrier-sim --config /tmp/vendor.toml
-    # Порівнюються rlib, бінарник qrier-cli і приклад сховища, що лінкує SQLCipher і OpenSSL (ADR-0024).
+    # Порівнюються rlib, бінарники qrier-cli і qrier-desktop (з вбудованим ui/dist) і приклад сховища, що
+    # лінкує SQLCipher і OpenSSL (ADR-0024).
     cargo build --release --locked --offline -p qrier-store --example bench_reconcile --config /tmp/vendor.toml
     find "$CARGO_TARGET_DIR/release" -maxdepth 1 -type f -executable -exec cp -t "/out/{{ slot }}" {} +
     cp "$CARGO_TARGET_DIR/release/examples/bench_reconcile" "/out/{{ slot }}/"

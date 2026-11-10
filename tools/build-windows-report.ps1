@@ -45,9 +45,11 @@ try {
     if ($rustc) { $found['rustc'] = ("$rustc" -split ' ')[1] }
 } catch {}
 
-Say 'Збірка qrier-cli під Windows:'
-$hash = @(& certutil -hashfile target/release/qrier-cli.exe SHA256)
-if ($hash.Count -ge 2) { Say ("  SHA-256 " + $hash[1]) } else { Say "  SHA-256 не обчислено" }
+Say 'Збірка під Windows:'
+foreach ($binary in 'qrier-cli', 'qrier-desktop') {
+    $hash = @(& certutil -hashfile "target/release/$binary.exe" SHA256)
+    if ($hash.Count -ge 2) { Say ("  {0}.exe SHA-256 {1}" -f $binary, $hash[1]) } else { Say ("  {0}.exe: SHA-256 не обчислено" -f $binary) }
+}
 $differs = 0
 foreach ($name in $expected.Keys) {
     Say ("  {0}: {1}" -f $name, $found[$name])
