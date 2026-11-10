@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use rusqlite::{Connection, OptionalExtension};
 
-use crate::profile::SLOTS_NAME;
+use crate::profile::{EXTENSION, SLOTS_NAME};
 use crate::schema::{Migration, migrate};
 use crate::{StoreError, conn, handoff};
 
@@ -226,12 +226,35 @@ fn created_at(conn: &Connection, before: u64) -> Result<u64, StoreError> {
 
 /// Ставить обом файлам профілю й файлу слотів поруч (якщо він є) той самий час зміни й доступу —
 /// заморожений момент створення (`plan-store.md` §7.4, ADR-0077).
+/// Інший файл профілю в тому самому каталозі, якщо він є.
+fn sibling(path: &Path) -> Result<Option<PathBuf>, StoreError> {
+    let Some(dir) = path.parent() else {
+        return Ok(None);
+    };
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?.path();
+        if entry != path && entry.extension().and_then(|value| value.to_str()) == Some(EXTENSION) {
+            return Ok(Some(entry));
+        }
+    }
+    Ok(None)
+}
+
 fn align_times(path: &Path, other: Option<&Path>, created_at: u64) -> Result<(), StoreError> {
     let time = SystemTime::UNIX_EPOCH + Duration::from_secs(created_at);
     let times = FileTimes::new().set_modified(time).set_accessed(time);
     File::options().write(true).open(path)?.set_times(times)?;
     if let Some(other) = other {
-        File::options().write(true).open(other)?.set_times(times)?;
+        // Доданий під час роботи PIN примусу перейменовує другий файл за ключем decoy (ADR-0025):
+        // тоді другий файл — той інший `*.qdb` у каталозі.
+        let other = if other.exists() {
+            Some(other.to_path_buf())
+        } else {
+            sibling(path)?
+        };
+        if let Some(other) = other {
+            File::options().write(true).open(other)?.set_times(times)?;
+        }
     }
     if let Some(slots) = path.parent().map(|dir| dir.join(SLOTS_NAME))
         && slots.exists()

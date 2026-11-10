@@ -25,7 +25,7 @@ use crate::store::Limits;
 use crate::{Store, StoreError, failpoint};
 
 const CONTEXT_FILE_NAME: &str = "qrier 2026-11-05 profile-file v1";
-const EXTENSION: &str = "qdb";
+pub(crate) const EXTENSION: &str = "qdb";
 pub(crate) const SLOTS_NAME: &str = "slots.bin";
 const TEMP_EXTENSION: &str = "tmp";
 const MIB: u64 = 1024 * 1024;
@@ -106,6 +106,7 @@ fn write_random<R: CryptoRng + ?Sized>(
     file: &mut File,
     mut remaining: u64,
     rng: &mut R,
+    written: &mut dyn FnMut(u64),
 ) -> Result<(), StoreError> {
     let mut buffer = vec![0u8; usize::try_from(WRITE_CHUNK).map_err(|_| StoreError::Corrupt)?];
     while remaining > 0 {
@@ -114,6 +115,7 @@ fn write_random<R: CryptoRng + ?Sized>(
         rng.fill_bytes(slice);
         file.write_all(slice)?;
         remaining -= count;
+        written(count);
     }
     Ok(())
 }
@@ -175,13 +177,17 @@ fn create_file<R: CryptoRng + ?Sized>(
     head: &[u8],
     file_len: u64,
     rng: &mut R,
+    written: &mut dyn FnMut(u64),
 ) -> Result<(), StoreError> {
     let tail = file_len
         .checked_sub(head.len() as u64)
         .ok_or(StoreError::InvalidArgument("file_len"))?;
     let mut file = File::create_new(path)?;
     file.write_all(head)?;
-    write_random(&mut file, tail, rng)?;
+    if !head.is_empty() {
+        written(head.len() as u64);
+    }
+    write_random(&mut file, tail, rng, written)?;
     file.sync_all()?;
     Ok(())
 }
@@ -194,6 +200,13 @@ pub struct ProfileDir {
 }
 
 impl ProfileDir {
+    /// Чи є в каталозі завершений профіль: файл слотів пишеться останнім (див. [`Self::create`]), тож
+    /// його наявність означає, що створення завершилося. Вмісту не читає.
+    #[must_use]
+    pub fn is_created(path: &Path) -> bool {
+        path.join(SLOTS_NAME).is_file()
+    }
+
     /// Створює каталог: файл профілю `Normal`, другий файл із випадкових байтів, файл слотів.
     /// Файл слотів пишеться останнім, тому незавершене створення видно за його відсутністю.
     ///
@@ -208,12 +221,31 @@ impl ProfileDir {
         slots: &SlotFile,
         rng: &mut R,
     ) -> Result<Self, StoreError> {
+        Self::create_with_progress(path, normal, size, slots, rng, &mut |_, _| {})
+    }
+
+    /// Те саме, що [`Self::create`], але після кожної записаної порції кличе `progress(записано, усього)`:
+    /// обидва файли разом — 2·`S` байтів, тож на десктопі (`S` = 2 ГіБ) запис триває хвилини, і інтерфейс
+    /// показує поступ (вимога Я2 `docs/plan-ui.md`).
+    ///
+    /// # Помилки
+    ///
+    /// Ті самі, що в [`Self::create`].
+    pub fn create_with_progress<R: CryptoRng + ?Sized>(
+        path: &Path,
+        normal: &ProfileKey,
+        size: ProfileSize,
+        slots: &SlotFile,
+        rng: &mut R,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<Self, StoreError> {
         Self::create_inner(
             path,
             normal.as_bytes(),
             size.file_len(),
             &slots.to_bytes(),
             rng,
+            progress,
         )
     }
 
@@ -223,6 +255,7 @@ impl ProfileDir {
         file_len: u64,
         slots: &[u8],
         rng: &mut R,
+        progress: &mut dyn FnMut(u64, u64),
     ) -> Result<Self, StoreError> {
         if !file_len.is_multiple_of(PAGE_LEN) {
             return Err(StoreError::InvalidArgument("file_len"));
@@ -242,8 +275,14 @@ impl ProfileDir {
         let first = path.join(file_name(key));
         let second = path.join(random_name(rng, EXTENSION));
         let head = build_head(path, key, rng)?;
-        create_file(&first, &head, file_len, rng)?;
-        create_file(&second, &[], file_len, rng)?;
+        let total = file_len.saturating_mul(2);
+        let mut done = 0u64;
+        let mut written = |count: u64| {
+            done = done.saturating_add(count);
+            progress(done, total);
+        };
+        create_file(&first, &head, file_len, rng, &mut written)?;
+        create_file(&second, &[], file_len, rng, &mut written)?;
         sync_dir(path)?;
         let dir = Self {
             path: path.to_path_buf(),
@@ -285,7 +324,7 @@ impl ProfileDir {
         for (file, len) in files.iter().zip(lens) {
             if len < file_len {
                 let mut handle = File::options().append(true).open(file)?;
-                write_random(&mut handle, file_len - len, rng)?;
+                write_random(&mut handle, file_len - len, rng, &mut |_| {})?;
                 handle.sync_all()?;
             }
         }
@@ -492,9 +531,24 @@ impl ProfileDir {
         file_len: u64,
         rng: &mut R,
     ) -> Result<Self, StoreError> {
+        Self::create_raw_with_progress(path, key, file_len, rng, &mut |_, _| {})
+    }
+
+    /// Те саме, що [`Self::create_raw`], з поступом, як [`Self::create_with_progress`].
+    ///
+    /// # Помилки
+    ///
+    /// Як [`Self::create`].
+    pub fn create_raw_with_progress<R: CryptoRng + ?Sized>(
+        path: &Path,
+        key: &[u8; 32],
+        file_len: u64,
+        rng: &mut R,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<Self, StoreError> {
         let mut slots = vec![0u8; SlotFile::LEN];
         rng.fill_bytes(&mut slots);
-        Self::create_inner(path, key, file_len, &slots, rng)
+        Self::create_inner(path, key, file_len, &slots, rng, progress)
     }
 
     /// Те саме, що [`Self::open_store`], із сирим ключем.

@@ -15,6 +15,7 @@ const SCHEMA_V1: &str = include_str!("fixtures/schema-v1.sql");
 const SCHEMA_V2: &str = include_str!("fixtures/schema-v2.sql");
 const SCHEMA_V3: &str = include_str!("fixtures/schema-v3.sql");
 const SCHEMA_V4: &str = include_str!("fixtures/schema-v4.sql");
+const SCHEMA_V5: &str = include_str!("fixtures/schema-v5.sql");
 /// Лише для фікстури: ключ відомий кожному.
 const FIXTURE_KEY: [u8; 32] = [0x5a; 32];
 
@@ -50,6 +51,7 @@ fn all_statements() -> Vec<String> {
     statements.extend(create_statements(SCHEMA_V2));
     statements.extend(create_statements(SCHEMA_V3));
     statements.extend(create_statements(SCHEMA_V4));
+    statements.extend(create_statements(SCHEMA_V5));
     statements
 }
 
@@ -74,6 +76,7 @@ fn schema_matches_the_frozen_text_byte_for_byte() {
     assert_eq!(MIGRATIONS[1].sql, SCHEMA_V2);
     assert_eq!(MIGRATIONS[2].sql, SCHEMA_V3);
     assert_eq!(MIGRATIONS[3].sql, SCHEMA_V4);
+    assert_eq!(MIGRATIONS[4].sql, SCHEMA_V5);
     assert_eq!(store.query_text("SELECT cast(1 AS TEXT)").unwrap(), "1");
     assert_eq!(
         store.query_text("PRAGMA cipher_provider").unwrap(),
@@ -142,7 +145,8 @@ fn step_from_version_one_keeps_the_data() {
         MIGRATIONS[1],
         MIGRATIONS[2],
         MIGRATIONS[3],
-        Migration { to: 5, sql: NEXT },
+        MIGRATIONS[4],
+        Migration { to: 6, sql: NEXT },
     ];
     let temp = TempDir::new("step");
     let path = temp.path().join("v1.qdb");
@@ -159,7 +163,7 @@ fn step_from_version_one_keeps_the_data() {
         store
             .query_text("SELECT cast(user_version AS TEXT) FROM pragma_user_version")
             .unwrap(),
-        "5"
+        "6"
     );
     let expected = bundle(Spec::new(1, 1));
     assert!(store.bundle(expected.id()).unwrap().is_some());
@@ -178,7 +182,8 @@ fn newer_database_is_refused_and_not_changed() {
         MIGRATIONS[1],
         MIGRATIONS[2],
         MIGRATIONS[3],
-        Migration { to: 5, sql: NEXT },
+        MIGRATIONS[4],
+        Migration { to: 6, sql: NEXT },
     ];
     let temp = TempDir::new("newer");
     let path = temp.path().join("v2.qdb");
@@ -190,7 +195,7 @@ fn newer_database_is_refused_and_not_changed() {
     let error = Store::open_file(&path, None, &FIXTURE_KEY, Limits::default(), NOW).unwrap_err();
     assert!(matches!(
         error,
-        StoreError::SchemaTooNew { found: 5, known: 4 }
+        StoreError::SchemaTooNew { found: 6, known: 5 }
     ));
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }

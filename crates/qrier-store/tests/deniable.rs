@@ -225,7 +225,7 @@ fn every_setting_of_the_file_is_in_force() {
         ("page_size", "4096"),
         ("max_page_count", "512"),
         ("application_id", "1364347218"),
-        ("user_version", "4"),
+        ("user_version", "5"),
     ] {
         assert_eq!(store.pragma_text(name).unwrap(), expected, "{name}");
     }
@@ -739,4 +739,65 @@ fn full_path_with_pin_slots_and_a_real_size() {
     assert_eq!(std::fs::metadata(first).unwrap().len(), 256 * 1024 * 1024);
     assert_eq!(std::fs::metadata(second).unwrap().len(), 256 * 1024 * 1024);
     dir.wipe().unwrap();
+}
+
+/// Поступ створення росте до 2·`S` без пропусків: інтерфейс показує його під час запису (Я2).
+#[test]
+fn creation_progress_counts_both_files_to_the_end() {
+    let temp = TempDir::new("progress");
+    let file_len = 3 * 1024 * 1024;
+    let mut seen: Vec<(u64, u64)> = Vec::new();
+    ProfileDir::create_raw_with_progress(
+        &temp.path().join("p"),
+        &KEY_A,
+        file_len,
+        &mut TestRng::new(b"progress"),
+        &mut |done, total| seen.push((done, total)),
+    )
+    .unwrap();
+    assert!(seen.len() > 2, "кілька порцій, а не лише кінець");
+    assert!(seen.iter().all(|(_, total)| *total == 2 * file_len));
+    assert!(
+        seen.windows(2).all(|pair| pair[0].0 < pair[1].0),
+        "лише росте"
+    );
+    assert_eq!(seen.last().unwrap().0, 2 * file_len, "доходить до кінця");
+}
+
+fn modified_accessed(file: &Path) -> (u64, u64) {
+    let metadata = std::fs::metadata(file).unwrap();
+    let at = |time: std::time::SystemTime| {
+        time.duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    };
+    (
+        at(metadata.modified().unwrap()),
+        at(metadata.accessed().unwrap()),
+    )
+}
+
+/// PIN примусу, доданий поки сховище відкрите, перейменовує другий файл (ADR-0025); закриття однаково
+/// заморожує час обох файлів, а не падає на старому імені (вимога Я5 `docs/plan-ui.md`).
+#[test]
+fn closing_after_a_duress_pin_added_meanwhile_freezes_the_renamed_file() {
+    let (_temp, path, dir) = create("duress meanwhile");
+    let store = dir
+        .open_store_raw(&KEY_A, Limits::default(), NOW + 10)
+        .unwrap();
+    let created = store.created_at();
+    let mut again = ProfileDir::open(&path, &mut TestRng::new(b"meanwhile open")).unwrap();
+    again
+        .prepare_duress_raw(&KEY_A, &KEY_B, &mut TestRng::new(b"meanwhile"))
+        .unwrap();
+    assert_ne!(again.files(), dir.files(), "другий файл перейменовано");
+    store.close(NOW + 20).unwrap();
+    for file in again.files().iter().chain([&path.join("slots.bin")]) {
+        assert_eq!(
+            modified_accessed(file),
+            (created, created),
+            "{}",
+            file.display()
+        );
+    }
 }
