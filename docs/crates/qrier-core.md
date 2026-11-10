@@ -1,6 +1,6 @@
 # `qrier-core`
 
-Застосунок Qrier без інтерфейсу: вузол, профілі, файл картки, цикл над транспортами й API, яке десктоп-UI (Tauri 2 + Svelte, наступна гілка) викликатиме як команди й слухатиме як події. План — [plan-core.md](../plan-core.md), рішення — [ADR-0070](../decisions/ADR-0070-message-v1.md)…[ADR-0074](../decisions/ADR-0074-core-boundary-and-run-loop.md).
+Застосунок Qrier без інтерфейсу: вузол, профілі, файл картки, цикл над транспортами й API, яке десктоп-UI ([`qrier-desktop`](qrier-desktop.md), Tauri 2 + Svelte) викликає як команди й слухає як події. План — [plan-core.md](../plan-core.md), рішення — [ADR-0070](../decisions/ADR-0070-message-v1.md)…[ADR-0074](../decisions/ADR-0074-core-boundary-and-run-loop.md).
 
 ## Межі
 
@@ -16,9 +16,11 @@
 | `node` | `Node`, `Meeting`, `NodeParams`, `MeetingReport`, `provision`; перенесено з `qrier-cli` без зміни поведінки. Нове: `Node::send_recorded` пише текст в історію в тій самій транзакції, що й надсилання (ADR-0071) |
 | `message` | `Message` v1: `версія ‖ вид ‖ lamport ‖ sent_at ‖ тіло` (ADR-0070) |
 | `pipe` | `run_meeting`, `run_meeting_watched`, `PipeConfig` |
-| `run` | `serve` — цикл над `DynTransport` і каналом команд; `Command`, `CoreEvent`, `HistoryItem`, `ContactInfo`, `RunConfig`, `REMEET`, `MIN_REMEET`, `link_caps` |
-| `api` | `Core::spawn`, команди `send`, `add_contact`, `my_card`, `verify`, `contacts`, `conversation`, `set_presence`, `stop`, `join`; `commands()` — канал для іншого потоку; без завдання вузла — `node_id`, `my_fingerprint`, `fingerprint(&NodeId)` (ADR-0075) |
-| `profile` | `create`, `open` (normal, duress, nuke), `add_pin`, `wipe`, `Size`, `CoreError`, `MIN_PIN_LEN` (ADR-0072) |
+| `run` | `serve` — цикл над `DynTransport` і каналом команд; `Command`, `CoreEvent`, `HistoryItem`, `SentState` (у черзі, у кур'єрів, доставлено, строк минув — ADR-0079), `ContactInfo` (з міткою), `Status`, `RunConfig`, `REMEET`, `MIN_REMEET`, `MAX_TEXT_BYTES`, `STORAGE_WARNING_PERCENT`, `link_caps`, `SyncRole`. Події для UI: `HandedOver`, `Expired`, `StorageWarning`; `MessageReceived` несе `lamport` і `sent_at` |
+| `api` | `Core::spawn`, команди `send`, `add_contact`, `my_card`, `verify`, `contacts`, `conversation`, `set_presence` (зберігається в профілі), `set_label`, `status`, `stop`, `join`, `close` (блокування: сховище закривається з замороженим часом файлів), `wipe` (знищення: закриття, секрети, файли) — гілка `ui`, ADR-0078; `commands()` — канал для іншого потоку; без завдання вузла — `node_id`, `my_fingerprint`, `fingerprint(&NodeId)` (ADR-0075) |
+| `profile` | `create`, `create_with_progress` (поступ запису 2·`S`), `exists`, `open` (normal, duress, nuke), `add_pin` (і поки вузол працює), `wipe`, `Size`, `CoreError`, `MIN_PIN_LEN` (ADR-0072) |
+| `rng` | `system_rng()` — генератор ОС для застосунків над ядром |
+| корінь крейта | перевідкриті для UI типи: `NodeId`, `PreKeyBundle`, `SlotKind`, `SlotParams`, `ProfileSize`, `ContactMarks`, `Usage`, `StoreError`, `normalize_label`, `LABEL_MAX_CHARS`, `Presence`, `DynTransport`, `Zeroizing`; модуль `keystore` (`system`, `insecure_file`, `Kind`); `node::APP_POW` — спільні для CLI й десктопа параметри |
 | `card` | файл `.qrier-card`: `encode`, `decode`, `CardFileError` (ADR-0073) |
 | `fingerprint` | відбиток `node_id` із шести слів BIP-39 [Ref 73]: `Fingerprint::of`, `parse` (регістр не важить, досить чотирьох літер), `matches`, `words`, `Display`; словник — `data/bip39-english.txt` (ADR-0075) |
 

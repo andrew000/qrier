@@ -56,9 +56,10 @@ Qrier не обіцяє анонімності від глобального с�
 | `qrier-keystore` (етап 1) | готово: DPAPI (Windows), Secret Service (Linux, власний клієнт поверх `zbus`), запасний файл за явним прапорцем ([опис](crates/qrier-keystore.md)) |
 | `qrier-transport` (етап 1) | готово: трейти `Transport` і `LinkIo`, правило «хто кличе», сигнал рукостискання ([опис](crates/qrier-transport.md)) |
 | `qrier-transport-lan` (етап 1) | готово: mDNS `_qrier._tcp` і TCP, ліміт незавершених рукостискань, пасивний режим ([опис](crates/qrier-transport-lan.md), [протокол](protocol/lan.md), [ADR-0069](decisions/ADR-0069-lan-over-tcp.md)) |
+| `qrier-desktop` (етап 1) | код готовий, приймання на двох машинах — за протоколом [acceptance-stage1.md](acceptance-stage1.md): Tauri 2 + Svelte, шість екранів (створення, розблокування, контакти, розмова, вузли поруч, налаштування), статуси «у черзі», «у кур'єрів», «доставлено», «строк минув» ([опис](crates/qrier-desktop.md)) |
 | Симулятор `tests/sim` | критерій етапу 0 досягнуто: медіана доставки 93,3 % за 10 зернами S1 ([stage0-criterion.md](research/stage0-criterion.md)); зупинка С-В: S3–S9 (щільність, острови, Sybil, параметри, могильники, падіння) ([опис](crates/qrier-sim.md), [результати](research/simulation.md)); підсумок етапу — [stage0-summary.md](research/stage0-summary.md) |
 
-Інтерфейс користувача — наступна гілка етапу 1; BLE, групи й Android належать до наступних етапів. Наразі можна зібрати проєкт, запустити тести й обмінятися повідомленнями між контейнерами через `qrier-cli run` (`just lan-test`); графічного застосунку ще немає.
+Десктоп-застосунок `qrier-desktop` (Tauri 2 + Svelte) — остання гілка етапу 1; BLE, групи й Android належать до наступних етапів. Застосунок збирається для Linux у контейнері й для Windows на хості; критерій етапу 1 перевіряє власник за ручним протоколом [acceptance-stage1.md](acceptance-stage1.md).
 
 ## Як влаштований репозиторій
 
@@ -72,10 +73,10 @@ qrier/
 ├── justfile             усі команди проєкту
 ├── deny.toml            правила перевірки залежностей
 ├── .github/workflows/   CI: job check
-├── crates/              код: qrier-crypto, qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-transport, qrier-transport-lan, qrier-keystore, qrier-core, qrier-cli
+├── crates/              код: qrier-crypto, qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-transport, qrier-transport-lan, qrier-keystore, qrier-core, qrier-cli, qrier-desktop (з фронтендом у ui/)
 ├── tests/sim/           симулятор qrier-sim і файли сценаріїв TOML
 ├── fuzz/                цілі фаззингу, окремо від workspace
-├── tools/               звіт Windows-збірки на хості (build-windows-report.ps1)
+├── tools/               звіт Windows-збірки, запобіжник місця, перевірка конфігурації UI
 └── docs/
     ├── overview.md      цей документ
     ├── ARCHITECTURE.md  джерело істини щодо архітектури
@@ -164,6 +165,49 @@ docker compose run --rm dev just demo
 
 Ті самі кроки окремими командами описано в [crates/qrier-cli.md](crates/qrier-cli.md#команди). PIN читається зі стандартного вводу, а не з аргументів.
 
+### Десктоп-застосунок
+
+Фронтенд (`crates/qrier-desktop/ui`, Svelte) збирається в контейнері; `just check` робить це сам. Бінарник вбудовує зібраний `ui/dist`.
+
+**Linux** (збірка в контейнері, запуск на машині з графічним сеансом):
+
+```bash
+docker compose run --rm dev bash -c "just ui-dist && cargo build --release --locked -p qrier-desktop"
+```
+
+Бінарник лежить у томі `cargo-target`. Найпростіше скопіювати його в `dist`:
+
+```bash
+docker compose run --rm dev cp /cargo-target/release/qrier-desktop dist/
+```
+
+На машині запуску потрібні:
+- бібліотеки WebKitGTK 4.1 (`libwebkit2gtk-4.1-0` у Debian і Ubuntu);
+- для keystore — служба Secret Service, наприклад GNOME Keyring у сеансі.
+
+Без служби застосунок запропонує запасний файл секретів, але лише за явною згодою й із попередженням.
+
+**Windows** (на хості, вимоги — нижче, «Збірка під Windows»):
+
+```bash
+docker compose run --rm dev just ui-dist
+```
+
+```powershell
+just build-windows
+```
+
+Результат — `target\release\qrier-desktop.exe`, без інсталятора (ADR-0082). WebView2 у Windows 11 уже є.
+
+**Дані.** Профіль лежить у локальному каталозі застосунку ОС (`%LOCALAPPDATA%\org.qrier.desktop` чи `~/.local/share/org.qrier.desktop`) або в каталозі зі змінної `QRIER_DESKTOP_DIR`. Нею зручно запустити два профілі на одній машині. Дані WebView живуть у тимчасовому каталозі процесу й видаляються після виходу (ADR-0080).
+
+**Перший запуск:**
+1. Створити профіль: PIN і розмір; на диску займе 2·`S` одразу.
+2. Зберегти свою картку у файл і передати співрозмовнику (флешка, спільна тека).
+3. Додати його картку й звірити відбиток із шести слів уголос.
+
+Повний сценарій двох машин і кур'єра — [acceptance-stage1.md](acceptance-stage1.md).
+
 ### Симулятор
 
 Симулятор запускає справжні вузли (`qrier-core`, сховище, зустріч) у одному процесі за слідом контактів, побудованим з моделі мобільності. Усі параметри лежать у файлі сценарію TOML; результати пишуться в окремий каталог разом із копією сценарію, commit і хешем сліду. Найкоротший сценарій — 10 вузлів на 1 добу, близько хвилини після збірки:
@@ -196,7 +240,7 @@ docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim 
 just build-windows
 ```
 
-Рецепт збирає `qrier-cli` у release (`--locked`), а `tools/build-windows-report.ps1` друкує SHA-256 бінарника (`certutil`) і версії Visual Studio, Windows SDK, Perl і `rustc`. Якщо версія відрізняється від записаної в цій таблиці, друкується попередження «УВАГА», але збірка не зупиняється (рішення власника 2026-11-10). Значення в скрипті й у таблиці змінюються разом. Перша збірка триває близько 6 хв. Попередження лінкера LNK4099 (немає `ossl_static.pdb` для об'єктів статичного OpenSSL, близько 800 рядків) приглушує `.cargo/config.toml` лише для цілі `x86_64-pc-windows-msvc`. Якщо задати змінну `RUSTFLAGS`, вона замінює цей рядок, і попередження повертаються. Відтворюваність Windows-збірки не перевірялася: `just build-repro` охоплює лише Linux.
+Рецепт збирає `qrier-cli` і `qrier-desktop` у release (`--locked`); фронтенд `ui/dist` спершу збирає контейнер (`docker compose run --rm dev just ui-dist`), Node на хост не ставиться, а `tools/build-windows-report.ps1` друкує SHA-256 бінарника (`certutil`) і версії Visual Studio, Windows SDK, Perl і `rustc`. Якщо версія відрізняється від записаної в цій таблиці, друкується попередження «УВАГА», але збірка не зупиняється (рішення власника 2026-11-10). Значення в скрипті й у таблиці змінюються разом. Перша збірка триває близько 6 хв. Попередження лінкера LNK4099 (немає `ossl_static.pdb` для об'єктів статичного OpenSSL, близько 800 рядків) приглушує `.cargo/config.toml` лише для цілі `x86_64-pc-windows-msvc`. Якщо задати змінну `RUSTFLAGS`, вона замінює цей рядок, і попередження повертаються. Відтворюваність Windows-збірки не перевірялася: `just build-repro` охоплює лише Linux.
 
 ### Місце на диску
 
@@ -227,7 +271,12 @@ docker compose run --rm dev bash tools/disk-guard.sh "перевірка"
 | `just lan-test` | два контейнери без виходу назовні (маршрут за замовчуванням видалено, зовнішня адреса недосяжна): mDNS, зустріч TCP, повідомлення в обидва боки, ACK; потім те саме з пасивним вузлом; потім кур'єр: `alice` і `bob` у різних мережах Docker, `carol` в обох переносить повідомлення й ACK (запуск на хості) | працює |
 | `docker compose run --rm dev just windows` | `cargo check` і `clippy` транспортних крейтів і `qrier-keystore` (DPAPI) під `x86_64-pc-windows-msvc` без лінкування; входить до `just check` | працює |
 | `just build-repro` | дві чисті збірки і порівняння sha256, результат у `dist/` | працює, запускається на хості |
-| `just build-windows` | release-збірка `qrier-cli` під Windows (MSVC) і її SHA-256; лише на Windows-хості, див. «Збірка під Windows» | працює, запускається на Windows-хості |
+| `docker compose run --rm dev just ui-dist` | фронтенд десктопа: `npm ci --ignore-scripts` і `vite build` у `crates/qrier-desktop/ui/dist` | працює |
+| `docker compose run --rm dev just ui-test` | `svelte-check` і `vitest` фронтенду | працює |
+| `docker compose run --rm dev just ui-config` | вимоги безпеки UI grep'ом по конфігурації (CSP, capabilities, плагіни, фронтенд; ADR-0080) | працює |
+| `docker compose run --rm dev just disk` | перевірка місця на диску даних Docker вручну | працює |
+| `docker compose run --rm dev just s1-check <прогін>` | S1 побайтово як базова таблиця етапу 1 | працює |
+| `just build-windows` | release-збірка `qrier-cli` і `qrier-desktop` під Windows (MSVC) і їхні SHA-256; лише на Windows-хості, див. «Збірка під Windows» | працює, запускається на Windows-хості |
 | `docker compose run --rm dev just fuzz <ціль> [секунд]` | фаззинг на окремому nightly-компіляторі, типово 1 година; цілі лежать у `fuzz/fuzz_targets` | працює |
 | `docker compose run --rm dev just mutation` | мутаційна перевірка всіх крейтів або частини через `MUTATION_ONLY`; стан у `dist/mutation-progress.txt`, файли кожного прогону лишаються в `docs/research/data`, [методика і результати](research/mutation-testing.md) | працює; весь список на всіх крейтах у цьому режимі не вимірювався |
 | `just mutation-clean` | видаляє том мутаційних збірок | працює, запускається на хості |
