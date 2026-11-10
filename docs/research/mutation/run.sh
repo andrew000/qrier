@@ -1439,6 +1439,11 @@ mutations() {
     mut desktop/lib "навігація на будь-який http" 's/"http" \| "https" => url\.host_str\(\) == Some\("tauri\.localhost"\),/"http" | "https" => true,/'
     mut desktop/lib "файл картки без межі" 's/    if bytes\.len\(\) > card::MAX_CARD_LEN \{/    if false {/'
     mut desktop/lib "розмір не з переліку" 's/        256 => ProfileSize::M256,/        256 | 300 => ProfileSize::M256,/'
+    mut desktop/app "подія у кур.єрів як доставлено" 's/            bundle_ids: ids\(bundle_ids\),\n            status: dto::SentStatus::WithCouriers,/            bundle_ids: ids(bundle_ids),\n            status: dto::SentStatus::Delivered,/'
+    mut desktop/app "подія строк минув не пересилається" 's/        CoreEvent::Expired \{ bundle_ids \} => sink\(dto::Event::StatusChanged \{/        CoreEvent::Expired { bundle_ids } if false => sink(dto::Event::StatusChanged {/'
+    mut desktop/app "подія фронтенду без лічильника" 's/            lamport: \*lamport,\n        \}\),/            lamport: 0,\n        }),/'
+    mut desktop/app "залишок секретів не прибирається" 's/            let _ = keystore::insecure_file\(&config\.insecure_secrets\(\)\)\.destroy\(\);\n//'
+    mut desktop/app "знищення без профілю блокує" 's/        let Phase::Unlocked\(session\) = core::mem::replace\(&mut \*phase, Phase::Locked\) else \{\n            \*phase = self\.idle\(\);\n            return Err\(Failure::State\);\n        \};\n        session\.forward\.abort\(\);\n        match session\.core\.close\(now\(\)\)\.await \{\n            Ok\(\(\)\) \| Err\(ApiError::Run\(_\)\) => \{\}/        let Phase::Unlocked(session) = core::mem::replace(\&mut *phase, Phase::Locked) else {\n            *phase = Phase::Locked;\n            return Err(Failure::State);\n        };\n        session.forward.abort();\n        match session.core.close(now()).await {\n            Ok(()) | Err(ApiError::Run(_)) => {}/'
 }
 
 # Окрема копія коду і окремий target на кожен робочий процес. Час файлів крейтів оновлюється: tar

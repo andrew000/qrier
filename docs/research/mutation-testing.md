@@ -111,8 +111,8 @@ docker compose run --rm -T -e MUTATION_ONLY='^store/' dev just mutation docs/res
 | `qrier-cli` | 12 | 12 | 0 | 0 | 0 |
 | `qrier-transport` | 4 | 4 | 0 | 0 | 0 |
 | `qrier-transport-lan` | 33 | 33 | 0 | 0 | 2 |
-| `qrier-desktop` | 15 | 15 | 0 | 0 | 0 |
-| **Разом** | **1108** | **1092** | **12** | **4** | **4** |
+| `qrier-desktop` | 20 | 20 | 0 | 0 | 0 |
+| **Разом** | **1113** | **1097** | **12** | **4** | **4** |
 
 `qrier-store`, `qrier-core` і `qrier-desktop` — за гілкою `ui` ([нижче](#гілка-ui-етап-1)); `qrier-keystore`, `qrier-cli` і `qrier-sync` — за гілкою `core-followup` ([нижче](#гілка-core-followup-етап-1)); мутації `qrier-cli` етапу 0 і гілки `transport-lan` для вузла, зустрічі й циклу тепер лічаться в `qrier-core`.
 
@@ -484,7 +484,9 @@ docker compose run --rm -T -e MUTATION_ONLY='^store/' dev just mutation docs/res
 | --- | --- | --- | --- |
 | `qrier-store` | 199 | 199 | 0 |
 | `qrier-core` | 116 | 116 | 0 |
-| `qrier-desktop` | 15 | 15 | 0 |
+| `qrier-desktop` | 20 | 20 | 0 |
+
+**Доповнення після перевірки.** Пересилання подій ядра фронтенду (`forward`) не мало ні тесту, ні мутацій. Додано тест і п'ять мутацій: подій статусу й повідомлення, прибирання залишку секретів перед створенням і стану після знищення без профілю. Прогін на `0b4d20c` виявив усі ([результат](data/mutation-ui-forward-0b4d20c-20261110T232706Z-run1.txt)). Їхні індекси — за списком після вилучення 1101, тож у чинному файлі `qrier-desktop` два прогони мають різну нумерацію; назви однозначні.
 
 Таймаути дали лише дві давні очікувані мутації `core/pipe`.
 

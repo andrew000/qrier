@@ -1,0 +1,8 @@
+# мутаційна перевірка
+# commit=0b4d20c08009cdd1f2391ac8ef377838fdd584ce змінених файлів у crates=7 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+1109|desktop/app|caught|подія у кур.єрів як доставлено|1|core_events_become_frontend_events
+1110|desktop/app|caught|подія строк минув не пересилається|1|core_events_become_frontend_events
+1111|desktop/app|caught|подія фронтенду без лічильника|1|core_events_become_frontend_events
+1112|desktop/app|caught|залишок секретів не прибирається|1|leftover_secrets_do_not_block_creation
+1113|desktop/app|caught|знищення без профілю блокує|1|leftover_secrets_do_not_block_creation
