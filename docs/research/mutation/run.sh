@@ -1214,6 +1214,11 @@ mutations() {
     mut core/message "поля тексту переставлено" 's/u64::from_le_bytes\(\*lamport\),\n(\s+)u64::from_le_bytes\(\*sent_at\),/u64::from_le_bytes(*sent_at),\n$1u64::from_le_bytes(*lamport),/'
     mut core/message "lamport у BE" 's/out\.extend_from_slice\(&lamport\.to_le_bytes\(\)\);/out.extend_from_slice(\&lamport.to_be_bytes());/'
     mut core/message "заголовок 8 байтів" 's/let \(sent_at, body\) = rest\.split_first_chunk::<8>\(\)\?;/let (sent_at, body) = (\&[0u8; 8], rest);/'
+    mut core/message "версія не перевіряється" 's/if *version != VERSION || *kind != KIND_TEXT {/if *kind != KIND_TEXT {/'
+    mut core/message "вид не перевіряється" 's/if *version != VERSION || *kind != KIND_TEXT {/if *version != VERSION {/'
+    mut core/message "версія не пишеться" 's/    out.push(VERSION);
+/    out.push(0);
+/'
     # qrier-cli: цикл потоку.
     mut core/pipe "кінець потоку не втрата" 's/Io::Closed\n(\s+)\} else \{\n(\s+)Io::Read\(filled\)/Io::Tick\n$1} else {\n$2Io::Read(filled)/'
     mut core/pipe "помилка запису ігнорується" 's/Poll::Ready\(Ok\(0\) \| Err\(_\)\) => return Poll::Ready\(Io::Closed\),/Poll::Ready(Ok(0) | Err(_)) => {}/'
