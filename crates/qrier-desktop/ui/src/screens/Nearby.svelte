@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { api } from "../lib/ipc";
   import { formatTime } from "../lib/status";
   import type { CoreEvent, Meeting, Nearby } from "../lib/types";
@@ -16,8 +16,10 @@
 
   onMount(load);
 
+  const initial = untrack(() => event);
   $effect(() => {
-    if (event?.kind === "nearbyChanged") void load();
+    const current = event;
+    if (current !== initial && current?.kind === "nearbyChanged") untrack(() => void load());
   });
 
   function transportName(id: number): string {

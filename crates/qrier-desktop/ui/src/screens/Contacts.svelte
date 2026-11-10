@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { api, failureText } from "../lib/ipc";
   import { contactName, fingerprintLines, formatTime } from "../lib/status";
   import type { AppState, CardPreview, Contact, CoreEvent } from "../lib/types";
@@ -36,8 +36,10 @@
   });
 
   // Нове повідомлення змінює позначку «писав».
+  const initial = untrack(() => event);
   $effect(() => {
-    if (event?.kind === "messageReceived") void load();
+    const current = event;
+    if (current !== initial && current?.kind === "messageReceived") untrack(() => void load());
   });
 
   async function exportCard() {

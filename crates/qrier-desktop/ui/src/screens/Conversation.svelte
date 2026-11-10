@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { api, failureText } from "../lib/ipc";
   import {
     contactName,
@@ -38,18 +38,24 @@
     await load();
   });
 
+  // Подія, що вже була до відкриття екрана, не обробляється вдруге. Ефект залежить лише від `event`:
+  // читання й запис `history` — поза відстеженням, інакше ефект перезапускав би сам себе.
+  const initial = untrack(() => event);
   $effect(() => {
     const current = event;
-    if (current?.kind === "messageReceived" && current.from === node) {
-      void load();
-    } else if (current?.kind === "statusChanged") {
-      const ids = new Set(current.bundleIds);
-      history = history.map((entry) =>
-        entry.kind === "sent" && ids.has(entry.bundleId)
-          ? { ...entry, status: laterStatus(entry.status, current.status) }
-          : entry,
-      );
-    }
+    if (current === null || current === initial) return;
+    untrack(() => {
+      if (current.kind === "messageReceived" && current.from === node) {
+        void load();
+      } else if (current.kind === "statusChanged") {
+        const ids = new Set(current.bundleIds);
+        history = history.map((entry) =>
+          entry.kind === "sent" && ids.has(entry.bundleId)
+            ? { ...entry, status: laterStatus(entry.status, current.status) }
+            : entry,
+        );
+      }
+    });
   });
 
   async function send(event: SubmitEvent) {

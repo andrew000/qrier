@@ -5,7 +5,17 @@
   import { formatBytes } from "../lib/status";
   import type { AppState, Status } from "../lib/types";
 
-  let { info, changed }: { info: AppState; changed: () => void } = $props();
+  let {
+    info,
+    changed,
+    autolock,
+    setAutolock,
+  }: {
+    info: AppState;
+    changed: () => void;
+    autolock: number;
+    setAutolock: (minutes: number) => void;
+  } = $props();
 
   let status = $state<Status | null>(null);
   let error = $state<string | null>(null);
@@ -15,10 +25,6 @@
   let normalField: HTMLInputElement;
   let newField: HTMLInputElement;
   let repeatField: HTMLInputElement;
-  // Автоблокування вимкнене типово (відповідь власника 8). Налаштування діє до блокування: у профілі
-  // його не зберігаємо, а сховища браузера заборонені.
-  let autolock = $state(0);
-  let idle: ReturnType<typeof setTimeout> | null = null;
 
   const KEYSTORE_TEXT = {
     Dpapi: "Windows DPAPI",
@@ -55,21 +61,6 @@
     }
   }
 
-  function rearm() {
-    if (idle !== null) clearTimeout(idle);
-    idle = autolock > 0 ? setTimeout(lock, autolock * 60_000) : null;
-  }
-
-  const activity = ["pointerdown", "keydown", "wheel"];
-  onMount(() => activity.forEach((name) => window.addEventListener(name, rearm)));
-  onDestroy(() => {
-    activity.forEach((name) => window.removeEventListener(name, rearm));
-    if (idle !== null) clearTimeout(idle);
-  });
-  $effect(() => {
-    void autolock;
-    rearm();
-  });
 
   async function addPin(event: SubmitEvent) {
     event.preventDefault();
@@ -157,7 +148,7 @@
     <button class="primary" onclick={lock}>Заблокувати зараз</button>
     <label class="inline">
       <span>Автоблокування без дій</span>
-      <select bind:value={autolock}>
+      <select value={autolock} onchange={(e) => setAutolock(Number(e.currentTarget.value))}>
         <option value={0}>вимкнено</option>
         <option value={5}>5 хв</option>
         <option value={15}>15 хв</option>

@@ -19,6 +19,24 @@
   // Лічильник подій: екрани перечитують дані, коли він змінюється.
   let lastEvent = $state<CoreEvent | null>(null);
   let unlisten: (() => void) | null = null;
+  // Автоблокування (відповідь власника 8): типово вимкнене; діє на будь-якій вкладці, доки профіль відкритий.
+  // У профілі не зберігається, а сховища браузера заборонені, тож після блокування знову вимкнене.
+  let autolock = $state(0);
+  let idle: ReturnType<typeof setTimeout> | null = null;
+  const ACTIVITY = ["pointerdown", "keydown", "wheel"];
+
+  function rearm() {
+    if (idle !== null) clearTimeout(idle);
+    idle =
+      autolock > 0 && appState?.phase === "Unlocked"
+        ? setTimeout(() => void api.lock().catch(() => undefined).then(refresh), autolock * 60_000)
+        : null;
+  }
+
+  function setAutolock(minutes: number) {
+    autolock = minutes;
+    rearm();
+  }
 
   async function refresh() {
     try {
@@ -27,7 +45,9 @@
       if (appState.phase !== "Unlocked") {
         open = null;
         tab = "contacts";
+        autolock = 0;
       }
+      rearm();
     } catch (error) {
       loadError = failureText(error);
     }
@@ -44,11 +64,16 @@
   }
 
   onMount(async () => {
+    ACTIVITY.forEach((name) => window.addEventListener(name, rearm));
     unlisten = await onCoreEvent(onEvent);
     await refresh();
   });
 
-  onDestroy(() => unlisten?.());
+  onDestroy(() => {
+    unlisten?.();
+    ACTIVITY.forEach((name) => window.removeEventListener(name, rearm));
+    if (idle !== null) clearTimeout(idle);
+  });
 </script>
 
 {#if loadError}
@@ -87,7 +112,7 @@
       {:else if tab === "nearby"}
         <Nearby event={lastEvent} />
       {:else}
-        <Settings info={appState} changed={refresh} />
+        <Settings info={appState} changed={refresh} {autolock} {setAutolock} />
       {/if}
     </main>
   </div>

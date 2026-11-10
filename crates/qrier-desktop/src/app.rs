@@ -268,6 +268,15 @@ impl App {
         }
     }
 
+    /// Стан без відкритого вузла: за тим, чи є профіль.
+    fn idle(&self) -> Phase {
+        if profile::exists(&self.config.profile()) {
+            Phase::Locked
+        } else {
+            Phase::NoProfile
+        }
+    }
+
     /// Стан для вибору екрана і механізм keystore.
     pub async fn state(&self) -> dto::State {
         let phase = self.phase.lock().await;
@@ -329,6 +338,12 @@ impl App {
         let creating = Zeroizing::new(pin.as_bytes().to_vec());
         tauri::async_runtime::spawn_blocking(move || -> Result<(), Failure> {
             let mut progress = progress;
+            // Профілю немає, тож секрети в каталозі — залишок невдалого створення; з ними новий профіль не
+            // записав би своїх (`KeystoreError::Exists`).
+            let _ = keystore::insecure_file(&config.insecure_secrets()).destroy();
+            if let Ok(orphan) = keystore::system(&config.system_secrets()) {
+                let _ = orphan.destroy();
+            }
             let secrets: Box<dyn SecretStore> = if insecure_file {
                 std::fs::create_dir_all(&config.dir).map_err(|e| Failure::Other(e.to_string()))?;
                 Box::new(keystore::insecure_file(&config.insecure_secrets()))
@@ -338,7 +353,7 @@ impl App {
                     other => Failure::Other(other.to_string()),
                 })?
             };
-            profile::create_with_progress(
+            let created = profile::create_with_progress(
                 &config.profile(),
                 secrets.as_ref(),
                 size,
@@ -347,7 +362,13 @@ impl App {
                 now(),
                 &mut qrier_core::rng::system_rng(),
                 &mut progress,
-            )?;
+            );
+            // Секрети пишуться останніми: якщо не записалися вони, профіль уже є, але не відкриється ніколи.
+            // Він новий і порожній, тож прибирається, і екран створення лишається.
+            if created.is_err() && profile::exists(&config.profile()) {
+                let _ = std::fs::remove_dir_all(config.profile());
+            }
+            created?;
             Ok(())
         })
         .await
@@ -445,10 +466,7 @@ impl App {
     pub async fn lock(&self) -> Result<(), Failure> {
         let mut phase = self.phase.lock().await;
         let Phase::Unlocked(session) = core::mem::replace(&mut *phase, Phase::Locked) else {
-            *phase = match profile::exists(&self.config.profile()) {
-                true => Phase::Locked,
-                false => Phase::NoProfile,
-            };
+            *phase = self.idle();
             return Err(Failure::State);
         };
         session.forward.abort();
@@ -468,7 +486,7 @@ impl App {
     pub async fn nuke(&self) -> Result<(), Failure> {
         let mut phase = self.phase.lock().await;
         let Phase::Unlocked(session) = core::mem::replace(&mut *phase, Phase::Locked) else {
-            *phase = Phase::Locked;
+            *phase = self.idle();
             return Err(Failure::State);
         };
         session.forward.abort();
@@ -818,5 +836,82 @@ fn forward(event: &CoreEvent, nearby: &SyncMutex<Nearby>, sink: &Sink) {
             sink(dto::Event::StorageWarning { percent: *percent });
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn forwarded(events: &[CoreEvent]) -> (Vec<dto::Event>, dto::Nearby) {
+        let seen = Arc::new(SyncMutex::new(Vec::new()));
+        let sink_seen = Arc::clone(&seen);
+        let sink: Sink = Arc::new(move |event| sink_seen.lock().unwrap().push(event));
+        let nearby = SyncMutex::new(Nearby::default());
+        for event in events {
+            forward(event, &nearby, &sink);
+        }
+        let out = seen.lock().unwrap().clone();
+        (out, nearby.lock().unwrap().snapshot())
+    }
+
+    /// Події ядра стають подіями фронтенду: статуси за `bundle_id`, нове повідомлення, заповнення, зміна
+    /// «вузлів поруч».
+    #[test]
+    fn core_events_become_frontend_events() {
+        let from = NodeId::from_bytes([0xab; 32]);
+        let (events, nearby) = forwarded(&[
+            CoreEvent::PeerSeen {
+                transport_id: 1,
+                ephemeral: [1; 16],
+            },
+            CoreEvent::HandedOver {
+                bundle_ids: vec![[1; 32], [2; 32]],
+            },
+            CoreEvent::Delivered { bundle_id: [1; 32] },
+            CoreEvent::Expired {
+                bundle_ids: vec![[3; 32]],
+            },
+            CoreEvent::MessageReceived {
+                from,
+                lamport: 4,
+                sent_at: 9,
+            },
+            CoreEvent::StorageWarning { percent: 93 },
+        ]);
+        let ids = |bytes: &[u8]| bytes.iter().map(|b| hex(&[*b; 32])).collect::<Vec<_>>();
+        assert_eq!(
+            events,
+            vec![
+                dto::Event::NearbyChanged,
+                dto::Event::StatusChanged {
+                    bundle_ids: ids(&[1, 2]),
+                    status: dto::SentStatus::WithCouriers,
+                },
+                dto::Event::StatusChanged {
+                    bundle_ids: ids(&[1]),
+                    status: dto::SentStatus::Delivered,
+                },
+                dto::Event::StatusChanged {
+                    bundle_ids: ids(&[3]),
+                    status: dto::SentStatus::Expired,
+                },
+                dto::Event::MessageReceived {
+                    from: hex(from.as_bytes()),
+                    lamport: 4,
+                },
+                dto::Event::StorageWarning { percent: 93 },
+            ]
+        );
+        assert_eq!(nearby.peers.len(), 1);
+    }
+
+    #[test]
+    fn node_ids_round_trip_through_hex() {
+        let node = NodeId::from_bytes([0x5a; 32]);
+        assert_eq!(node_of(&hex(node.as_bytes())), Ok(node));
+        assert!(node_of(&"g".repeat(64)).is_err());
+        assert!(node_of(&"0".repeat(63)).is_err());
+        assert!(node_of(&"ї".repeat(32)).is_err());
     }
 }

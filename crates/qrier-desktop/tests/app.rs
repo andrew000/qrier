@@ -365,3 +365,20 @@ fn passive_mode_and_labels_survive_locking() {
         run(h.app.lock()).unwrap();
     }
 }
+
+/// Секрети, що лишилися від невдалого створення, не блокують нового профілю, а знищення без профілю
+/// лишає екран створення.
+#[test]
+fn leftover_secrets_do_not_block_creation() {
+    let h = harness("leftover");
+    std::fs::write(h.temp.path().join("secrets.insecure"), [7u8; 64]).unwrap();
+    assert_eq!(run(h.app.nuke()), Err(Failure::State));
+    assert_eq!(run(h.app.state()).phase, dto::Phase::NoProfile);
+    run(h
+        .app
+        .create(pin("111111"), ProfileSize::M256, true, |_, _| {}))
+    .unwrap();
+    run(h.app.lock()).unwrap();
+    run(h.app.unlock(pin("111111"))).unwrap();
+    run(h.app.lock()).unwrap();
+}
