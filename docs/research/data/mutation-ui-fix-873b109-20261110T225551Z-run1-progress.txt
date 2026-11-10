@@ -1,0 +1,16 @@
+2026-11-10T22:55:51Z begin всього=3 commit=873b109c34763b74aa505c6bf6ecfec072e36dff змінених=5 workers=2 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-ui-fix.txt
+2026-11-10T22:56:48Z control start qrier-core
+2026-11-10T22:56:50Z control qrier-core збірка=2s
+2026-11-10T22:56:58Z control qrier-core тестів=74 разом=10s найповільніший=3s a_message_sent_through_core_is_delivered_and_acknowledged
+2026-11-10T22:56:58Z control start qrier-store
+2026-11-10T22:56:59Z control qrier-store збірка=1s
+2026-11-10T22:57:11Z control qrier-store тестів=160 разом=13s найповільніший=6s store_follows_the_model
+2026-11-10T22:57:51Z прогрів worker=0 2s
+2026-11-10T22:57:51Z start worker=0 store/store | відсутній другий файл не пропускається
+2026-11-10T22:57:53Z прогрів worker=1 4s
+2026-11-10T22:57:53Z start worker=1 store/settings | відсоток понад 100
+2026-11-10T22:58:04Z done=1/3 worker=0 caught 13s (збірка 1s, найдовший тест 5s store_follows_the_model_with_tight_row_limits) store/store | відсутній другий файл не пропускається
+2026-11-10T22:58:04Z start worker=0 core/api | блокування не закриває сховище
+2026-11-10T22:58:06Z done=2/3 worker=1 caught 13s (збірка 1s, найдовший тест 6s store_follows_the_model_with_tight_row_limits) store/settings | відсоток понад 100
+2026-11-10T22:58:13Z done=3/3 worker=0 caught 9s (збірка 1s, найдовший тест 3s a_message_sent_through_core_is_delivered_and_acknowledged) core/api | блокування не закриває сховище
+2026-11-10T22:58:13Z finished найбільше_в_пам'яті=337МіБ

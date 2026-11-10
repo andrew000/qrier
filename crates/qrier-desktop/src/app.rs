@@ -484,9 +484,7 @@ impl App {
                 secrets.as_ref(),
                 &mut qrier_core::rng::system_rng(),
             )?;
-            // Запасний файл після знищення порожній; сам файл прибирається, щоб новий профіль обрав
-            // механізм наново.
-            let _ = std::fs::remove_file(config.insecure_secrets());
+            // `destroy` запасного файлу видаляє й сам файл, тож новий профіль обирає механізм наново.
             Ok::<_, Failure>(())
         })
         .await

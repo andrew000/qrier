@@ -204,6 +204,10 @@ async fn closing_the_core_locks_the_profile_and_it_reopens_by_pin() {
     assert!(profile::exists(&s.profile()));
     let opened = s.open("111111").unwrap();
     let core = running(opened, TestRng::new(b"lock run"));
+    // Запис під час роботи: без штатного закриття файл бази дістав би поточний час.
+    core.set_presence(qrier_core::Presence::Announce)
+        .await
+        .unwrap();
     core.close(NOW + 5).await.unwrap();
     // Закрите сховище: журналу немає, а всі файли мають той самий заморожений час (ADR-0077).
     let mut times = Vec::new();

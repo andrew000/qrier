@@ -1405,7 +1405,7 @@ mutations() {
     mut store/inbox "запис за іншим номером" 's/FROM inbox WHERE mid = \?1",/FROM inbox WHERE mid != ?1",/'
     mut store/profile "поступ не повідомляється" 's/        written\(count\);\n//'
     mut store/profile "профіль за каталогом" 's/        path\.join\(SLOTS_NAME\)\.is_file\(\)\n    \}/        path.is_dir()\n    }/'
-    mut store/store "перейменований файл не шукається" 's/            sibling\(path\)\?/            None/'
+    mut store/store "відсутній другий файл не пропускається" 's/        && other\.exists\(\)\n/        \&\& true\n/'
 
     mut core/run "у кур.єрів за будь-якої кількості" 's/Some\(copies\) if copies < node\.params\(\)\.direct_copies => SentState::WithCouriers,/Some(copies) if copies < 1 => SentState::WithCouriers,/'
     mut core/run "TTL лише за очищенням" 's/    if now >= entry\.sent_at\.saturating_add\(ttl\) \{/    if false {/'
@@ -1431,7 +1431,6 @@ mutations() {
     mut desktop/app "мітка не перевіряється до додавання" 's/        qrier_core::normalize_label\(&label\)\.map_err\(\|_\| Failure::Label\)\?;\n//'
     mut desktop/app "картка без позначки звірення" 's/        if verified \{/        if false {/'
     mut desktop/app "запасний файл не розпізнається" 's/    if config\.insecure_secrets\(\)\.exists\(\) \{\n        return Ok/    if false {\n        return Ok/'
-    mut desktop/app "запасний файл лишається після знищення" 's/            let _ = std::fs::remove_file\(config\.insecure_secrets\(\)\);\n//'
     mut desktop/nearby "межа нещодавніх не діє" 's/        if self\.recent\.len\(\) > RECENT \{/        if false {/'
     mut desktop/nearby "роль переставлено" 's/initiator: \*role == qrier_core::run::SyncRole::Initiator,/initiator: *role != qrier_core::run::SyncRole::Initiator,/'
     mut desktop/nearby "збої з.єднання не лічаться" 's/self\.connect_failures = self\.connect_failures\.saturating_add\(1\);/let _ = self.connect_failures;/'

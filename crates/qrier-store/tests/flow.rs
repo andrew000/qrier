@@ -1428,12 +1428,12 @@ fn usage_counts_pages_up_to_the_file_limit() {
     );
     assert_eq!(
         Usage {
-            used_bytes: 3000,
+            used_bytes: 2000,
             capacity_bytes: 1000
         }
         .percent(),
         100,
-        "не більше 100"
+        "не більше 100, навіть коли 200 вміщується в u8"
     );
 }
 

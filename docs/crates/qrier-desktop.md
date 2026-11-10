@@ -98,7 +98,7 @@
   - у JSON відповідей після сценарію немає секретів профілю й PIN.
 - Модульні: проєкція «вузлів поруч», навігація лише на власну адресу, перелік розмірів, межа файлу картки.
 - Фронтенд (`just ui-test`): `svelte-check --fail-on-warnings`; `vitest` для статусів, форматування й утримання 2 с.
-- Мутації — `desktop/*` у [mutation-testing.md](../research/mutation-testing.md).
+- Мутації: 15, усі виявлено (`desktop/*` у [mutation-testing.md](../research/mutation-testing.md#гілка-ui-етап-1)).
 - Наскрізна перевірка — ручний протокол [acceptance-stage1.md](../acceptance-stage1.md) (відповідь власника 11).
 
 ## Відомі обмеження

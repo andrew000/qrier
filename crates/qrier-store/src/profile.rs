@@ -25,7 +25,7 @@ use crate::store::Limits;
 use crate::{Store, StoreError, failpoint};
 
 const CONTEXT_FILE_NAME: &str = "qrier 2026-11-05 profile-file v1";
-pub(crate) const EXTENSION: &str = "qdb";
+const EXTENSION: &str = "qdb";
 pub(crate) const SLOTS_NAME: &str = "slots.bin";
 const TEMP_EXTENSION: &str = "tmp";
 const MIB: u64 = 1024 * 1024;
