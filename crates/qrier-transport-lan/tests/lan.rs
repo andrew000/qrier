@@ -75,9 +75,10 @@ async fn announced_node_is_found_and_bytes_flow_both_ways() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn connections_over_the_pending_limit_are_closed_at_once() {
+    // Межі адреси зняті: обидва з'єднання йдуть із 127.0.0.1, а перевіряється саме ліміт незавершених.
     let limits = Limits {
         pending: 1,
-        ..Limits::default()
+        ..unbounded()
     };
     let mut a = LanTransport::new(Presence::Announce, limits).unwrap();
     a.set_identity([0x1a; 16]).unwrap();
@@ -203,4 +204,91 @@ async fn own_announcement_and_other_versions_are_not_reported() {
         "інша версія не повідомляється"
     );
     let _ = daemon.shutdown();
+}
+
+/// Межі за адресою й загальна зняті: тест вмикає лише ту, яку перевіряє.
+fn unbounded() -> Limits {
+    Limits {
+        open: usize::MAX,
+        per_addr_open: usize::MAX,
+        per_addr_per_minute: usize::MAX,
+        ..Limits::default()
+    }
+}
+
+/// Чи сокет закрито з того боку: читання дає кінець потоку або помилку.
+async fn closed(stream: &mut TcpStream) -> bool {
+    let mut byte = [0; 1];
+    matches!(
+        timeout(WAIT, stream.read(&mut byte)).await,
+        Ok(Ok(0) | Err(_))
+    )
+}
+
+/// Подій немає протягом пів секунди: відхилене з'єднання транспорт не показує.
+async fn no_event(transport: &mut LanTransport) -> bool {
+    timeout(Duration::from_millis(500), transport.next_event())
+        .await
+        .is_err()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn second_link_from_the_same_address_waits_until_the_first_ends() {
+    let mut a = LanTransport::new(Presence::Announce, Limits::default()).unwrap();
+    a.set_identity([0x6a; 16]).unwrap();
+    let port = a.local_port().unwrap();
+    let _first = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let link = incoming(&mut a).await;
+    link.handshake_signal().done();
+    let mut second = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    assert!(
+        no_event(&mut a).await,
+        "друге з тієї самої адреси не допущено"
+    );
+    assert!(closed(&mut second).await, "і закрито одразу");
+    assert_eq!(a.open(), 1);
+    drop(link);
+    assert_eq!(a.open(), 0, "знищений лінк звільняє місце адреси");
+    let _third = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let _again = incoming(&mut a).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn total_open_limit_holds_after_the_handshake_too() {
+    let limits = Limits {
+        open: 1,
+        ..unbounded()
+    };
+    let mut a = LanTransport::new(Presence::Announce, limits).unwrap();
+    a.set_identity([0x7a; 16]).unwrap();
+    let port = a.local_port().unwrap();
+    let _first = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let link = incoming(&mut a).await;
+    link.handshake_signal().done();
+    assert_eq!(a.pending(), 0, "рукостискання завершено");
+    let mut second = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    assert!(
+        no_event(&mut a).await,
+        "загальний ліміт діє і після рукостискання"
+    );
+    assert!(closed(&mut second).await);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn new_connections_from_one_address_are_rate_limited() {
+    let limits = Limits {
+        per_addr_per_minute: 2,
+        ..unbounded()
+    };
+    let mut a = LanTransport::new(Presence::Announce, limits).unwrap();
+    a.set_identity([0x8a; 16]).unwrap();
+    let port = a.local_port().unwrap();
+    for _ in 0..2 {
+        let _stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        drop(incoming(&mut a).await);
+    }
+    let mut third = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    assert!(no_event(&mut a).await, "третє за хвилину не допущено");
+    assert!(closed(&mut third).await);
+    assert_eq!(a.open(), 0);
 }

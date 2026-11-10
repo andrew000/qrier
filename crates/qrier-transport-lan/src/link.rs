@@ -17,6 +17,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 
 use crate::TRANSPORT_ID;
+use crate::admit::OpenSlot;
 
 /// Лічильник незавершених вхідних з'єднань.
 #[derive(Debug, Default)]
@@ -74,6 +75,8 @@ pub(crate) struct TcpLink {
     role: Role,
     peer: Option<Ephemeral>,
     slot: Option<Arc<PendingSlot>>,
+    /// Місце відкритого вхідного лінка: звільняється разом із лінком.
+    _open: Option<OpenSlot>,
 }
 
 impl TcpLink {
@@ -84,6 +87,7 @@ impl TcpLink {
             role: Role::Dialer,
             peer,
             slot: None,
+            _open: None,
         }
     }
 
@@ -97,6 +101,7 @@ impl TcpLink {
         stream: TcpStream,
         peer: Option<Ephemeral>,
         slot: Arc<PendingSlot>,
+        open: OpenSlot,
         timeout: Duration,
     ) -> io::Result<Self> {
         // Сторожу потрібен власний дескриптор: лінк може лежати в черзі, і його ніхто не читає.
@@ -115,6 +120,7 @@ impl TcpLink {
             role: Role::Listener,
             peer,
             slot: Some(slot),
+            _open: Some(open),
         })
     }
 }

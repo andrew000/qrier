@@ -20,6 +20,7 @@
 #![deny(missing_docs)]
 
 mod addr;
+mod admit;
 mod announce;
 mod link;
 
@@ -36,6 +37,8 @@ use qrier_transport::{
 use tokio::net::{TcpListener, TcpStream};
 
 pub use addr::{MAX_ADDRS, decode, encode};
+use admit::{Admission, AdmitLimits};
+pub use admit::{MAX_TRACKED_ADDRS, RATE_WINDOW};
 pub use announce::{
     SERVICE_TYPE, VERSION, VERSION_KEY, full_name, host_name, instance_name, parse_full_name,
     version_matches,
@@ -50,6 +53,12 @@ pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 pub const PENDING_LIMIT: usize = 4;
 /// Скільки чекати на з'єднання з однією адресою.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Скільки вхідних лінків відкрито разом, зокрема після рукостискання.
+pub const OPEN_LIMIT: usize = 8;
+/// Скільки вхідних лінків відкрито з однієї IP-адреси.
+pub const PER_ADDR_OPEN: usize = 1;
+/// Скільки нових з'єднань з однієї IP-адреси за [`RATE_WINDOW`], разом із відхиленими.
+pub const PER_ADDR_PER_MINUTE: usize = 6;
 
 /// Межі транспорту.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +69,12 @@ pub struct Limits {
     pub handshake_timeout: Duration,
     /// Скільки чекати на з'єднання з однією адресою.
     pub connect_timeout: Duration,
+    /// Скільки вхідних лінків відкрито разом.
+    pub open: usize,
+    /// Скільки вхідних лінків відкрито з однієї IP-адреси.
+    pub per_addr_open: usize,
+    /// Скільки нових з'єднань з однієї IP-адреси за [`RATE_WINDOW`], разом із відхиленими.
+    pub per_addr_per_minute: usize,
 }
 
 impl Default for Limits {
@@ -68,6 +83,9 @@ impl Default for Limits {
             pending: PENDING_LIMIT,
             handshake_timeout: HANDSHAKE_TIMEOUT,
             connect_timeout: CONNECT_TIMEOUT,
+            open: OPEN_LIMIT,
+            per_addr_open: PER_ADDR_OPEN,
+            per_addr_per_minute: PER_ADDR_PER_MINUTE,
         }
     }
 }
@@ -83,6 +101,7 @@ pub struct LanTransport {
     /// Адреси знайдених вузлів: вхідному лінку з такої адреси транспорт дає `peer`.
     known: BTreeMap<IpAddr, Ephemeral>,
     pending: Arc<PendingCount>,
+    admission: Arc<Admission>,
     limits: Limits,
 }
 
@@ -105,6 +124,7 @@ impl LanTransport {
             registered: None,
             known: BTreeMap::new(),
             pending: Arc::new(PendingCount::default()),
+            admission: Arc::new(Admission::default()),
             limits,
         })
     }
@@ -122,6 +142,12 @@ impl LanTransport {
     #[must_use]
     pub fn pending(&self) -> usize {
         self.pending.taken()
+    }
+
+    /// Скільки вхідних лінків зараз відкрито.
+    #[must_use]
+    pub fn open(&self) -> usize {
+        self.admission.open()
     }
 
     /// Знімає анонс і закриває прослуховування.
@@ -208,13 +234,22 @@ impl LanTransport {
         })
     }
 
-    /// Вхідне з'єднання: місце незавершеного або відмова.
+    /// Вхідне з'єднання: допуск за адресою й загальною кількістю, місце незавершеного або відмова.
+    /// Відмова закриває сокет одразу, до читання байтів: знищення потоку закриває сокет.
     fn on_accept(&self, stream: TcpStream, from: SocketAddr) -> Option<TransportEvent> {
-        // Понад ліміт з'єднання закривається одразу: знищення потоку закриває сокет.
+        let admit = AdmitLimits {
+            open: self.limits.open,
+            per_addr_open: self.limits.per_addr_open,
+            per_addr_per_window: self.limits.per_addr_per_minute,
+        };
+        let open = self
+            .admission
+            .admit(from.ip(), std::time::Instant::now(), admit)
+            .ok()?;
         let slot = self.pending.try_take(self.limits.pending)?;
         let _ = stream.set_nodelay(true);
         let peer = self.known.get(&from.ip()).copied();
-        TcpLink::accepted(stream, peer, slot, self.limits.handshake_timeout)
+        TcpLink::accepted(stream, peer, slot, open, self.limits.handshake_timeout)
             .ok()
             .map(|link| TransportEvent::Incoming(Box::new(link)))
     }

@@ -101,7 +101,7 @@ fn spawn_lan(profile: &[String; 2], pin: &str, extra: &[&str]) -> std::process::
             "--seconds",
             "25",
             "--remeet",
-            "2",
+            "5",
         ])
         .args(extra)
         .stdin(Stdio::piped())
@@ -175,12 +175,11 @@ fn exchange(passive_b: bool) {
     assert!(w.inbox("bob", "222222").contains("hello bob over lan"));
 }
 
+/// Обидва сценарії по черзі в одному тесті: усі процеси мають ту саму IP-адресу контейнера, а
+/// транспорт обмежує вхідні лінки й нові з'єднання за адресою джерела (ADR-0069). Паралельні
+/// сценарії ділили б ці ліміти й бачили б вузли одне одного.
 #[test]
-fn two_processes_find_each_other_and_deliver_both_ways() {
+fn two_processes_deliver_both_ways_also_with_a_passive_node() {
     exchange(false);
-}
-
-#[test]
-fn passive_node_dials_out_and_still_gets_its_message() {
     exchange(true);
 }
