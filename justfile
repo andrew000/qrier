@@ -122,6 +122,11 @@ measure seed="1":
 mutation *args:
     bash docs/research/mutation/run.sh {{ args }}
 
+# Перевірка місця на диску даних Docker (tools/disk-guard.sh, поріг 30 ГіБ): перед важкою збіркою вручну,
+# наприклад перед першою збіркою Tauri і WebKitGTK. Запуск: docker compose run --rm dev just disk
+disk:
+    bash tools/disk-guard.sh "ручна перевірка"
+
 # Видаляє том мутаційних збірок (запуск на хості)
 mutation-clean:
     docker volume rm qrier_mutation-target
