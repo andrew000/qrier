@@ -157,15 +157,17 @@ demo:
     demo=dist/demo
     if [ -e "$demo" ]; then echo "$demo уже є: just clean видалить його разом із dist/" >&2; exit 1; fi
     mkdir -p "$demo"
-    echo 111111 | "$cli" init "$demo/alice" "$demo/alice.secrets"
-    bob=$(echo 222222 | "$cli" init "$demo/bob" "$demo/bob.secrets" | cut -d' ' -f2)
-    echo 111111 | "$cli" card "$demo/alice" "$demo/alice.secrets" "$demo/alice.card"
-    echo 222222 | "$cli" card "$demo/bob" "$demo/bob.secrets" "$demo/bob.card"
-    echo 111111 | "$cli" add-contact "$demo/alice" "$demo/alice.secrets" "$demo/bob.card"
-    echo 222222 | "$cli" add-contact "$demo/bob" "$demo/bob.secrets" "$demo/alice.card"
-    echo 111111 | "$cli" send "$demo/alice" "$demo/alice.secrets" "$bob" "привіт без радіо"
-    printf '111111\n222222\n' | "$cli" meet "$demo/alice" "$demo/alice.secrets" "$demo/bob" "$demo/bob.secrets"
-    echo 222222 | "$cli" inbox "$demo/bob" "$demo/bob.secrets"
+    # У контейнері keystore ОС немає: секрети — у файлі явним прапорцем (ADR-0072).
+    f=--insecure-secrets-file
+    echo 111111 | "$cli" init "$demo/alice" "$demo/alice.secrets" "$f"
+    bob=$(echo 222222 | "$cli" init "$demo/bob" "$demo/bob.secrets" "$f" | sed -n 's/^node_id //p')
+    echo 111111 | "$cli" card "$demo/alice" "$demo/alice.secrets" "$demo/alice.qrier-card" "$f"
+    echo 222222 | "$cli" card "$demo/bob" "$demo/bob.secrets" "$demo/bob.qrier-card" "$f"
+    echo 111111 | "$cli" add-contact "$demo/alice" "$demo/alice.secrets" "$demo/bob.qrier-card" --mutual "$f"
+    echo 222222 | "$cli" add-contact "$demo/bob" "$demo/bob.secrets" "$demo/alice.qrier-card" --mutual "$f"
+    echo 111111 | "$cli" send "$demo/alice" "$demo/alice.secrets" "$bob" "привіт без радіо" "$f"
+    printf '111111\n222222\n' | "$cli" meet "$demo/alice" "$demo/alice.secrets" "$demo/bob" "$demo/bob.secrets" "$f"
+    echo 222222 | "$cli" inbox "$demo/bob" "$demo/bob.secrets" "$f"
 
 # Один профільний прогін симулятора під perf (лише сервіс profile: потрібен CAP_SYS_ADMIN). Збірка з кадрами
 # стека й номерами рядків іде в окремий target; perf.data лишається в каталозі результатів, а звіт за функціями
