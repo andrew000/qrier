@@ -58,7 +58,7 @@ sequenceDiagram
 ```text
 prologue := protocol_version (2, LE) ‖ transport_id (2, LE)
 protocol_version = 1
-transport_id     = 0 для симулятора
+transport_id     = 0 для симулятора, 1 для LAN (mDNS + TCP, ADR-0069)
 ```
 
 | № | Напрямок | Токени | Байтів |

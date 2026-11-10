@@ -112,3 +112,5 @@
 - **[Ref 67]** T. Spyropoulos, K. Psounis, C. S. Raghavendra. *Spray and Focus: Efficient Mobility-Assisted Routing for Heterogeneous and Correlated Mobility.* IEEE PerCom Workshops, 2007, с. 79–85. DOI 10.1109/PERCOMW.2007.108.
 - **[Ref 68]** RustSec. *RUSTSEC-2026-0459* (крейт `libsqlite3-sys`, CVE-2026-119375). <https://rustsec.org/advisories/RUSTSEC-2026-0459.html>
 - **[Ref 69]** NIST NVD. *CVE-2026-119375.* <https://nvd.nist.gov/vuln/detail/CVE-2026-119375>
+- **[Ref 70]** S. Cheshire, M. Krochmal. *DNS-Based Service Discovery.* RFC 6763, IETF, 2013. <https://www.rfc-editor.org/rfc/rfc6763>
+- **[Ref 71]** S. Cheshire, M. Krochmal. *Multicast DNS.* RFC 6762, IETF, 2013. <https://www.rfc-editor.org/rfc/rfc6762>
