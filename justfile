@@ -43,6 +43,20 @@ deny:
         fi
     done
 
+# Фронтенд десктопа: статичний ui/dist, який qrier-desktop вбудовує під час компіляції (generate_context!),
+# тож ui-dist іде в check перед clippy і тестами. npm ci лише за package-lock.json і без скриптів пакетів
+# (відповідь власника на REQUEST, docs/plan-ui.md).
+ui-dist:
+    cd crates/qrier-desktop/ui && npm ci --ignore-scripts --no-audit --no-fund && npx vite build
+
+# Перевірка типів Svelte і TypeScript та тести чистих модулів фронтенду
+ui-test:
+    cd crates/qrier-desktop/ui && npx svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && npx vitest run --passWithNoTests
+
+# Вимоги безпеки UI grep'ом по конфігурації (відповідь власника 9, ADR-0080)
+ui-config:
+    bash tools/ui-config-check.sh
+
 # Документація, попередження є помилками
 doc:
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
@@ -234,7 +248,7 @@ s1-check run:
     bash tests/sim/baseline.sh check {{ run }} docs/research/data/sim/s1-100x7/run-e65cdbb-20261110T200306Z/data.sha256
 
 # Повна перевірка перед злиттям
-check: fmt clippy boundaries windows test deny doc fuzz-build
+check: ui-dist ui-config ui-test fmt clippy boundaries windows test deny doc fuzz-build
 
 # Локальний прогін GitHub Actions у тому самому образі: docker compose run --rm ci just ci
 ci:

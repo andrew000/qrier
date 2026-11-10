@@ -1,0 +1,1 @@
+{"main":{"identifier":"main","description":"Головне вікно: лише команди qrier-desktop і підписка на події. Жодних дозволів плагінів.","local":true,"windows":["main"],"permissions":["core:event:allow-listen","core:event:allow-unlisten","allow-profile-state"]}}
