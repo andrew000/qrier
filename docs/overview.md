@@ -188,7 +188,7 @@ docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim 
 | `docker compose run --rm dev just doc` | документація, попередження є помилками | працює |
 | `docker compose run --rm dev just check` | усе перелічене вище; `clippy` двома проходами, плюс збірка fuzz-цілей | працює |
 | `docker compose run --rm ci just ci` | локальний прогін GitHub Actions через `act` | працює |
-| `just lan-test` | два контейнери в окремій docker-мережі: mDNS, зустріч TCP, повідомлення в обидва боки, ACK; потім те саме з пасивним вузлом (запуск на хості) | працює |
+| `just lan-test` | два контейнери без виходу назовні (маршрут за замовчуванням видалено, зовнішня адреса недосяжна): mDNS, зустріч TCP, повідомлення в обидва боки, ACK; потім те саме з пасивним вузлом (запуск на хості) | працює |
 | `docker compose run --rm dev just windows` | `cargo check` і `clippy` транспортних крейтів під `x86_64-pc-windows-msvc` без лінкування; входить до `just check` | працює |
 | `just build-repro` | дві чисті збірки і порівняння sha256, результат у `dist/` | працює, запускається на хості |
 | `docker compose run --rm dev just fuzz <ціль> [секунд]` | фаззинг на окремому nightly-компіляторі, типово 1 година; цілі лежать у `fuzz/fuzz_targets` | працює |
