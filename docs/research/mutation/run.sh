@@ -1242,6 +1242,8 @@ mutations() {
     mut cli/app "межа PIN нестрога" 's/if pin\.chars\(\)\.count\(\) < MIN_PIN_LEN \{/if pin.chars().count() <= MIN_PIN_LEN {/'
     mut cli/app "попередження про файл секретів не друкується" 's/        writeln!\(out, "\{INSECURE_WARNING\}"\)\?;\n//'
     mut cli/app "файл секретів без прапорця" 's/    if options\.insecure \{/    if true {/'
+    mut cli/app "підказка PIN не друкується" 's/            write!\(prompt, "\{label\}"\)\?;\n//'
+    mut cli/app "підказка PIN у вивід команди" 's/            write!\(prompt, "\{label\}"\)\?;/            write!(self.out, "{label}")?;/'
     mut cli/app "строк картки сталий" 's/let expires_at = env\.now \+ options\.days \* SECONDS_PER_DAY;/let expires_at = env.now + 365 * SECONDS_PER_DAY;/'
     mut cli/app "картка перезаписується" 's/\.write\(true\)\n(\s+)\.create_new\(true\)\n(\s+)\.open\(path\)\?;/.write(true)\n$1.create(true)\n$2.truncate(true)\n$2.open(path)?;/'
     mut cli/app "коротка форма завжди" 's/let form = if options\.short \{/let form = if true {/'

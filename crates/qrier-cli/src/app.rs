@@ -175,6 +175,23 @@ pub struct Env<'a, R: CryptoRng + ?Sized> {
     pub input: &'a mut dyn BufRead,
     /// Стандартний вивід.
     pub out: &'a mut dyn Write,
+    /// Куди друкувати підказку перед кожним PIN: стандартний потік помилок, якщо ввід — термінал, інакше
+    /// `None`. Без підказки команда, що чекає PIN, виглядала як зависання; у конвеєрі вивід не змінюється.
+    pub prompt: Option<&'a mut dyn Write>,
+}
+
+/// Підказка перед PIN.
+const PIN: &str = "PIN: ";
+
+impl<R: CryptoRng + ?Sized> Env<'_, R> {
+    /// Рядок PIN зі вводу; спершу — підказка `label`, якщо задано `prompt`.
+    fn pin(&mut self, label: &str) -> Result<Zeroizing<String>, CliError> {
+        if let Some(prompt) = self.prompt.as_mut() {
+            write!(prompt, "{label}")?;
+            prompt.flush()?;
+        }
+        read_pin(self.input)
+    }
 }
 
 /// Виконує команду. `run` потребує власної випадковості для завдання вузла в іншому потоці:
@@ -404,7 +421,7 @@ fn init<R: CryptoRng + ?Sized>(
     options: &Options,
     env: &mut Env<'_, R>,
 ) -> Result<(), CliError> {
-    let pin = read_pin(env.input)?;
+    let pin = env.pin(PIN)?;
     let store = secrets(secrets_path, options, env.out)?;
     let node_id = profile::create(
         Path::new(profile_path),
@@ -419,18 +436,17 @@ fn init<R: CryptoRng + ?Sized>(
     Ok(())
 }
 
-/// Відкриває профіль за PIN зі вводу. `Duress` відкривається так само, як `Normal`; `Nuke` стирає
-/// профіль і відкриває новий порожній — зовні це звичайне відкриття.
+/// Відкриває профіль за PIN. `Duress` відкривається так само, як `Normal`; `Nuke` стирає профіль і
+/// відкриває новий порожній — зовні це звичайне відкриття.
 fn open<R: CryptoRng + ?Sized>(
     profile_path: &str,
     secrets_path: &str,
     options: &Options,
-    input: &mut dyn BufRead,
+    pin: Zeroizing<String>,
     out: &mut dyn Write,
     now: u64,
     rng: &mut R,
 ) -> Result<Node, CliError> {
-    let pin = read_pin(input)?;
     let store = secrets(secrets_path, options, out)?;
     Ok(profile::open(
         Path::new(profile_path),
@@ -457,7 +473,13 @@ fn card<R: CryptoRng + ?Sized>(
     env: &mut Env<'_, R>,
 ) -> Result<(), CliError> {
     let node = open(
-        profile, secrets, options, env.input, env.out, env.now, env.rng,
+        profile,
+        secrets,
+        options,
+        env.pin(PIN)?,
+        env.out,
+        env.now,
+        env.rng,
     )?;
     let expires_at = env.now + options.days * SECONDS_PER_DAY;
     let card = node.card(expires_at, env.rng)?;
@@ -489,7 +511,13 @@ fn add_contact<R: CryptoRng + ?Sized>(
     // перевіряє сховище.
     let card = card::decode(&fs::read(file)?).map_err(CliError::Card)?;
     let mut node = open(
-        profile, secrets, options, env.input, env.out, env.now, env.rng,
+        profile,
+        secrets,
+        options,
+        env.pin(PIN)?,
+        env.out,
+        env.now,
+        env.rng,
     )?;
     node.add_contact(&card, env.now)?;
     if options.mutual {
@@ -512,7 +540,13 @@ fn verify<R: CryptoRng + ?Sized>(
 ) -> Result<(), CliError> {
     let peer = node_id_of(peer)?;
     let mut node = open(
-        profile, secrets, options, env.input, env.out, env.now, env.rng,
+        profile,
+        secrets,
+        options,
+        env.pin(PIN)?,
+        env.out,
+        env.now,
+        env.rng,
     )?;
     let mut marks = node.store().contact_marks(&peer)?;
     marks.verified = true;
@@ -532,7 +566,13 @@ fn send<R: CryptoRng + ?Sized>(
 ) -> Result<(), CliError> {
     let peer = node_id_of(peer)?;
     let mut node = open(
-        profile, secrets, options, env.input, env.out, env.now, env.rng,
+        profile,
+        secrets,
+        options,
+        env.pin(PIN)?,
+        env.out,
+        env.now,
+        env.rng,
     )?;
     let form = if options.short {
         SenderForm::NodeIdOnly
@@ -558,7 +598,13 @@ fn inbox<R: CryptoRng + ?Sized>(
     env: &mut Env<'_, R>,
 ) -> Result<(), CliError> {
     let node = open(
-        profile, secrets, options, env.input, env.out, env.now, env.rng,
+        profile,
+        secrets,
+        options,
+        env.pin(PIN)?,
+        env.out,
+        env.now,
+        env.rng,
     )?;
     let entries = node.store().inbox(INBOX_LIMIT)?;
     close(node, env.now)?;
@@ -585,8 +631,8 @@ fn pin<R: CryptoRng + ?Sized>(
     let kind = options
         .slot
         .ok_or_else(|| CliError::Usage("pin: потрібне --duress або --nuke".into()))?;
-    let normal = read_pin(env.input)?;
-    let new = read_pin(env.input)?;
+    let normal = env.pin(PIN)?;
+    let new = env.pin("Новий PIN: ")?;
     let store = secrets(secrets_path, options, env.out)?;
     profile::add_pin(
         Path::new(profile_path),
@@ -629,7 +675,13 @@ where
     N: CryptoRng + Send + 'static,
 {
     let node = open(
-        profile, secrets, options, env.input, env.out, env.now, env.rng,
+        profile,
+        secrets,
+        options,
+        env.pin(PIN)?,
+        env.out,
+        env.now,
+        env.rng,
     )?;
     let presence = if options.passive {
         Presence::Passive
@@ -781,12 +833,20 @@ fn meet<R: CryptoRng + Send + ?Sized>(
     options: &Options,
     env: &mut Env<'_, R>,
 ) -> Result<(), CliError> {
-    let mut node_a = open(a[0], a[1], options, env.input, env.out, env.now, env.rng)?;
+    let mut node_a = open(
+        a[0],
+        a[1],
+        options,
+        env.pin("PIN A: ")?,
+        env.out,
+        env.now,
+        env.rng,
+    )?;
     let mut node_b = open(
         b[0],
         b[1],
         options,
-        env.input,
+        env.pin("PIN B: ")?,
         env.out,
         env.now,
         env.second_rng,

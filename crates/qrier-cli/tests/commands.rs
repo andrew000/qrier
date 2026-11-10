@@ -47,6 +47,7 @@ impl Work {
             second_rng: &mut self.second,
             input: &mut input,
             out: &mut out,
+            prompt: None,
         };
         run(&args, &mut env, || TestRng::new(b"node task"))?;
         let text = String::from_utf8(out).unwrap();
@@ -376,6 +377,7 @@ fn without_a_system_keystore_the_insecure_file_needs_the_flag() {
         second_rng: &mut w.second,
         input: &mut input,
         out: &mut out,
+        prompt: None,
     };
     let error = run(&args, &mut env, || TestRng::new(b"node task")).unwrap_err();
     assert!(
@@ -384,4 +386,49 @@ fn without_a_system_keystore_the_insecure_file_needs_the_flag() {
     );
     assert!(!std::path::Path::new(&secrets).exists());
     assert!(!std::path::Path::new(&profile).exists());
+}
+
+/// Підказка PIN іде лише туди, куди її спрямовує `prompt` (у бінарнику — stderr за терміналу), по одній
+/// на кожен PIN; вивід команди вона не змінює.
+#[test]
+fn pin_prompt_goes_only_to_the_prompt_stream() {
+    let mut w = Work::new("cli prompt");
+    let [profile, secrets] = w.profile("frank");
+    let command = |first: &str, extra: &[&str]| -> Vec<String> {
+        [
+            &[first, &profile, &secrets, "--insecure-secrets-file"][..],
+            extra,
+        ]
+        .concat()
+        .iter()
+        .map(|arg| (*arg).to_string())
+        .collect()
+    };
+    for (args, input, prompts) in [
+        (
+            command("init", &["--test-file-len", FILE_LEN]),
+            &b"666666\n"[..],
+            "PIN: ",
+        ),
+        (
+            command("pin", &["--duress"]),
+            &b"666666\n777777\n"[..],
+            "PIN: Новий PIN: ",
+        ),
+    ] {
+        let mut input = input;
+        let mut out = Vec::new();
+        let mut prompt = Vec::new();
+        let mut env = Env {
+            now: NOW,
+            rng: &mut w.rng,
+            second_rng: &mut w.second,
+            input: &mut input,
+            out: &mut out,
+            prompt: Some(&mut prompt),
+        };
+        run(&args, &mut env, || TestRng::new(b"node task")).unwrap();
+        assert_eq!(String::from_utf8(prompt).unwrap(), prompts);
+        assert!(!String::from_utf8(out).unwrap().contains("PIN: "));
+    }
 }

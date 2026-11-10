@@ -57,6 +57,7 @@ impl Work {
             second_rng: &mut self.second,
             input: &mut input,
             out: &mut out,
+            prompt: None,
         };
         run(&args, &mut env, || TestRng::new(b"node task")).unwrap();
         String::from_utf8(out)

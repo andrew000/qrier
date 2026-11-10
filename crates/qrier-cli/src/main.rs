@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -22,12 +22,20 @@ fn main() -> ExitCode {
     let mut input = stdin.lock();
     let stdout = io::stdout();
     let mut out = stdout.lock();
+    // Підказка PIN лише для людини за терміналом і в stderr: конвеєр і вивід команд не змінюються.
+    let mut stderr = io::stderr();
+    let prompt: Option<&mut dyn Write> = if stdin.is_terminal() {
+        Some(&mut stderr)
+    } else {
+        None
+    };
     let mut env = Env {
         now: since_epoch.as_secs(),
         rng: &mut rng,
         second_rng: &mut second_rng,
         input: &mut input,
         out: &mut out,
+        prompt,
     };
     let result = run(&args, &mut env, || UnwrapErr(getrandom::SysRng));
     let _ = out.flush();
