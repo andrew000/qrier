@@ -61,6 +61,10 @@ pub enum DeclineReason {
     Invalid = 3,
     /// Перевищено ліміт частоти.
     RateLimit = 4,
+    /// Перше повідомлення понад ліміт адресата на сесію (`INITIATIONS`): відмова після прийому, копії
+    /// лишаються в кур'єра. Кур'єр більше не пропонує в цій сесії bundle з тим самим `dest_tag`
+    /// (знахідка №9, ADR-0076).
+    InitiationLimit = 5,
 }
 
 impl DeclineReason {
@@ -71,6 +75,7 @@ impl DeclineReason {
             2 => Some(Self::NoRoom),
             3 => Some(Self::Invalid),
             4 => Some(Self::RateLimit),
+            5 => Some(Self::InitiationLimit),
             _ => None,
         }
     }
@@ -761,7 +766,8 @@ mod tests {
             [0x51, 0x01]
         );
         rejected(&[0x50, 0]);
-        rejected(&[TYPE_DECLINE, 0, 0, 5]);
+        round_trip(&[TYPE_DECLINE, 0, 0, 5]);
+        rejected(&[TYPE_DECLINE, 0, 0, 6]);
         rejected(&[TYPE_DECLINE, 0, 0]);
         rejected(&[TYPE_ABORT, 3]);
         rejected(&[TYPE_ABORT]);

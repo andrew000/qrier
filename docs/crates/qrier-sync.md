@@ -20,12 +20,12 @@
 | --- | --- |
 | `Session`, `Stage` | `new`, `handle`, `poll_transmit`, `poll_command`, `poll_event`, `stage`, `is_closed`, `peer_filter`, `stats`, `violations` |
 | `Role`, `LinkCaps`, `LinkClass`, `Framing` | параметри зустрічі |
-| `Input`, `Event`, `Outcome`, `PeerSummary`, `PhaseStats` | вхід і вихід стан-машини; `PhaseStats` лічить байти за фазами і передачі 16 KiB: розпочаті, з квитанцією, з відмовою. Різниця є обривами, які вимірює симулятор (`plan-router-sim.md` §7.6) |
+| `Input`, `Event`, `Outcome`, `PeerSummary`, `PhaseStats` | вхід і вихід стан-машини; `PhaseStats` лічить байти за фазами і передачі 16 KiB: розпочаті, з квитанцією, з відмовою. Різниця є обривами, які вимірює симулятор (`plan-router-sim.md` §7.6). `tag_cut` — bundle, не початі через відсічений тег (ADR-0076) |
 | `recognition_window`, `RECOGNITION_EPOCHS`, `RECOGNITION_TTL_DAYS`, `CLOCK_SKEW_DAYS` | вікно впізнавання тегів 12 епох для фільтра адресата й розкриття (ADR-0059) |
 | `Command`, `Reply`, `Local`, `SessionKeys`, `Summary`, `IncomingBundle`, `execute` | команди до сховища; `Command::SetCopiesBatch::to` несе вузол розкритого контакта, тоді `execute` пише й ACK-статистику (ADR-0058) |
 | `Policy`, `RelayCandidate`, `RelayDecision`, `RelayClass`, `EvenSpray` | рішення про ретрансляцію, їх викликає `execute` (ADR-0047, ADR-0050) |
 | `Offer`, `OfferClass`, `LARGE_BUNDLE` | черга передачі як дані |
-| `Message`, `Hello`, `Chunk`, `DeclineReason`, `AbortReason` | `Message::decode`, `Message::encode`, без стану |
+| `Message`, `Hello`, `Chunk`, `DeclineReason`, `AbortReason` | `Message::decode`, `Message::encode`, без стану. `DeclineReason::InitiationLimit` (код 5) — перше повідомлення понад ліміт сесії; кур'єр до кінця сесії не починає bundle з тим самим `dest_tag` (знахідка №9, ADR-0076) |
 | `Filter`, `FilterClass` | `build`, `parse`, `contains`, `has_half_weight` |
 | `derive_link_keys`, `LinkKeys` | виведення ключів rekey |
 | `reveal_slot`, `contact_prefix` | слот розкриття і префікс контакту |
