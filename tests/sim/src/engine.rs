@@ -234,6 +234,11 @@ pub struct Snapshot {
     pub graveyard_edges: (u64, u64),
     /// Ребра «чесний → чесний» і скільки з них хибно підозрілі.
     pub honest_edges: (u64, u64),
+    /// ACK-статистика чесних вузлів про могильників, сума за ребрами: передано, підтверджено, прострочено
+    /// і скільки ребер мають щонайменше `min_settled` закритих передач (без них правило не спрацьовує).
+    pub graveyard_acks: [u64; 4],
+    /// Те саме для ребер «чесний → чесний».
+    pub honest_acks: [u64; 4],
     /// Спаму в сховищах чесних вузлів: bundle і байтів класу.
     pub spam: (u64, u64),
     /// Чужих bundle в сховищах чесних вузлів разом, байтів класу.
@@ -790,13 +795,18 @@ impl<'a> Sim<'a> {
                     .contact_stats(&id)
                     .map_err(NodeError::Store)?;
                 let suspect = u64::from(qrier_router::is_suspect(&stats, &rule));
-                let slot = if self.peers[to as usize].role == Behaviour::Graveyard {
-                    &mut snap.graveyard_edges
+                let (slot, acks) = if self.peers[to as usize].role == Behaviour::Graveyard {
+                    (&mut snap.graveyard_edges, &mut snap.graveyard_acks)
                 } else {
-                    &mut snap.honest_edges
+                    (&mut snap.honest_edges, &mut snap.honest_acks)
                 };
                 slot.0 += 1;
                 slot.1 += suspect;
+                acks[0] += stats.handed;
+                acks[1] += stats.confirmed;
+                acks[2] += stats.expired;
+                acks[3] +=
+                    u64::from(stats.confirmed.saturating_add(stats.expired) >= rule.min_settled);
             }
         }
         if scenario.variants.spammers.is_some() {

@@ -678,6 +678,13 @@ fn adversaries_and_crashes_are_deterministic_and_keep_stores_whole() {
         let last = outcomes.snapshots.last().unwrap();
         assert!(last.spam.0 > 0, "спам не дійшов до чесних");
         assert!(last.graveyard_edges.0 > 0, "немає ребер до могильників");
+        for acks in [last.graveyard_acks, last.honest_acks] {
+            assert!(acks[1] + acks[2] <= acks[0], "закрито більше, ніж передано");
+        }
+        assert!(
+            last.graveyard_acks[0] + last.honest_acks[0] > 0,
+            "знімок не бачить ACK-статистики"
+        );
         let mut scenario_for_header = scenario.clone();
         scenario_for_header.run.name = "adv".to_owned();
         let header = header(&scenario_for_header);

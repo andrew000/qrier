@@ -132,12 +132,14 @@ pub fn timings_csv(header: &Header, timings: &[Timing]) -> String {
 pub fn snapshots_csv(header: &Header, snapshots: &[Snapshot]) -> String {
     let mut out = header.line();
     out.push_str(
-        "at_s,graveyard_edges,graveyard_suspected,honest_edges,honest_suspected,spam_bundles,spam_bytes,foreign_bytes\n",
+        "at_s,graveyard_edges,graveyard_suspected,honest_edges,honest_suspected,spam_bundles,spam_bytes,foreign_bytes,\
+         graveyard_handed,graveyard_confirmed,graveyard_expired,graveyard_settled_edges,\
+         honest_handed,honest_confirmed,honest_expired,honest_settled_edges\n",
     );
     for s in snapshots {
         let _ = writeln!(
             out,
-            "{},{},{},{},{},{},{},{}",
+            "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
             s.at,
             s.graveyard_edges.0,
             s.graveyard_edges.1,
@@ -145,7 +147,15 @@ pub fn snapshots_csv(header: &Header, snapshots: &[Snapshot]) -> String {
             s.honest_edges.1,
             s.spam.0,
             s.spam.1,
-            s.foreign_bytes
+            s.foreign_bytes,
+            s.graveyard_acks[0],
+            s.graveyard_acks[1],
+            s.graveyard_acks[2],
+            s.graveyard_acks[3],
+            s.honest_acks[0],
+            s.honest_acks[1],
+            s.honest_acks[2],
+            s.honest_acks[3]
         );
     }
     out
@@ -317,6 +327,18 @@ pub fn summary(header: &Header, trace: &Trace, outcomes: &Outcomes) -> String {
             last.spam.0,
             last.spam.1,
             last.foreign_bytes
+        );
+        let _ = writeln!(
+            out,
+            "ACK-статистика наприкінці (передано / підтверджено / прострочено / ребер із min_settled закритих): до могильників {} / {} / {} / {}; до чесних {} / {} / {} / {}",
+            last.graveyard_acks[0],
+            last.graveyard_acks[1],
+            last.graveyard_acks[2],
+            last.graveyard_acks[3],
+            last.honest_acks[0],
+            last.honest_acks[1],
+            last.honest_acks[2],
+            last.honest_acks[3]
         );
     }
     out
