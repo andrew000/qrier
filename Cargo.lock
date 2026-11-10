@@ -990,6 +990,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrier-keystore"
+version = "0.1.0"
+dependencies = [
+ "windows-sys",
+ "zeroize",
+]
+
+[[package]]
 name = "qrier-router"
 version = "0.1.0"
 dependencies = [
