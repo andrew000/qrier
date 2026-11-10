@@ -45,6 +45,7 @@ mod conn;
 mod error;
 mod failpoint;
 mod handoff;
+mod history;
 mod inbox;
 mod peers;
 mod profile;
@@ -64,6 +65,7 @@ pub use error::StoreError;
 #[cfg(feature = "test-support")]
 pub use failpoint::FAILPOINTS;
 pub use handoff::{ContactStats, HANDOFF_PERCENT, HANDOFF_RETENTION_SECONDS, HANDOFF_ROW_BYTES};
+pub use history::{ContactMarks, OUTBOX_PERCENT, OUTBOX_ROW_BYTES, OutboxEntry};
 pub use inbox::{InboxEntry, InboxItem, MAX_LAMPORT};
 pub use peers::{PEER_RETENTION_SECONDS, PeerLabel};
 pub use profile::{ProfileDir, ProfileSize};

@@ -51,6 +51,7 @@ pub(crate) struct Resolved {
     pub(crate) peer_bytes: i64,
     pub(crate) tombstone_rows: i64,
     pub(crate) handoff_rows: i64,
+    pub(crate) outbox_bytes: i64,
 }
 
 impl Limits {
@@ -74,6 +75,10 @@ impl Limits {
             peer_bytes: to_i64(peer, "peer_bytes")?,
             tombstone_rows: to_i64(tombstones, "tombstone_rows")?,
             handoff_rows: to_i64(handoff::row_limit(file_len), "handoff_rows")?,
+            outbox_bytes: to_i64(
+                file_len / 100 * crate::history::OUTBOX_PERCENT,
+                "outbox_bytes",
+            )?,
         })
     }
 }

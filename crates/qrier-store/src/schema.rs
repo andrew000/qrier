@@ -29,6 +29,10 @@ pub const MIGRATIONS: &[Migration] = &[
         to: 2,
         sql: include_str!("schema_v2.sql"),
     },
+    Migration {
+        to: 3,
+        sql: include_str!("schema_v3.sql"),
+    },
 ];
 
 /// Доводить базу до останньої версії списку `steps`. База новіша за нього не змінюється.

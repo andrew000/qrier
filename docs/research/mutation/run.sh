@@ -664,6 +664,15 @@ mutations() {
     mut store/ack "apply_acks: власні не впорядковано" 's/total\.own_acked\.sort_unstable\(\);//'
     mut store/ack "відомий доказ без until" 's/UPDATE acked SET until = max\(until, \?1\) WHERE ack_commit = \?2/UPDATE acked SET until = until + 0 * ?1 WHERE ack_commit = ?2/'
     mut store/ack "витіснений відомий доказ не застосовується" 's/if changed == 0 \{\s*return Ok\(false\);\s*\}//'
+
+    # qrier-store: історія власних повідомлень і позначки контакта (ADR-0071).
+    mut store/history "історія не обрізається" 's/if used <= limits\.outbox_bytes \{/if true {/'
+    mut store/history "обрізання не з доставлених" 's/ORDER BY delivered_at IS NULL, oid LIMIT 1/ORDER BY oid LIMIT 1/'
+    mut store/history "доставка ставиться двічі" 's/ WHERE bundle_id = \?2 AND delivered_at IS NULL"/ WHERE bundle_id = ?2"/'
+    mut store/history "історія — перші замість останніх" 's/ORDER BY lamport DESC, oid DESC LIMIT \?2/ORDER BY lamport, oid LIMIT ?2/'
+    mut store/history "позначка heard не замінюється" 's/verified = excluded\.verified, heard = excluded\.heard/verified = excluded.verified/'
+    mut store/session "send_recorded не пише історії" 's/self\.send_in\(sid, now, Some\(body\), seal\)/{ let _ = body; self.send_in(sid, now, None, seal) }/'
+    mut store/store "межа історії вдвічі більша" 's/file_len \/ 100 \* crate::history::OUTBOX_PERCENT/file_len \/ 100 * 2 * crate::history::OUTBOX_PERCENT/'
     mut store/ack "apply_acks: фіксація на кожному доказі" 's/failpoint::hit\("acks:between_items"\);/tx.execute_batch("COMMIT; BEGIN IMMEDIATE;")?;\n            failpoint::hit("acks:between_items");/'
     mut store/ack "ACK адресата зберігає тіло" 's/tx\.execute\("DELETE FROM bundles WHERE id = \?1", \[&bundle\.id\(\)\[\.\.\]\]\)\?;\n\s+remember_seen\(&tx/remember_seen(\&tx/'
     mut store/ack "ACK адресата не пише seen" 's/remember_seen\(&tx, &limits, bundle, now\)\?;\n//'
