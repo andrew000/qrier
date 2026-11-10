@@ -4,8 +4,9 @@ use std::fs::{self, File, FileTimes};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
+use crate::profile::SLOTS_NAME;
 use crate::schema::{Migration, migrate};
 use crate::{StoreError, conn, handoff};
 
@@ -96,9 +97,11 @@ pub struct Store {
     path: PathBuf,
     other: Option<PathBuf>,
     file_len: u64,
+    created_at: u64,
 }
 
 impl Store {
+    /// `now` часу файлів не задає: їм ставиться заморожений момент створення (ADR-0077).
     pub(crate) fn open_at(
         path: &Path,
         other: Option<&Path>,
@@ -107,19 +110,32 @@ impl Store {
         steps: &[Migration],
         now: u64,
     ) -> Result<Self, StoreError> {
-        let file_len = fs::metadata(path)?.len();
+        let _ = now;
+        let metadata = fs::metadata(path)?;
+        let file_len = metadata.len();
+        // Час зміни до відкриття: відкриття й міграція його змінюють.
+        let before = unix_seconds(metadata.modified()?);
         let limits = limits.resolve(file_len)?;
         let mut conn = conn::open_keyed(path, key, false)?;
         migrate(&mut conn, steps)?;
         conn::set_max_pages(&conn, file_len)?;
-        align_times(path, other, now)?;
+        let created_at = created_at(&conn, before)?;
+        align_times(path, other, created_at)?;
         Ok(Self {
             conn,
             limits,
             path: path.to_path_buf(),
             other: other.map(Path::to_path_buf),
             file_len,
+            created_at,
         })
+    }
+
+    /// Заморожений момент створення профілю, секунди Unix: його мають обидва файли профілю й файл
+    /// слотів (ADR-0077).
+    #[must_use]
+    pub const fn created_at(&self) -> u64 {
+        self.created_at
     }
 
     /// Довжина файлу `S`.
@@ -148,36 +164,79 @@ impl Store {
         self.limits.peer_bytes as u64
     }
 
-    /// Закриває базу і вирівнює час зміни обох файлів. Закриття останнього з'єднання виконує
-    /// контрольну точку й видаляє `-wal` [Ref 49]; це перевіряють тести.
+    /// Закриває базу і ставить обом файлам і файлу слотів заморожений момент створення
+    /// ([`Self::created_at`]); `now` на час файлів не впливає (ADR-0077). Закриття останнього
+    /// з'єднання виконує контрольну точку й видаляє `-wal` [Ref 49]; це перевіряють тести.
     ///
     /// # Помилки
     ///
     /// [`StoreError::Sql`] або [`StoreError::Io`]; дані в такому разі лишаються цілими, а журнал
     /// буде застосовано під час наступного відкриття.
     pub fn close(self, now: u64) -> Result<(), StoreError> {
+        let _ = now;
         let Self {
             conn,
             path,
             other,
             file_len,
+            created_at,
             ..
         } = self;
         conn.close().map_err(|(_, error)| StoreError::from(error))?;
         if fs::metadata(&path)?.len() != file_len {
             return Err(StoreError::Corrupt);
         }
-        align_times(&path, other.as_deref(), now)
+        align_times(&path, other.as_deref(), created_at)
     }
 }
 
-/// Встановлює обом файлам однаковий час зміни (`plan-store.md` §7.4).
-fn align_times(path: &Path, other: Option<&Path>, now: u64) -> Result<(), StoreError> {
-    let time = SystemTime::UNIX_EPOCH + Duration::from_secs(now);
+/// Секунди Unix; час до 1970 року — 0.
+pub(crate) fn unix_seconds(time: SystemTime) -> u64 {
+    time.duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+/// Момент створення з `profile_meta`; якщо рядка ще немає, записує `before` — час зміни файлу до
+/// цього відкриття. Без таблиці (база на старішій схемі, лише в тестах міграцій) — `before`.
+fn created_at(conn: &Connection, before: u64) -> Result<u64, StoreError> {
+    let table: i64 = conn.query_row(
+        "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = 'profile_meta'",
+        [],
+        |row| row.get(0),
+    )?;
+    if table == 0 {
+        return Ok(before);
+    }
+    let stored: Option<i64> = conn
+        .query_row(
+            "SELECT created_at FROM profile_meta WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(stored) = stored {
+        return u64::try_from(stored).map_err(|_| StoreError::Corrupt);
+    }
+    conn.execute(
+        "INSERT INTO profile_meta (id, created_at) VALUES (1, ?1)",
+        [to_i64(before, "created_at")?],
+    )?;
+    Ok(before)
+}
+
+/// Ставить обом файлам профілю й файлу слотів поруч (якщо він є) той самий час зміни й доступу —
+/// заморожений момент створення (`plan-store.md` §7.4, ADR-0077).
+fn align_times(path: &Path, other: Option<&Path>, created_at: u64) -> Result<(), StoreError> {
+    let time = SystemTime::UNIX_EPOCH + Duration::from_secs(created_at);
     let times = FileTimes::new().set_modified(time).set_accessed(time);
     File::options().write(true).open(path)?.set_times(times)?;
     if let Some(other) = other {
         File::options().write(true).open(other)?.set_times(times)?;
+    }
+    if let Some(slots) = path.parent().map(|dir| dir.join(SLOTS_NAME))
+        && slots.exists()
+    {
+        File::options().write(true).open(slots)?.set_times(times)?;
     }
     Ok(())
 }
