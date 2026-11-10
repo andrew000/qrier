@@ -58,6 +58,8 @@ mod sweep;
 pub use accept::{Accepted, Incoming, MAX_COPIES, TTL_CEILING_SECONDS};
 pub use ack::{ACK_RETENTION_SECONDS, AckResult};
 pub use conn::PAGE_LEN;
+#[cfg(feature = "test-support")]
+pub use conn::set_memory_security;
 pub use error::StoreError;
 #[cfg(feature = "test-support")]
 pub use failpoint::FAILPOINTS;

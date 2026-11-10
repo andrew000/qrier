@@ -57,6 +57,33 @@ fn expect_int(conn: &Connection, query: &'static str, expected: i64) -> Result<(
     }
 }
 
+/// Вимкнений захист пам'яті SQLCipher для всього процесу. Лише симулятор: `mlock` і `munlock` на
+/// кожне виділення займають більшу частину часу зустрічі й не дають сховищам одного процесу працювати
+/// паралельно (знахідка №5). Продукт фічі `test-support` не має, і для нього захист завжди ввімкнено.
+#[cfg(feature = "test-support")]
+static MEMORY_SECURITY_OFF: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
+
+/// Лише для симулятора: вимикає (`false`) або повертає (`true`) `cipher_memory_security` для всіх
+/// сховищ, що відкриватимуться далі в цьому процесі. Уже відкриті з'єднання не змінюються; значення
+/// діє на процес, тож тест, що його вимикає, має йти в окремому процесі (окремий файл `tests/`).
+/// Вимкнути можна лише до першого відкриття із захистом: після нього SQLCipher тримає захист для
+/// процесу, перевірка значення відмовляє, і відкриття повертає [`StoreError::Pragma`] (тест
+/// `tests/memory.rs`). Тому симулятор вимикає його на початку `main`.
+#[cfg(feature = "test-support")]
+pub fn set_memory_security(on: bool) {
+    MEMORY_SECURITY_OFF.store(!on, core::sync::atomic::Ordering::SeqCst);
+}
+
+/// Оператор і очікуване значення `cipher_memory_security`.
+fn memory_security() -> (&'static str, i64) {
+    #[cfg(feature = "test-support")]
+    if MEMORY_SECURITY_OFF.load(core::sync::atomic::Ordering::SeqCst) {
+        return ("PRAGMA cipher_memory_security = OFF;", 0);
+    }
+    ("PRAGMA cipher_memory_security = ON;", 1)
+}
+
 /// Відкриває файл, застосовує ключ і всі налаштування. Без `create` відсутній файл є помилкою.
 pub(crate) fn open_keyed(
     path: &Path,
@@ -70,7 +97,8 @@ pub(crate) fn open_keyed(
     let conn = Connection::open_with_flags(path, flags)?;
 
     set(&conn, "PRAGMA cipher_log_level = NONE;")?;
-    set(&conn, "PRAGMA cipher_memory_security = ON;")?;
+    let (memory, memory_expected) = memory_security();
+    set(&conn, memory)?;
     // Текст помилки SQLite міг би містити оператор із ключем, тому причину не зберігаємо.
     conn.execute_batch(&key_statement(key))
         .map_err(|_| StoreError::Pragma("PRAGMA key"))?;
@@ -81,7 +109,7 @@ pub(crate) fn open_keyed(
     // Перша перевірка ключа. HMAC сторінки не збігся: файл не наш або пошкоджений.
     let _: i64 = conn.query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))?;
 
-    expect_int(&conn, "PRAGMA cipher_memory_security", 1)?;
+    expect_int(&conn, "PRAGMA cipher_memory_security", memory_expected)?;
     let mode: String = conn
         .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
         .map_err(|_| StoreError::Pragma("PRAGMA journal_mode"))?;

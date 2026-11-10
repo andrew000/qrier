@@ -167,10 +167,10 @@ docker compose run --rm dev just demo
 docker compose run --rm dev just sim
 ```
 
-Результати лежать у `dist/sim/sa-10x1/run-<commit>-<час>/`: `manifest.txt` (параметри, хеші), `summary-<зерно>.txt` (лічильники й перевірки V2–V7), `messages-<зерно>.csv` і `meetings-<зерно>.csv` (сирі дані), `criterion.md` (таблиця за зернами, якщо сценарій має пари критерію). Критерій етапу 0 — сценарій S1, 100 вузлів, 7 діб, 10 зерен; на 16 ядрах близько пів години:
+Результати лежать у `dist/sim/sa-10x1/run-<commit>-<час>/`: `manifest.txt` (параметри, хеші), `summary-<зерно>.txt` (лічильники й перевірки V2–V7), `messages-<зерно>.csv` і `meetings-<зерно>.csv` (сирі дані), `criterion.md` (таблиця за зернами, якщо сценарій має пари критерію). Критерій етапу 0 — сценарій S1, 100 вузлів, 7 діб, 10 зерен; з `--workers 10` на 16 ядрах і 50 ГіБ `/dev/shm` близько 4–5 хв (за типового `workers = 2` — довше):
 
 ```bash
-docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim
+docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim --workers 10
 ```
 
 Що означає кожен ключ сценарію і кожен файл результату, описано в [crates/qrier-sim.md](crates/qrier-sim.md); методику, таблиці й графіки — у [research/simulation.md](research/simulation.md).
@@ -201,7 +201,7 @@ docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim
 | `docker compose run --rm dev just cli-coverage` | покриття `qrier-cli` власними тестами, дані в `docs/research/data/coverage-qrier-cli*.txt` | працює |
 | `docker compose run --rm dev just boundaries` | перевірка, що `tokio` є лише в `qrier-cli`; входить до `just check` | працює |
 | `docker compose run --rm dev just fuzz-coverage <крейт>` | покриття fuzz-цілями `qrier-crypto`, `qrier-bundle` або `qrier-sync` | працює |
-| `docker compose run --rm dev just sim [сценарій] [каталог] [--trace-only]` | симулятор: типово `tests/sim/scenarios/sa-10x1.toml` (10 вузлів, 1 доба, близько хвилини), результати в `dist/sim`; `--trace-only` лише слід контактів ([опис](crates/qrier-sim.md)) | працює; сценарії критерію й С-В лежать у `tests/sim/scenarios` |
+| `docker compose run --rm dev just sim [сценарій] [каталог] [--trace-only] [--workers N]` | симулятор: типово `tests/sim/scenarios/sa-10x1.toml` (10 вузлів, 1 доба, близько хвилини), результати в `dist/sim`; `--trace-only` лише слід контактів ([опис](crates/qrier-sim.md)) | працює; сценарії критерію й С-В лежать у `tests/sim/scenarios` |
 | `docker compose run --rm profile just sim-profile [сценарій] [каталог]` | один прогін симулятора під perf: звіти за функціями `perf-self.txt` і `perf-children.txt` | працює, потрібен сервіс `profile` із CAP_SYS_ADMIN |
 | `just sim-plots <timing.csv>` | графік вартості зустрічі від розміру сховищ, PDF і SVG поряд із CSV | працює, запускається на хості: сервіс `plots` із python3 і matplotlib |
 
