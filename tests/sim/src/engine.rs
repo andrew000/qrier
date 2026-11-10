@@ -501,11 +501,15 @@ impl<'a> Sim<'a> {
             for chunk in key.chunks_mut(8) {
                 chunk.copy_from_slice(&draw::next_u64(&mut rng).to_le_bytes());
             }
+            // Файл профілю — з окремого потоку: випадковий хвіст має довжину `S − довжина бази`, і зі
+            // спільним потоком кожна зміна схеми зсувала б ключі вузлів, а з ними й увесь S1 (рішення
+            // власника 2026-11-10, `docs/pr-core.md`, «S1 після схеми v3»).
+            let mut profile_rng = draw::stream(seed, "profile", i as u64);
             let profile = ProfileDir::create_raw(
                 &dir.join(format!("node-{i}")),
                 &key,
                 scenario.run.profile_file_bytes,
-                &mut rng,
+                &mut profile_rng,
             )
             .map_err(NodeError::Store)?;
             let mut store = profile
