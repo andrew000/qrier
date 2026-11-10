@@ -28,7 +28,8 @@ deny:
     #!/usr/bin/env bash
     set -euo pipefail
     cargo deny --locked check
-    ids=$(grep -cE '^\s*\{ id = "RUSTSEC-' deny.toml || true)
+    # Винятки advisories і ліцензій окремих крейтів: кожен — зі строком перегляду.
+    ids=$(grep -cE '^\s*\{ (id = "RUSTSEC-|crate = "[^"]+", allow = )' deny.toml || true)
     dates=$(grep -oE '^\s*# review-by: [0-9]{4}-[0-9]{2}-[0-9]{2}$' deny.toml | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' || true)
     if [ "$ids" -ne "$(printf '%s' "$dates" | grep -c . || true)" ]; then
         echo "deny.toml: винятків $ids, а рядків review-by інша кількість (ADR-0066)" >&2
