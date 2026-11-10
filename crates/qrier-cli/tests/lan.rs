@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use common::store_common::{TempDir, TestRng};
-use qrier_cli::app::{Env, run};
+use qrier_cli::app::{Env, INSECURE_WARNING, run};
 
 const FILE_LEN: &str = "4194304";
 
@@ -43,8 +43,11 @@ impl Work {
         [self.arg(name), self.arg(&format!("{name}.secrets"))]
     }
 
+    /// Команда з PIN; у контейнері keystore ОС немає, тож секрети — у файлі (`--insecure-secrets-file`),
+    /// а рядок попередження з виводу прибирається.
     fn run(&mut self, args: &[&str], pin: &str) -> String {
-        let args: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
+        let mut args: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
+        args.push("--insecure-secrets-file".into());
         let input = format!("{pin}\n");
         let mut input = input.as_bytes();
         let mut out = Vec::new();
@@ -55,8 +58,18 @@ impl Work {
             input: &mut input,
             out: &mut out,
         };
-        run(&args, &mut env).unwrap();
-        String::from_utf8(out).unwrap()
+        run(&args, &mut env, || TestRng::new(b"node task")).unwrap();
+        String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .filter(|line| *line != INSECURE_WARNING)
+            .map(|line| {
+                format!(
+                    "{line}
+"
+                )
+            })
+            .collect()
     }
 
     fn init(&mut self, name: &str, pin: &str) -> String {
@@ -91,17 +104,23 @@ impl Work {
     }
 }
 
-/// Запускає `qrier-cli lan` для профілю; PIN — у стандартний ввід.
-fn spawn_lan(profile: &[String; 2], pin: &str, extra: &[&str]) -> std::process::Child {
+/// Запускає `qrier-cli run` для профілю; у стандартний ввід — PIN, потім команди `send`.
+fn spawn_run(
+    profile: &[String; 2],
+    pin: &str,
+    sends: &[String],
+    extra: &[&str],
+) -> std::process::Child {
     let mut child = Command::new(PathBuf::from(env!("CARGO_BIN_EXE_qrier-cli")))
         .args([
-            "lan",
+            "run",
             &profile[0],
             &profile[1],
             "--seconds",
             "25",
             "--remeet",
             "5",
+            "--insecure-secrets-file",
         ])
         .args(extra)
         .stdin(Stdio::piped())
@@ -113,7 +132,7 @@ fn spawn_lan(profile: &[String; 2], pin: &str, extra: &[&str]) -> std::process::
         .stdin
         .take()
         .unwrap()
-        .write_all(format!("{pin}\n").as_bytes())
+        .write_all(format!("{pin}\n{}", sends.concat()).as_bytes())
         .unwrap();
     child
 }
@@ -152,11 +171,15 @@ fn exchange(passive_b: bool) {
     w.add("alice", "111111", &card_b);
     w.add("bob", "222222", &card_a);
     w.send("alice", "111111", &bob, "hello bob over lan");
-    w.send("bob", "222222", &alice, "hello alice over lan");
+    // B надсилає вже під час роботи, стандартним вводом (рішення власника 2026-11-10).
+    let from_b = vec![format!(
+        "send {alice} hello alice over lan
+"
+    )];
 
     let extra: &[&str] = if passive_b { &["--passive"] } else { &[] };
-    let a = spawn_lan(&w.profile("alice"), "111111", &[]);
-    let b = spawn_lan(&w.profile("bob"), "222222", extra);
+    let a = spawn_run(&w.profile("alice"), "111111", &[], &[]);
+    let b = spawn_run(&w.profile("bob"), "222222", &from_b, extra);
     let (report_a, report_b) = (finish(a), finish(b));
 
     assert!(

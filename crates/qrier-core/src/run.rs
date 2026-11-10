@@ -1,41 +1,53 @@
-//! Цикл вузла над будь-яким [`Transport`]. Переїхав із `qrier-cli` разом із `Node` (`docs/plan-core.md`,
-//! вимоги 25, 28, 30).
+//! Цикл вузла над кількома транспортами й командами API (`docs/plan-core.md`, вимоги 16, 26, 30).
 //!
-//! Правила (рішення власника 2026-11-10, `docs/plan-transport-lan.md`):
-//! - знайденого співрозмовника вузол кличе сам, якщо [`dials_first`]: з двох, що анонсуються, — той, у
-//!   кого менший `ephemeral_id`; пасивний — завжди;
-//! - повторна зустріч з тим самим `ephemeral_id` — не частіше ніж раз на `remeet` (типово 900 с, як
-//!   `remeet_every_s` у симуляторі). Раніше — після нового власного повідомлення; у `qrier-cli` такого
-//!   не буває, бо профіль тримає один процес, і надіслати можна лише до запуску;
-//! - вхідне з'єднання приймається завжди, одна зустріч за раз;
-//! - ротація ключа лінка (15 хв) дає новий `ephemeral_id`, і транспорт анонсується наново.
+//! Одне завдання володіє вузлом і сховищем: команди приходять каналом, події йдуть каналом, тож виклики
+//! сховища послідовні, а `sweep` іде між зустрічами. Правила (рішення власника 2026-11-10):
+//! - події всіх транспортів зливаються; співрозмовник — пара (транспорт, `ephemeral_id`);
+//! - знайденого вузол кличе сам, якщо [`dials_first`]; одна зустріч за раз;
+//! - повторна зустріч з тим самим співрозмовником — не частіше ніж раз на `remeet` (900 с);
+//! - **раніше при новому повідомленні:** після `send` черговими стають усі знайдені, але не частіше ніж
+//!   раз на `min_remeet` (30 с) з кожним — будь-хто може бути кур'єром;
+//! - ротація ключа лінка (15 хв) дає новий `ephemeral_id` на всіх транспортах.
 //!
 //! ```
-//! use qrier_core::run::{REMEET, link_caps};
+//! use qrier_core::run::{MIN_REMEET, REMEET, link_caps};
 //! use qrier_transport::{Framing, LinkClass, LinkInfo, Role};
 //!
-//! assert_eq!(REMEET.as_secs(), 900);
+//! assert_eq!((REMEET.as_secs(), MIN_REMEET.as_secs()), (900, 30));
 //! let info = LinkInfo { framing: Framing::Stream, class: LinkClass::High, transport_id: 1, role: Role::Dialer };
 //! let (class, role) = link_caps(&info).unwrap();
 //! assert_eq!(class, qrier_sync::LinkClass::High);
 //! assert_eq!(role, qrier_sync::Role::Initiator);
 //! ```
 
+use core::future::poll_fn;
+use core::task::Poll;
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::time::Duration;
 
-use qrier_store::PeerLabel;
+use qrier_crypto::{NodeId, PreKeyBundle, SenderForm};
+use qrier_store::{ContactMarks, InboxItem, PeerLabel, Sent};
+use qrier_sync::Outcome;
 use qrier_transport::{
-    Ephemeral, Framing, LinkInfo, LinkIo, PeerAddr, Presence, Transport, TransportEvent,
-    dials_first,
+    DynTransport, Ephemeral, Framing, LinkInfo, LinkIo, PeerAddr, Presence, TransportError,
+    TransportEvent, dials_first,
 };
 use rand_core::CryptoRng;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep};
 
 use crate::error::NodeError;
 use crate::node::{MeetingReport, Node};
 use crate::pipe::{PipeConfig, run_meeting_watched};
+
+/// Типовий проміжок між зустрічами з тим самим співрозмовником.
+pub const REMEET: Duration = Duration::from_secs(900);
+/// Найменший проміжок, коли зустріч прискорює нове власне повідомлення.
+pub const MIN_REMEET: Duration = Duration::from_secs(30);
+/// Скільки чекати на подію, перш ніж перевірити ротацію й черговість.
+const IDLE_WAIT: Duration = Duration::from_secs(1);
+/// Скільки останніх записів розмови віддає [`Command::Conversation`] за замовчуванням.
+pub const CONVERSATION_LIMIT: u32 = 1_000;
 
 /// Помилка циклу.
 #[derive(Debug)]
@@ -43,9 +55,7 @@ pub enum RunError {
     /// Вузол.
     Node(NodeError),
     /// Транспорт закрився або не прийняв нову ідентичність.
-    Transport(qrier_transport::TransportError),
-    /// Запис звіту.
-    Io(std::io::Error),
+    Transport(TransportError),
 }
 
 impl core::fmt::Display for RunError {
@@ -53,7 +63,6 @@ impl core::fmt::Display for RunError {
         match self {
             Self::Node(error) => write!(f, "{error}"),
             Self::Transport(error) => write!(f, "транспорт: {error}"),
-            Self::Io(error) => write!(f, "введення або виведення: {error}"),
         }
     }
 }
@@ -66,45 +75,186 @@ impl From<NodeError> for RunError {
     }
 }
 
-impl From<qrier_transport::TransportError> for RunError {
-    fn from(error: qrier_transport::TransportError) -> Self {
+impl From<TransportError> for RunError {
+    fn from(error: TransportError) -> Self {
         Self::Transport(error)
     }
 }
 
-impl From<std::io::Error> for RunError {
-    fn from(error: std::io::Error) -> Self {
-        Self::Io(error)
-    }
-}
-
-/// Байти малими шістнадцятковими цифрами.
-fn hex(bytes: &[u8]) -> String {
-    use core::fmt::Write as _;
-    bytes
-        .iter()
-        .fold(String::with_capacity(2 * bytes.len()), |mut out, byte| {
-            let _ = write!(out, "{byte:02x}");
-            out
-        })
-}
-
-/// Типовий проміжок між зустрічами з тим самим співрозмовником.
-pub const REMEET: Duration = Duration::from_secs(900);
-/// Скільки чекати на подію транспорту, перш ніж перевірити ротацію й черговість.
-const IDLE_WAIT: Duration = Duration::from_secs(1);
-
 /// Умови циклу.
 #[derive(Clone, Copy, Debug)]
-pub struct LanConfig {
+pub struct RunConfig {
     /// Анонс чи пасивний режим.
     pub presence: Presence,
     /// Проміжок між зустрічами з тим самим співрозмовником.
     pub remeet: Duration,
+    /// Найменший проміжок після нового власного повідомлення.
+    pub min_remeet: Duration,
     /// Скільки працювати; `None` — без кінця.
     pub run_for: Option<Duration>,
     /// Час Unix на початку, секунди.
     pub started_unix: u64,
+}
+
+/// Запис розмови для інтерфейсу.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HistoryItem {
+    /// Отримане.
+    Received {
+        /// Значення лічильника розмови.
+        lamport: u64,
+        /// Час надсилання з тексту.
+        sent_at: u64,
+        /// Текст.
+        text: Vec<u8>,
+    },
+    /// Надіслане цим вузлом.
+    Sent {
+        /// Значення лічильника розмови.
+        lamport: u64,
+        /// Час надсилання.
+        sent_at: u64,
+        /// Текст.
+        text: Vec<u8>,
+        /// `bundle_id`.
+        bundle_id: [u8; 32],
+        /// Коли прийшов ACK; `None` — ще в дорозі.
+        delivered_at: Option<u64>,
+    },
+    /// Значення від `first` до `last` ще не отримано: «очікуємо» (вимога 13).
+    Waiting {
+        /// Перше значення.
+        first: u64,
+        /// Останнє значення.
+        last: u64,
+    },
+}
+
+impl HistoryItem {
+    fn lamport(&self) -> u64 {
+        match self {
+            Self::Received { lamport, .. } | Self::Sent { lamport, .. } => *lamport,
+            Self::Waiting { first, .. } => *first,
+        }
+    }
+}
+
+/// Контакт для інтерфейсу.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContactInfo {
+    /// `node_id`.
+    pub node_id: NodeId,
+    /// Позначки.
+    pub marks: ContactMarks,
+}
+
+/// Команда від інтерфейсу завданню вузла. Відповідь іде каналом `reply`.
+#[derive(Debug)]
+pub enum Command {
+    /// Надіслати текст контакту; форму першого повідомлення обирає ядро (вимога 24).
+    Send {
+        /// Кому.
+        to: NodeId,
+        /// Текст.
+        text: Vec<u8>,
+        /// Відповідь.
+        reply: oneshot::Sender<Result<Sent, NodeError>>,
+    },
+    /// Додати контакт із картки.
+    AddContact {
+        /// Картка.
+        card: Box<PreKeyBundle>,
+        /// Картками обмінялися взаємно.
+        mutual: bool,
+        /// Відповідь.
+        reply: oneshot::Sender<Result<NodeId, NodeError>>,
+    },
+    /// Власна картка зі строком у добах.
+    MyCard {
+        /// Строк дії, діб.
+        days: u64,
+        /// Відповідь.
+        reply: oneshot::Sender<Result<PreKeyBundle, NodeError>>,
+    },
+    /// Позначити відбиток контакта звіреним.
+    Verify {
+        /// Контакт.
+        node: NodeId,
+        /// Відповідь.
+        reply: oneshot::Sender<Result<(), NodeError>>,
+    },
+    /// Контакти з позначками.
+    Contacts {
+        /// Відповідь.
+        reply: oneshot::Sender<Result<Vec<ContactInfo>, NodeError>>,
+    },
+    /// Розмова з контактом.
+    Conversation {
+        /// Контакт.
+        with: NodeId,
+        /// Відповідь.
+        reply: oneshot::Sender<Result<Vec<HistoryItem>, NodeError>>,
+    },
+    /// Анонс або пасивний режим на всіх транспортах.
+    SetPresence(Presence),
+    /// Зупинити цикл.
+    Stop,
+}
+
+/// Подія для інтерфейсу.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CoreEvent {
+    /// Знайдено співрозмовника.
+    PeerSeen {
+        /// Транспорт.
+        transport_id: u16,
+        /// `ephemeral_id`.
+        ephemeral: Ephemeral,
+    },
+    /// Співрозмовник зник.
+    PeerGone {
+        /// Транспорт.
+        transport_id: u16,
+        /// `ephemeral_id`.
+        ephemeral: Ephemeral,
+    },
+    /// Зустріч закінчилася.
+    MeetingFinished {
+        /// Транспорт.
+        transport_id: u16,
+        /// Мітка співрозмовника.
+        peer: [u8; 16],
+        /// Роль цього вузла.
+        role: qrier_sync::Role,
+        /// Чим закінчилася.
+        outcome: Option<Outcome>,
+        /// Скільки повідомлень отримано.
+        received: usize,
+        /// Скільки власних підтверджено ACK.
+        acked: usize,
+    },
+    /// Отримано повідомлення від контакта.
+    MessageReceived {
+        /// Від кого.
+        from: NodeId,
+    },
+    /// Власне повідомлення доставлено (вимога 20).
+    Delivered {
+        /// `bundle_id`.
+        bundle_id: [u8; 32],
+    },
+    /// З'єднання з одним співрозмовником не вдалося; цикл триває.
+    ConnectFailed {
+        /// Транспорт.
+        transport_id: u16,
+        /// `ephemeral_id`.
+        ephemeral: Ephemeral,
+    },
+    /// Великий bundle чекає кращого лінка (вимоги 17, 22).
+    LargeDeferred {
+        /// Скільки.
+        count: u32,
+    },
 }
 
 /// Клас лінка й роль `qrier-sync` для лінка транспорту. Лінк без потоку цикл `pipe` не веде: `None`.
@@ -126,11 +276,11 @@ pub fn link_caps(info: &LinkInfo) -> Option<(qrier_sync::LinkClass, qrier_sync::
     Some((class, role))
 }
 
-/// Знайдені співрозмовники і коли з кожним востаннє почато зустріч.
+/// Знайдені співрозмовники (транспорт, `ephemeral_id`) і коли з кожним востаннє почато зустріч.
 #[derive(Debug, Default)]
 struct Peers {
-    seen: BTreeMap<Ephemeral, PeerAddr>,
-    met: BTreeMap<Ephemeral, Instant>,
+    seen: BTreeMap<(usize, Ephemeral), PeerAddr>,
+    met: BTreeMap<(usize, Ephemeral), Instant>,
 }
 
 impl Peers {
@@ -140,39 +290,81 @@ impl Peers {
         own: &Ephemeral,
         presence: Presence,
         remeet: Duration,
-    ) -> Vec<(Ephemeral, PeerAddr)> {
+    ) -> Vec<((usize, Ephemeral), PeerAddr)> {
         self.seen
             .iter()
-            .filter(|(peer, _)| dials_first(own, peer, presence))
-            .filter(|(peer, _)| self.met.get(*peer).is_none_or(|at| at.elapsed() >= remeet))
-            .map(|(peer, addr)| (*peer, addr.clone()))
+            .filter(|((_, peer), _)| dials_first(own, peer, presence))
+            .filter(|(key, _)| self.met.get(*key).is_none_or(|at| at.elapsed() >= remeet))
+            .map(|(key, addr)| (*key, addr.clone()))
             .collect()
+    }
+
+    /// Нове власне повідомлення: з кожним знайденим наступна зустріч — не пізніше ніж через
+    /// `min_remeet` після попередньої, а не через `remeet`.
+    fn hurry(&mut self, remeet: Duration, min_remeet: Duration) {
+        let Some(shift) = remeet.checked_sub(min_remeet) else {
+            return;
+        };
+        for at in self.met.values_mut() {
+            if at.elapsed() < remeet
+                && let Some(earlier) = at.checked_sub(shift)
+            {
+                *at = earlier;
+            }
+        }
     }
 }
 
-/// Веде вузол на транспорті, доки не мине `run_for`. Кожну зустріч записує рядком у `out`.
+/// Перша подія будь-якого транспорту. Майбутні `next_event` створюються наново на кожному виклику й
+/// знищуються незавершеними: транспорти мають бути до цього готові (LAN-транспорт готовий: `accept` і
+/// канал mDNS не гублять подій при скасуванні).
+async fn next_event_any(
+    transports: &mut [Box<dyn DynTransport>],
+) -> (usize, Result<TransportEvent, TransportError>) {
+    if transports.is_empty() {
+        return core::future::pending().await;
+    }
+    let mut futures: Vec<_> = transports.iter_mut().map(|t| t.next_event()).collect();
+    poll_fn(|cx| {
+        for (index, future) in futures.iter_mut().enumerate() {
+            if let Poll::Ready(result) = future.as_mut().poll(cx) {
+                return Poll::Ready((index, result));
+            }
+        }
+        Poll::Pending
+    })
+    .await
+}
+
+/// Веде вузол на транспортах, доки не мине `run_for`, не прийде [`Command::Stop`] або не закриється
+/// канал команд.
 ///
 /// # Помилки
 ///
-/// [`RunError::Transport`], якщо транспорт закрився або не прийняв нову ідентичність; помилки вузла.
-/// Невдале з'єднання з одним співрозмовником лише записується.
-pub async fn serve<T, R>(
+/// [`RunError::Transport`], якщо транспорт закрився або не прийняв нову ідентичність; помилки вузла,
+/// що зупиняють зустрічі. Невдале з'єднання з одним співрозмовником — лише подія.
+pub async fn serve<R>(
     node: &mut Node,
-    transport: &mut T,
-    config: LanConfig,
-    out: &mut dyn Write,
+    transports: &mut [Box<dyn DynTransport>],
+    config: RunConfig,
+    commands: &mut mpsc::Receiver<Command>,
+    events: &mpsc::UnboundedSender<CoreEvent>,
     rng: &mut R,
 ) -> Result<(), RunError>
 where
-    T: Transport,
     R: CryptoRng + ?Sized,
 {
     let started = Instant::now();
     let now = |at: Instant| config.started_unix + at.duration_since(started).as_secs();
     let mut own = node.ephemeral_id(now(started), rng).0;
-    transport.set_presence(config.presence)?;
-    transport.set_identity(own)?;
+    for transport in transports.iter_mut() {
+        transport.set_presence(config.presence)?;
+        transport.set_identity(own)?;
+    }
+    let mut presence = config.presence;
     let mut peers = Peers::default();
+    // Закритий канал команд зупиняє цикл лише без `run_for`: з ним вузол працює до кінця строку.
+    let mut commands_open = true;
     loop {
         if config
             .run_for
@@ -183,57 +375,189 @@ where
         let current = node.ephemeral_id(now(Instant::now()), rng).0;
         if current != own {
             own = current;
-            transport.set_identity(own)?;
-        }
-        for (peer, addr) in peers.due(&own, config.presence, config.remeet) {
-            peers.met.insert(peer, Instant::now());
-            match transport.connect(&addr).await {
-                Ok(link) => {
-                    meet(node, link, Some(peer), now(Instant::now()), out, rng).await?;
-                }
-                Err(error) => writeln!(out, "connect {} failed: {error}", hex(&peer))?,
+            for transport in transports.iter_mut() {
+                transport.set_identity(own)?;
             }
         }
-        let event = tokio::select! {
-            event = transport.next_event() => Some(event?),
-            () = sleep(IDLE_WAIT) => None,
-        };
-        match event {
-            Some(TransportEvent::PeerSeen { addr, ephemeral }) => {
-                if peers.seen.insert(ephemeral, addr).is_none() {
-                    writeln!(out, "seen {}", hex(&ephemeral))?;
+        for ((index, peer), addr) in peers.due(&own, presence, config.remeet) {
+            peers.met.insert((index, peer), Instant::now());
+            let transport_id = transports[index].transport_id();
+            match transports[index].connect(&addr).await {
+                Ok(link) => meet(node, link, Some(peer), now(Instant::now()), events, rng).await?,
+                Err(_) => {
+                    let _ = events.send(CoreEvent::ConnectFailed {
+                        transport_id,
+                        ephemeral: peer,
+                    });
                 }
             }
-            Some(TransportEvent::PeerGone { ephemeral }) => {
-                if peers.seen.remove(&ephemeral).is_some() {
-                    writeln!(out, "gone {}", hex(&ephemeral))?;
+        }
+        tokio::select! {
+            (index, event) = next_event_any(transports) => {
+                let transport_id = transports[index].transport_id();
+                match event? {
+                    TransportEvent::PeerSeen { addr, ephemeral } => {
+                        if peers.seen.insert((index, ephemeral), addr).is_none() {
+                            let _ = events.send(CoreEvent::PeerSeen { transport_id, ephemeral });
+                        }
+                    }
+                    TransportEvent::PeerGone { ephemeral } => {
+                        if peers.seen.remove(&(index, ephemeral)).is_some() {
+                            let _ = events.send(CoreEvent::PeerGone { transport_id, ephemeral });
+                        }
+                    }
+                    TransportEvent::Incoming(link) => {
+                        let peer = link.peer();
+                        if let Some(peer) = peer {
+                            peers.met.insert((index, peer), Instant::now());
+                        }
+                        meet(node, link, peer, now(Instant::now()), events, rng).await?;
+                    }
                 }
             }
-            Some(TransportEvent::Incoming(link)) => {
-                let peer = link.peer();
-                if let Some(peer) = peer {
-                    peers.met.insert(peer, Instant::now());
+            command = commands.recv(), if commands_open => {
+                let Some(command) = command else {
+                    if config.run_for.is_none() {
+                        return Ok(());
+                    }
+                    commands_open = false;
+                    continue;
+                };
+                match command {
+                    Command::Stop => return Ok(()),
+                    Command::SetPresence(next) => {
+                        presence = next;
+                        for transport in transports.iter_mut() {
+                            transport.set_presence(next)?;
+                        }
+                    }
+                    Command::Send { .. } => {
+                        if handle(node, command, now(Instant::now()), rng) {
+                            peers.hurry(config.remeet, config.min_remeet);
+                        }
+                    }
+                    other => {
+                        handle(node, other, now(Instant::now()), rng);
+                    }
                 }
-                meet(node, link, peer, now(Instant::now()), out, rng).await?;
             }
-            None => {}
+            () = sleep(IDLE_WAIT) => {}
         }
     }
 }
 
+/// Виконує команду над вузлом. `true`, якщо з'явилося нове власне повідомлення.
+fn handle<R: CryptoRng + ?Sized>(node: &mut Node, command: Command, now: u64, rng: &mut R) -> bool {
+    match command {
+        Command::Send { to, text, reply } => {
+            let result = choose_form(node, &to)
+                .and_then(|form| node.send_recorded(&to, &text, form, now, rng));
+            let sent = result.is_ok();
+            let _ = reply.send(result);
+            sent
+        }
+        Command::AddContact {
+            card,
+            mutual,
+            reply,
+        } => {
+            let result = node.add_contact(&card, now).and_then(|()| {
+                let id = card.node_id();
+                if mutual {
+                    let mut marks = node.store().contact_marks(&id)?;
+                    marks.mutual = true;
+                    node.store_mut().set_contact_marks(&id, marks)?;
+                }
+                Ok(id)
+            });
+            let _ = reply.send(result);
+            false
+        }
+        Command::MyCard { days, reply } => {
+            let _ = reply.send(node.card(now + days * 86_400, rng));
+            false
+        }
+        Command::Verify { node: id, reply } => {
+            let result = node.store().contact_marks(&id).and_then(|mut marks| {
+                marks.verified = true;
+                node.store_mut().set_contact_marks(&id, marks)
+            });
+            let _ = reply.send(result.map_err(NodeError::from));
+            false
+        }
+        Command::Contacts { reply } => {
+            let _ = reply.send(contacts(node));
+            false
+        }
+        Command::Conversation { with, reply } => {
+            let _ = reply.send(conversation(node, &with));
+            false
+        }
+        Command::SetPresence(_) | Command::Stop => false,
+    }
+}
+
+/// Форма першого повідомлення (вимога 24): `NodeIdOnly`, якщо контакт має нашу картку — картками
+/// обмінялися взаємно або від нього вже прийшло повідомлення; інакше `FullIdentity`.
+fn choose_form(node: &Node, to: &NodeId) -> Result<SenderForm, NodeError> {
+    let marks = node.store().contact_marks(to)?;
+    Ok(if marks.mutual || marks.heard {
+        SenderForm::NodeIdOnly
+    } else {
+        SenderForm::FullIdentity
+    })
+}
+
+fn contacts(node: &Node) -> Result<Vec<ContactInfo>, NodeError> {
+    let mut out = Vec::new();
+    for card in node.store().contacts()? {
+        let node_id = card.node_id();
+        out.push(ContactInfo {
+            node_id,
+            marks: node.store().contact_marks(&node_id)?,
+        });
+    }
+    Ok(out)
+}
+
+fn conversation(node: &Node, with: &NodeId) -> Result<Vec<HistoryItem>, NodeError> {
+    let mut items = Vec::new();
+    for item in node.store().conversation(with, CONVERSATION_LIMIT)? {
+        items.push(match item {
+            InboxItem::Message(entry) => HistoryItem::Received {
+                lamport: entry.lamport,
+                sent_at: entry.sent_at,
+                text: entry.body.to_vec(),
+            },
+            InboxItem::Waiting { first, last } => HistoryItem::Waiting { first, last },
+        });
+    }
+    for entry in node.store().outbox(with, CONVERSATION_LIMIT)? {
+        items.push(HistoryItem::Sent {
+            lamport: entry.lamport,
+            sent_at: entry.sent_at,
+            text: entry.body.to_vec(),
+            bundle_id: entry.bundle_id,
+            delivered_at: entry.delivered_at,
+        });
+    }
+    items.sort_by_key(HistoryItem::lamport);
+    Ok(items)
+}
+
 /// Одна зустріч на лінку. Співрозмовник без відомого `ephemeral_id` (вхідний від пасивного вузла)
 /// дістає випадкову мітку: сховище лічить квоти чужого за міткою, а зв'язувати його нема з чим.
+/// Після зустрічі: позначки «від контакта прийшло повідомлення», статус «доставлено», події.
 async fn meet<R: CryptoRng + ?Sized>(
     node: &mut Node,
     link: Box<dyn LinkIo>,
     peer: Option<Ephemeral>,
     now: u64,
-    out: &mut dyn Write,
+    events: &mpsc::UnboundedSender<CoreEvent>,
     rng: &mut R,
 ) -> Result<(), RunError> {
     let info = link.info();
     let Some((class, role)) = link_caps(&info) else {
-        writeln!(out, "link without a stream is not supported")?;
         return Ok(());
     };
     let label = PeerLabel(peer.unwrap_or_else(|| {
@@ -250,24 +574,44 @@ async fn meet<R: CryptoRng + ?Sized>(
         transport_id: info.transport_id,
     };
     let report = run_meeting_watched(node, link, config, rng, || signal.done()).await?;
-    write_meeting(out, &label, role, &report)
+    after_meeting(node, &report, now, events)?;
+    let _ = events.send(CoreEvent::MeetingFinished {
+        transport_id: info.transport_id,
+        peer: label.0,
+        role,
+        outcome: report.outcome,
+        received: report.received.len(),
+        acked: report.own_acked.len(),
+    });
+    Ok(())
 }
 
-fn write_meeting(
-    out: &mut dyn Write,
-    label: &PeerLabel,
-    role: qrier_sync::Role,
+fn after_meeting(
+    node: &mut Node,
     report: &MeetingReport,
-) -> Result<(), RunError> {
-    writeln!(
-        out,
-        "meeting {} {role:?} outcome {:?} received {} acked {}",
-        hex(&label.0),
-        report.outcome,
-        report.received.len(),
-        report.own_acked.len(),
-    )?;
-    out.flush()?;
+    now: u64,
+    events: &mpsc::UnboundedSender<CoreEvent>,
+) -> Result<(), NodeError> {
+    for received in &report.received {
+        let from = received.delivery.peer;
+        let mut marks = node.store().contact_marks(&from)?;
+        if !marks.heard {
+            marks.heard = true;
+            node.store_mut().set_contact_marks(&from, marks)?;
+        }
+        let _ = events.send(CoreEvent::MessageReceived { from });
+    }
+    node.store_mut().mark_delivered(&report.own_acked, now)?;
+    for bundle_id in &report.own_acked {
+        let _ = events.send(CoreEvent::Delivered {
+            bundle_id: *bundle_id,
+        });
+    }
+    if report.large_deferred > 0 {
+        let _ = events.send(CoreEvent::LargeDeferred {
+            count: report.large_deferred,
+        });
+    }
     Ok(())
 }
 
@@ -283,12 +627,12 @@ mod tests {
     fn due_peers_follow_the_dial_rule_and_the_remeet_interval() {
         let own = [0x50; 16];
         let mut peers = Peers::default();
-        peers.seen.insert([0x60; 16], addr(1));
-        peers.seen.insert([0x40; 16], addr(2));
+        peers.seen.insert((0, [0x60; 16]), addr(1));
+        peers.seen.insert((0, [0x40; 16]), addr(2));
         let due = peers.due(&own, Presence::Announce, REMEET);
         assert_eq!(
             due,
-            vec![([0x60; 16], addr(1))],
+            vec![((0, [0x60; 16]), addr(1))],
             "кличе лише більший `ephemeral_id`"
         );
         assert_eq!(
@@ -296,7 +640,7 @@ mod tests {
             2,
             "пасивний кличе всіх"
         );
-        peers.met.insert([0x60; 16], Instant::now());
+        peers.met.insert((0, [0x60; 16]), Instant::now());
         assert!(
             peers.due(&own, Presence::Announce, REMEET).is_empty(),
             "щойно зустрілися"
@@ -305,6 +649,31 @@ mod tests {
             peers.due(&own, Presence::Announce, Duration::ZERO).len(),
             1,
             "минув проміжок"
+        );
+    }
+
+    #[test]
+    fn a_new_message_brings_the_next_meeting_to_the_short_interval() {
+        let mut peers = Peers::default();
+        let key = (0, [0x60; 16]);
+        peers.seen.insert(key, addr(1));
+        let met = Instant::now();
+        peers.met.insert(key, met);
+        peers.hurry(REMEET, MIN_REMEET);
+        let shifted = peers.met[&key];
+        assert_eq!(met.duration_since(shifted), REMEET - MIN_REMEET);
+        // Наступна зустріч — через `min_remeet` після попередньої, а не одразу.
+        assert!(
+            peers
+                .due(&[0x50; 16], Presence::Announce, REMEET)
+                .is_empty()
+        );
+        let mut long_ago = Peers::default();
+        long_ago.met.insert(key, met);
+        long_ago.hurry(REMEET, REMEET);
+        assert_eq!(
+            long_ago.met[&key], met,
+            "без різниці проміжків нічого не змінюється"
         );
     }
 

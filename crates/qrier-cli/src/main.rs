@@ -29,7 +29,7 @@ fn main() -> ExitCode {
         input: &mut input,
         out: &mut out,
     };
-    let result = run(&args, &mut env);
+    let result = run(&args, &mut env, || UnwrapErr(getrandom::SysRng));
     let _ = out.flush();
     match result {
         Ok(()) => ExitCode::SUCCESS,

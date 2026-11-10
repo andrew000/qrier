@@ -18,11 +18,12 @@ qrier-crypto = { path = "../qrier-crypto" }
 qrier-router = { path = "../qrier-router" }
 qrier-store = { path = "../qrier-store" }
 qrier-core = { path = "../qrier-core" }
+qrier-keystore = { path = "../qrier-keystore" }
 qrier-sync = { path = "../qrier-sync" }
 qrier-transport = { path = "../qrier-transport" }
 qrier-transport-lan = { path = "../qrier-transport-lan" }
 rand_core = "=0.10.1"
-tokio = { version = "=1.54.1", default-features = false, features = ["rt", "io-util", "time", "net", "macros"] }
+tokio = { version = "=1.54.1", default-features = false, features = ["rt", "io-util", "time", "net", "macros", "sync"] }
 zeroize = "=1.9.1"
 
 [dev-dependencies]
