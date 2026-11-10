@@ -1,0 +1,7 @@
+# мутаційна перевірка
+# commit=57e6c8b31787a50bd5ed61aec2392342630ecd25 змінених файлів у crates=0 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+971|transport/lib|caught|пасивний не кличе|1|passive_node_always_dials
+972|transport/lib|caught|кличе більший|1|exactly_one_of_two_announcing_nodes_dials
+973|transport/lib|caught|кличе й рівний|1|exactly_one_of_two_announcing_nodes_dials
+974|transport/lib|caught|сигнал нічого не робить|1|handshake_signal_calls_back_and_default_does_nothing

@@ -1,0 +1,237 @@
+2026-11-10T09:00:08Z begin всього=110 commit=187f9c20e0a3d5e46e626bbb4156ee0602f6edab змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-transport-lan.txt
+2026-11-10T09:00:22Z control start qrier-cli
+2026-11-10T09:00:30Z control qrier-cli збірка=8s
+2026-11-10T09:01:01Z control qrier-cli тестів=60 разом=39s найповільніший=26s two_processes_find_each_other_and_deliver_both_ways
+2026-11-10T09:01:01Z control start qrier-transport
+2026-11-10T09:01:01Z control qrier-transport збірка=0s
+2026-11-10T09:01:01Z control qrier-transport тестів=4 разом=0s найповільніший=0s tests::peer_addr_keeps_its_transport
+2026-11-10T09:01:01Z control start qrier-transport-lan
+2026-11-10T09:01:03Z control qrier-transport-lan збірка=2s
+2026-11-10T09:01:10Z control qrier-transport-lan тестів=13 разом=9s найповільніший=6s own_announcement_and_other_versions_are_not_reported
+2026-11-10T09:01:35Z прогрів worker=0 5s
+2026-11-10T09:01:35Z start worker=0 cli/node | L ACK не з параметра
+2026-11-10T09:02:00Z прогрів worker=2 32s
+2026-11-10T09:02:00Z start worker=2 cli/node | γ зустрічі типове
+2026-11-10T09:02:01Z прогрів worker=1 33s
+2026-11-10T09:02:01Z start worker=1 cli/node | TTL ACK не з параметра
+2026-11-10T09:02:01Z прогрів worker=3 33s
+2026-11-10T09:02:01Z start worker=3 cli/node | γ обміну типове
+2026-11-10T09:02:01Z прогрів worker=4 32s
+2026-11-10T09:02:01Z прогрів worker=5 32s
+2026-11-10T09:02:01Z start worker=4 cli/node | L власних не з параметра
+2026-11-10T09:02:01Z start worker=5 cli/node | TTL власних не з параметра
+2026-11-10T09:02:12Z done=1/110 worker=0 caught 37s (збірка 4s, найдовший тест 27s two_processes_find_each_other_and_deliver_both_ways) cli/node | L ACK не з параметра
+2026-11-10T09:02:12Z start worker=0 cli/node | тег першого контакту завжди
+2026-11-10T09:02:33Z done=2/110 worker=2 caught 33s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | γ зустрічі типове
+2026-11-10T09:02:33Z start worker=2 cli/node | без підказки
+2026-11-10T09:02:33Z done=3/110 worker=1 caught 32s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | TTL ACK не з параметра
+2026-11-10T09:02:33Z start worker=1 cli/node | тег сесії завжди
+2026-11-10T09:02:33Z done=4/110 worker=4 caught 32s (збірка 2s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | L власних не з параметра
+2026-11-10T09:02:33Z start worker=4 cli/node | сесія без відповіді обирається
+2026-11-10T09:02:33Z done=5/110 worker=5 caught 32s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | TTL власних не з параметра
+2026-11-10T09:02:33Z start worker=5 cli/node | старіша сесія
+2026-11-10T09:02:33Z done=6/110 worker=3 caught 32s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | γ обміну типове
+2026-11-10T09:02:33Z start worker=3 cli/node | пріоритет заголовка найнижчий
+2026-11-10T09:02:42Z done=7/110 worker=0 caught 30s (збірка 1s, найдовший тест 25s two_processes_find_each_other_and_deliver_both_ways) cli/node | тег першого контакту завжди
+2026-11-10T09:02:42Z start worker=0 cli/node | підказки не оновлюються щодня
+2026-11-10T09:03:04Z done=8/110 worker=1 caught 31s (збірка 1s, найдовший тест 26s passive_node_dials_out_and_still_gets_its_message) cli/node | тег сесії завжди
+2026-11-10T09:03:04Z start worker=1 cli/node | add_contact не скидає підказки
+2026-11-10T09:03:05Z done=9/110 worker=2 caught 32s (збірка 0s, найдовший тест 26s passive_node_dials_out_and_still_gets_its_message) cli/node | без підказки
+2026-11-10T09:03:05Z start worker=2 cli/node | ACK у напрямку себе
+2026-11-10T09:03:06Z done=10/110 worker=3 caught 33s (збірка 2s, найдовший тест 26s passive_node_dials_out_and_still_gets_its_message) cli/node | пріоритет заголовка найнижчий
+2026-11-10T09:03:06Z start worker=3 cli/node | lamport з тексту ігнорується
+2026-11-10T09:03:06Z done=11/110 worker=4 caught 33s (збірка 2s, найдовший тест 26s passive_node_dials_out_and_still_gets_its_message) cli/node | сесія без відповіді обирається
+2026-11-10T09:03:06Z start worker=4 cli/node | лише найбільший клас
+2026-11-10T09:03:06Z done=12/110 worker=5 caught 33s (збірка 2s, найдовший тест 25s two_processes_find_each_other_and_deliver_both_ways) cli/node | старіша сесія
+2026-11-10T09:03:06Z start worker=5 cli/node | прострочена картка дає ключ
+2026-11-10T09:03:13Z done=13/110 worker=0 caught 31s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | підказки не оновлюються щодня
+2026-11-10T09:03:13Z start worker=0 cli/node | невідомий текст валить зустріч
+2026-11-10T09:03:34Z done=14/110 worker=1 caught 30s (збірка 0s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | add_contact не скидає підказки
+2026-11-10T09:03:34Z start worker=1 cli/node | тег сесії навпаки
+2026-11-10T09:03:36Z done=15/110 worker=2 caught 31s (збірка 0s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | ACK у напрямку себе
+2026-11-10T09:03:36Z start worker=2 cli/node | тег першого контакту навпаки
+2026-11-10T09:03:38Z done=16/110 worker=3 caught 32s (збірка 0s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | lamport з тексту ігнорується
+2026-11-10T09:03:38Z start worker=3 cli/node | тег за часом зустрічі
+2026-11-10T09:03:38Z done=17/110 worker=5 caught 32s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | прострочена картка дає ключ
+2026-11-10T09:03:38Z start worker=5 cli/node | форма тексту не перевіряється
+2026-11-10T09:03:38Z done=18/110 worker=4 caught 32s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | лише найбільший клас
+2026-11-10T09:03:38Z start worker=4 cli/node | sent_at з тексту ігнорується
+2026-11-10T09:03:44Z done=19/110 worker=0 caught 31s (збірка 1s, найдовший тест 26s passive_node_dials_out_and_still_gets_its_message) cli/node | невідомий текст валить зустріч
+2026-11-10T09:03:44Z start worker=0 cli/node | доставлене не в звіті
+2026-11-10T09:04:05Z done=20/110 worker=1 caught 31s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | тег сесії навпаки
+2026-11-10T09:04:05Z start worker=1 cli/node | межа бану нестрога
+2026-11-10T09:04:06Z done=21/110 worker=2 caught 30s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | тег першого контакту навпаки
+2026-11-10T09:04:06Z start worker=2 cli/node | бан миттєвий
+2026-11-10T09:04:09Z done=22/110 worker=3 caught 31s (збірка 0s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | тег за часом зустрічі
+2026-11-10T09:04:09Z start worker=3 cli/node | бан не перевіряється
+2026-11-10T09:04:10Z done=23/110 worker=5 caught 32s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | форма тексту не перевіряється
+2026-11-10T09:04:10Z start worker=5 cli/node | мітка без ротації
+2026-11-10T09:04:10Z done=24/110 worker=4 caught 32s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | sent_at з тексту ігнорується
+2026-11-10T09:04:10Z start worker=4 cli/node | мітка з ключа лінка
+2026-11-10T09:04:14Z done=25/110 worker=0 caught 30s (збірка 1s, найдовший тест 25s two_processes_find_each_other_and_deliver_both_ways) cli/node | доставлене не в звіті
+2026-11-10T09:04:14Z start worker=0 cli/node | зустріч не позначається
+2026-11-10T09:04:36Z done=26/110 worker=1 caught 31s (збірка 0s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | межа бану нестрога
+2026-11-10T09:04:36Z start worker=1 cli/node | межа ротації строга
+2026-11-10T09:04:37Z done=27/110 worker=2 caught 31s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | бан миттєвий
+2026-11-10T09:04:37Z start worker=2 cli/node | ротація без нового ключа
+2026-11-10T09:04:40Z done=28/110 worker=3 caught 31s (збірка 1s, найдовший тест 26s passive_node_dials_out_and_still_gets_its_message) cli/node | бан не перевіряється
+2026-11-10T09:04:40Z start worker=3 cli/node | залишок очищення чекає проміжку
+2026-11-10T09:04:41Z done=29/110 worker=4 caught 31s (збірка 1s, найдовший тест 26s passive_node_dials_out_and_still_gets_its_message) cli/node | мітка з ключа лінка
+2026-11-10T09:04:41Z start worker=4 cli/node | зустрічі одночасно
+2026-11-10T09:04:42Z done=30/110 worker=5 caught 32s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | мітка без ротації
+2026-11-10T09:04:42Z start worker=5 cli/node | зустріч не завершується
+2026-11-10T09:04:45Z done=31/110 worker=0 caught 31s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | зустріч не позначається
+2026-11-10T09:04:45Z start worker=0 cli/node | байти зустрічі не в звіті
+2026-11-10T09:04:47Z done=32/110 worker=5 caught 5s (збірка 1s, найдовший тест 1s two_processes_find_each_other_and_deliver_both_ways) cli/node | зустріч не завершується
+2026-11-10T09:04:47Z start worker=5 cli/node | очищення наприкінці зустрічі пропущено
+2026-11-10T09:05:07Z done=33/110 worker=1 caught 31s (збірка 0s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | межа ротації строга
+2026-11-10T09:05:07Z start worker=1 cli/node | доказ ACK не в звіті
+2026-11-10T09:05:08Z done=34/110 worker=2 caught 31s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | ротація без нового ключа
+2026-11-10T09:05:08Z start worker=2 cli/node | ACK адресата як повідомлення
+2026-11-10T09:05:12Z done=35/110 worker=3 caught 32s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | залишок очищення чекає проміжку
+2026-11-10T09:05:12Z start worker=3 cli/node | доказ ACK-bundle не в звіті
+2026-11-10T09:05:13Z done=36/110 worker=4 caught 32s (збірка 1s, найдовший тест 26s passive_node_dials_out_and_still_gets_its_message) cli/node | зустрічі одночасно
+2026-11-10T09:05:13Z start worker=4 cli/node | очищення під час зустрічі
+2026-11-10T09:05:16Z done=37/110 worker=0 caught 31s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | байти зустрічі не в звіті
+2026-11-10T09:05:16Z start worker=0 cli/node | типова стратегія вузла інша
+2026-11-10T09:05:19Z done=38/110 worker=5 caught 32s (збірка 1s, найдовший тест 25s two_processes_find_each_other_and_deliver_both_ways) cli/node | очищення наприкінці зустрічі пропущено
+2026-11-10T09:05:19Z start worker=5 cli/node | стратегія вузла не діє
+2026-11-10T09:05:38Z done=39/110 worker=1 caught 31s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | доказ ACK не в звіті
+2026-11-10T09:05:38Z start worker=1 cli/node | великі не лічаться
+2026-11-10T09:05:40Z done=40/110 worker=2 caught 32s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | ACK адресата як повідомлення
+2026-11-10T09:05:40Z start worker=2 cli/node | кінець сесії не в звіті
+2026-11-10T09:05:44Z done=41/110 worker=3 caught 32s (збірка 1s, найдовший тест 26s passive_node_dials_out_and_still_gets_its_message) cli/node | доказ ACK-bundle не в звіті
+2026-11-10T09:05:44Z start worker=3 cli/node | співрозмовник не в звіті
+2026-11-10T09:05:44Z done=42/110 worker=4 caught 31s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | очищення під час зустрічі
+2026-11-10T09:05:44Z start worker=4 cli/node | видалене ACK-bundle не в звіті
+2026-11-10T09:05:47Z done=43/110 worker=0 caught 31s (збірка 0s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | типова стратегія вузла інша
+2026-11-10T09:05:47Z start worker=0 cli/node | час зустрічі не запам'ятовується
+2026-11-10T09:05:50Z done=44/110 worker=5 caught 31s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | стратегія вузла не діє
+2026-11-10T09:05:50Z start worker=5 cli/node | оцінка за зустріччю не пишеться
+2026-11-10T09:06:09Z done=45/110 worker=1 caught 31s (збірка 1s, найдовший тест 26s passive_node_dials_out_and_still_gets_its_message) cli/node | великі не лічаться
+2026-11-10T09:06:09Z start worker=1 cli/node | статистика контакта не діє
+2026-11-10T09:06:10Z done=46/110 worker=2 caught 30s (збірка 1s, найдовший тест 25s two_processes_find_each_other_and_deliver_both_ways) cli/node | кінець сесії не в звіті
+2026-11-10T09:06:10Z start worker=2 cli/node | транзитивне не пишеться
+2026-11-10T09:06:15Z done=47/110 worker=3 caught 31s (збірка 0s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | співрозмовник не в звіті
+2026-11-10T09:06:15Z start worker=3 cli/node | транзитивне від одиниці
+2026-11-10T09:06:16Z done=48/110 worker=4 caught 32s (збірка 1s, найдовший тест 26s passive_node_dials_out_and_still_gets_its_message) cli/node | видалене ACK-bundle не в звіті
+2026-11-10T09:06:16Z start worker=4 cli/node | межа оновлення за зустріччю строга
+2026-11-10T09:06:19Z done=49/110 worker=0 caught 32s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | час зустрічі не запам'ятовується
+2026-11-10T09:06:19Z start worker=0 cli/node | підказки порожні
+2026-11-10T09:06:21Z done=50/110 worker=5 caught 31s (збірка 1s, найдовший тест 26s passive_node_dials_out_and_still_gets_its_message) cli/node | оцінка за зустріччю не пишеться
+2026-11-10T09:06:21Z start worker=5 cli/node | власні оцінки не оновлюються
+2026-11-10T09:06:41Z done=51/110 worker=1 caught 32s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | статистика контакта не діє
+2026-11-10T09:06:41Z start worker=1 cli/message | поля тексту переставлено
+2026-11-10T09:06:41Z done=52/110 worker=2 caught 31s (збірка 1s, найдовший тест 26s passive_node_dials_out_and_still_gets_its_message) cli/node | транзитивне не пишеться
+2026-11-10T09:06:41Z start worker=2 cli/message | lamport у BE
+2026-11-10T09:06:47Z done=53/110 worker=3 caught 32s (збірка 1s, найдовший тест 27s passive_node_dials_out_and_still_gets_its_message) cli/node | транзитивне від одиниці
+2026-11-10T09:06:47Z start worker=3 cli/message | заголовок 8 байтів
+2026-11-10T09:06:47Z done=54/110 worker=4 caught 31s (збірка 0s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | межа оновлення за зустріччю строга
+2026-11-10T09:06:47Z start worker=4 cli/node | оцінки співрозмовника не діють
+2026-11-10T09:06:51Z done=55/110 worker=0 caught 32s (збірка 1s, найдовший тест 26s passive_node_dials_out_and_still_gets_its_message) cli/node | підказки порожні
+2026-11-10T09:06:51Z start worker=0 cli/pipe | без ходу часу
+2026-11-10T09:06:52Z done=56/110 worker=5 caught 31s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/node | власні оцінки не оновлюються
+2026-11-10T09:06:52Z start worker=5 cli/pipe | помилка запису ігнорується
+2026-11-10T09:07:11Z done=57/110 worker=2 caught 30s (збірка 1s, найдовший тест 25s two_processes_find_each_other_and_deliver_both_ways) cli/message | lamport у BE
+2026-11-10T09:07:11Z start worker=2 cli/pipe | лінк зник без сесії
+2026-11-10T09:07:12Z done=58/110 worker=1 caught 31s (збірка 0s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/message | поля тексту переставлено
+2026-11-10T09:07:12Z start worker=1 cli/pipe | закрита сесія чекає потоку без кінця
+2026-11-10T09:07:17Z done=59/110 worker=3 caught 30s (збірка 0s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/message | заголовок 8 байтів
+2026-11-10T09:07:17Z start worker=3 cli/pipe | недописаний запис
+2026-11-10T09:07:19Z done=60/110 worker=4 caught 32s (збірка 1s, найдовший тест 25s two_processes_find_each_other_and_deliver_both_ways) cli/node | оцінки співрозмовника не діють
+2026-11-10T09:07:19Z start worker=4 cli/pipe | кінець потоку не втрата
+2026-11-10T09:07:52Z done=61/110 worker=5 caught 60s (збірка 1s, найдовший тест 30s link_cut_at_any_point_is_a_lost_link_and_the_next_meeting_finishes) cli/pipe | помилка запису ігнорується
+2026-11-10T09:07:52Z start worker=5 cli/app | межа PIN нестрога
+2026-11-10T09:07:57Z done=62/110 worker=5 caught 5s (збірка 1s, найдовший тест 1s without_the_rule_the_statistics_do_not_matter) cli/app | межа PIN нестрога
+2026-11-10T09:07:57Z start worker=5 cli/app | картка перезаписується
+2026-11-10T09:08:03Z done=63/110 worker=2 caught 52s (збірка 1s, найдовший тест 27s passive_node_dials_out_and_still_gets_its_message) cli/pipe | лінк зник без сесії
+2026-11-10T09:08:03Z start worker=2 cli/app | pepper з другої половини
+2026-11-10T09:08:08Z done=64/110 worker=3 caught 51s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/pipe | недописаний запис
+2026-11-10T09:08:08Z start worker=3 cli/app | довжина секретів не перевіряється
+2026-11-10T09:08:08Z done=65/110 worker=2 caught 5s (збірка 1s, найдовший тест 1s strategy_from_the_params_decides_the_relay) cli/app | pepper з другої половини
+2026-11-10T09:08:08Z start worker=2 cli/app | шістнадцяткові без нуля попереду
+2026-11-10T09:08:14Z done=66/110 worker=2 caught 6s (збірка 1s, найдовший тест 2s pipe_meeting_matches_the_sans_io_run_of_the_same_meeting) cli/app | шістнадцяткові без нуля попереду
+2026-11-10T09:08:14Z start worker=2 cli/pipe | сигнал рукостискання не подається
+2026-11-10T09:08:29Z done=67/110 worker=5 caught 32s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/app | картка перезаписується
+2026-11-10T09:08:29Z start worker=5 cli/lan | кличе всіх знайдених
+2026-11-10T09:08:29Z done=68/110 worker=4 caught 70s (збірка 1s, найдовший тест 41s link_cut_at_any_point_is_a_lost_link_and_the_next_meeting_finishes) cli/pipe | кінець потоку не втрата
+2026-11-10T09:08:29Z start worker=4 cli/app | короткий PIN дозволено
+2026-11-10T09:09:14Z done=69/110 worker=4 caught 45s (збірка 1s, найдовший тест 43s passive_node_dials_out_and_still_gets_its_message) cli/app | короткий PIN дозволено
+2026-11-10T09:09:14Z start worker=4 cli/app | строк картки сталий
+2026-11-10T09:09:14Z done=70/110 worker=3 caught 66s (збірка 1s, найдовший тест 64s passive_node_dials_out_and_still_gets_its_message) cli/app | довжина секретів не перевіряється
+2026-11-10T09:09:14Z start worker=3 cli/app | цифри node_id переставлено
+2026-11-10T09:09:19Z done=71/110 worker=2 caught 65s (збірка 1s, найдовший тест 59s two_processes_find_each_other_and_deliver_both_ways) cli/pipe | сигнал рукостискання не подається
+2026-11-10T09:09:19Z start worker=2 transport/lib | сигнал нічого не робить
+2026-11-10T09:09:19Z done=72/110 worker=5 caught 50s (збірка 1s, найдовший тест 43s two_processes_find_each_other_and_deliver_both_ways) cli/lan | кличе всіх знайдених
+2026-11-10T09:09:19Z start worker=5 transport/lib | пасивний не кличе
+2026-11-10T09:09:19Z done=73/110 worker=5 caught 0s (збірка 0s, найдовший тест 0s tests::passive_node_always_dials) transport/lib | пасивний не кличе
+2026-11-10T09:09:19Z start worker=5 lan/announce | великі літери в імені
+2026-11-10T09:09:19Z done=74/110 worker=2 caught 0s (збірка 0s, найдовший тест 0s tests::handshake_signal_calls_back_and_default_does_nothing) transport/lib | сигнал нічого не робить
+2026-11-10T09:09:19Z start worker=2 lan/addr | IPv6 першим
+2026-11-10T09:09:20Z done=75/110 worker=3 caught 6s (збірка 1s, найдовший тест 1s two_profiles_exchange_cards_and_a_message_is_delivered) cli/app | цифри node_id переставлено
+2026-11-10T09:09:20Z start worker=3 cli/pipe | сигнал до кінця рукостискання
+2026-11-10T09:09:23Z done=76/110 worker=0 caught 152s (збірка 1s, найдовший тест 120s silent_peer_times_out) cli/pipe | без ходу часу
+2026-11-10T09:09:23Z start worker=0 cli/app | секрети перезаписуються
+2026-11-10T09:09:26Z done=77/110 worker=2 caught 7s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | IPv6 першим
+2026-11-10T09:09:26Z start worker=2 lan/link | ліміт нестрогий
+2026-11-10T09:09:26Z done=78/110 worker=5 caught 7s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/announce | великі літери в імені
+2026-11-10T09:09:26Z start worker=5 lan/addr | адреса чужого транспорту
+2026-11-10T09:09:33Z done=79/110 worker=5 caught 7s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | адреса чужого транспорту
+2026-11-10T09:09:33Z start worker=5 lan/link | сигнал не звільняє місце
+2026-11-10T09:09:34Z done=80/110 worker=2 caught 8s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/link | ліміт нестрогий
+2026-11-10T09:09:34Z start worker=2 lan/lib | ліміт незавершених не діє
+2026-11-10T09:09:41Z done=81/110 worker=2 caught 7s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | ліміт незавершених не діє
+2026-11-10T09:09:41Z done=82/110 worker=5 caught 8s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/link | сигнал не звільняє місце
+2026-11-10T09:09:41Z start worker=5 lan/lib | ротація лишає старий порт
+2026-11-10T09:09:42Z done=83/110 worker=1 caught 150s (збірка 1s, найдовший тест 120s peer_that_stops_reading_does_not_hang_the_node) cli/pipe | закрита сесія чекає потоку без кінця
+2026-11-10T09:09:42Z start worker=1 cli/app | секрети доступні всім
+2026-11-10T09:09:46Z done=84/110 worker=4 caught 32s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/app | строк картки сталий
+2026-11-10T09:09:46Z start worker=4 cli/lan | кличе раніше за проміжок
+2026-11-10T09:09:54Z done=85/110 worker=3 caught 34s (збірка 1s, найдовший тест 32s passive_node_dials_out_and_still_gets_its_message) cli/pipe | сигнал до кінця рукостискання
+2026-11-10T09:09:54Z start worker=3 lan/announce | тип служби _udp
+2026-11-10T09:09:55Z done=86/110 worker=0 caught 32s (збірка 1s, найдовший тест 29s passive_node_dials_out_and_still_gets_its_message) cli/app | секрети перезаписуються
+2026-11-10T09:09:55Z start worker=0 cli/app | коротка форма завжди
+2026-11-10T09:10:02Z done=87/110 worker=3 caught 8s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/announce | тип служби _udp
+2026-11-10T09:10:02Z start worker=3 lan/addr | нульовий порт приймається
+2026-11-10T09:10:02Z done=88/110 worker=5 caught 21s (збірка 0s, найдовший тест 21s neighbour_sees_the_old_identity_go_and_the_new_one_come) lan/lib | ротація лишає старий порт
+2026-11-10T09:10:09Z done=89/110 worker=3 caught 7s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | нульовий порт приймається
+2026-11-10T09:10:09Z start worker=3 lan/link | звільнення двічі
+2026-11-10T09:10:16Z done=90/110 worker=3 caught 7s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/link | звільнення двічі
+2026-11-10T09:10:16Z start worker=3 lan/lib | власний анонс повідомляється
+2026-11-10T09:10:18Z done=91/110 worker=1 caught 36s (збірка 0s, найдовший тест 35s passive_node_dials_out_and_still_gets_its_message) cli/app | секрети доступні всім
+2026-11-10T09:10:18Z start worker=1 cli/app | вхідні не показуються
+2026-11-10T09:10:22Z done=92/110 worker=4 caught 36s (збірка 1s, найдовший тест 31s passive_node_dials_out_and_still_gets_its_message) cli/lan | кличе раніше за проміжок
+2026-11-10T09:10:22Z start worker=4 cli/pipe | transport_id не доходить до Noise
+2026-11-10T09:10:23Z done=93/110 worker=3 caught 7s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | власний анонс повідомляється
+2026-11-10T09:10:27Z done=94/110 worker=0 caught 32s (збірка 1s, найдовший тест 26s passive_node_dials_out_and_still_gets_its_message) cli/app | коротка форма завжди
+2026-11-10T09:10:27Z start worker=0 cli/lan | кадровий лінк веде потоковий цикл
+2026-11-10T09:10:49Z done=95/110 worker=1 caught 31s (збірка 1s, найдовший тест 25s two_processes_find_each_other_and_deliver_both_ways) cli/app | вхідні не показуються
+2026-11-10T09:10:49Z start worker=1 cli/lan | ролі переставлено
+2026-11-10T09:10:54Z done=96/110 worker=4 caught 32s (збірка 1s, найдовший тест 26s two_processes_find_each_other_and_deliver_both_ways) cli/pipe | transport_id не доходить до Noise
+2026-11-10T09:10:54Z start worker=4 lan/announce | довжина імені не перевіряється
+2026-11-10T09:11:02Z done=97/110 worker=4 caught 8s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/announce | довжина імені не перевіряється
+2026-11-10T09:11:02Z start worker=4 lan/addr | межа адрес не перевіряється
+2026-11-10T09:11:05Z done=98/110 worker=0 caught 38s (збірка 1s, найдовший тест 32s two_processes_find_each_other_and_deliver_both_ways) cli/lan | кадровий лінк веде потоковий цикл
+2026-11-10T09:11:05Z start worker=0 transport/lib | кличе більший
+2026-11-10T09:11:05Z done=99/110 worker=0 survived 0s (збірка 0s, найдовший тест 0s tests::peer_addr_keeps_its_transport) transport/lib | кличе більший
+2026-11-10T09:11:05Z start worker=0 lan/announce | версія будь-яка
+2026-11-10T09:11:09Z done=100/110 worker=4 caught 7s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | межа адрес не перевіряється
+2026-11-10T09:11:09Z start worker=4 lan/link | сторож не закриває сокет
+2026-11-10T09:11:12Z done=101/110 worker=0 caught 7s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/announce | версія будь-яка
+2026-11-10T09:11:12Z start worker=0 lan/addr | групова адреса придатна
+2026-11-10T09:11:20Z done=102/110 worker=0 caught 8s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | групова адреса придатна
+2026-11-10T09:11:20Z start worker=0 lan/link | вихідний лінк — слухач
+2026-11-10T09:11:25Z done=103/110 worker=1 caught 36s (збірка 1s, найдовший тест 31s two_processes_find_each_other_and_deliver_both_ways) cli/lan | ролі переставлено
+2026-11-10T09:11:25Z start worker=1 transport/lib | кличе й рівний
+2026-11-10T09:11:25Z done=104/110 worker=1 caught 0s (збірка 0s, найдовший тест 0s tests::exactly_one_of_two_announcing_nodes_dials) transport/lib | кличе й рівний
+2026-11-10T09:11:26Z start worker=1 lan/announce | ім.я хоста без .local
+2026-11-10T09:11:26Z done=105/110 worker=1 caught 0s (збірка 0s, найдовший тест 0s unfinished_handshake_is_cut_after_the_timeout_even_unread) lan/announce | ім.я хоста без .local
+2026-11-10T09:11:26Z start worker=1 lan/addr | scope_id IPv6 губиться
+2026-11-10T09:11:27Z done=106/110 worker=0 caught 7s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/link | вихідний лінк — слухач
+2026-11-10T09:11:31Z done=107/110 worker=4 caught 22s (збірка 0s, найдовший тест 20s unfinished_handshake_is_cut_after_the_timeout_even_unread) lan/link | сторож не закриває сокет
+2026-11-10T09:11:31Z start worker=4 lan/lib | інша версія повідомляється
+2026-11-10T09:11:33Z done=108/110 worker=1 caught 7s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | scope_id IPv6 губиться
+2026-11-10T09:11:33Z start worker=1 lan/lib | пасивний слухає
+2026-11-10T09:11:39Z done=109/110 worker=4 caught 8s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | інша версія повідомляється
+2026-11-10T09:11:40Z done=110/110 worker=1 caught 7s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | пасивний слухає
+2026-11-10T09:11:40Z finished найбільше_в_пам'яті=263МіБ
