@@ -41,7 +41,7 @@ Qrier не обіцяє анонімності від глобального с�
 
 Етап 0 (ядро без радіо) закрито 2026-11-10, тег `v0.1.0-stage0` ([підсумок](research/stage0-summary.md)). Зараз іде **етап 1**: два комп'ютери в одній LAN без інтернету обмінюються повідомленнями через десктоп-застосунок (`AGENTS.md` §1). Зроблено прискорення симулятора (`perf-sim`), LAN-транспорт (`transport-lan`) і `qrier-core` (гілка `core`); далі UI.
 
-> **Ще не для реального використання.** Під Windows секрети профілю (pepper і ключ тегів першого контакту) лежать у keystore ОС (DPAPI), а під Linux keystore ще не підключено: там і в контейнері `qrier-cli` працює лише з прапорцем `--insecure-secrets-file`, тобто зі звичайним файлом із правами 0600, і щоразу друкує попередження. Хто скопіює такий файл разом із профілем, може перебирати PIN офлайн ([ADR-0072](decisions/ADR-0072-keystore-and-profiles.md)). Незалежного аудиту не було.
+> **Ще не для реального використання.** Секрети профілю (pepper і ключ тегів першого контакту) лежать у keystore ОС: DPAPI під Windows, служба Secret Service під Linux (gnome-keyring, KeePassXC, KWallet). Без сеансу D-Bus, зокрема в контейнері, `qrier-cli` працює лише з прапорцем `--insecure-secrets-file`, тобто зі звичайним файлом із правами 0600, і щоразу друкує попередження. Хто скопіює такий файл разом із профілем, може перебирати PIN офлайн ([ADR-0072](decisions/ADR-0072-keystore-and-profiles.md)). Незалежного аудиту не було.
 
 | Складова | Стан |
 | --- | --- |
@@ -53,7 +53,7 @@ Qrier не обіцяє анонімності від глобального с�
 | `qrier-router` | готово: spray-and-wait, PRoPHET, порядок передачі, вибір лінка, планування очищення, ACK-статистика ([опис](crates/qrier-router.md)) |
 | `qrier-cli` | готово: оболонка над `qrier-core`, команди `init`, `card`, `add-contact`, `verify`, `send`, `inbox`, `pin`, `wipe`, `run`, `meet` ([опис](crates/qrier-cli.md)) |
 | `qrier-core` (етап 1) | готово: вузол (перенесено з `qrier-cli`), `Message` v1, профілі з PIN normal, duress і nuke, файл картки `.qrier-card`, цикл над кількома транспортами, API команд і подій для UI ([опис](crates/qrier-core.md)) |
-| `qrier-keystore` (етап 1) | готово для Windows (DPAPI) і запасного файла за явним прапорцем; Linux чекає рішення ([опис](crates/qrier-keystore.md)) |
+| `qrier-keystore` (етап 1) | готово: DPAPI (Windows), Secret Service (Linux, власний клієнт поверх `zbus`), запасний файл за явним прапорцем ([опис](crates/qrier-keystore.md)) |
 | `qrier-transport` (етап 1) | готово: трейти `Transport` і `LinkIo`, правило «хто кличе», сигнал рукостискання ([опис](crates/qrier-transport.md)) |
 | `qrier-transport-lan` (етап 1) | готово: mDNS `_qrier._tcp` і TCP, ліміт незавершених рукостискань, пасивний режим ([опис](crates/qrier-transport-lan.md), [протокол](protocol/lan.md), [ADR-0069](decisions/ADR-0069-lan-over-tcp.md)) |
 | Симулятор `tests/sim` | критерій етапу 0 досягнуто: медіана доставки 93,3 % за 10 зернами S1 ([stage0-criterion.md](research/stage0-criterion.md)); зупинка С-В: S3–S9 (щільність, острови, Sybil, параметри, могильники, падіння) ([опис](crates/qrier-sim.md), [результати](research/simulation.md)); підсумок етапу — [stage0-summary.md](research/stage0-summary.md) |
@@ -75,6 +75,7 @@ qrier/
 ├── crates/              код: qrier-crypto, qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-transport, qrier-transport-lan, qrier-keystore, qrier-core, qrier-cli
 ├── tests/sim/           симулятор qrier-sim і файли сценаріїв TOML
 ├── fuzz/                цілі фаззингу, окремо від workspace
+├── tools/               звіт Windows-збірки на хості (build-windows-report.ps1)
 └── docs/
     ├── overview.md      цей документ
     ├── ARCHITECTURE.md  джерело істини щодо архітектури
@@ -185,8 +186,8 @@ docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim 
 
 | Що потрібно на хості | Перевірено 2026-11-10 |
 | --- | --- |
-| `rustup`: тулчейн із `rust-toolchain.toml` (`1.99.1-x86_64-pc-windows-msvc`) ставиться сам під час першої збірки | так |
-| Visual Studio 2026 або Build Tools із компонентами MSVC x64 (`VC.Tools.x86.x64`) і Windows 11 SDK | Visual Studio Community 2026, 18.11.3 |
+| `rustup`: тулчейн із `rust-toolchain.toml` (`1.99.1-x86_64-pc-windows-msvc`) ставиться сам під час першої збірки | `rustc` 1.99.1 |
+| Visual Studio 2026 або Build Tools із компонентами MSVC x64 (`VC.Tools.x86.x64`) і Windows 11 SDK | Visual Studio Community 2026, 18.11.3 (набір інструментів 14.51.36231); Windows SDK 10.0.26100.0 |
 | Perl для `Configure` OpenSSL (`openssl-src`), у `PATH` | Strawberry Perl 5.42.3 (`C:\Strawberry\perl\bin`) |
 | `just` | 1.59.0 |
 | NASM | не потрібен: без нього збірка проходить |
@@ -195,7 +196,21 @@ docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim 
 just build-windows
 ```
 
-Рецепт збирає `qrier-cli` у release (`--locked`) і друкує SHA-256 бінарника (`certutil`). Перша збірка триває близько 6 хв. Попередження лінкера LNK4099 (немає `ossl_static.pdb` для об'єктів статичного OpenSSL, близько 800 рядків) приглушує `.cargo/config.toml` лише для цілі `x86_64-pc-windows-msvc`. Якщо задати змінну `RUSTFLAGS`, вона замінює цей рядок, і попередження повертаються. Відтворюваність Windows-збірки не перевірялася: `just build-repro` охоплює лише Linux.
+Рецепт збирає `qrier-cli` у release (`--locked`), а `tools/build-windows-report.ps1` друкує SHA-256 бінарника (`certutil`) і версії Visual Studio, Windows SDK, Perl і `rustc`. Якщо версія відрізняється від записаної в цій таблиці, друкується попередження «УВАГА», але збірка не зупиняється (рішення власника 2026-11-10). Значення в скрипті й у таблиці змінюються разом. Перша збірка триває близько 6 хв. Попередження лінкера LNK4099 (немає `ossl_static.pdb` для об'єктів статичного OpenSSL, близько 800 рядків) приглушує `.cargo/config.toml` лише для цілі `x86_64-pc-windows-msvc`. Якщо задати змінну `RUSTFLAGS`, вона замінює цей рядок, і попередження повертаються. Відтворюваність Windows-збірки не перевірялася: `just build-repro` охоплює лише Linux.
+
+### Місце на диску
+
+Docker Desktop на WSL2 не має межі диска: його віртуальний диск (`docker_data.vhdx`) росте до 1 ТБ, доки не скінчиться місце на диску хоста. Тоді рушій Docker падає посеред прогону. Так 2026-11-10 зламався мутаційний прогін, коли диск C: заповнився до нуля. Тому важкі рецепти перевіряють вільне місце самі (рішення власника 2026-11-10): `tools/disk-guard.sh`, поріг 30 ГіБ.
+
+- **Де перевіряється.** Усередині контейнера `df /` показує віртуальний диск Docker, а не диск хоста. Тож сервіси `dev`, `profile`, `repro` монтують лише для читання в `/host-disk` каталог із диска хоста, де Docker тримає свій диск. Шлях задає `QRIER_DISK_PROBE` у локальному `.env` (не комітиться; зразок — `.env.example`). Для Docker Desktop це `%LOCALAPPDATA%\Docker`, тобто, наприклад, `QRIER_DISK_PROBE=C:/Users/<користувач>/AppData/Local/Docker`. Без змінної перевіряється лише диск робочого каталогу, і кожна перевірка про це попереджає.
+- **Коли:**
+  - `just mutation` — перед стартом, перед прогрівом кожного процесу й далі кожні 5 власних мутацій процесу (`MUTATION_DISK_CHECK_EVERY`). Якщо місця менше за поріг, процеси зупиняються перед наступною мутацією, решта мутацій дістає стан `stopped`, файл результату позначається «ЗУПИНЕНО», а прогін завершується з кодом 2;
+  - `just sim`, `just sim-profile`, `just fuzz`, `just measure` і кожна збірка `just build-repro` — перед стартом, із кодом 1.
+- **Повідомлення** називає диск, вільне місце, поріг і що робити: наприклад, `just mutation-clean` видаляє том мутаційних збірок.
+
+```bash
+docker compose run --rm dev bash tools/disk-guard.sh "перевірка"
+```
 
 ### Рецепти
 
