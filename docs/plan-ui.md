@@ -1,6 +1,6 @@
 # План десктоп-UI `qrier-desktop` (етап 1, крок 4)
 
-**Статус:** чекає ОК власника (перша зупинка гілки). Гілка `ui` від `master` `6dec1ee`. Коду в гілці ще немає; `just check` для цього коміту не запускався, бо коміт змінює лише документацію, а план не передбачає збірок до ОК.
+**Статус:** план прийнято власником 2026-11-10 (відповіді — розділ «Відповіді власника» в кінці). Гілка `ui` від `master` `6dec1ee`, у неї злито `master` `20f6f1c` (`core-followup`). Номери ADR цієї гілки — від 0078, джерела — від [Ref 74].
 
 Вимоги власника 2026-11-10, на яких стоїть план:
 - Tauri 2 + Svelte;
@@ -56,7 +56,7 @@
 | `src/dto.rs` | типи відповідей і подій для фронтенду (`serde`); жодного типу з ключовим матеріалом |
 | `src/events.rs` | завдання, що читає `UnboundedReceiver<CoreEvent>`, пересилає події фронтенду й тримає проєкцію «вузлів поруч» |
 | `src/files.rs` | діалоги файлів у Rust, читання й запис `.qrier-card` |
-| `build.rs` | `tauri-build` з переліком команд (`AppManifest::commands`) [Ref 73] |
+| `build.rs` | `tauri-build` з переліком команд (`AppManifest::commands`) [Ref 75] |
 | `capabilities/main.json` | дозволи головного вікна, див. «Безпека Tauri» |
 | `tauri.conf.json` | CSP, вікно, без віддалених URL |
 | `ui/` | Svelte 5 + Vite + TypeScript: `src/screens/*.svelte`, `src/lib/ipc.ts` (єдине місце виклику `invoke` і `listen`), `src/lib/status.ts`, `src/lib/hold.ts` |
@@ -155,18 +155,18 @@
 
 ## Безпека Tauri
 
-Факти про Tauri нижче звірено з офіційною документацією v2 [Ref 72]–[Ref 75] 2026-11-10. Що позначено «не перевірено», треба перевірити першим комітом коду.
+Факти про Tauri нижче звірено з офіційною документацією v2 [Ref 74]–[Ref 77] 2026-11-10. Що позначено «не перевірено», треба перевірити першим комітом коду.
 
-1. **Лише вбудовані ресурси.** Фронтенд збирається в `ui/dist` і вбудовується в бінарник. У release немає `devUrl`, віддалених URL і CDN: документація прямо радить не завантажувати віддалений вміст [Ref 72].
-2. **CSP** задається в `tauri.conf.json` і діє, лише якщо задана. Для вбудованих скриптів і стилів Tauri сам додає хеші й nonce під час збирання [Ref 72]. Пропоную:
+1. **Лише вбудовані ресурси.** Фронтенд збирається в `ui/dist` і вбудовується в бінарник. У release немає `devUrl`, віддалених URL і CDN: документація прямо радить не завантажувати віддалений вміст [Ref 74].
+2. **CSP** задається в `tauri.conf.json` і діє, лише якщо задана. Для вбудованих скриптів і стилів Tauri сам додає хеші й nonce під час збирання [Ref 74]. Пропоную:
    `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`.
    Без `unsafe-inline` і `unsafe-eval`. Svelte-переходи вставляють стилі під час виконання, тому їх не використовуємо. Чи обходиться Svelte 5 без `unsafe-inline` у стилях, не перевірено.
-3. **Capabilities.** Один файл `capabilities/main.json` для вікна `main`: лише команди цього плану (`AppManifest::commands` у `build.rs`, інакше кожна зареєстрована команда доступна всім вікнам [Ref 73]) і мінімум для подій. Поля `remote` немає: віддалені джерела тоді не мають доступу до IPC [Ref 73]. Плагін діалогів використовується лише з Rust, JS-пакет не потрібен [Ref 75]. Чи потрібні дозволи `dialog:*` для викликів лише з Rust — не перевірено; якщо ні, у capabilities їх не буде.
+3. **Capabilities.** Один файл `capabilities/main.json` для вікна `main`: лише команди цього плану (`AppManifest::commands` у `build.rs`, інакше кожна зареєстрована команда доступна всім вікнам [Ref 75]) і мінімум для подій. Поля `remote` немає: віддалені джерела тоді не мають доступу до IPC [Ref 75]. Плагін діалогів використовується лише з Rust, JS-пакет не потрібен [Ref 77]. Чи потрібні дозволи `dialog:*` для викликів лише з Rust — не перевірено; якщо ні, у capabilities їх не буде.
 4. **Без плагінів** `shell`, `fs`, `http`, `updater`, без протоколу `asset`.
-5. **Навігація.** `on_navigation` відхиляє будь-який URL, крім власного; `on_new_window` відхиляє все [Ref 74]. Текст повідомлень не перетворюється на посилання.
-6. **Дані WebView поза профілем.** `incognito(true)` для вікна [Ref 74], щоб WebView2 і WebKitGTK не писали кешів і сховищ на диск. Це важливо для duress і nuke: зашифрований профіль не допоможе, якщо фрагменти розмови лежать у кеші WebView. Чи лишає incognito порожнім каталог даних WebView2 (`EBWebView`), не перевірено — перевірка в PR (див. «Тести»).
-7. **Devtools** вимкнено в release (`devtools(false)`; типово ввімкнено [Ref 74]).
-8. **Ізоляційний шаблон** (isolation pattern) Tauri радить завжди, коли можливо [Ref 76]. Він перехоплює IPC у пісочниці `iframe` і шифрує повідомлення ключем запуску. Обмеження: ES-модулі в ізоляційному застосунку не завантажуються [Ref 76]. Користь для нас мала: команди вже перевіряють вхід у Rust, а залежностей фронтенду мінімум. Питання 9.
+5. **Навігація.** `on_navigation` відхиляє будь-який URL, крім власного; `on_new_window` відхиляє все [Ref 76]. Текст повідомлень не перетворюється на посилання.
+6. **Дані WebView поза профілем.** `incognito(true)` для вікна [Ref 76], щоб WebView2 і WebKitGTK не писали кешів і сховищ на диск. Це важливо для duress і nuke: зашифрований профіль не допоможе, якщо фрагменти розмови лежать у кеші WebView. Чи лишає incognito порожнім каталог даних WebView2 (`EBWebView`), не перевірено — перевірка в PR (див. «Тести»).
+7. **Devtools** вимкнено в release (`devtools(false)`; типово ввімкнено [Ref 76]).
+8. **Ізоляційний шаблон** (isolation pattern) Tauri радить завжди, коли можливо [Ref 78]. Він перехоплює IPC у пісочниці `iframe` і шифрує повідомлення ключем запуску. Обмеження: ES-модулі в ізоляційному застосунку не завантажуються [Ref 78]. Користь для нас мала: команди вже перевіряють вхід у Rust, а залежностей фронтенду мінімум. Питання 9.
 9. **Текст — лише як текст.** Ні `{@html}`, ні `innerHTML`; рецепт перевіряє це grep-ом по `ui/src`. Кожне повідомлення відображається з `dir="auto"` і `unicode-bidi: isolate`, щоб символи керування напрямком (наприклад U+202E) не «перекидали» сусідні рядки інтерфейсу.
 
 ## Модель загроз WebView
@@ -193,11 +193,11 @@
 **Windows — на хості** (`AGENTS.md` §4, [overview.md](overview.md#збірка-під-windows)). Пропоную не ставити Node.js на Windows-хост: `ui/dist` не залежить від платформи, тож його збирає контейнер.
 - `just build-windows` розширюється: спершу `docker compose run --rm dev just ui-dist`, потім на хості `cargo build --release --locked -p qrier-desktop`, як для `qrier-cli`.
 - Збірка звичайним `cargo build` без `tauri-cli` потребує фічі `tauri/custom-protocol` (не перевірено).
-- WebView2 у Windows 11 уже є [Ref 77].
+- WebView2 у Windows 11 уже є [Ref 79].
 
 **Артефакти етапу 1** (питання 12): бінарник для Windows (portable `.exe`) і для Linux, без інсталяторів. Причини:
-- інсталятор WebView2 типово завантажує bootstrapper з мережі, а на машині без аплінку це не спрацює [Ref 78];
-- чи завантажує збирач Tauri інструменти (linuxdeploy для AppImage, NSIS чи WiX) під час збирання, документація не каже [Ref 78] — перевірити до будь-якого інсталятора.
+- інсталятор WebView2 типово завантажує bootstrapper з мережі, а на машині без аплінку це не спрацює [Ref 80];
+- чи завантажує збирач Tauri інструменти (linuxdeploy для AppImage, NSIS чи WiX) під час збирання, документація не каже [Ref 80] — перевірити до будь-якого інсталятора.
 
 **Відтворюваність.**
 - `just build-repro` пропоную поширити на Linux-бінарник `qrier-desktop` разом із `ui/dist`.
@@ -229,13 +229,13 @@
   - статуси: «у черзі» → «у кур'єрів» (через кур'єра в пам'яті) → «доставлено»; «строк минув» за TTL;
   - проєкція «вузлів поруч»;
   - DTO серіалізуються без полів із ключами: тест проходить по всіх відповідях після сценарію і шукає в JSON байти секретів keystore й ключа профілю.
-- **Rust, рівень IPC.** Модуль `tauri::test` (фіча `test`, `mock_builder`, `get_ipc_response` [Ref 79]): команди викликаються через справжній IPC без WebView; перевіряється, що невідома команда відхиляється.
+- **Rust, рівень IPC.** Модуль `tauri::test` (фіча `test`, `mock_builder`, `get_ipc_response` [Ref 81]): команди викликаються через справжній IPC без WebView; перевіряється, що невідома команда відхиляється.
 - **Фронтенд.** `vitest` для чистих модулів: відображення статусів, таймер утримання (2 с, скидання на відпусканні), форматування відбитка. Компонентні тести з DOM (`@testing-library/svelte`, `jsdom`) — лише якщо власник погодить (питання 11).
 - **Мутації** раз перед PR (правила етапу 1): `qrier-desktop` (Rust) і зачеплені вимогами Я* крейти.
 - **Fuzz:** нових форматів розбору немає; `core_card_file` лишається.
 - **Наскрізні.** Два варіанти, питання 11:
-  - (а) автоматичний: два контейнери з `qrier-desktop` під Xvfb, керовані через `tauri-driver` і WebKitWebDriver [Ref 80], і кур'єр `qrier-cli` у двох мережах, як `just lan-test`;
-  - (б) лише ручний протокол приймання в `docs/research/stage1-acceptance.md`: дві фізичні машини (Windows і Linux) без аплінку, кроки критерію етапу 1, кур'єр `qrier-cli`, знімки екрана, коміт і SHA-256 бінарників. Сюди ж — перевірка DPAPI, `nuke` під Windows і порожнього каталогу даних WebView після incognito.
+  - (а) автоматичний: два контейнери з `qrier-desktop` під Xvfb, керовані через `tauri-driver` і WebKitWebDriver [Ref 82], і кур'єр `qrier-cli` у двох мережах, як `just lan-test`;
+  - (б) лише ручний протокол приймання в `docs/acceptance-stage1.md`: дві фізичні машини (Windows і Linux) без аплінку, кроки критерію етапу 1, кур'єр `qrier-cli`, знімки екрана, коміт і SHA-256 бінарників. Сюди ж — перевірка DPAPI, `nuke` під Windows і порожнього каталогу даних WebView після incognito.
 
   Пропоную (б) як обов'язковий і (а) — лише за ОК на пакети.
 - **S1** раз перед злиттям як регресія критерію етапу 0. UI не змінює поведінку вузла, але вимоги Я10 і Я11 чіпають `node`.
@@ -253,8 +253,8 @@
   - `overview.md` — запуск застосунку «за 10 хвилин» на обох ОС;
   - `ARCHITECTURE.md` — модель загроз WebView, лише після рішення власника;
   - `glossary.md` — статуси, утримання, incognito;
-  - `research/stage1-acceptance.md`;
-  - `references.md` — [Ref 72]–[Ref 80].
+  - `acceptance-stage1.md`;
+  - `references.md` — [Ref 74]–[Ref 82].
 - **PR-опис** — `docs/pr-ui.md`.
 
 ## REQUEST: залежності й інструменти
@@ -272,14 +272,14 @@ IF DENIED: UI етапу 1 неможливий у вигляді, який за
 ```
 REQUEST: tauri-build (2.x), build-dependency
 WHY: обов'язковий для Tauri-застосунку: генерує контекст, вбудовує ui/dist, створює дозволи
-     команд (AppManifest::commands), без чого кожна команда доступна будь-якому вікну [Ref 73].
+     команд (AppManifest::commands), без чого кожна команда доступна будь-якому вікну [Ref 75].
 IF DENIED: те саме, що для tauri.
 ```
 
 ```
 REQUEST: tauri-plugin-dialog (2.x)
 WHY: нативні діалоги «відкрити»/«зберегти» для .qrier-card, викликаються лише з Rust, тож шлях
-     не проходить через фронтенд і JS-пакет не потрібен [Ref 75].
+     не проходить через фронтенд і JS-пакет не потрібен [Ref 77].
 IF DENIED: фіксований каталог обміну (наприклад «Документи/Qrier») і список файлів у ньому,
      який повертає Rust.
 ```
@@ -340,7 +340,7 @@ IF DENIED: фронтенд без збирача неможливий у Svelte
 
 ```
 REQUEST: пакети Debian в образі: libwebkit2gtk-4.1-dev, librsvg2-dev, libxdo-dev, file
-WHY: системні вимоги Tauri на Linux [Ref 77]. libayatana-appindicator3-dev не беру (трею немає).
+WHY: системні вимоги Tauri на Linux [Ref 79]. libayatana-appindicator3-dev не беру (трею немає).
      libssl-dev Tauri перелічує, але прямий OpenSSL заборонено (AGENTS.md §3) — спробую без нього
      й запишу результат.
 IF DENIED: qrier-desktop не збирається в контейнері; Linux-збірка — на Linux-хості як другий виняток.
@@ -361,7 +361,7 @@ IF DENIED: лише бінарник, без пакетів.
 
 ```
 REQUEST (умовно, питання 11): tauri-driver, WebKitWebDriver (пакет Debian, назву звірити), xvfb
-WHY: автоматичний наскрізний тест двох застосунків із кур'єром у контейнерах [Ref 80].
+WHY: автоматичний наскрізний тест двох застосунків із кур'єром у контейнерах [Ref 82].
 IF DENIED: ручний протокол приймання на двох машинах.
 ```
 
@@ -377,21 +377,21 @@ IF DENIED: ручний протокол приймання на двох маш
    Питання 3.
 3. **Збирач Tauri і мережа** — див. «Збірка».
 4. **Розмір і час:** `create` із `S` = 2 ГіБ пише 4 ГіБ (ADR-0025). Без Я2 вікно мовчить кілька хвилин.
-5. **WebView2 і WebKitGTK пишуть на диск попри incognito** — перевіряється в протоколі приймання. Якщо пишуть — окремий `data_directory` [Ref 74] у тимчасовому каталозі й очищення після закриття, з ADR.
+5. **WebView2 і WebKitGTK пишуть на диск попри incognito** — перевіряється в протоколі приймання. Якщо пишуть — окремий `data_directory` [Ref 76] у тимчасовому каталозі й очищення після закриття, з ADR.
 
 ## Джерела, що додаються до `references.md` у PR
 
 Номери попередні: `core-followup` теж може додати джерела.
 
-- **[Ref 72]** Tauri Contributors. *Content Security Policy (CSP).* Tauri 2 documentation. <https://v2.tauri.app/security/csp/>
-- **[Ref 73]** Tauri Contributors. *Capabilities.* Tauri 2 documentation. <https://v2.tauri.app/security/capabilities/>
-- **[Ref 74]** Tauri Contributors. *`WebviewWindowBuilder`* (`incognito`, `on_navigation`, `on_new_window`, `devtools`, `data_directory`). Документація крейта `tauri` на docs.rs. <https://docs.rs/tauri/latest/tauri/webview/struct.WebviewWindowBuilder.html>
-- **[Ref 75]** Tauri Contributors. *Dialog plugin.* Tauri 2 documentation. <https://v2.tauri.app/plugin/dialog/>
-- **[Ref 76]** Tauri Contributors. *Isolation Pattern.* Tauri 2 documentation. <https://v2.tauri.app/concept/inter-process-communication/isolation/>
-- **[Ref 77]** Tauri Contributors. *Prerequisites.* Tauri 2 documentation. <https://v2.tauri.app/start/prerequisites/>
-- **[Ref 78]** Tauri Contributors. *Windows Installer* і *AppImage.* Tauri 2 documentation. <https://v2.tauri.app/distribute/windows-installer/>, <https://v2.tauri.app/distribute/appimage/>
-- **[Ref 79]** Tauri Contributors. *Модуль `tauri::test`.* Документація крейта `tauri` на docs.rs. <https://docs.rs/tauri/latest/tauri/test/index.html>
-- **[Ref 80]** Tauri Contributors. *Tests* і *WebDriver.* Tauri 2 documentation. <https://v2.tauri.app/develop/tests/>, <https://v2.tauri.app/develop/tests/webdriver/>
+- **[Ref 74]** Tauri Contributors. *Content Security Policy (CSP).* Tauri 2 documentation. <https://v2.tauri.app/security/csp/>
+- **[Ref 75]** Tauri Contributors. *Capabilities.* Tauri 2 documentation. <https://v2.tauri.app/security/capabilities/>
+- **[Ref 76]** Tauri Contributors. *`WebviewWindowBuilder`* (`incognito`, `on_navigation`, `on_new_window`, `devtools`, `data_directory`). Документація крейта `tauri` на docs.rs. <https://docs.rs/tauri/latest/tauri/webview/struct.WebviewWindowBuilder.html>
+- **[Ref 77]** Tauri Contributors. *Dialog plugin.* Tauri 2 documentation. <https://v2.tauri.app/plugin/dialog/>
+- **[Ref 78]** Tauri Contributors. *Isolation Pattern.* Tauri 2 documentation. <https://v2.tauri.app/concept/inter-process-communication/isolation/>
+- **[Ref 79]** Tauri Contributors. *Prerequisites.* Tauri 2 documentation. <https://v2.tauri.app/start/prerequisites/>
+- **[Ref 80]** Tauri Contributors. *Windows Installer* і *AppImage.* Tauri 2 documentation. <https://v2.tauri.app/distribute/windows-installer/>, <https://v2.tauri.app/distribute/appimage/>
+- **[Ref 81]** Tauri Contributors. *Модуль `tauri::test`.* Документація крейта `tauri` на docs.rs. <https://docs.rs/tauri/latest/tauri/test/index.html>
+- **[Ref 82]** Tauri Contributors. *Tests* і *WebDriver.* Tauri 2 documentation. <https://v2.tauri.app/develop/tests/>, <https://v2.tauri.app/develop/tests/webdriver/>
 
 Документацію прочитано 2026-11-10 без фіксації версії сторінки. У PR кожне посилання дістане версію `tauri`, з якою перевірено твердження.
 
@@ -418,3 +418,32 @@ IF DENIED: ручний протокол приймання на двох маш
 
 1. **План** — цей документ, push у `origin/ui`. Чекаю ОК і відповідей на питання.
 2. **PR** — `docs/pr-ui.md` після коду, мутацій, S1, ручного протоколу приймання на двох машинах і зеленого `just check`; push і зупинка. Злиття в `master` — лише після зеленого `just ci`.
+
+## Відповіді власника (2026-11-10)
+
+План прийнято.
+
+| № | Відповідь |
+| --- | --- |
+| 1 | На гілці `ui`, окремими комітами `core:` / `store:`, мутації раз перед PR. Мітку контакту (Я7) робити зараз — без неї список контактів непридатний. **Я8 і Я13 відкласти.** |
+| 2 | Лише `qrier-core` + `qrier-transport-lan`. |
+| 3 | Винятки `cargo deny` зі строком, кожен окремим рядком із причиною (очікувано unmaintained для прив'язок GTK3). **Якщо серед них буде advisory з відомою вразливістю — зупинитися й показати.** |
+| 4 | Мітка в базі. |
+| 5 | Після знищення з налаштувань — екран створення. |
+| 6 | Так, і варіант для decoy: пункт показується однаково, відмова та сама, що на неправильний PIN. Тест на нерозрізненність обох відповідей (текст, затримка одного порядку). |
+| 7 | Пасивний режим — у базі. |
+| 8 | Справжнє блокування вручну; автоблокування вимкнене типово, з поясненням. |
+| 9 | Ізоляційний шаблон — ні, але обов'язково: суворий CSP (без remote, без inline-скриптів, без `eval`), жодних плагінів `shell`/`http`/`fs`, мінімальні capabilities лише для наших команд, `withGlobalTauri` вимкнено. Записати як вимоги й перевіряти в `just check` grep'ом по конфігурації, де можливо. |
+| 10 | PIN через WebView — прийняти, ADR і рядок у моделі загроз. |
+| 11 | (б) ручний протокол на двох машинах. WebDriver — ні. |
+| 12 | Бінарники без інсталяторів. |
+| 13 | `core-followup` зливається першим — отже Secret Service. |
+| 14 | 7 / 30 / 90 діб, типово 30. |
+
+**Secret Service з gnome-keyring** (відповідь до `core-followup`): у ручному протоколі приймання на Linux окремим кроком — створити профіль → перезапустити сеанс → розблокувати; і той самий крок із заблокованим keyring.
+
+**REQUEST схвалено:** `tauri`, `tauri-build`, `tauri-plugin-dialog`, `serde`; `svelte`, `vite`, `@sveltejs/vite-plugin-svelte`, `@tauri-apps/api` та інструменти перевірки з плану (`typescript`, `svelte-check`, `vitest`) — лише `devDependencies`, `package-lock.json` у репозиторії, `npm ci --ignore-scripts`. Node.js і пакети WebKitGTK в образ — так, версії закріпити. **Нічого понад список без нового REQUEST** (отже, без `@testing-library/svelte`, `jsdom`, `tauri-cli`, `tauri-driver`).
+
+**Диск:** перед першою збіркою Tauri і WebKitGTK — `just disk`; після перезбірки образу — prune старих шарів.
+
+**Порядок гілки:** код → мутації (`core`, `store`, команди десктопа) раз → S1 через `just s1-check` → ручний протокол приймання `docs/acceptance-stage1.md` (покрокові дії для власника на Windows і Linux з очікуваним результатом кожного кроку; виконує власник) → PR-опис → push → зупинка.
