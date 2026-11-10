@@ -1,0 +1,35 @@
+2026-11-10T14:50:59Z begin всього=12 commit=e83d384b46cc4cc0f22464b96c8c8f5ceb226564 змінених=6 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-cli-prompt.txt
+2026-11-10T14:51:14Z control start qrier-cli
+2026-11-10T14:51:16Z control qrier-cli збірка=2s
+2026-11-10T14:52:09Z control qrier-cli тестів=13 разом=55s найповільніший=53s two_processes_deliver_both_ways_also_with_a_passive_node
+2026-11-10T14:52:31Z прогрів worker=5 3s
+2026-11-10T14:52:31Z start worker=5 cli/app | файл секретів без прапорця
+2026-11-10T14:52:31Z прогрів worker=3 3s
+2026-11-10T14:52:31Z start worker=3 cli/app | межа PIN нестрога
+2026-11-10T14:52:31Z прогрів worker=4 3s
+2026-11-10T14:52:31Z start worker=4 cli/app | попередження про файл секретів не друкується
+2026-11-10T14:52:31Z прогрів worker=2 3s
+2026-11-10T14:52:31Z прогрів worker=1 3s
+2026-11-10T14:52:31Z start worker=2 cli/app | короткий PIN дозволено
+2026-11-10T14:52:31Z start worker=1 cli/app | підказка PIN у вивід команди
+2026-11-10T14:52:32Z прогрів worker=0 3s
+2026-11-10T14:52:32Z start worker=0 cli/app | підказка PIN не друкується
+2026-11-10T14:52:32Z done=1/12 worker=3 caught 1s (збірка 1s, найдовший тест 0s wrong_or_short_pin_is_refused_and_changes_nothing) cli/app | межа PIN нестрога
+2026-11-10T14:52:32Z start worker=3 cli/app | картка перезаписується
+2026-11-10T14:52:59Z done=2/12 worker=2 caught 28s (збірка 2s, найдовший тест 25s two_processes_deliver_both_ways_also_with_a_passive_node) cli/app | короткий PIN дозволено
+2026-11-10T14:52:59Z start worker=2 cli/app | строк картки сталий
+2026-11-10T14:53:00Z done=3/12 worker=0 caught 28s (збірка 2s, найдовший тест 25s two_processes_deliver_both_ways_also_with_a_passive_node) cli/app | підказка PIN не друкується
+2026-11-10T14:53:00Z start worker=0 cli/app | шістнадцяткові без нуля попереду
+2026-11-10T14:53:00Z done=4/12 worker=3 caught 28s (збірка 2s, найдовший тест 25s two_processes_deliver_both_ways_also_with_a_passive_node) cli/app | картка перезаписується
+2026-11-10T14:53:01Z done=5/12 worker=0 caught 1s (збірка 1s, найдовший тест 0s two_profiles_exchange_cards_and_a_message_is_delivered) cli/app | шістнадцяткові без нуля попереду
+2026-11-10T14:53:25Z done=6/12 worker=5 caught 54s (збірка 2s, найдовший тест 51s two_processes_deliver_both_ways_also_with_a_passive_node) cli/app | файл секретів без прапорця
+2026-11-10T14:53:25Z start worker=5 cli/app | вхідні не показуються
+2026-11-10T14:53:25Z done=7/12 worker=1 caught 54s (збірка 2s, найдовший тест 51s two_processes_deliver_both_ways_also_with_a_passive_node) cli/app | підказка PIN у вивід команди
+2026-11-10T14:53:25Z start worker=1 cli/app | цифри node_id переставлено
+2026-11-10T14:53:26Z done=8/12 worker=4 caught 55s (збірка 3s, найдовший тест 52s two_processes_deliver_both_ways_also_with_a_passive_node) cli/app | попередження про файл секретів не друкується
+2026-11-10T14:53:26Z start worker=4 cli/app | коротка форма завжди
+2026-11-10T14:53:26Z done=9/12 worker=1 caught 1s (збірка 1s, найдовший тест 0s two_profiles_exchange_cards_and_a_message_is_delivered) cli/app | цифри node_id переставлено
+2026-11-10T14:53:51Z done=10/12 worker=2 caught 52s (збірка 1s, найдовший тест 51s two_processes_deliver_both_ways_also_with_a_passive_node) cli/app | строк картки сталий
+2026-11-10T14:53:52Z done=11/12 worker=5 caught 27s (збірка 1s, найдовший тест 25s two_processes_deliver_both_ways_also_with_a_passive_node) cli/app | вхідні не показуються
+2026-11-10T14:53:53Z done=12/12 worker=4 caught 27s (збірка 1s, найдовший тест 25s two_processes_deliver_both_ways_also_with_a_passive_node) cli/app | коротка форма завжди
+2026-11-10T14:53:53Z finished найбільше_в_пам'яті=106МіБ

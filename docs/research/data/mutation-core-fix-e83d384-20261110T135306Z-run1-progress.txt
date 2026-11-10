@@ -1,0 +1,33 @@
+2026-11-10T13:53:06Z begin всього=8 commit=e83d384b46cc4cc0f22464b96c8c8f5ceb226564 змінених=6 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-core-fix.txt
+2026-11-10T13:53:21Z control start qrier-cli
+2026-11-10T13:53:23Z control qrier-cli збірка=2s
+2026-11-10T13:54:14Z control qrier-cli тестів=13 разом=53s найповільніший=51s two_processes_deliver_both_ways_also_with_a_passive_node
+2026-11-10T13:54:15Z control start qrier-core
+2026-11-10T13:54:15Z control qrier-core збірка=0s
+2026-11-10T13:54:23Z control qrier-core тестів=61 разом=8s найповільніший=3s a_message_sent_through_core_is_delivered_and_acknowledged
+2026-11-10T13:54:23Z control start qrier-store
+2026-11-10T13:54:23Z control qrier-store збірка=0s
+2026-11-10T13:54:35Z control qrier-store тестів=153 разом=12s найповільніший=5s store_follows_the_model_with_tight_row_limits
+2026-11-10T13:55:01Z прогрів worker=0 5s
+2026-11-10T13:55:01Z start worker=0 core/message | вид не перевіряється
+2026-11-10T13:55:02Z прогрів worker=4 8s
+2026-11-10T13:55:02Z прогрів worker=2 8s
+2026-11-10T13:55:02Z прогрів worker=5 8s
+2026-11-10T13:55:02Z start worker=5 store/history | обрізання не з доставлених
+2026-11-10T13:55:02Z прогрів worker=1 8s
+2026-11-10T13:55:02Z прогрів worker=3 8s
+2026-11-10T13:55:02Z start worker=1 core/message | версія не пишеться
+2026-11-10T13:55:10Z done=1/8 worker=0 caught 9s (збірка 1s, найдовший тест 3s a_message_sent_through_core_is_delivered_and_acknowledged) core/message | вид не перевіряється
+2026-11-10T13:55:10Z start worker=0 cli/app | підказка PIN не друкується
+2026-11-10T13:55:14Z done=2/8 worker=5 caught 12s (збірка 1s, найдовший тест 5s store_follows_the_model_with_tight_row_limits) store/history | обрізання не з доставлених
+2026-11-10T13:55:15Z start worker=5 core/message | версія не перевіряється
+2026-11-10T13:55:23Z done=3/8 worker=5 caught 8s (збірка 0s, найдовший тест 3s a_message_sent_through_core_is_delivered_and_acknowledged) core/message | версія не перевіряється
+2026-11-10T13:55:23Z start worker=5 core/run | співрозмовник лише за ephemeral_id
+2026-11-10T13:55:36Z done=4/8 worker=1 caught 34s (збірка 1s, найдовший тест 30s a_message_sent_through_core_is_delivered_and_acknowledged) core/message | версія не пишеться
+2026-11-10T13:55:36Z start worker=1 cli/app | підказка PIN у вивід команди
+2026-11-10T13:55:53Z done=5/8 worker=5 caught 30s (збірка 0s, найдовший тест 30s a_courier_with_two_transports_carries_a_message_and_its_ack) core/run | співрозмовник лише за ephemeral_id
+2026-11-10T13:56:02Z done=6/8 worker=0 caught 52s (збірка 1s, найдовший тест 51s two_processes_deliver_both_ways_also_with_a_passive_node) cli/app | підказка PIN не друкується
+2026-11-10T13:56:28Z done=7/8 worker=1 caught 52s (збірка 1s, найдовший тест 50s two_processes_deliver_both_ways_also_with_a_passive_node) cli/app | підказка PIN у вивід команди
+2026-11-10T13:56:28Z start worker=1 core/run | кличе всіх знайдених
+2026-11-10T13:56:36Z done=8/8 worker=1 caught 8s (збірка 1s, найдовший тест 3s a_courier_with_two_transports_carries_a_message_and_its_ack) core/run | кличе всіх знайдених
+2026-11-10T13:56:36Z finished найбільше_в_пам'яті=126МіБ

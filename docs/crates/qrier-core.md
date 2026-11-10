@@ -1,0 +1,66 @@
+# `qrier-core`
+
+Застосунок Qrier без інтерфейсу: вузол, профілі, файл картки, цикл над транспортами й API, яке десктоп-UI (Tauri 2 + Svelte, наступна гілка) викликатиме як команди й слухатиме як події. План — [plan-core.md](../plan-core.md), рішення — [ADR-0070](../decisions/ADR-0070-message-v1.md)…[ADR-0074](../decisions/ADR-0074-core-boundary-and-run-loop.md).
+
+## Межі
+
+- UI бачить лише API `qrier-core` (`AGENTS.md` §2): ні `Node`, ні сховища.
+- Ядро не знає конкретного радіо: лише трейт [`qrier-transport`](qrier-transport.md). Список транспортів (`Vec<Box<dyn DynTransport>>`) дає викликач, наприклад `qrier-cli` з [`qrier-transport-lan`](qrier-transport-lan.md).
+- Секрети профілю — через [`qrier-keystore`](qrier-keystore.md).
+- Тягне `qrier-store` із SQLCipher і OpenSSL (C), тож `just windows` у контейнері його не перевіряє. Windows-версія збирається на Windows-хості (`just build-windows`, [overview.md](../overview.md#збірка-під-windows)).
+
+## Модулі й публічний API
+
+| Модуль | Що |
+| --- | --- |
+| `node` | `Node`, `Meeting`, `NodeParams`, `MeetingReport`, `provision`; перенесено з `qrier-cli` без зміни поведінки. Нове: `Node::send_recorded` пише текст в історію в тій самій транзакції, що й надсилання (ADR-0071) |
+| `message` | `Message` v1: `версія ‖ вид ‖ lamport ‖ sent_at ‖ тіло` (ADR-0070) |
+| `pipe` | `run_meeting`, `run_meeting_watched`, `PipeConfig` |
+| `run` | `serve` — цикл над `DynTransport` і каналом команд; `Command`, `CoreEvent`, `HistoryItem`, `ContactInfo`, `RunConfig`, `REMEET`, `MIN_REMEET`, `link_caps` |
+| `api` | `Core::spawn`, команди `send`, `add_contact`, `my_card`, `verify`, `contacts`, `conversation`, `set_presence`, `stop`, `join`; `commands()` — канал для іншого потоку |
+| `profile` | `create`, `open` (normal, duress, nuke), `add_pin`, `wipe`, `Size`, `CoreError`, `MIN_PIN_LEN` (ADR-0072) |
+| `card` | файл `.qrier-card`: `encode`, `decode`, `CardFileError` (ADR-0073) |
+
+## Цикл вузла
+
+Одне завдання володіє вузлом і сховищем (ADR-0074):
+- події всіх транспортів зливаються; співрозмовник — пара (транспорт, `ephemeral_id`);
+- кличе той, хто `dials_first`; одна зустріч за раз;
+- повторна зустріч — не частіше ніж раз на `remeet` (900 с);
+- після нового власного повідомлення — з усіма знайденими не пізніше ніж через `min_remeet` (30 с) після попередньої;
+- ротація `ephemeral_id` — на всіх транспортах;
+- після зустрічі: позначка `heard` для відправників, статус «доставлено» за ACK, події.
+
+| Подія | Коли |
+| --- | --- |
+| `PeerSeen`, `PeerGone` | транспорт знайшов або втратив співрозмовника |
+| `MeetingFinished` | зустріч закінчилася: роль, результат, отримано, підтверджено |
+| `MessageReceived` | доставлено вхідне |
+| `Delivered` | власне повідомлення підтверджено ACK |
+| `ConnectFailed` | з'єднання з одним співрозмовником не вдалося; цикл триває |
+| `LargeDeferred` | великий bundle чекає кращого лінка |
+
+## Інваріанти
+
+- Текст в історії й надіслане з'являються однією транзакцією (`Store::send_recorded`).
+- Форма першого повідомлення: `NodeIdOnly` лише за позначки `mutual` або `heard`.
+- Будь-яка відмова відкриття профілю — `CoreError::WrongPin`; `Nuke` зовні виглядає як звичайне відкриття.
+- Секрети знищуються раніше за файли (`wipe`, `Nuke`).
+
+## Тести
+
+| Файл | Що |
+| --- | --- |
+| `tests/node.rs`, `tests/pipe.rs` | перенесено з `qrier-cli` без зміни перевірок |
+| `tests/api.rs` | два `Core`, з'єднані транспортом у пам'яті: доставка й ACK через команди й події, історія, позначки `heard`, `mutual`, `verified`; правило «раніше при новому повідомленні» (за `remeet` 900 с повідомлення доходить лише завдяки йому); форма першого повідомлення; кур'єр із двома транспортами, які повідомляють той самий `ephemeral_id`, переносить повідомлення й ACK |
+| `tests/profile.rs` | створення й відкриття за PIN, короткий і чужий PIN; duress відкриває окремий decoy і не чіпає справжній; nuke стирає й відкриває новий; wipe знищує секрети першими; файл картки туди й назад |
+| `src/card.rs`, `src/message.rs`, `src/run.rs` | формат, черговість, «раніше при новому повідомленні», `link_caps` |
+
+Наскрізно ядро перевіряють тест двох процесів `qrier-cli run` і `just lan-test` (два контейнери; кур'єр у двох мережах). Fuzz — `core_card_file`. Мутації — 94, усі виявлено (розділи `core/` у [mutation-testing.md](../research/mutation-testing.md#qrier-core-qrier-keystore-qrier-cli-і-qrier-store-на-гілці-core-етап-1)).
+
+## Відомі обмеження
+
+- Linux keystore чекає рішення про крейт; у контейнері — лише запасний файл (ADR-0072).
+- Відбиток `node_id` із 6 слів ще не зроблено: потрібен словник (REQUEST).
+- Вкладення (вимоги 1, 2), групи й канали — поза гілкою.
+- Decoy порожній (питання 8 плану).

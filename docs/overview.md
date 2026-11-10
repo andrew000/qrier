@@ -39,11 +39,11 @@ Qrier не обіцяє анонімності від глобального с�
 
 ## Поточний стан
 
-Етап 0 (ядро без радіо) закрито 2026-11-10, тег `v0.1.0-stage0` ([підсумок](research/stage0-summary.md)). Зараз іде **етап 1**: два комп'ютери в одній LAN без інтернету обмінюються повідомленнями через десктоп-застосунок (`AGENTS.md` §1). Зроблено прискорення симулятора (`perf-sim`) і LAN-транспорт (`transport-lan`); далі `qrier-core` і UI.
+Етап 0 (ядро без радіо) закрито 2026-11-10, тег `v0.1.0-stage0` ([підсумок](research/stage0-summary.md)). Зараз іде **етап 1**: два комп'ютери в одній LAN без інтернету обмінюються повідомленнями через десктоп-застосунок (`AGENTS.md` §1). Зроблено прискорення симулятора (`perf-sim`), LAN-транспорт (`transport-lan`) і `qrier-core` (гілка `core`); далі UI.
 
-> **Етап 0 — не для реального використання, pepper у файлі.** `qrier-cli` зберігає pepper і ключ тегів першого контакту у звичайному файлі з правами 0600, а не в сховищі ключів ОС (keystore). Хто скопіює цей файл разом із профілем, може перебирати PIN офлайн. Duress і nuke CLI не створює, радіо немає. Не встановлюйте етап 0 для справжнього листування ([ADR-0061](decisions/ADR-0061-cli-secrets-file.md)).
+> **Ще не для реального використання.** Під Windows секрети профілю (pepper і ключ тегів першого контакту) лежать у keystore ОС (DPAPI), а під Linux keystore ще не підключено: там і в контейнері `qrier-cli` працює лише з прапорцем `--insecure-secrets-file`, тобто зі звичайним файлом із правами 0600, і щоразу друкує попередження. Хто скопіює такий файл разом із профілем, може перебирати PIN офлайн ([ADR-0072](decisions/ADR-0072-keystore-and-profiles.md)). Незалежного аудиту не було.
 
-| Складова етапу 0 | Стан |
+| Складова | Стан |
 | --- | --- |
 | Образ, `docker compose`, `justfile`, CI | готово |
 | `qrier-crypto` | готово: KDF, AEAD, гібридні KEM і підпис, ідентичність, контактна картка, сесії, PQ Double Ratchet, теги, Sender Keys, PoW, PIN-слоти, Noise ([опис](crates/qrier-crypto.md)) |
@@ -51,12 +51,14 @@ Qrier не обіцяє анонімності від глобального с�
 | `qrier-store` | готово: файли профілів однакового розміру, шифрована база SQLCipher, квоти, витіснення, ACK, сесії, pre-key, `inbox`, оцінки PRoPHET, доставка, надсилання ([опис](crates/qrier-store.md)) |
 | `qrier-sync` | готово: уся зустріч двох вузлів як стан-машина без вводу-виводу ([опис](crates/qrier-sync.md), [протокол](protocol/sync.md)) |
 | `qrier-router` | готово: spray-and-wait, PRoPHET, порядок передачі, вибір лінка, планування очищення, ACK-статистика ([опис](crates/qrier-router.md)) |
-| `qrier-cli` | готово: `Node` над сховищем, зустріччю й маршрутизацією, зустріч через потік `tokio`, команди `init`, `card`, `add-contact`, `send`, `inbox`, `meet`, `lan` ([опис](crates/qrier-cli.md)) |
+| `qrier-cli` | готово: оболонка над `qrier-core`, команди `init`, `card`, `add-contact`, `verify`, `send`, `inbox`, `pin`, `wipe`, `run`, `meet` ([опис](crates/qrier-cli.md)) |
+| `qrier-core` (етап 1) | готово: вузол (перенесено з `qrier-cli`), `Message` v1, профілі з PIN normal, duress і nuke, файл картки `.qrier-card`, цикл над кількома транспортами, API команд і подій для UI ([опис](crates/qrier-core.md)) |
+| `qrier-keystore` (етап 1) | готово для Windows (DPAPI) і запасного файла за явним прапорцем; Linux чекає рішення ([опис](crates/qrier-keystore.md)) |
 | `qrier-transport` (етап 1) | готово: трейти `Transport` і `LinkIo`, правило «хто кличе», сигнал рукостискання ([опис](crates/qrier-transport.md)) |
 | `qrier-transport-lan` (етап 1) | готово: mDNS `_qrier._tcp` і TCP, ліміт незавершених рукостискань, пасивний режим ([опис](crates/qrier-transport-lan.md), [протокол](protocol/lan.md), [ADR-0069](decisions/ADR-0069-lan-over-tcp.md)) |
 | Симулятор `tests/sim` | критерій етапу 0 досягнуто: медіана доставки 93,3 % за 10 зернами S1 ([stage0-criterion.md](research/stage0-criterion.md)); зупинка С-В: S3–S9 (щільність, острови, Sybil, параметри, могильники, падіння) ([опис](crates/qrier-sim.md), [результати](research/simulation.md)); підсумок етапу — [stage0-summary.md](research/stage0-summary.md) |
 
-Транспорти (LAN, BLE тощо), групи, інтерфейс користувача й Android належать до наступних етапів. Наразі можна зібрати проєкт і запустити тести; застосунку ще немає.
+Інтерфейс користувача — наступна гілка етапу 1; BLE, групи й Android належать до наступних етапів. Наразі можна зібрати проєкт, запустити тести й обмінятися повідомленнями між контейнерами через `qrier-cli run` (`just lan-test`); графічного застосунку ще немає.
 
 ## Як влаштований репозиторій
 
@@ -70,7 +72,7 @@ qrier/
 ├── justfile             усі команди проєкту
 ├── deny.toml            правила перевірки залежностей
 ├── .github/workflows/   CI: job check
-├── crates/              код: qrier-crypto, qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-cli
+├── crates/              код: qrier-crypto, qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-transport, qrier-transport-lan, qrier-keystore, qrier-core, qrier-cli
 ├── tests/sim/           симулятор qrier-sim і файли сценаріїв TOML
 ├── fuzz/                цілі фаззингу, окремо від workspace
 └── docs/
@@ -95,7 +97,7 @@ qrier/
 5. [crates/qrier-store.md](crates/qrier-store.md) і [plan-store.md](plan-store.md) — сховище: що воно гарантує і чому.
 6. [crates/qrier-sync.md](crates/qrier-sync.md) і [research/sync-budget.md](research/sync-budget.md) — зустріч: її межі й вимір того, скільки тексту проходить за контакт. Рішення з обґрунтуванням лежать у [decisions/](decisions/).
 7. [crates/qrier-router.md](crates/qrier-router.md) — маршрутизація: кому віддати bundle, скільки копій і в якому порядку.
-8. [crates/qrier-cli.md](crates/qrier-cli.md) — вузол: як сховище, зустріч і маршрутизація працюють разом.
+8. [crates/qrier-core.md](crates/qrier-core.md) — вузол: як сховище, зустріч і маршрутизація працюють разом, профілі й цикл над транспортами; [crates/qrier-cli.md](crates/qrier-cli.md) — команди.
 9. [crates/qrier-sim.md](crates/qrier-sim.md) — симулятор: файл сценарію, що він вимірює і що перевіряє.
 
 ## Як прочитати формат bundle
@@ -153,7 +155,7 @@ docker compose run --rm dev bash
 
 ### Доставка без радіо
 
-`just demo` створює два профілі в `dist/demo`, обмінює картки, надсилає повідомлення, проводить зустріч двох вузлів в одному процесі й показує вхідні адресата. Кожен профіль займає два файли по 256 МіБ, PIN демонстрації сталі, а pepper лежить у файлі поруч (див. попередження вище). Перший запуск збирає release і триває кілька хвилин. Повторний запуск вимагає порожнього `dist/demo`: `just clean` видаляє весь `dist/`.
+`just demo` створює два профілі в `dist/demo`, обмінює картки, надсилає повідомлення, проводить зустріч двох вузлів в одному процесі й показує вхідні адресата. Кожен профіль займає два файли по 256 МіБ, PIN демонстрації сталі, картки передаються файлами `.qrier-card`, а секрети лежать у файлі поруч (`--insecure-secrets-file`, див. попередження вище). Перший запуск збирає release і триває кілька хвилин. Повторний запуск вимагає порожнього `dist/demo`: `just clean` видаляє весь `dist/`.
 
 ```bash
 docker compose run --rm dev just demo
@@ -163,7 +165,7 @@ docker compose run --rm dev just demo
 
 ### Симулятор
 
-Симулятор запускає справжні вузли (`qrier-cli`, сховище, зустріч) у одному процесі за слідом контактів, побудованим з моделі мобільності. Усі параметри лежать у файлі сценарію TOML; результати пишуться в окремий каталог разом із копією сценарію, commit і хешем сліду. Найкоротший сценарій — 10 вузлів на 1 добу, близько хвилини після збірки:
+Симулятор запускає справжні вузли (`qrier-core`, сховище, зустріч) у одному процесі за слідом контактів, побудованим з моделі мобільності. Усі параметри лежать у файлі сценарію TOML; результати пишуться в окремий каталог разом із копією сценарію, commit і хешем сліду. Найкоротший сценарій — 10 вузлів на 1 добу, близько хвилини після збірки:
 
 ```bash
 docker compose run --rm dev just sim
@@ -177,6 +179,24 @@ docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim 
 
 Що означає кожен ключ сценарію і кожен файл результату, описано в [crates/qrier-sim.md](crates/qrier-sim.md); методику, таблиці й графіки — у [research/simulation.md](research/simulation.md).
 
+### Збірка під Windows
+
+Єдиний виняток із правила «усе в контейнері» (`AGENTS.md` §4, рішення власника 2026-11-10): Windows-версія збирається на Windows-хості: крос-збірку OpenSSL і SQLCipher для MSVC у Linux-контейнері не налаштовано, і її вартість оцінено як 2–4 дні без гарантії ([plan-core.md](plan-core.md#питання-для-гілки-ui-як-збирається-windows-версія)).
+
+| Що потрібно на хості | Перевірено 2026-11-10 |
+| --- | --- |
+| `rustup`: тулчейн із `rust-toolchain.toml` (`1.99.1-x86_64-pc-windows-msvc`) ставиться сам під час першої збірки | так |
+| Visual Studio 2026 або Build Tools із компонентами MSVC x64 (`VC.Tools.x86.x64`) і Windows 11 SDK | Visual Studio Community 2026, 18.11.3 |
+| Perl для `Configure` OpenSSL (`openssl-src`), у `PATH` | Strawberry Perl 5.42.3 (`C:\Strawberry\perl\bin`) |
+| `just` | 1.59.0 |
+| NASM | не потрібен: без нього збірка проходить |
+
+```powershell
+just build-windows
+```
+
+Рецепт збирає `qrier-cli` у release (`--locked`) і друкує SHA-256 бінарника (`certutil`). Перша збірка триває близько 6 хв. Попередження лінкера LNK4099 (немає `ossl_static.pdb` для об'єктів статичного OpenSSL, близько 800 рядків) приглушує `.cargo/config.toml` лише для цілі `x86_64-pc-windows-msvc`. Якщо задати змінну `RUSTFLAGS`, вона замінює цей рядок, і попередження повертаються. Відтворюваність Windows-збірки не перевірялася: `just build-repro` охоплює лише Linux.
+
 ### Рецепти
 
 | Команда | Призначення | Стан |
@@ -188,9 +208,10 @@ docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim 
 | `docker compose run --rm dev just doc` | документація, попередження є помилками | працює |
 | `docker compose run --rm dev just check` | усе перелічене вище; `clippy` двома проходами, плюс збірка fuzz-цілей | працює |
 | `docker compose run --rm ci just ci` | локальний прогін GitHub Actions через `act` | працює |
-| `just lan-test` | два контейнери без виходу назовні (маршрут за замовчуванням видалено, зовнішня адреса недосяжна): mDNS, зустріч TCP, повідомлення в обидва боки, ACK; потім те саме з пасивним вузлом (запуск на хості) | працює |
-| `docker compose run --rm dev just windows` | `cargo check` і `clippy` транспортних крейтів під `x86_64-pc-windows-msvc` без лінкування; входить до `just check` | працює |
+| `just lan-test` | два контейнери без виходу назовні (маршрут за замовчуванням видалено, зовнішня адреса недосяжна): mDNS, зустріч TCP, повідомлення в обидва боки, ACK; потім те саме з пасивним вузлом; потім кур'єр: `alice` і `bob` у різних мережах Docker, `carol` в обох переносить повідомлення й ACK (запуск на хості) | працює |
+| `docker compose run --rm dev just windows` | `cargo check` і `clippy` транспортних крейтів і `qrier-keystore` (DPAPI) під `x86_64-pc-windows-msvc` без лінкування; входить до `just check` | працює |
 | `just build-repro` | дві чисті збірки і порівняння sha256, результат у `dist/` | працює, запускається на хості |
+| `just build-windows` | release-збірка `qrier-cli` під Windows (MSVC) і її SHA-256; лише на Windows-хості, див. «Збірка під Windows» | працює, запускається на Windows-хості |
 | `docker compose run --rm dev just fuzz <ціль> [секунд]` | фаззинг на окремому nightly-компіляторі, типово 1 година; цілі лежать у `fuzz/fuzz_targets` | працює |
 | `docker compose run --rm dev just mutation` | мутаційна перевірка всіх крейтів або частини через `MUTATION_ONLY`; стан у `dist/mutation-progress.txt`, файли кожного прогону лишаються в `docs/research/data`, [методика і результати](research/mutation-testing.md) | працює; весь список на всіх крейтах у цьому режимі не вимірювався |
 | `just mutation-clean` | видаляє том мутаційних збірок | працює, запускається на хості |
@@ -200,10 +221,10 @@ docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim 
 | `docker compose run --rm dev just store-coverage` | покриття `qrier-store` власними тестами, дані в `docs/research/data/coverage-qrier-store*.txt` | працює |
 | `docker compose run --rm dev just sync-coverage` | покриття `qrier-sync` власними тестами, дані в `docs/research/data/coverage-qrier-sync*.txt` | працює |
 | `docker compose run --rm dev just router-coverage` | покриття `qrier-router` власними тестами, дані в `docs/research/data/coverage-qrier-router*.txt` | працює |
-| `docker compose run --rm dev just demo` | два профілі, повідомлення й зустріч через `qrier-cli`, файли в `dist/demo` | працює |
+| `docker compose run --rm dev just demo` | два профілі, картки `.qrier-card`, повідомлення й зустріч через `qrier-cli`, файли в `dist/demo` | працює |
 | `docker compose run --rm dev just clean` | видаляє `dist/`: журнали, результати прогонів, файли демонстрації й відтворюваної збірки; дані в `docs/research/data` не чіпає | працює |
 | `docker compose run --rm dev just cli-coverage` | покриття `qrier-cli` власними тестами, дані в `docs/research/data/coverage-qrier-cli*.txt` | працює |
-| `docker compose run --rm dev just boundaries` | перевірка, що `tokio` є лише в `qrier-cli`; входить до `just check` | працює |
+| `docker compose run --rm dev just boundaries` | перевірка меж: крейти ядра етапу 0 не тягнуть `tokio`, а транспорти й `qrier-keystore` — ядра, сховища й C-коду; входить до `just check` | працює |
 | `docker compose run --rm dev just fuzz-coverage <крейт>` | покриття fuzz-цілями `qrier-crypto`, `qrier-bundle` або `qrier-sync` | працює |
 | `docker compose run --rm dev just sim [сценарій] [каталог] [--trace-only] [--workers N]` | симулятор: типово `tests/sim/scenarios/sa-10x1.toml` (10 вузлів, 1 доба, близько хвилини), результати в `dist/sim`; `--trace-only` лише слід контактів ([опис](crates/qrier-sim.md)) | працює; сценарії критерію й С-В лежать у `tests/sim/scenarios` |
 | `docker compose run --rm profile just sim-profile [сценарій] [каталог]` | один прогін симулятора під perf: звіти за функціями `perf-self.txt` і `perf-children.txt` | працює, потрібен сервіс `profile` із CAP_SYS_ADMIN |

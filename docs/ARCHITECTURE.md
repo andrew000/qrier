@@ -25,7 +25,7 @@
 | Підміна особи | Ідентичність = ключ, перевірка через QR при зустрічі |
 | Компрометація пристрою | Forward secrecy в 1:1 (Noise/Double Ratchet), ключі в keystore ОС, PIN на базу |
 | Квантовий зловмисник «запиши зараз, зламай потім» | Гібрид X25519 + ML-KEM, Ed25519 + ML-DSA |
-| Зловмисник із правом запису в каталог профілю | **Поза моделлю етапу 0**: pepper у файлі секретів ([ADR-0061](decisions/ADR-0061-cli-secrets-file.md)), SQLite < 3.54 з підкладеним `-wal` ([ADR-0066](decisions/ADR-0066-rustsec-2026-0459-ignore.md)); на етапі 1 — sandbox ОС і keystore |
+| Зловмисник із правом запису в каталог профілю | **Поза моделлю**: SQLite < 3.54 з підкладеним `-wal` ([ADR-0066](decisions/ADR-0066-rustsec-2026-0459-ignore.md)). Pepper на етапі 1 лежить у keystore ОС (Windows — DPAPI); під Linux keystore ще не підключено, і секрети лежать у файлі лише за явним прапорцем `--insecure-secrets-file` із попередженням ([ADR-0072](decisions/ADR-0072-keystore-and-profiles.md), замінює [ADR-0061](decisions/ADR-0061-cli-secrets-file.md)). Хто скопіює такий файл разом із профілем, перебирає PIN офлайн |
 
 **Нецілі (на v1)**
 
@@ -140,6 +140,7 @@ Bundle (postcard, фіксований заголовок 106 байтів, max 
 │   └── size_class: u8           (пакет добивається padding'ом до 1/4/16/64 KiB)
 └── payload (ciphertext; padding усередині AEAD)
     └── після розшифрування: Envelope { ack_secret, body } із Message { msg_id, thread/group_id, ts, body: Text|File chunk|Reaction|Receipt|GroupOp, attachments: [(cid, file_len)] } у qrier-core
+                 (етап 1: Message v1 = версія ‖ вид ‖ lamport ‖ sent_at ‖ тіло, лише вид «текст»; решта полів — у наступній версії, ADR-0070)
 ```
 
 **Ключові рішення**
