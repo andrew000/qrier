@@ -291,6 +291,8 @@ mod tests {
             dials_first(&a, &b, Presence::Announce),
             dials_first(&b, &a, Presence::Announce)
         );
+        // Напрям — правило протоколу: вузли з різними правилами чекали б обидва.
+        assert!(dials_first(&a, &b, Presence::Announce), "кличе менший");
         assert!(
             !dials_first(&a, &a, Presence::Announce),
             "сам до себе не дзвонить"

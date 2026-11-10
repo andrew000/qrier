@@ -19,7 +19,16 @@ qrier-bundle = { path = "../crates/qrier-bundle" }
 qrier-crypto = { path = "../crates/qrier-crypto" }
 qrier-store = { path = "../crates/qrier-store" }
 qrier-sync = { path = "../crates/qrier-sync" }
+qrier-transport = { path = "../crates/qrier-transport" }
+qrier-transport-lan = { path = "../crates/qrier-transport-lan" }
 rand_core = "=0.10.1"
+
+[[bin]]
+name = "lan_announce"
+path = "fuzz_targets/lan_announce.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
 name = "sync_wire"
