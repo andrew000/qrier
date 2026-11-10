@@ -54,8 +54,26 @@ async fn announced_node_is_found_and_bytes_flow_both_ways() {
         a.local_port().unwrap(),
         "SRV несе порт прослуховування"
     );
-    let (dialed, accepted) = tokio::join!(b.connect(&addr), incoming(&mut a));
-    let (mut dialed, mut accepted) = (dialed.unwrap(), accepted);
+    let addrs = decode(&addr).unwrap();
+    let (dialed, accepted) = tokio::join!(
+        b.connect(&addr),
+        timeout(WAIT, async {
+            loop {
+                if let TransportEvent::Incoming(link) = a.next_event().await.unwrap() {
+                    return link;
+                }
+            }
+        })
+    );
+    let Ok(mut accepted) = accepted else {
+        panic!(
+            "немає вхідного з'єднання: адреси {addrs:?}, вихідне {:?}, відкритих {}, незавершених {}",
+            dialed.as_ref().map(|link| link.info()),
+            a.open(),
+            a.pending()
+        );
+    };
+    let mut dialed = dialed.unwrap();
     assert_eq!(dialed.info().role, Role::Dialer);
     assert_eq!(accepted.info().role, Role::Listener);
     assert_eq!(accepted.info().transport_id, 1);
