@@ -11,8 +11,8 @@ use common::{
 use qrier_bundle::{Bundle, HEADER_LEN, Kind, SizeClass};
 use qrier_crypto::kdf::derive_key;
 use qrier_store::{
-    Accepted, Incoming, Limits, ProfileDir, Store, StoreError, TOMBSTONE_PERCENT,
-    TOMBSTONE_ROW_BYTES,
+    ACK_RETENTION_SECONDS, Accepted, Incoming, Limits, ProfileDir, Store, StoreError,
+    TOMBSTONE_PERCENT, TOMBSTONE_ROW_BYTES,
 };
 
 const K1: u64 = 1024;
@@ -1036,6 +1036,79 @@ fn apply_acks_keeps_the_row_limit() {
     store.apply_acks(&proofs, NOW).unwrap();
     assert_eq!(store.snapshot().unwrap().acked.len(), 4);
     assert_eq!(store.check_invariants().unwrap(), None);
+}
+
+/// Докази, відомі на початку пакета, йдуть коротким шляхом (лише `until`), а стан і результат ті
+/// самі, що після застосування по одному: `until` відомого доказу продовжено, нові видаляють bundle.
+#[test]
+fn known_proofs_in_a_later_batch_end_in_the_same_state_as_one_by_one() {
+    let (_one, mut one_by_one) = store_for_acks("known-one", Limits::default());
+    let (_all, mut together) = store_for_acks("known-all", Limits::default());
+    let first = [proof(2), proof(11)];
+    for proof in &first {
+        one_by_one.apply_ack(proof, NOW).unwrap();
+    }
+    together.apply_acks(&first, NOW).unwrap();
+
+    let later = NOW + 50;
+    let second = [proof(2), proof(3), proof(11), proof(12), proof(2)];
+    let mut removed = 0;
+    let mut own = Vec::new();
+    for proof in &second {
+        let result = one_by_one.apply_ack(proof, later).unwrap();
+        removed += result.removed;
+        own.extend(result.own_acked);
+    }
+    own.sort_unstable();
+    let result = together.apply_acks(&second, later).unwrap();
+    assert_eq!(result.removed, removed);
+    assert_eq!(
+        result.removed, 2,
+        "лише нові докази 3 і 12 видаляють bundle"
+    );
+    assert_eq!(result.own_acked, own);
+    let snapshot = together.snapshot().unwrap();
+    assert_eq!(snapshot, one_by_one.snapshot().unwrap());
+    assert!(
+        snapshot
+            .acked
+            .iter()
+            .all(|row| row.2 == i64::try_from(later + ACK_RETENTION_SECONDS).unwrap()),
+        "`until` відомих доказів продовжено до нового часу"
+    );
+    assert_eq!(together.check_invariants().unwrap(), None);
+}
+
+/// Відомий на початку пакета доказ, рядок якого обрізання витіснило раніше в тому самому пакеті,
+/// застосовується повністю, як і по одному: інакше він би зник з `acked`.
+#[test]
+fn known_proof_pushed_out_inside_the_batch_is_applied_again() {
+    let limits = Limits {
+        tombstone_rows: Some(3),
+        ..Limits::default()
+    };
+    let (_one, mut one_by_one) = store_with(limits, "pushed-one");
+    let (_all, mut together) = store_with(limits, "pushed-all");
+    one_by_one.apply_ack(&proof(1), NOW).unwrap();
+    together.apply_acks(&[proof(1)], NOW).unwrap();
+
+    let later = NOW + 10;
+    let batch = [proof(2), proof(3), proof(4), proof(1)];
+    for proof in &batch {
+        one_by_one.apply_ack(proof, later).unwrap();
+    }
+    together.apply_acks(&batch, later).unwrap();
+    let snapshot = together.snapshot().unwrap();
+    assert_eq!(snapshot, one_by_one.snapshot().unwrap());
+    assert_eq!(snapshot.acked.len(), 3);
+    assert!(
+        snapshot
+            .acked
+            .iter()
+            .any(|row| row.0 == proof(1).commit().as_bytes()[..]),
+        "доказ 1 знову в `acked`"
+    );
+    assert_eq!(together.check_invariants().unwrap(), None);
 }
 
 #[test]

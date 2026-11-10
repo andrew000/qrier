@@ -4,6 +4,8 @@
 //! bundle, не знає його `bundle_id` (ADR-0021). Сам секрет потрібен фазі обміну ACK: він уже
 //! опублікований і нічого більше не захищає.
 
+use std::collections::BTreeSet;
+
 use qrier_bundle::{AckProof, Bundle, MAX_TTL_SECONDS};
 use qrier_crypto::AckSecret;
 use qrier_crypto::tags::AckCommit;
@@ -72,15 +74,68 @@ pub(crate) fn apply_in(
     handoff::confirm_in(conn, &commit, now)?;
     failpoint::hit("ack:after_delete");
 
-    let until = now.saturating_add(to_i64(ACK_RETENTION_SECONDS, "retention")?);
     conn.execute(
         "INSERT INTO acked (ack_commit, ack_secret, until) VALUES (?1, ?2, ?3) \
          ON CONFLICT (ack_commit) DO UPDATE SET until = max(until, excluded.until)",
-        params![&commit.as_bytes()[..], &secret[..], until],
+        params![&commit.as_bytes()[..], &secret[..], retained_until(now)?],
     )?;
     trim_tombstones(conn, limits)?;
     result.own_acked.sort_unstable();
     Ok(result)
+}
+
+fn retained_until(now: i64) -> Result<i64, StoreError> {
+    Ok(now.saturating_add(to_i64(ACK_RETENTION_SECONDS, "retention")?))
+}
+
+/// Скільки зобов'язань звіряє один запит до `acked`: далеко нижче межі змінних SQLite (32 766),
+/// а пакет доказів лінка `High` (4 080) — щонайбільше дев'ять запитів.
+const KNOWN_CHUNK: usize = 512;
+
+/// Зобов'язання пакета, що вже є в `acked`, — індексованим запитом за первинним ключем.
+fn known_commits(
+    conn: &Connection,
+    proofs: &[AckProof],
+) -> Result<BTreeSet<[u8; AckCommit::LEN]>, StoreError> {
+    let mut known = BTreeSet::new();
+    for chunk in proofs.chunks(KNOWN_CHUNK) {
+        let marks = vec!["?"; chunk.len()].join(", ");
+        let mut select = conn.prepare(&format!(
+            "SELECT ack_commit FROM acked WHERE ack_commit IN ({marks})"
+        ))?;
+        let rows = select.query_map(
+            rusqlite::params_from_iter(
+                chunk.iter().map(|proof| proof.commit().as_bytes().to_vec()),
+            ),
+            |row| row.get::<_, Vec<u8>>(0),
+        )?;
+        for row in rows {
+            known.insert(row?.try_into().map_err(|_| StoreError::Corrupt)?);
+        }
+    }
+    Ok(known)
+}
+
+/// Відомий доказ: лише продовжується `until`, як це зробив би `INSERT … ON CONFLICT` у [`apply_in`].
+/// Пошук bundle і закриття передач нічого б не дали: поки зобов'язання є в `acked`, bundle з ним не
+/// приймається (`is_acked`), а всі наявні видалено, коли доказ застосовано вперше. Обрізання лишається
+/// на кожен доказ, як і в [`apply_in`], щоб стан за межі рядків був той самий. `false` — рядка вже
+/// немає (його витіснило обрізання раніше в цьому пакеті), і доказ застосовується повністю.
+fn refresh_in(
+    conn: &Connection,
+    limits: &Resolved,
+    commit: &AckCommit,
+    now: i64,
+) -> Result<bool, StoreError> {
+    let changed = conn.execute(
+        "UPDATE acked SET until = max(until, ?1) WHERE ack_commit = ?2",
+        params![retained_until(now)?, &commit.as_bytes()[..]],
+    )?;
+    if changed == 0 {
+        return Ok(false);
+    }
+    trim_tombstones(conn, limits)?;
+    Ok(true)
 }
 
 impl Store {
@@ -122,6 +177,9 @@ impl Store {
     /// одного на доказ (ADR-0029). Кінцевий стан такий самий, як після [`Self::apply_ack`] для
     /// кожного доказу по черзі з тим самим `now`. Системна помилка скасовує всі докази разом.
     ///
+    /// Уже відомі докази (зобов'язання є в `acked` на початку пакета) знаходить один запит на пакет;
+    /// для них лише продовжується `until` без пошуку bundle і закриття передач (знахідка №5).
+    ///
     /// # Помилки
     ///
     /// Як [`Self::apply_ack`].
@@ -131,9 +189,16 @@ impl Store {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let known = known_commits(&tx, proofs)?;
         let mut total = AckResult::default();
         for proof in proofs {
-            let result = apply_in(&tx, &limits, proof, now)?;
+            let commit = proof.commit();
+            let result =
+                if known.contains(commit.as_bytes()) && refresh_in(&tx, &limits, &commit, now)? {
+                    AckResult::default()
+                } else {
+                    apply_in(&tx, &limits, proof, now)?
+                };
             total.own_acked.extend(result.own_acked);
             total.removed += result.removed;
             failpoint::hit("acks:between_items");
