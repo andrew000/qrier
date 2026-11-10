@@ -46,6 +46,25 @@ note() {
     echo "$(date -u +%FT%TZ) $*" >> "$PROGRESS"
 }
 
+# Запобіжник місця (tools/disk-guard.sh, рішення власника 2026-11-10): Docker на WSL2 не має межі
+# диска й падає, коли місце скінчиться. Перевірка — перед стартом, перед прогрівом кожного процесу й
+# далі кожні DISK_CHECK_EVERY власних мутацій процесу. Якщо місця менше за поріг, спільний файл
+# DISK_STOP зупиняє всі процеси перед наступною мутацією; решта мутацій дістає стан `stopped`.
+DISK_CHECK_EVERY="${MUTATION_DISK_CHECK_EVERY:-5}"
+DISK_STOP=/tmp/mutation-disk-stop
+DISK_GUARD="$ROOT/tools/disk-guard.sh"
+
+disk_ok() {
+    local message
+    if message="$(bash "$DISK_GUARD" "$1" 2>&1)"; then
+        return 0
+    fi
+    note "disk stop: $(echo "$message" | tr '\n' ' ')"
+    echo "$message" >&2
+    touch "$DISK_STOP"
+    return 1
+}
+
 # Записує результат мутації і стан прогону. Використовує змінні mut() через динамічну область видимості.
 report() {
     local state="$1" count="$2" tests="$3" done_count
@@ -147,6 +166,14 @@ mut() {
         return 0
     fi
     [ $((INDEX % WORKERS)) -eq "$WORKER" ] || return 0
+    MINE=$((MINE + 1))
+    if [ ! -e "$DISK_STOP" ] && [ $((MINE % DISK_CHECK_EVERY)) -eq 0 ]; then
+        disk_ok "мутація $INDEX, процес $WORKER" || true
+    fi
+    if [ -e "$DISK_STOP" ]; then
+        report stopped 0 "мало місця на диску"
+        return 0
+    fi
     local started=$SECONDS built=$SECONDS slowest=""
     note "start worker=$WORKER $module | $name"
     local file="crates/$crate/src/$stem.rs"
@@ -636,7 +663,7 @@ mutations() {
     mut store/conn "перемикач інвертовано" 's/MEMORY_SECURITY_OFF\.store\(!on,/MEMORY_SECURITY_OFF.store(on,/'
     mut store/conn "EXCLUSIVE пізніше читання" 's/set\(\&conn, "PRAGMA locking_mode = EXCLUSIVE;"\)\?;\n\n(.*?)\n\n    expect_int\(\&conn, "PRAGMA cipher_memory_security", memory_expected\)\?;/$1\n\n    set(\&conn, "PRAGMA locking_mode = EXCLUSIVE;")?;\n    expect_int(\&conn, "PRAGMA cipher_memory_security", memory_expected)?;/s'
     mut store/store "max_page_count прибрано" 's/conn::set_max_pages\(\&conn, file_len\)\?;//'
-    mut store/store "час не вирівнюється при закритті" 's/align_times\(\&path, other\.as_deref\(\), now\)/Ok(())/'
+    mut store/store "час не вирівнюється при закритті" 's/align_times\(\&path, other\.as_deref\(\), created_at\)/{ let _ = created_at; Ok(()) }/'
     mut store/store "квота: частка неправильна" 's/let foreign = file_len \/ 100 \* u64::from\(self\.foreign_percent\);/let foreign = file_len \/ 100 * u64::from(self.foreign_percent) + 1024;/'
     mut store/profile "інший файл обрізається" 's/let other = self\.other_file\(key\)\?;/let other = self.other_file(key)?;\n        std::fs::OpenOptions::new().write(true).open(other)?.set_len(self.file_len()? - 4096)?;/'
     mut store/profile "ім.я файлу не залежить від ключа" 's/derive_key\(CONTEXT_FILE_NAME, \&\[key\]\)/derive_key(CONTEXT_FILE_NAME, \&[\&[0u8; 32]])/'
@@ -1415,11 +1442,14 @@ control() {
 
 worker() {
     prepare_tree "$1"
+    MINE=0
     # Прогрів: новий том збирає OpenSSL і SQLCipher, цей час не належить першій мутації процесу.
     local crate start=$SECONDS
-    for crate in $CRATES; do
-        build_tests "$crate" || note "прогрів worker=$WORKER: $crate не зібрався"
-    done
+    if [ ! -e "$DISK_STOP" ] && disk_ok "прогрів процесу $WORKER"; then
+        for crate in $CRATES; do
+            build_tests "$crate" || note "прогрів worker=$WORKER: $crate не зібрався"
+        done
+    fi
     note "прогрів worker=$WORKER $((SECONDS - start))s"
     mutations
 }
@@ -1451,6 +1481,10 @@ mkdir -p "$MUTATION_TMP"
 ) > /dev/null 2>&1 &
 SAMPLER=$!
 trap 'kill "$SAMPLER" 2> /dev/null' EXIT
+rm -f "$DISK_STOP"
+if ! disk_ok "мутаційний прогін, мутацій: $TOTAL"; then
+    exit 1
+fi
 if ! (control); then
     echo "Контрольний прогін не пройшов, див. $PROGRESS" >&2
     exit 1
@@ -1465,6 +1499,12 @@ fi
     done | sort -t'|' -k1,1n
 } > "$OUT"
 note "finished найбільше_в_пам'яті=$(cat /tmp/mutation-peak 2> /dev/null)МіБ"
+STOPPED=0
+if [ -e "$DISK_STOP" ]; then
+    STOPPED=1
+    echo "# ЗУПИНЕНО: мало місця на диску даних Docker (tools/disk-guard.sh); рядки stopped не виконувались" >> "$OUT"
+    note "ЗУПИНЕНО: мало місця на диску; результат неповний"
+fi
 
 # Кожен прогін лишає свої файли, навіть проміжний (mutation-testing.md, «Збереження прогонів»).
 # Прогін із клону задає MUTATION_ARCHIVE у каталог, що переживе контейнер.
@@ -1483,3 +1523,7 @@ echo "Збережено: $PREFIX-$STARTED-run$RUN.txt"
 
 echo "Результат: $OUT"
 cut -d'|' -f2,3 "$OUT" | grep -v '^#' | sort | uniq -c
+if [ "$STOPPED" -eq 1 ]; then
+    echo "ЗУПИНЕНО: на диску даних Docker лишилося менше за поріг (tools/disk-guard.sh); прогін неповний, див. $PROGRESS" >&2
+    exit 2
+fi

@@ -73,6 +73,7 @@ windows:
 
 # Фаззинг цілі t; типова тривалість — 1 година. Nightly лише тут (ADR-0004)
 fuzz t seconds="3600":
+    bash tools/disk-guard.sh "fuzz {{ t }}"
     cargo +nightly-2026-11-01 fuzz run {{ t }} -- -max_total_time={{ seconds }}
 
 # Збірка всіх fuzz-цілей: зміна API не повинна ламати їх непомітно
@@ -108,6 +109,7 @@ cli-coverage:
 measure seed="1":
     #!/usr/bin/env bash
     set -euo pipefail
+    bash tools/disk-guard.sh "виміри"
     {
         echo "# commit=$(git -c safe.directory=/workspace rev-parse --short HEAD) rustc=$(rustc --version)"
         cargo test -p qrier-store --release --locked --test evict -- --ignored --nocapture --exact row_bytes_under_long_churn | grep -E '^(#|[0-9]+\|)'
@@ -175,6 +177,7 @@ demo:
 sim-profile scenario="tests/sim/scenarios/sa-10x7.toml" out="dist/sim-profile":
     #!/usr/bin/env bash
     set -euo pipefail
+    bash tools/disk-guard.sh "профіль симулятора {{ scenario }}"
     export CARGO_PROFILE_RELEASE_STRIP=false CARGO_PROFILE_RELEASE_DEBUG=line-tables-only RUSTFLAGS="-Cforce-frame-pointers=yes"
     cargo build --release --locked -p qrier-sim
     commit=$(git -c safe.directory=/workspace rev-parse HEAD)
@@ -211,6 +214,7 @@ clean:
 sim scenario="tests/sim/scenarios/sa-10x1.toml" out="dist/sim" *flags="":
     #!/usr/bin/env bash
     set -euo pipefail
+    bash tools/disk-guard.sh "симулятор {{ scenario }}"
     cargo build --release --locked -p qrier-sim
     commit=$(git -c safe.directory=/workspace rev-parse HEAD)
     # Невідстежувані файли не рахуються: результати попереднього прогону лягають у робоче дерево, а текст
@@ -266,6 +270,7 @@ _repro-clean:
 _repro-once slot:
     #!/usr/bin/env bash
     set -euo pipefail
+    QRIER_DISK_FALLBACK=/out bash tools/disk-guard.sh "відтворювана збірка {{ slot }}"
     export CARGO_TARGET_DIR=/tmp/repro-target
     export RUSTFLAGS="--remap-path-prefix=/workspace=/qrier --remap-path-prefix=/tmp/vendor=/vendor --remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$RUSTUP_HOME=/rustup"
     mkdir -p "/out/{{ slot }}"
