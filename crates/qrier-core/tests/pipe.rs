@@ -16,8 +16,8 @@ use std::io;
 use std::sync::{Arc, Mutex};
 
 use common::{DAY, NOW, Party, STREAM, befriend, meet_recorded, party, store_common, talk};
-use qrier_cli::MeetingReport;
-use qrier_cli::pipe::{PipeConfig, run_meeting, run_meeting_watched};
+use qrier_core::MeetingReport;
+use qrier_core::pipe::{PipeConfig, run_meeting, run_meeting_watched};
 use qrier_store::{Incoming, PeerLabel, SecretSnapshot, Snapshot};
 use qrier_sync::{LinkClass, Outcome, Role};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};

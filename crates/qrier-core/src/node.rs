@@ -352,6 +352,35 @@ impl Node {
         now: u64,
         rng: &mut R,
     ) -> Result<Sent, NodeError> {
+        self.send_in(peer, body, form, false, now, rng)
+    }
+
+    /// Те саме, що [`Self::send`], і в тій самій транзакції записує текст в історію власних повідомлень
+    /// (ADR-0071): так її показує інтерфейс. Симулятор історії не пише.
+    ///
+    /// # Помилки
+    ///
+    /// Як [`Self::send`].
+    pub fn send_recorded<R: CryptoRng + ?Sized>(
+        &mut self,
+        peer: &NodeId,
+        body: &[u8],
+        form: SenderForm,
+        now: u64,
+        rng: &mut R,
+    ) -> Result<Sent, NodeError> {
+        self.send_in(peer, body, form, true, now, rng)
+    }
+
+    fn send_in<R: CryptoRng + ?Sized>(
+        &mut self,
+        peer: &NodeId,
+        body: &[u8],
+        form: SenderForm,
+        record: bool,
+        now: u64,
+        rng: &mut R,
+    ) -> Result<Sent, NodeError> {
         self.refresh_contacts(now)?;
         let sid = match self.chosen_session(peer)? {
             Some(sid) => sid,
@@ -367,9 +396,14 @@ impl Node {
             ttl: self.params.direct_ttl,
             now,
         };
-        self.store.send(sid, now, |session, lamport| {
+        let sealed = |session: &mut Session, lamport| {
             seal(session, &message::encode(lamport, now, body), &spec, rng)
-        })
+        };
+        if record {
+            self.store.send_recorded(sid, now, body, sealed)
+        } else {
+            self.store.send(sid, now, sealed)
+        }
     }
 
     /// Починає зустріч.

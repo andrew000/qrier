@@ -9,8 +9,9 @@ use common::{
 use qrier_bundle::{Bundle, unpad};
 use qrier_crypto::{CryptoError, IdentityKeys, NodeId, PreKeyKind, PreKeyPool, Session};
 use qrier_store::{
-    ACK_RETENTION_SECONDS, Accepted, Delivered, InboxItem, Incoming, Limits, MAX_LAMPORT,
-    PROPHET_GAMMA_PER_HOUR, ProfileDir, Store, StoreError,
+    ACK_RETENTION_SECONDS, Accepted, ContactMarks, Delivered, InboxItem, Incoming, Limits,
+    MAX_LAMPORT, OUTBOX_PERCENT, OUTBOX_ROW_BYTES, PROPHET_GAMMA_PER_HOUR, ProfileDir, Store,
+    StoreError,
 };
 
 const FILE_LEN: u64 = 4 * 1024 * 1024;
@@ -1181,4 +1182,139 @@ fn sweep_reports_a_hole_left_over_by_its_budget() {
     }
     assert!(finished, "more лишається true: очищення не закінчується");
     assert_eq!(messages(&w.store, &node), ["3"]);
+}
+
+/// Сесія з контактом `other` і надсилання через неї: власний текст пишеться в історію лише
+/// `send_recorded` (ADR-0071).
+fn history_world(name: &str) -> (World, i64, NodeId, TestRng) {
+    let mut w = world(name);
+    let other = node_keys(b"history peer");
+    let mut rng = TestRng::new(name.as_bytes());
+    let session = initiate(&w.keys.me, &other.last_resort_card, &mut rng);
+    let sid = w.store.create_session(&session, NOW).unwrap();
+    (w, sid, other.me.node_id(), rng)
+}
+
+fn send_text(w: &mut World, sid: i64, text: &[u8], record: bool, rng: &mut TestRng) -> [u8; 32] {
+    let seal = |session: &mut Session, lamport| {
+        Ok::<_, StoreError>(own_outgoing(session, lamport, NOW, 500, rng))
+    };
+    let sent = if record {
+        w.store.send_recorded(sid, NOW, text, seal)
+    } else {
+        w.store.send(sid, NOW, seal)
+    };
+    sent.unwrap().bundle_id
+}
+
+#[test]
+fn recorded_send_keeps_the_text_and_the_ack_marks_it_delivered() {
+    let (mut w, sid, peer, mut rng) = history_world("history");
+    let plain = send_text(&mut w, sid, b"not kept", false, &mut rng);
+    let id = send_text(&mut w, sid, b"hello", true, &mut rng);
+    let entries = w.store.outbox(&peer, 10).unwrap();
+    assert_eq!(entries.len(), 1, "звичайне send історії не пише");
+    assert_eq!(entries[0].bundle_id, id);
+    assert_eq!(entries[0].lamport, 2);
+    assert_eq!(&entries[0].body[..], b"hello");
+    assert_eq!(entries[0].delivered_at, None);
+
+    assert_eq!(
+        w.store
+            .mark_delivered(&[id, plain, [9; 32]], NOW + 5)
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        w.store.mark_delivered(&[id], NOW + 9).unwrap(),
+        0,
+        "двічі не ставиться"
+    );
+    assert_eq!(
+        w.store.outbox(&peer, 10).unwrap()[0].delivered_at,
+        Some(NOW + 5)
+    );
+    w.store.close(NOW).unwrap();
+    let store = w
+        .dir
+        .open_store_raw(&KEY_A, Limits::default(), NOW)
+        .unwrap();
+    assert_eq!(
+        store.outbox(&peer, 10).unwrap().len(),
+        1,
+        "історія переживає перевідкриття"
+    );
+}
+
+#[test]
+fn history_is_trimmed_oldest_delivered_first_and_read_in_order() {
+    let (mut w, sid, peer, mut rng) = history_world("history trim");
+    let cap = FILE_LEN / 100 * OUTBOX_PERCENT;
+    let big = vec![b'x'; usize::try_from(cap / 4).unwrap()];
+    let first = send_text(&mut w, sid, &big, true, &mut rng);
+    let second = send_text(&mut w, sid, &big, true, &mut rng);
+    w.store.mark_delivered(&[second], NOW).unwrap();
+    for _ in 0..2 {
+        send_text(&mut w, sid, &big, true, &mut rng);
+    }
+    // Четвертий запис не вміщається: іде доставлене друге, хоча перше старше.
+    let ids: Vec<_> = w
+        .store
+        .outbox(&peer, 100)
+        .unwrap()
+        .iter()
+        .map(|entry| entry.bundle_id)
+        .collect();
+    assert_eq!(ids.len(), 3);
+    assert!(!ids.contains(&second), "доставлене видаляється першим");
+    assert!(ids.contains(&first), "недоставлене старше лишається");
+    send_text(&mut w, sid, &big, true, &mut rng);
+    let entries = w.store.outbox(&peer, 100).unwrap();
+    let used: u64 = entries
+        .iter()
+        .map(|entry| entry.body.len() as u64 + OUTBOX_ROW_BYTES)
+        .sum();
+    assert!(used <= cap, "{used} > {cap}");
+    assert_eq!(entries.len(), 3);
+    let ids: Vec<_> = entries.iter().map(|entry| entry.bundle_id).collect();
+    assert!(!ids.contains(&second), "доставлене видаляється першим");
+    assert!(!ids.contains(&first), "далі — найстаріше");
+    assert!(
+        entries
+            .windows(2)
+            .all(|pair| pair[0].lamport < pair[1].lamport)
+    );
+    assert_eq!(
+        w.store.outbox(&peer, 2).unwrap().len(),
+        2,
+        "межа — останні записи"
+    );
+    assert_eq!(
+        w.store.outbox(&peer, 2).unwrap()[1].bundle_id,
+        entries[2].bundle_id,
+        "останні, а не перші"
+    );
+}
+
+#[test]
+fn contact_marks_default_to_false_and_are_replaced_whole() {
+    let mut w = world("marks");
+    let peer = node_keys(b"marks peer").me.node_id();
+    assert_eq!(
+        w.store.contact_marks(&peer).unwrap(),
+        ContactMarks::default()
+    );
+    let marks = ContactMarks {
+        mutual: true,
+        verified: false,
+        heard: true,
+    };
+    w.store.set_contact_marks(&peer, marks).unwrap();
+    assert_eq!(w.store.contact_marks(&peer).unwrap(), marks);
+    let verified = ContactMarks {
+        verified: true,
+        ..ContactMarks::default()
+    };
+    w.store.set_contact_marks(&peer, verified).unwrap();
+    assert_eq!(w.store.contact_marks(&peer).unwrap(), verified);
 }

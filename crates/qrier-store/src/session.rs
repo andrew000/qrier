@@ -17,7 +17,7 @@ use zeroize::Zeroizing;
 
 use crate::accept::{queue_own_in, remember_seen};
 use crate::store::{Resolved, to_i64};
-use crate::{Store, StoreError, ack, failpoint, inbox};
+use crate::{Store, StoreError, ack, failpoint, history, inbox};
 
 // Стовпець `identity.seed` у схемі має ту саму довжину.
 const _: () = assert!(IdentityKeys::SEED_LEN == 160);
@@ -555,6 +555,32 @@ impl Store {
         now: u64,
         seal: impl FnOnce(&mut Session, u64) -> Result<Outgoing, E>,
     ) -> Result<Sent, E> {
+        self.send_in(sid, now, None, seal)
+    }
+
+    /// Те саме, що [`Self::send`], і в тій самій транзакції записує `body` в історію власних повідомлень
+    /// (ADR-0071). Після падіння або є і надіслане, і запис історії, або нічого.
+    ///
+    /// # Помилки
+    ///
+    /// Як [`Self::send`].
+    pub fn send_recorded<E: From<StoreError>>(
+        &mut self,
+        sid: i64,
+        now: u64,
+        body: &[u8],
+        seal: impl FnOnce(&mut Session, u64) -> Result<Outgoing, E>,
+    ) -> Result<Sent, E> {
+        self.send_in(sid, now, Some(body), seal)
+    }
+
+    fn send_in<E: From<StoreError>>(
+        &mut self,
+        sid: i64,
+        now: u64,
+        record: Option<&[u8]>,
+        seal: impl FnOnce(&mut Session, u64) -> Result<Outgoing, E>,
+    ) -> Result<Sent, E> {
         let limits = self.limits;
         let at = to_i64(now, "now")?;
         let tx = self
@@ -572,6 +598,9 @@ impl Store {
             return Err(StoreError::InvalidArgument("bundle").into());
         }
         inbox::note_sent(&tx, &peer, lamport)?;
+        if let Some(body) = record {
+            history::record_in(&tx, &limits, &peer, outgoing.bundle.id(), lamport, at, body)?;
+        }
         failpoint::hit("send:before_commit");
         tx.commit().map_err(StoreError::from)?;
         failpoint::hit("send:after_commit");

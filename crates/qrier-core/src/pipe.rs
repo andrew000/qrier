@@ -5,7 +5,7 @@
 //! сторони пишуть bundle у заповнені буфери, і ніхто не читає.
 //!
 //! ```
-//! use qrier_cli::pipe::{READ_LEN, ROOM, TICK};
+//! use qrier_core::pipe::{READ_LEN, ROOM, TICK};
 //!
 //! assert!(ROOM <= READ_LEN);
 //! assert_eq!(TICK.as_millis(), 250);

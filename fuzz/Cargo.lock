@@ -120,6 +120,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "bytes"
+version = "1.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
+
+[[package]]
 name = "cc"
 version = "1.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -795,6 +801,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrier-core"
+version = "0.1.0"
+dependencies = [
+ "qrier-bundle",
+ "qrier-crypto",
+ "qrier-keystore",
+ "qrier-router",
+ "qrier-store",
+ "qrier-sync",
+ "qrier-transport",
+ "rand_core",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
 name = "qrier-crypto"
 version = "0.1.0"
 dependencies = [
@@ -819,12 +841,31 @@ dependencies = [
  "ed25519-dalek",
  "libfuzzer-sys",
  "qrier-bundle",
+ "qrier-core",
  "qrier-crypto",
  "qrier-store",
  "qrier-sync",
  "qrier-transport",
  "qrier-transport-lan",
  "rand_core",
+]
+
+[[package]]
+name = "qrier-keystore"
+version = "0.1.0"
+dependencies = [
+ "windows-sys",
+ "zeroize",
+]
+
+[[package]]
+name = "qrier-router"
+version = "0.1.0"
+dependencies = [
+ "qrier-bundle",
+ "qrier-crypto",
+ "qrier-store",
+ "qrier-sync",
 ]
 
 [[package]]
@@ -1130,6 +1171,7 @@ version = "1.54.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
 dependencies = [
+ "bytes",
  "libc",
  "mio",
  "pin-project-lite",

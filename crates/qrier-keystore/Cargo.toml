@@ -1,0 +1,15 @@
+[package]
+name = "qrier-keystore"
+description = "Сховище секретів ОС для Qrier: DPAPI, secret-service, запасний файл"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+zeroize = "=1.9.1"
+
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Security_Cryptography", "Win32_Foundation"] }

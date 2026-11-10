@@ -159,7 +159,7 @@ fn every_setting_of_the_file_is_in_force() {
         ("page_size", "4096"),
         ("max_page_count", "512"),
         ("application_id", "1364347218"),
-        ("user_version", "2"),
+        ("user_version", "3"),
     ] {
         assert_eq!(store.pragma_text(name).unwrap(), expected, "{name}");
     }

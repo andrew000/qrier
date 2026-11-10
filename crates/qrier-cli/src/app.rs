@@ -1,53 +1,61 @@
-//! Команди headless-вузла. Розбір аргументів власний, щоб не додавати залежність (план §6.3). PIN
-//! читається зі стандартного вводу, по рядку на профіль, а не з аргументів: аргументи видно в списку
-//! процесів.
+//! Команди headless-вузла над `qrier-core`. Розбір аргументів власний, щоб не додавати залежність
+//! (план §6.3). PIN читається зі стандартного вводу, по рядку на профіль, а не з аргументів: аргументи
+//! видно в списку процесів.
 //!
 //! ```text
-//! qrier-cli init <профіль> <секрети> [--size 256|512|1024|2048|4096]
-//! qrier-cli card <профіль> <секрети> <файл картки> [--days N]
-//! qrier-cli add-contact <профіль> <секрети> <файл картки>
+//! qrier-cli init <профіль> <секрети> [--size 256|512|1024|2048|4096] [--insecure-secrets-file]
+//! qrier-cli card <профіль> <секрети> <файл.qrier-card> [--days N]
+//! qrier-cli add-contact <профіль> <секрети> <файл.qrier-card> [--mutual]
+//! qrier-cli verify <профіль> <секрети> <node_id>
 //! qrier-cli send <профіль> <секрети> <node_id> <текст> [--short]
 //! qrier-cli inbox <профіль> <секрети>
+//! qrier-cli pin <профіль> <секрети> --duress|--nuke
+//! qrier-cli wipe <профіль> <секрети>
+//! qrier-cli run <профіль> <секрети> [--passive] [--seconds N] [--remeet N]
 //! qrier-cli meet <профіль A> <секрети A> <профіль B> <секрети B>
 //! ```
 //!
-//! **Файл секретів** лежить поза каталогом профілю й містить pepper (32 байти) і власний ключ тегів
-//! першого контакту (32 байти). Це тимчасова заміна keystore ОС для етапу 0 (ADR-0061): pepper поруч із
-//! профілем знецінив би його.
+//! **Секрети** — pepper і власний ключ тегів першого контакту — лежать у keystore ОС (`qrier-keystore`,
+//! ADR-0072); `<секрети>` — шлях до файла поза каталогом профілю, де keystore тримає свій запис (під
+//! Windows — блоб DPAPI). Без keystore ОС секрети можна тримати у звичайному файлі лише явним прапорцем
+//! `--insecure-secrets-file`, з попередженням: хто скопіює цей файл разом із профілем, перебирає PIN
+//! офлайн.
 
 use core::fmt;
 
 use std::fs;
 use std::io::{self, BufRead, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use qrier_crypto::{
-    CryptoError, NodeId, PowParams, PreKeyBundle, ProfileKey, SenderForm, SlotFile, SlotKind,
-    SlotParams, TagKey,
-};
-use qrier_store::{Limits, ProfileDir, ProfileSize, Store, StoreError};
+use qrier_core::NodeError;
+use qrier_core::api::Core;
+use qrier_core::card;
+use qrier_core::node::{MeetingReport, Node, NodeParams};
+use qrier_core::pipe::{PipeConfig, run_meeting};
+use qrier_core::profile::{self, CoreError, Size};
+use qrier_core::run::{Command, CoreEvent, REMEET, RunConfig, RunError};
+use qrier_crypto::{CryptoError, NodeId, PowParams, SenderForm, SlotKind, SlotParams};
+use qrier_keystore::{KeystoreError, SecretStore, insecure_file};
+use qrier_store::{ProfileSize, StoreError};
 use qrier_sync::{LinkClass, Role};
+use qrier_transport::{DynTransport, Presence, TransportError};
+use qrier_transport_lan::LanTransport;
 use rand_core::CryptoRng;
 use zeroize::Zeroizing;
 
-use qrier_transport::{Presence, TransportError};
-use qrier_transport_lan::LanTransport;
-
-use crate::error::NodeError;
-use crate::lan::{self, LanConfig};
-use crate::node::{MeetingReport, Node, NodeParams, provision};
-use crate::pipe::{PipeConfig, run_meeting};
-
 /// Найменша довжина PIN (`docs/plan-core.md`, вимога 3; ADR-0013).
-pub const MIN_PIN_LEN: usize = 6;
-/// Довжина файлу секретів: pepper і ключ тегів першого контакту.
-pub const SECRETS_LEN: usize = 64;
+pub const MIN_PIN_LEN: usize = profile::MIN_PIN_LEN;
+/// Довжина запасного файла секретів: pepper і ключ тегів першого контакту.
+pub const SECRETS_LEN: usize = qrier_keystore::SECRETS_LEN;
 /// Строк дії картки за замовчуванням, діб.
 pub const CARD_DAYS: u64 = 30;
 /// Найбільша кількість записів, які показує `inbox`.
 pub const INBOX_LIMIT: u32 = 1_000;
+/// Попередження, яке друкує кожна команда з запасним файлом секретів.
+pub const INSECURE_WARNING: &str = "УВАГА: секрети профілю у звичайному файлі (--insecure-secrets-file): \
+     хто скопіює цей файл разом із профілем, перебирає PIN офлайн";
 
-/// Доказ роботи потрібен лише каналам, а на етапі 0 їх немає (ADR-0011): значення не діють.
+/// Доказ роботи потрібен лише каналам, а на етапі 1 їх немає (ADR-0011): значення не діють.
 const POW: PowParams = PowParams {
     mem_kib: 8,
     iterations: 1,
@@ -72,6 +80,10 @@ pub enum CliError {
     Node(NodeError),
     /// Транспорт.
     Transport(TransportError),
+    /// Сховище секретів.
+    Keystore(KeystoreError),
+    /// Файл картки.
+    Card(card::CardFileError),
 }
 
 impl fmt::Display for CliError {
@@ -84,6 +96,8 @@ impl fmt::Display for CliError {
             Self::Io(error) => write!(f, "введення або виведення: {error}"),
             Self::Node(error) => write!(f, "{error}"),
             Self::Transport(error) => write!(f, "транспорт: {error}"),
+            Self::Keystore(error) => write!(f, "секрети: {error}"),
+            Self::Card(error) => write!(f, "{error}"),
         }
     }
 }
@@ -93,6 +107,15 @@ impl std::error::Error for CliError {}
 impl From<io::Error> for CliError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
+    }
+}
+
+impl From<RunError> for CliError {
+    fn from(error: RunError) -> Self {
+        match error {
+            RunError::Node(error) => Self::Node(error),
+            RunError::Transport(error) => Self::Transport(error),
+        }
     }
 }
 
@@ -120,6 +143,26 @@ impl From<CryptoError> for CliError {
     }
 }
 
+impl From<KeystoreError> for CliError {
+    fn from(error: KeystoreError) -> Self {
+        Self::Keystore(error)
+    }
+}
+
+impl From<CoreError> for CliError {
+    fn from(error: CoreError) -> Self {
+        match error {
+            CoreError::WrongPin => Self::WrongPin,
+            CoreError::ShortPin => Self::Pin,
+            CoreError::Node(error) => Self::Node(error),
+            CoreError::Keystore(error) => Self::Keystore(error),
+            CoreError::Store(error) => Self::Node(NodeError::Store(error)),
+            CoreError::Crypto(error) => Self::Node(NodeError::Crypto(error)),
+            _ => Self::BadInput("профіль"),
+        }
+    }
+}
+
 /// Що команда отримує ззовні: час, випадковість і потоки. Дві випадковості, бо `meet` веде два вузли.
 pub struct Env<'a, R: CryptoRng + ?Sized> {
     /// Поточний час Unix, секунди.
@@ -128,35 +171,66 @@ pub struct Env<'a, R: CryptoRng + ?Sized> {
     pub rng: &'a mut R,
     /// Випадковість другого вузла в `meet`.
     pub second_rng: &'a mut R,
-    /// Стандартний ввід: PIN.
+    /// Стандартний ввід: PIN, у `run` далі — команди.
     pub input: &'a mut dyn BufRead,
     /// Стандартний вивід.
     pub out: &'a mut dyn Write,
+    /// Куди друкувати підказку перед кожним PIN: стандартний потік помилок, якщо ввід — термінал, інакше
+    /// `None`. Без підказки команда, що чекає PIN, виглядала як зависання; у конвеєрі вивід не змінюється.
+    pub prompt: Option<&'a mut dyn Write>,
 }
 
-/// Виконує команду.
+/// Підказка перед PIN.
+const PIN: &str = "PIN: ";
+
+impl<R: CryptoRng + ?Sized> Env<'_, R> {
+    /// Рядок PIN зі вводу; спершу — підказка `label`, якщо задано `prompt`.
+    fn pin(&mut self, label: &str) -> Result<Zeroizing<String>, CliError> {
+        if let Some(prompt) = self.prompt.as_mut() {
+            write!(prompt, "{label}")?;
+            prompt.flush()?;
+        }
+        read_pin(self.input)
+    }
+}
+
+/// Виконує команду. `run` потребує власної випадковості для завдання вузла в іншому потоці:
+/// `node_rng` дає її.
 ///
 /// # Помилки
 ///
 /// [`CliError`].
-pub fn run<R: CryptoRng + Send + ?Sized>(
+pub fn run<R, N>(
     args: &[String],
     env: &mut Env<'_, R>,
-) -> Result<(), CliError> {
+    node_rng: impl FnOnce() -> N,
+) -> Result<(), CliError>
+where
+    R: CryptoRng + Send + ?Sized,
+    N: CryptoRng + Send + 'static,
+{
     let (command, rest) = args.split_first().ok_or_else(|| CliError::Usage(usage()))?;
     let options = Options::parse(rest)?;
     match (command.as_str(), options.positional.as_slice()) {
         ("init", [profile, secrets]) => init(profile, secrets, &options, env),
         ("card", [profile, secrets, file]) => card(profile, secrets, file, &options, env),
-        ("add-contact", [profile, secrets, file]) => add_contact(profile, secrets, file, env),
+        ("add-contact", [profile, secrets, file]) => {
+            add_contact(profile, secrets, file, &options, env)
+        }
+        ("verify", [profile, secrets, peer]) => verify(profile, secrets, peer, &options, env),
         ("send", [profile, secrets, peer, text]) => {
             send(profile, secrets, peer, text, &options, env)
         }
-        ("inbox", [profile, secrets]) => inbox(profile, secrets, env),
-        ("lan", [profile, secrets]) => lan_node(profile, secrets, &options, env),
-        ("meet", [profile_a, secrets_a, profile_b, secrets_b]) => {
-            meet([profile_a, secrets_a], [profile_b, secrets_b], env)
-        }
+        ("inbox", [profile, secrets]) => inbox(profile, secrets, &options, env),
+        ("pin", [profile, secrets]) => pin(profile, secrets, &options, env),
+        ("wipe", [profile, secrets]) => wipe(profile, secrets, &options, env),
+        ("run", [profile, secrets]) => run_node(profile, secrets, &options, env, node_rng()),
+        ("meet", [profile_a, secrets_a, profile_b, secrets_b]) => meet(
+            [profile_a, secrets_a],
+            [profile_b, secrets_b],
+            &options,
+            env,
+        ),
         _ => Err(CliError::Usage(usage())),
     }
 }
@@ -166,14 +240,19 @@ pub fn run<R: CryptoRng + Send + ?Sized>(
 pub fn usage() -> String {
     [
         "використання:",
-        "  qrier-cli init <профіль> <секрети> [--size 256|512|1024|2048|4096]",
-        "  qrier-cli card <профіль> <секрети> <файл картки> [--days N]",
-        "  qrier-cli add-contact <профіль> <секрети> <файл картки>",
+        "  qrier-cli init <профіль> <секрети> [--size 256|512|1024|2048|4096] [--insecure-secrets-file]",
+        "  qrier-cli card <профіль> <секрети> <файл.qrier-card> [--days N]",
+        "  qrier-cli add-contact <профіль> <секрети> <файл.qrier-card> [--mutual]",
+        "  qrier-cli verify <профіль> <секрети> <node_id>",
         "  qrier-cli send <профіль> <секрети> <node_id> <текст> [--short]",
         "  qrier-cli inbox <профіль> <секрети>",
+        "  qrier-cli pin <профіль> <секрети> --duress|--nuke",
+        "  qrier-cli wipe <профіль> <секрети>",
+        "  qrier-cli run <профіль> <секрети> [--passive] [--seconds N] [--remeet N]",
         "  qrier-cli meet <профіль A> <секрети A> <профіль B> <секрети B>",
-        "  qrier-cli lan <профіль> <секрети> [--passive] [--seconds N] [--remeet N]",
-        "PIN читається зі стандартного вводу, по рядку на профіль.",
+        "PIN читається зі стандартного вводу, по рядку на профіль; `pin` бере PIN Normal і новий.",
+        "У `run` наступні рядки вводу — команди `send <node_id> <текст>`.",
+        "Без keystore ОС секрети — лише у файлі з явним --insecure-secrets-file.",
     ]
     .join("\n")
 }
@@ -187,6 +266,9 @@ struct Options {
     passive: bool,
     seconds: Option<u64>,
     remeet: u64,
+    mutual: bool,
+    insecure: bool,
+    slot: Option<SlotKind>,
     #[cfg(feature = "test-support")]
     test: Option<TestProfile>,
 }
@@ -212,6 +294,14 @@ impl Options {
         SlotParams::default()
     }
 
+    fn size(&self) -> Size {
+        #[cfg(feature = "test-support")]
+        if let Some(test) = self.test {
+            return Size::Test(test.file_len);
+        }
+        Size::Standard(self.size)
+    }
+
     fn parse(args: &[String]) -> Result<Self, CliError> {
         let mut options = Self {
             positional: Vec::new(),
@@ -220,7 +310,10 @@ impl Options {
             short: false,
             passive: false,
             seconds: None,
-            remeet: lan::REMEET.as_secs(),
+            remeet: REMEET.as_secs(),
+            mutual: false,
+            insecure: false,
+            slot: None,
             #[cfg(feature = "test-support")]
             test: None,
         };
@@ -237,12 +330,16 @@ impl Options {
                 }
                 "--short" => options.short = true,
                 "--passive" => options.passive = true,
+                "--mutual" => options.mutual = true,
+                "--insecure-secrets-file" => options.insecure = true,
+                "--duress" => options.slot = Some(SlotKind::Duress),
+                "--nuke" => options.slot = Some(SlotKind::Nuke),
                 "--seconds" => {
                     options.seconds =
-                        Some(positive(next_value(&mut args, "--seconds")?, "--seconds")?)
+                        Some(positive(next_value(&mut args, "--seconds")?, "--seconds")?);
                 }
                 "--remeet" => {
-                    options.remeet = positive(next_value(&mut args, "--remeet")?, "--remeet")?
+                    options.remeet = positive(next_value(&mut args, "--remeet")?, "--remeet")?;
                 }
                 #[cfg(feature = "test-support")]
                 "--test-file-len" => {
@@ -305,135 +402,66 @@ fn read_pin(input: &mut dyn BufRead) -> Result<Zeroizing<String>, CliError> {
     Ok(pin)
 }
 
-/// Pepper і ключ тегів першого контакту.
-struct Secrets {
-    pepper: Zeroizing<[u8; 32]>,
-    first_contact: TagKey,
-}
-
-impl Secrets {
-    fn read(path: &Path) -> Result<Self, CliError> {
-        let bytes = Zeroizing::new(fs::read(path)?);
-        if bytes.len() != SECRETS_LEN {
-            return Err(CliError::BadInput("файл секретів"));
-        }
-        let mut pepper = Zeroizing::new([0; 32]);
-        pepper.copy_from_slice(&bytes[..32]);
-        let mut key = Zeroizing::new([0; 32]);
-        key.copy_from_slice(&bytes[32..]);
-        Ok(Self {
-            pepper,
-            first_contact: TagKey::from_bytes(&key),
-        })
+/// Сховище секретів: keystore ОС або, лише явно, запасний файл із попередженням у вивід.
+fn secrets(
+    path: &str,
+    options: &Options,
+    out: &mut dyn Write,
+) -> Result<Box<dyn SecretStore>, CliError> {
+    if options.insecure {
+        writeln!(out, "{INSECURE_WARNING}")?;
+        return Ok(Box::new(insecure_file(Path::new(path))));
     }
-
-    /// Новий файл; наявний не перезаписується. На Unix доступ лише власнику.
-    fn write(&self, path: &Path) -> Result<(), CliError> {
-        let mut bytes = Zeroizing::new([0u8; SECRETS_LEN]);
-        bytes[..32].copy_from_slice(&*self.pepper);
-        bytes[32..].copy_from_slice(self.first_contact.as_bytes());
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(path)?;
-        file.write_all(&*bytes)?;
-        file.sync_all()?;
-        Ok(())
-    }
+    Ok(qrier_keystore::system(Path::new(path))?)
 }
 
 fn init<R: CryptoRng + ?Sized>(
-    profile: &str,
+    profile_path: &str,
     secrets_path: &str,
     options: &Options,
     env: &mut Env<'_, R>,
 ) -> Result<(), CliError> {
-    let pin = read_pin(env.input)?;
-    let mut pepper = Zeroizing::new([0u8; 32]);
-    env.rng.fill_bytes(&mut *pepper);
-    let (slots, session) =
-        SlotFile::create(pin.as_bytes(), &pepper, options.slot_params(), env.rng)?;
-    let path = PathBuf::from(profile);
-    let dir = create_dir(&path, &slots, session.profile_key(), options, env.rng)?;
-    let mut store = dir.open_store(session.profile_key(), Limits::default(), env.now)?;
-    let first_contact = provision(&mut store, env.rng)?;
-    let node_id = store.identity()?.ok_or(NodeError::NoIdentity)?.node_id();
-    store.close(env.now)?;
-    // Секрети пишуться останніми: без них профіль не відкривається, і невдалий `init` видно одразу.
-    Secrets {
-        pepper,
-        first_contact,
-    }
-    .write(Path::new(secrets_path))?;
+    let pin = env.pin(PIN)?;
+    let store = secrets(secrets_path, options, env.out)?;
+    let node_id = profile::create(
+        Path::new(profile_path),
+        store.as_ref(),
+        options.size(),
+        options.slot_params(),
+        pin.as_bytes(),
+        env.now,
+        env.rng,
+    )?;
     writeln!(env.out, "node_id {}", hex(node_id.as_bytes()))?;
     Ok(())
 }
 
-#[cfg(not(feature = "test-support"))]
-fn create_dir<R: CryptoRng + ?Sized>(
-    path: &Path,
-    slots: &SlotFile,
-    key: &ProfileKey,
-    options: &Options,
-    rng: &mut R,
-) -> Result<ProfileDir, CliError> {
-    Ok(ProfileDir::create(path, key, options.size, slots, rng)?)
-}
-
-#[cfg(feature = "test-support")]
-fn create_dir<R: CryptoRng + ?Sized>(
-    path: &Path,
-    slots: &SlotFile,
-    key: &ProfileKey,
-    options: &Options,
-    rng: &mut R,
-) -> Result<ProfileDir, CliError> {
-    match options.test {
-        Some(test) => {
-            let dir = ProfileDir::create_raw(path, key.as_bytes(), test.file_len, rng)?;
-            dir.write_slots(slots, rng)?;
-            Ok(dir)
-        }
-        None => Ok(ProfileDir::create(path, key, options.size, slots, rng)?),
-    }
-}
-
-/// Відкриває профіль за PIN зі вводу. `Duress` відкривається так само, як `Normal`: зовні вони не
-/// відрізняються. Інших записів на етапі 0 команди не створюють.
+/// Відкриває профіль за PIN. `Duress` відкривається так само, як `Normal`; `Nuke` стирає профіль і
+/// відкриває новий порожній — зовні це звичайне відкриття.
 fn open<R: CryptoRng + ?Sized>(
-    profile: &str,
+    profile_path: &str,
     secrets_path: &str,
-    input: &mut dyn BufRead,
+    options: &Options,
+    pin: Zeroizing<String>,
+    out: &mut dyn Write,
     now: u64,
     rng: &mut R,
 ) -> Result<Node, CliError> {
-    let pin = read_pin(input)?;
-    let secrets = Secrets::read(Path::new(secrets_path))?;
-    let dir = ProfileDir::open(Path::new(profile), rng)?;
-    let slots = dir.read_slots()?;
-    let session = slots
-        .unlock(pin.as_bytes(), &secrets.pepper)
-        .map_err(|_| CliError::WrongPin)?;
-    if !matches!(session.kind(), SlotKind::Normal | SlotKind::Duress) {
-        return Err(CliError::WrongPin);
-    }
-    let store = dir.open_store(session.profile_key(), Limits::default(), now)?;
-    Ok(Node::new(
-        store,
-        secrets.first_contact,
+    let store = secrets(secrets_path, options, out)?;
+    Ok(profile::open(
+        Path::new(profile_path),
+        store.as_ref(),
+        pin.as_bytes(),
+        options.slot_params(),
         NodeParams::new(POW),
         now,
         rng,
-    )?)
+    )?
+    .node)
 }
 
 fn close(node: Node, now: u64) -> Result<(), CliError> {
-    let store: Store = node.into_store();
-    store.close(now)?;
+    node.into_store().close(now)?;
     Ok(())
 }
 
@@ -444,12 +472,20 @@ fn card<R: CryptoRng + ?Sized>(
     options: &Options,
     env: &mut Env<'_, R>,
 ) -> Result<(), CliError> {
-    let node = open(profile, secrets, env.input, env.now, env.rng)?;
+    let node = open(
+        profile,
+        secrets,
+        options,
+        env.pin(PIN)?,
+        env.out,
+        env.now,
+        env.rng,
+    )?;
     let expires_at = env.now + options.days * SECONDS_PER_DAY;
     let card = node.card(expires_at, env.rng)?;
     let node_id = node.node_id();
     close(node, env.now)?;
-    write_new(Path::new(file), &card.to_bytes())?;
+    write_new(Path::new(file), &card::encode(&card))?;
     writeln!(env.out, "node_id {}", hex(node_id.as_bytes()))?;
     Ok(())
 }
@@ -468,15 +504,55 @@ fn add_contact<R: CryptoRng + ?Sized>(
     profile: &str,
     secrets: &str,
     file: &str,
+    options: &Options,
     env: &mut Env<'_, R>,
 ) -> Result<(), CliError> {
-    // Розбір картки фаззований у `qrier-crypto`, а підпис і строк перевіряє сховище.
-    let card = PreKeyBundle::from_bytes(&fs::read(file)?)
-        .map_err(|_| CliError::BadInput("файл картки"))?;
-    let mut node = open(profile, secrets, env.input, env.now, env.rng)?;
+    // Файл картки — недовірений вхід: суворий розбір (fuzz-ціль `core_card_file`), підпис і строк
+    // перевіряє сховище.
+    let card = card::decode(&fs::read(file)?).map_err(CliError::Card)?;
+    let mut node = open(
+        profile,
+        secrets,
+        options,
+        env.pin(PIN)?,
+        env.out,
+        env.now,
+        env.rng,
+    )?;
     node.add_contact(&card, env.now)?;
+    if options.mutual {
+        let id = card.node_id();
+        let mut marks = node.store().contact_marks(&id)?;
+        marks.mutual = true;
+        node.store_mut().set_contact_marks(&id, marks)?;
+    }
     close(node, env.now)?;
     writeln!(env.out, "contact {}", hex(card.node_id().as_bytes()))?;
+    Ok(())
+}
+
+fn verify<R: CryptoRng + ?Sized>(
+    profile: &str,
+    secrets: &str,
+    peer: &str,
+    options: &Options,
+    env: &mut Env<'_, R>,
+) -> Result<(), CliError> {
+    let peer = node_id_of(peer)?;
+    let mut node = open(
+        profile,
+        secrets,
+        options,
+        env.pin(PIN)?,
+        env.out,
+        env.now,
+        env.rng,
+    )?;
+    let mut marks = node.store().contact_marks(&peer)?;
+    marks.verified = true;
+    node.store_mut().set_contact_marks(&peer, marks)?;
+    close(node, env.now)?;
+    writeln!(env.out, "verified {}", hex(peer.as_bytes()))?;
     Ok(())
 }
 
@@ -489,13 +565,21 @@ fn send<R: CryptoRng + ?Sized>(
     env: &mut Env<'_, R>,
 ) -> Result<(), CliError> {
     let peer = node_id_of(peer)?;
-    let mut node = open(profile, secrets, env.input, env.now, env.rng)?;
+    let mut node = open(
+        profile,
+        secrets,
+        options,
+        env.pin(PIN)?,
+        env.out,
+        env.now,
+        env.rng,
+    )?;
     let form = if options.short {
         SenderForm::NodeIdOnly
     } else {
         SenderForm::FullIdentity
     };
-    let result = node.send(&peer, text.as_bytes(), form, env.now, env.rng);
+    let result = node.send_recorded(&peer, text.as_bytes(), form, env.now, env.rng);
     close(node, env.now)?;
     let sent = result?;
     writeln!(
@@ -510,9 +594,18 @@ fn send<R: CryptoRng + ?Sized>(
 fn inbox<R: CryptoRng + ?Sized>(
     profile: &str,
     secrets: &str,
+    options: &Options,
     env: &mut Env<'_, R>,
 ) -> Result<(), CliError> {
-    let node = open(profile, secrets, env.input, env.now, env.rng)?;
+    let node = open(
+        profile,
+        secrets,
+        options,
+        env.pin(PIN)?,
+        env.out,
+        env.now,
+        env.rng,
+    )?;
     let entries = node.store().inbox(INBOX_LIMIT)?;
     close(node, env.now)?;
     for entry in entries {
@@ -528,14 +621,236 @@ fn inbox<R: CryptoRng + ?Sized>(
     Ok(())
 }
 
+/// Додає PIN `Duress` або `Nuke`: зі вводу PIN `Normal`, потім новий.
+fn pin<R: CryptoRng + ?Sized>(
+    profile_path: &str,
+    secrets_path: &str,
+    options: &Options,
+    env: &mut Env<'_, R>,
+) -> Result<(), CliError> {
+    let kind = options
+        .slot
+        .ok_or_else(|| CliError::Usage("pin: потрібне --duress або --nuke".into()))?;
+    let normal = env.pin(PIN)?;
+    let new = env.pin("Новий PIN: ")?;
+    let store = secrets(secrets_path, options, env.out)?;
+    profile::add_pin(
+        Path::new(profile_path),
+        store.as_ref(),
+        normal.as_bytes(),
+        kind,
+        new.as_bytes(),
+        env.rng,
+    )?;
+    writeln!(env.out, "pin {kind:?}")?;
+    Ok(())
+}
+
+fn wipe<R: CryptoRng + ?Sized>(
+    profile_path: &str,
+    secrets_path: &str,
+    options: &Options,
+    env: &mut Env<'_, R>,
+) -> Result<(), CliError> {
+    let store = secrets(secrets_path, options, env.out)?;
+    profile::wipe(Path::new(profile_path), store.as_ref(), env.rng)?;
+    writeln!(env.out, "wiped")?;
+    Ok(())
+}
+
+/// Вузол на LAN-транспорті через `qrier-core` (команда `run`, рішення власника 2026-11-10). Вузол працює
+/// в окремому потоці з власним рантаймом; цей потік читає зі вводу команди `send <node_id> <текст>`,
+/// доки ввід не закінчиться. Далі вузол працює до `--seconds`, а без нього зупиняється. Події
+/// друкуються рядками: `seen`, `gone`, `meeting … received N acked N`, `received`, `delivered`,
+/// `sent`.
+fn run_node<R, N>(
+    profile: &str,
+    secrets: &str,
+    options: &Options,
+    env: &mut Env<'_, R>,
+    node_rng: N,
+) -> Result<(), CliError>
+where
+    R: CryptoRng + ?Sized,
+    N: CryptoRng + Send + 'static,
+{
+    let node = open(
+        profile,
+        secrets,
+        options,
+        env.pin(PIN)?,
+        env.out,
+        env.now,
+        env.rng,
+    )?;
+    let presence = if options.passive {
+        Presence::Passive
+    } else {
+        Presence::Announce
+    };
+    let config = RunConfig {
+        presence,
+        remeet: core::time::Duration::from_secs(options.remeet),
+        min_remeet: qrier_core::run::MIN_REMEET,
+        run_for: options.seconds.map(core::time::Duration::from_secs),
+        started_unix: env.now,
+    };
+    let (lines, printed) = std::sync::mpsc::channel::<String>();
+    let (sender_out, sender_in) = std::sync::mpsc::channel();
+    let finite = options.seconds.is_some();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()?;
+    let result = std::thread::scope(|scope| -> Result<Option<Node>, CliError> {
+        let worker = scope.spawn(move || {
+            runtime.block_on(async move {
+                let transport =
+                    match LanTransport::new(presence, qrier_transport_lan::Limits::default()) {
+                        Ok(transport) => transport,
+                        Err(error) => return (None, Err(CliError::from(error))),
+                    };
+                let transports: Vec<Box<dyn DynTransport>> = vec![Box::new(transport)];
+                let (core, mut events) = Core::spawn(node, transports, config, node_rng);
+                let _ = sender_out.send(core.commands());
+                let mut join = Box::pin(core.join());
+                loop {
+                    tokio::select! {
+                        Some(event) = events.recv() => {
+                            let _ = lines.send(describe(&event));
+                        }
+                        (node, result) = &mut join => {
+                            while let Ok(event) = events.try_recv() {
+                                let _ = lines.send(describe(&event));
+                            }
+                            return (node, result.map_err(CliError::from));
+                        }
+                    }
+                }
+            })
+        });
+        let commands = sender_in.recv().ok();
+        // Команди зі вводу, доки він не закінчиться. Події друкуються між командами.
+        let mut line = String::new();
+        loop {
+            while let Ok(text) = printed.try_recv() {
+                writeln!(env.out, "{text}")?;
+            }
+            line.clear();
+            if env.input.read_line(&mut line)? == 0 {
+                break;
+            }
+            let Some(commands) = &commands else { break };
+            match parse_send(line.trim_end()) {
+                Some(Ok((to, text))) => {
+                    let (reply, answer) = tokio::sync::oneshot::channel();
+                    if commands
+                        .blocking_send(Command::Send {
+                            to,
+                            text: text.into_bytes(),
+                            reply,
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                    match answer.blocking_recv() {
+                        Ok(Ok(sent)) => writeln!(
+                            env.out,
+                            "sent {} lamport {}",
+                            hex(&sent.bundle_id),
+                            sent.lamport
+                        )?,
+                        Ok(Err(error)) => writeln!(env.out, "send failed: {error}")?,
+                        Err(_) => break,
+                    }
+                }
+                Some(Err(error)) => writeln!(env.out, "{error}")?,
+                None => {}
+            }
+        }
+        if !finite && let Some(commands) = &commands {
+            let _ = commands.blocking_send(Command::Stop);
+        }
+        drop(commands);
+        let (node, result) = worker
+            .join()
+            .map_err(|_| CliError::BadInput("завдання вузла впало"))?;
+        while let Ok(text) = printed.try_recv() {
+            writeln!(env.out, "{text}")?;
+        }
+        result?;
+        Ok(node)
+    });
+    if let Some(node) = result? {
+        let elapsed = options.seconds.unwrap_or(0);
+        close(node, env.now + elapsed)?;
+    }
+    Ok(())
+}
+
+/// Рядок `send <node_id> <текст>`; порожній рядок — `None`.
+fn parse_send(line: &str) -> Option<Result<(NodeId, String), CliError>> {
+    if line.trim().is_empty() {
+        return None;
+    }
+    let mut parts = line.splitn(3, ' ');
+    Some(match (parts.next(), parts.next(), parts.next()) {
+        (Some("send"), Some(peer), Some(text)) => node_id_of(peer).map(|id| (id, text.to_owned())),
+        _ => Err(CliError::BadInput("команда: send <node_id> <текст>")),
+    })
+}
+
+/// Подія ядра рядком виводу.
+fn describe(event: &CoreEvent) -> String {
+    match event {
+        CoreEvent::PeerSeen { ephemeral, .. } => format!("seen {}", hex(ephemeral)),
+        CoreEvent::PeerGone { ephemeral, .. } => format!("gone {}", hex(ephemeral)),
+        CoreEvent::MeetingFinished {
+            peer,
+            role,
+            outcome,
+            received,
+            acked,
+            ..
+        } => format!(
+            "meeting {} {role:?} outcome {outcome:?} received {received} acked {acked}",
+            hex(peer)
+        ),
+        CoreEvent::MessageReceived { from } => format!("received {}", hex(from.as_bytes())),
+        CoreEvent::Delivered { bundle_id } => format!("delivered {}", hex(bundle_id)),
+        CoreEvent::ConnectFailed { ephemeral, .. } => {
+            format!("connect {} failed", hex(ephemeral))
+        }
+        CoreEvent::LargeDeferred { count } => format!("large deferred {count}"),
+    }
+}
+
 /// Два профілі в одному процесі, з'єднані `tokio::io::duplex`: доставка без радіо.
 fn meet<R: CryptoRng + Send + ?Sized>(
     a: [&String; 2],
     b: [&String; 2],
+    options: &Options,
     env: &mut Env<'_, R>,
 ) -> Result<(), CliError> {
-    let mut node_a = open(a[0], a[1], env.input, env.now, env.rng)?;
-    let mut node_b = open(b[0], b[1], env.input, env.now, env.second_rng)?;
+    let mut node_a = open(
+        a[0],
+        a[1],
+        options,
+        env.pin("PIN A: ")?,
+        env.out,
+        env.now,
+        env.rng,
+    )?;
+    let mut node_b = open(
+        b[0],
+        b[1],
+        options,
+        env.pin("PIN B: ")?,
+        env.out,
+        env.now,
+        env.second_rng,
+    )?;
     let label_a = node_a.ephemeral_id(env.now, env.rng);
     let label_b = node_b.ephemeral_id(env.now, env.second_rng);
     let config = |role, peer| PipeConfig {
@@ -566,39 +881,6 @@ fn meet<R: CryptoRng + Send + ?Sized>(
         write_report(env.out, name, &node_id, &report)?;
     }
     Ok(())
-}
-
-/// Вузол у LAN (mDNS + TCP, ADR-0069): анонс або пасивний режим, зустрічі з усіма знайденими, доки
-/// не мине `--seconds`. Кожна зустріч — рядок `meeting <мітка> <роль> outcome … received … acked …`.
-fn lan_node<R: CryptoRng + ?Sized>(
-    profile: &str,
-    secrets: &str,
-    options: &Options,
-    env: &mut Env<'_, R>,
-) -> Result<(), CliError> {
-    let mut node = open(profile, secrets, env.input, env.now, env.rng)?;
-    let presence = if options.passive {
-        Presence::Passive
-    } else {
-        Presence::Announce
-    };
-    let config = LanConfig {
-        presence,
-        remeet: core::time::Duration::from_secs(options.remeet),
-        run_for: options.seconds.map(core::time::Duration::from_secs),
-        started_unix: env.now,
-    };
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_io()
-        .enable_time()
-        .build()?;
-    let result = runtime.block_on(async {
-        let mut transport = LanTransport::new(presence, qrier_transport_lan::Limits::default())?;
-        lan::serve(&mut node, &mut transport, config, env.out, env.rng).await
-    });
-    let elapsed = options.seconds.unwrap_or(0);
-    close(node, env.now + elapsed)?;
-    result
 }
 
 fn meet_one<R: CryptoRng + Send + ?Sized>(
@@ -695,14 +977,17 @@ mod tests {
 
     #[test]
     fn options_are_parsed_and_unknown_ones_refused() {
-        let args: Vec<String> = ["a", "--size", "512", "b", "--days", "7", "--short"]
-            .map(String::from)
-            .into();
+        let args: Vec<String> = [
+            "a", "--size", "512", "b", "--days", "7", "--short", "--mutual", "--nuke",
+        ]
+        .map(String::from)
+        .into();
         let options = Options::parse(&args).unwrap();
         assert_eq!(options.positional, ["a", "b"]);
         assert_eq!(options.size, ProfileSize::M512);
         assert_eq!(options.days, 7);
-        assert!(options.short);
+        assert!(options.short && options.mutual && !options.insecure);
+        assert_eq!(options.slot, Some(SlotKind::Nuke));
         for bad in [
             &["--size", "300"][..],
             &["--days", "0"],
@@ -720,5 +1005,21 @@ mod tests {
             (defaults.size, defaults.days, defaults.short),
             (ProfileSize::M256, 30, false)
         );
+    }
+
+    #[test]
+    fn send_lines_are_parsed() {
+        let id = hex(&[0x11; 32]);
+        let (to, text) = parse_send(&format!("send {id} привіт, світ"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(to.as_bytes(), &[0x11; 32]);
+        assert_eq!(text, "привіт, світ");
+        assert!(parse_send("   ").is_none());
+        assert!(matches!(
+            parse_send("say hi"),
+            Some(Err(CliError::BadInput(_)))
+        ));
+        assert!(matches!(parse_send("send nothex text"), Some(Err(_))));
     }
 }

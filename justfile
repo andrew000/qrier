@@ -58,7 +58,7 @@ boundaries:
     done
     cargo tree -p qrier-cli -e normal --locked --prefix none | grep -qE '^tokio '
     # Транспорт не знає ядра і сховища, а з ними й C-коду SQLCipher (ADR-0069).
-    for crate in qrier-transport qrier-transport-lan; do
+    for crate in qrier-transport qrier-transport-lan qrier-keystore; do
         if cargo tree -p "$crate" -e normal --locked --prefix none | grep -E '^(qrier-(sync|store|crypto|bundle|router)|rusqlite|libsqlite3-sys|openssl-sys)( |$)'; then
             echo "$crate тягне ядро або сховище" >&2
             exit 1
@@ -68,8 +68,8 @@ boundaries:
 # Транспорт перевіряється під Windows без лінкування: target запечено в образ (Dockerfile), MSVC не
 # потрібен, бо транспортні крейти не тягнуть C-коду (ADR-0069).
 windows:
-    cargo check --locked --target x86_64-pc-windows-msvc -p qrier-transport -p qrier-transport-lan
-    cargo clippy --locked --target x86_64-pc-windows-msvc -p qrier-transport -p qrier-transport-lan -- -D warnings
+    cargo check --locked --target x86_64-pc-windows-msvc -p qrier-transport -p qrier-transport-lan -p qrier-keystore
+    cargo clippy --locked --target x86_64-pc-windows-msvc -p qrier-transport -p qrier-transport-lan -p qrier-keystore -- -D warnings
 
 # Фаззинг цілі t; типова тривалість — 1 година. Nightly лише тут (ADR-0004)
 fuzz t seconds="3600":
@@ -157,15 +157,17 @@ demo:
     demo=dist/demo
     if [ -e "$demo" ]; then echo "$demo уже є: just clean видалить його разом із dist/" >&2; exit 1; fi
     mkdir -p "$demo"
-    echo 111111 | "$cli" init "$demo/alice" "$demo/alice.secrets"
-    bob=$(echo 222222 | "$cli" init "$demo/bob" "$demo/bob.secrets" | cut -d' ' -f2)
-    echo 111111 | "$cli" card "$demo/alice" "$demo/alice.secrets" "$demo/alice.card"
-    echo 222222 | "$cli" card "$demo/bob" "$demo/bob.secrets" "$demo/bob.card"
-    echo 111111 | "$cli" add-contact "$demo/alice" "$demo/alice.secrets" "$demo/bob.card"
-    echo 222222 | "$cli" add-contact "$demo/bob" "$demo/bob.secrets" "$demo/alice.card"
-    echo 111111 | "$cli" send "$demo/alice" "$demo/alice.secrets" "$bob" "привіт без радіо"
-    printf '111111\n222222\n' | "$cli" meet "$demo/alice" "$demo/alice.secrets" "$demo/bob" "$demo/bob.secrets"
-    echo 222222 | "$cli" inbox "$demo/bob" "$demo/bob.secrets"
+    # У контейнері keystore ОС немає: секрети — у файлі явним прапорцем (ADR-0072).
+    f=--insecure-secrets-file
+    echo 111111 | "$cli" init "$demo/alice" "$demo/alice.secrets" "$f"
+    bob=$(echo 222222 | "$cli" init "$demo/bob" "$demo/bob.secrets" "$f" | sed -n 's/^node_id //p')
+    echo 111111 | "$cli" card "$demo/alice" "$demo/alice.secrets" "$demo/alice.qrier-card" "$f"
+    echo 222222 | "$cli" card "$demo/bob" "$demo/bob.secrets" "$demo/bob.qrier-card" "$f"
+    echo 111111 | "$cli" add-contact "$demo/alice" "$demo/alice.secrets" "$demo/bob.qrier-card" --mutual "$f"
+    echo 222222 | "$cli" add-contact "$demo/bob" "$demo/bob.secrets" "$demo/alice.qrier-card" --mutual "$f"
+    echo 111111 | "$cli" send "$demo/alice" "$demo/alice.secrets" "$bob" "привіт без радіо" "$f"
+    printf '111111\n222222\n' | "$cli" meet "$demo/alice" "$demo/alice.secrets" "$demo/bob" "$demo/bob.secrets" "$f"
+    echo 222222 | "$cli" inbox "$demo/bob" "$demo/bob.secrets" "$f"
 
 # Один профільний прогін симулятора під perf (лише сервіс profile: потрібен CAP_SYS_ADMIN). Збірка з кадрами
 # стека й номерами рядків іде в окремий target; perf.data лишається в каталозі результатів, а звіт за функціями
@@ -234,6 +236,16 @@ lan-test:
     docker compose --profile lan run --rm lan-a bash tests/lan/prepare.sh
     docker compose --profile lan up lan-a lan-b-passive
     docker compose --profile lan run --rm lan-a bash tests/lan/verify.sh
+    docker compose --profile lan run --rm lan-a bash tests/lan/prepare.sh
+    docker compose --profile lan up lan-a-courier lan-b-courier lan-c-courier
+    docker compose --profile lan run --rm lan-a bash tests/lan/verify-courier.sh
+
+# Windows-версія: лише на Windows-хості, не в контейнері (AGENTS.md §4; вимоги до хоста — docs/overview.md,
+# «Збірка під Windows»). LNK4099 від статичного OpenSSL приглушує .cargo/config.toml.
+[windows]
+build-windows:
+    cargo build --release --locked -p qrier-cli
+    certutil -hashfile target/release/qrier-cli.exe SHA256
 
 # Дві чисті release-збірки і порівняння sha256 (запуск на хості)
 build-repro:

@@ -939,12 +939,32 @@ dependencies = [
  "getrandom 0.4.3",
  "qrier-bundle",
  "qrier-cli",
+ "qrier-core",
  "qrier-crypto",
+ "qrier-keystore",
  "qrier-router",
  "qrier-store",
  "qrier-sync",
  "qrier-transport",
  "qrier-transport-lan",
+ "rand_core",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
+name = "qrier-core"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "qrier-bundle",
+ "qrier-core",
+ "qrier-crypto",
+ "qrier-keystore",
+ "qrier-router",
+ "qrier-store",
+ "qrier-sync",
+ "qrier-transport",
  "rand_core",
  "tokio",
  "zeroize",
@@ -972,6 +992,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrier-keystore"
+version = "0.1.0"
+dependencies = [
+ "windows-sys",
+ "zeroize",
+]
+
+[[package]]
 name = "qrier-router"
 version = "0.1.0"
 dependencies = [
@@ -991,7 +1019,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "qrier-bundle",
- "qrier-cli",
+ "qrier-core",
  "qrier-crypto",
  "qrier-router",
  "qrier-store",

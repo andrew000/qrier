@@ -6,7 +6,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::store_common::{NOW, TempDir, TestRng};
-use qrier_cli::app::{CliError, Env, MIN_PIN_LEN, SECRETS_LEN, run};
+use qrier_cli::app::{CliError, Env, INSECURE_WARNING, MIN_PIN_LEN, SECRETS_LEN, run};
 
 const FILE_LEN: &str = "4194304";
 
@@ -34,9 +34,11 @@ impl Work {
         self.path(name).to_string_lossy().into_owned()
     }
 
-    /// Виконує команду з цим вводом у момент `now`; повертає вивід.
+    /// Виконує команду з цим вводом у момент `now`; повертає вивід без рядка попередження про запасний
+    /// файл секретів. У контейнері keystore ОС немає, тож секрети — у файлі (`--insecure-secrets-file`).
     fn run_at(&mut self, now: u64, args: &[&str], input: &str) -> Result<String, CliError> {
-        let args: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
+        let mut args: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
+        args.push("--insecure-secrets-file".into());
         let mut input = input.as_bytes();
         let mut out = Vec::new();
         let mut env = Env {
@@ -45,9 +47,19 @@ impl Work {
             second_rng: &mut self.second,
             input: &mut input,
             out: &mut out,
+            prompt: None,
         };
-        run(&args, &mut env)?;
-        Ok(String::from_utf8(out).unwrap())
+        run(&args, &mut env, || TestRng::new(b"node task"))?;
+        let text = String::from_utf8(out).unwrap();
+        assert!(
+            text.starts_with(INSECURE_WARNING),
+            "попередження друкується: {text}"
+        );
+        Ok(text
+            .lines()
+            .filter(|line| *line != INSECURE_WARNING)
+            .map(|line| format!("{line}\n"))
+            .collect())
     }
 
     fn run(&mut self, args: &[&str], input: &str) -> Result<String, CliError> {
@@ -232,7 +244,10 @@ fn secrets_file_is_separate_and_not_overwritten() {
         &["init", &fresh, &secrets, "--test-file-len", FILE_LEN],
         "444444\n",
     );
-    assert!(matches!(again, Err(CliError::Io(_))));
+    assert!(matches!(
+        again,
+        Err(CliError::Keystore(qrier_keystore::KeystoreError::Exists))
+    ));
     assert_eq!(std::fs::read(&secrets).unwrap(), bytes);
     assert!(w.inbox("dave", "444444").is_empty());
 
@@ -244,7 +259,10 @@ fn secrets_file_is_separate_and_not_overwritten() {
     std::fs::write(w.path("short.secrets"), [0u8; 10]).unwrap();
     let short = w.arg("short.secrets");
     let error = w.run(&["inbox", &profile, &short], "444444\n");
-    assert!(matches!(error, Err(CliError::BadInput(_))));
+    assert!(
+        matches!(error, Err(CliError::WrongPin)),
+        "пошкоджені секрети відмовляють так само, як чужий PIN"
+    );
 }
 
 #[test]
@@ -269,13 +287,16 @@ fn bad_arguments_and_inputs_are_errors() {
     let error = w.run(&["send", &profile, &secrets, &unknown, "x"], "666666\n");
     assert!(matches!(
         error,
-        Err(CliError::Node(qrier_cli::NodeError::NoContact))
+        Err(CliError::Node(qrier_core::NodeError::NoContact))
     ));
 
     std::fs::write(w.path("garbage.card"), [7u8; 100]).unwrap();
     let garbage = w.arg("garbage.card");
     let error = w.run(&["add-contact", &profile, &secrets, &garbage], "666666\n");
-    assert!(matches!(error, Err(CliError::BadInput(_))));
+    assert!(matches!(
+        error,
+        Err(CliError::Card(qrier_core::card::CardFileError::NotACard))
+    ));
 }
 
 /// Коротка форма першого повідомлення доходить лише до того, хто вже знає картку відправника, а повна
@@ -336,4 +357,78 @@ fn card_expires_after_its_days() {
     // Наявний файл картки не перезаписується.
     let error = w.run(&["card", &profile, &secrets, &file], "777777\n");
     assert!(matches!(error, Err(CliError::Io(_))));
+}
+
+/// Без keystore ОС секрети не лягають у файл тихо: потрібен явний прапорець (рішення власника 2026-11-10).
+#[cfg(not(windows))]
+#[test]
+fn without_a_system_keystore_the_insecure_file_needs_the_flag() {
+    let mut w = Work::new("cli keystore");
+    let [profile, secrets] = w.profile("erin");
+    let args: Vec<String> = ["init", &profile, &secrets, "--test-file-len", FILE_LEN]
+        .iter()
+        .map(|arg| (*arg).to_string())
+        .collect();
+    let mut input = &b"555555\n"[..];
+    let mut out = Vec::new();
+    let mut env = Env {
+        now: NOW,
+        rng: &mut w.rng,
+        second_rng: &mut w.second,
+        input: &mut input,
+        out: &mut out,
+        prompt: None,
+    };
+    let error = run(&args, &mut env, || TestRng::new(b"node task")).unwrap_err();
+    assert!(
+        error.to_string().contains("--insecure-secrets-file"),
+        "{error}"
+    );
+    assert!(!std::path::Path::new(&secrets).exists());
+    assert!(!std::path::Path::new(&profile).exists());
+}
+
+/// Підказка PIN іде лише туди, куди її спрямовує `prompt` (у бінарнику — stderr за терміналу), по одній
+/// на кожен PIN; вивід команди вона не змінює.
+#[test]
+fn pin_prompt_goes_only_to_the_prompt_stream() {
+    let mut w = Work::new("cli prompt");
+    let [profile, secrets] = w.profile("frank");
+    let command = |first: &str, extra: &[&str]| -> Vec<String> {
+        [
+            &[first, &profile, &secrets, "--insecure-secrets-file"][..],
+            extra,
+        ]
+        .concat()
+        .iter()
+        .map(|arg| (*arg).to_string())
+        .collect()
+    };
+    for (args, input, prompts) in [
+        (
+            command("init", &["--test-file-len", FILE_LEN]),
+            &b"666666\n"[..],
+            "PIN: ",
+        ),
+        (
+            command("pin", &["--duress"]),
+            &b"666666\n777777\n"[..],
+            "PIN: Новий PIN: ",
+        ),
+    ] {
+        let mut input = input;
+        let mut out = Vec::new();
+        let mut prompt = Vec::new();
+        let mut env = Env {
+            now: NOW,
+            rng: &mut w.rng,
+            second_rng: &mut w.second,
+            input: &mut input,
+            out: &mut out,
+            prompt: Some(&mut prompt),
+        };
+        run(&args, &mut env, || TestRng::new(b"node task")).unwrap();
+        assert_eq!(String::from_utf8(prompt).unwrap(), prompts);
+        assert!(!String::from_utf8(out).unwrap().contains("PIN: "));
+    }
 }

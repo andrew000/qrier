@@ -92,6 +92,27 @@ services:
     <<: *lan
     command: bash tests/lan/node.sh bob 222222 --passive
 
+  # Сценарій кур'єра (план core, рішення власника 2026-11-10): alice в мережі lan, bob у мережі lan2, кур'єр
+  # carol в обох. alice і bob одне одного не бачать; повідомлення й ACK несе carol. Довший прогін і рідші
+  # повторні зустрічі: ліміт LAN-слухача — 6 нових з'єднань за хвилину з однієї адреси (ADR-0069).
+  lan-a-courier:
+    <<: *lan
+    environment: &courier
+      LAN_SECONDS: "90"
+      LAN_REMEET: "12"
+
+  lan-b-courier:
+    <<: *lan
+    environment: *courier
+    networks: [lan2]
+    command: bash tests/lan/node.sh bob 222222
+
+  lan-c-courier:
+    <<: *lan
+    environment: *courier
+    networks: [lan, lan2]
+    command: bash tests/lan/node.sh carol 333333
+
 networks:
   # Окрема bridge-мережа лише для двох вузлів. Не `internal: true`: у такій мережі Docker відкидає пакети з
   # адресою призначення поза підмережею, а з ними й multicast mDNS 224.0.0.251 між контейнерами (перевірено:
@@ -99,6 +120,9 @@ networks:
   # сам вузол: tests/lan/offline.sh видаляє маршрут за замовчуванням і перевіряє, що зовнішня адреса
   # недосяжна.
   lan:
+    driver: bridge
+  # Друга мережа для сценарію кур'єра: bob тут, alice — ні.
+  lan2:
     driver: bridge
 
 volumes:

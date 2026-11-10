@@ -1,0 +1,9 @@
+# Лише для збірки під Windows (MSVC) на Windows-хості (AGENTS.md §4). Linux-збірок, контейнера й
+# `just build-repro` цей розділ не стосується: він діє тільки для цілі x86_64-pc-windows-msvc, а
+# `_repro-once` задає власні RUSTFLAGS, які мають пріоритет над конфігом.
+[target.x86_64-pc-windows-msvc]
+# Статичний OpenSSL (openssl-src, залежність SQLCipher) збирається без файла налагодження
+# ossl_static.pdb, і лінкер MSVC на кожен об'єкт libcrypto друкує LNK4099 «PDB not found» — близько
+# 800 рядків шуму. Попередження стосується лише налагоджувальної інформації: бінарник той самий.
+# Увага: змінна RUSTFLAGS, якщо задана, замінює цей рядок повністю.
+rustflags = ["-C", "link-arg=/IGNORE:4099"]

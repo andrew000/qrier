@@ -1,0 +1,193 @@
+//! API для інтерфейсу: [`Core`] запускає завдання вузла над транспортами й дає команди як `async fn`;
+//! події йдуть каналом. Кожна команда стане Tauri-командою один до одного; UI не бачить ні вузла, ні
+//! сховища (`AGENTS.md` §2, `docs/plan-core.md`, «API для UI»).
+
+use qrier_crypto::{NodeId, PreKeyBundle};
+use qrier_store::Sent;
+use qrier_transport::{DynTransport, Presence};
+use rand_core::CryptoRng;
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
+
+use crate::NodeError;
+use crate::node::Node;
+use crate::run::{Command, ContactInfo, CoreEvent, HistoryItem, RunConfig, RunError, serve};
+
+/// Скільки команд чекає в черзі завдання вузла.
+const COMMAND_QUEUE: usize = 64;
+
+/// Помилка API.
+#[derive(Debug)]
+pub enum ApiError {
+    /// Вузол відмовив.
+    Node(NodeError),
+    /// Завдання вузла вже зупинено.
+    Stopped,
+}
+
+impl core::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Node(error) => write!(f, "{error}"),
+            Self::Stopped => f.write_str("вузол зупинено"),
+        }
+    }
+}
+
+impl std::error::Error for ApiError {}
+
+impl From<NodeError> for ApiError {
+    fn from(error: NodeError) -> Self {
+        Self::Node(error)
+    }
+}
+
+/// Канал команд: його можна клонувати в інший потік (наприклад, читання стандартного вводу в CLI) і
+/// надсилати звідти з `blocking_send`.
+pub type CommandSender = mpsc::Sender<Command>;
+
+/// Запущений вузол.
+pub struct Core {
+    commands: CommandSender,
+    task: JoinHandle<(Node, Result<(), RunError>)>,
+}
+
+impl Core {
+    /// Запускає завдання вузла на поточному рантаймі `tokio`. Повертає дескриптор і канал подій.
+    pub fn spawn<R>(
+        node: Node,
+        transports: Vec<Box<dyn DynTransport>>,
+        config: RunConfig,
+        mut rng: R,
+    ) -> (Self, mpsc::UnboundedReceiver<CoreEvent>)
+    where
+        R: CryptoRng + Send + 'static,
+    {
+        let (commands, mut receiver) = mpsc::channel(COMMAND_QUEUE);
+        let (events, listener) = mpsc::unbounded_channel();
+        let task = tokio::spawn(async move {
+            let mut node = node;
+            let mut transports = transports;
+            let result = serve(
+                &mut node,
+                &mut transports,
+                config,
+                &mut receiver,
+                &events,
+                &mut rng,
+            )
+            .await;
+            (node, result)
+        });
+        (Self { commands, task }, listener)
+    }
+
+    /// Канал команд для іншого потоку.
+    #[must_use]
+    pub fn commands(&self) -> CommandSender {
+        self.commands.clone()
+    }
+
+    async fn ask<T>(
+        &self,
+        command: impl FnOnce(oneshot::Sender<Result<T, NodeError>>) -> Command,
+    ) -> Result<T, ApiError> {
+        let (reply, answer) = oneshot::channel();
+        self.commands
+            .send(command(reply))
+            .await
+            .map_err(|_| ApiError::Stopped)?;
+        Ok(answer.await.map_err(|_| ApiError::Stopped)??)
+    }
+
+    /// Надсилає текст контакту (форму першого повідомлення обирає ядро) і прискорює зустрічі.
+    ///
+    /// # Помилки
+    ///
+    /// [`ApiError`].
+    pub async fn send(&self, to: NodeId, text: Vec<u8>) -> Result<Sent, ApiError> {
+        self.ask(|reply| Command::Send { to, text, reply }).await
+    }
+
+    /// Додає контакт із картки; `mutual` — картками обмінялися взаємно.
+    ///
+    /// # Помилки
+    ///
+    /// [`ApiError`].
+    pub async fn add_contact(&self, card: PreKeyBundle, mutual: bool) -> Result<NodeId, ApiError> {
+        self.ask(|reply| Command::AddContact {
+            card: Box::new(card),
+            mutual,
+            reply,
+        })
+        .await
+    }
+
+    /// Власна картка зі строком у добах.
+    ///
+    /// # Помилки
+    ///
+    /// [`ApiError`].
+    pub async fn my_card(&self, days: u64) -> Result<PreKeyBundle, ApiError> {
+        self.ask(|reply| Command::MyCard { days, reply }).await
+    }
+
+    /// Позначає відбиток контакта звіреним.
+    ///
+    /// # Помилки
+    ///
+    /// [`ApiError`].
+    pub async fn verify(&self, node: NodeId) -> Result<(), ApiError> {
+        self.ask(|reply| Command::Verify { node, reply }).await
+    }
+
+    /// Контакти з позначками.
+    ///
+    /// # Помилки
+    ///
+    /// [`ApiError`].
+    pub async fn contacts(&self) -> Result<Vec<ContactInfo>, ApiError> {
+        self.ask(|reply| Command::Contacts { reply }).await
+    }
+
+    /// Розмова з контактом: отримане, надіслане, дірки.
+    ///
+    /// # Помилки
+    ///
+    /// [`ApiError`].
+    pub async fn conversation(&self, with: NodeId) -> Result<Vec<HistoryItem>, ApiError> {
+        self.ask(|reply| Command::Conversation { with, reply })
+            .await
+    }
+
+    /// Анонс або пасивний режим.
+    ///
+    /// # Помилки
+    ///
+    /// [`ApiError::Stopped`].
+    pub async fn set_presence(&self, presence: Presence) -> Result<(), ApiError> {
+        self.commands
+            .send(Command::SetPresence(presence))
+            .await
+            .map_err(|_| ApiError::Stopped)
+    }
+
+    /// Чекає кінця завдання (минув `run_for` або [`Self::stop`]) і віддає вузол, щоб закрити сховище.
+    ///
+    /// # Помилки
+    ///
+    /// [`RunError`] циклу; вузол повертається і тоді.
+    pub async fn join(self) -> (Option<Node>, Result<(), RunError>) {
+        drop(self.commands);
+        match self.task.await {
+            Ok((node, result)) => (Some(node), result),
+            Err(_) => (None, Ok(())),
+        }
+    }
+
+    /// Зупиняє завдання й віддає вузол.
+    pub async fn stop(self) -> (Option<Node>, Result<(), RunError>) {
+        let _ = self.commands.send(Command::Stop).await;
+        self.join().await
+    }
+}
