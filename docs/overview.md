@@ -52,7 +52,7 @@ Qrier не обіцяє анонімності від глобального с�
 | `qrier-sync` | готово: уся зустріч двох вузлів як стан-машина без вводу-виводу ([опис](crates/qrier-sync.md), [протокол](protocol/sync.md)) |
 | `qrier-router` | готово: spray-and-wait, PRoPHET, порядок передачі, вибір лінка, планування очищення, ACK-статистика ([опис](crates/qrier-router.md)) |
 | `qrier-cli` | готово: `Node` над сховищем, зустріччю й маршрутизацією, зустріч через потік `tokio`, команди `init`, `card`, `add-contact`, `send`, `inbox`, `meet` ([опис](crates/qrier-cli.md)) |
-| Симулятор `tests/sim` | критерій етапу 0 досягнуто: медіана доставки 93,3 % за 10 зернами S1 ([stage0-criterion.md](research/stage0-criterion.md)); зупинка С-В: S3–S9 (щільність, острови, Sybil, параметри, могильники, падіння) ([опис](crates/qrier-sim.md), [результати](research/simulation.md)) |
+| Симулятор `tests/sim` | критерій етапу 0 досягнуто: медіана доставки 93,3 % за 10 зернами S1 ([stage0-criterion.md](research/stage0-criterion.md)); зупинка С-В: S3–S9 (щільність, острови, Sybil, параметри, могильники, падіння) ([опис](crates/qrier-sim.md), [результати](research/simulation.md)); підсумок етапу — [stage0-summary.md](research/stage0-summary.md) |
 
 Транспорти (LAN, BLE тощо), групи, інтерфейс користувача й Android належать до наступних етапів. Наразі можна зібрати проєкт і запустити тести; застосунку ще немає.
 
