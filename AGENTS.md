@@ -60,6 +60,7 @@ DTN-доставкою через кур'єрів і транспортами LA
 ## 4. Інструменти та середовище
 
 - Збірка і запуск — тільки через `docker compose` і `just`. Нічого не ставити на хост.
+- **Виняток (рішення власника 2026-11-10):** Windows-збірка — на Windows-хості, окремий рецепт `just build-windows`; усе інше — в контейнері. Вимоги до хоста — `docs/overview.md`, «Збірка під Windows».
 - У контейнері є: Rust (версія з `rust-toolchain.toml`), cargo, clippy, rustfmt, `just`, `cargo-deny`, `cargo-fuzz`, `act`. SQLCipher збирається з libsqlite3-sys (bundled-sqlcipher-vendored-openssl).
 - **Будь-який інший інструмент, пакет ОС або сервіс ставиться тільки за запитом.** Формат запиту:
   ```
@@ -87,6 +88,7 @@ just mutation    # мутаційна перевірка за docs/research/muta
 just sim         # запуск симулятора з параметрами за замовчуванням
 just check       # fmt + clippy (два проходи) + test + deny + doc + fuzz-build
 just build-repro # відтворювана release-збірка (див. §6) + sha256 артефактів
+just build-windows # release-збірка qrier-cli на Windows-хості (виняток §4) + sha256
 just ci          # act workflow_dispatch -j check --var ACT=true (локальний прогін GitHub Actions)
 ```
 
