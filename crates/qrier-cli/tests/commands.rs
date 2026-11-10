@@ -269,7 +269,7 @@ fn bad_arguments_and_inputs_are_errors() {
     let error = w.run(&["send", &profile, &secrets, &unknown, "x"], "666666\n");
     assert!(matches!(
         error,
-        Err(CliError::Node(qrier_cli::NodeError::NoContact))
+        Err(CliError::Node(qrier_core::NodeError::NoContact))
     ));
 
     std::fs::write(w.path("garbage.card"), [7u8; 100]).unwrap();

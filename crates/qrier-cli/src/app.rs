@@ -33,10 +33,10 @@ use zeroize::Zeroizing;
 use qrier_transport::{Presence, TransportError};
 use qrier_transport_lan::LanTransport;
 
-use crate::error::NodeError;
-use crate::lan::{self, LanConfig};
-use crate::node::{MeetingReport, Node, NodeParams, provision};
-use crate::pipe::{PipeConfig, run_meeting};
+use qrier_core::NodeError;
+use qrier_core::node::{MeetingReport, Node, NodeParams, provision};
+use qrier_core::pipe::{PipeConfig, run_meeting};
+use qrier_core::run::{self as lan, LanConfig, RunError};
 
 /// Найменша довжина PIN (`docs/plan-core.md`, вимога 3; ADR-0013).
 pub const MIN_PIN_LEN: usize = 6;
@@ -93,6 +93,16 @@ impl std::error::Error for CliError {}
 impl From<io::Error> for CliError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
+    }
+}
+
+impl From<RunError> for CliError {
+    fn from(error: RunError) -> Self {
+        match error {
+            RunError::Node(error) => Self::Node(error),
+            RunError::Transport(error) => Self::Transport(error),
+            RunError::Io(error) => Self::Io(error),
+        }
     }
 }
 
@@ -598,7 +608,7 @@ fn lan_node<R: CryptoRng + ?Sized>(
     });
     let elapsed = options.seconds.unwrap_or(0);
     close(node, env.now + elapsed)?;
-    result
+    Ok(result?)
 }
 
 fn meet_one<R: CryptoRng + Send + ?Sized>(

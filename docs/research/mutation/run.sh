@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Мутаційна перевірка qrier-crypto, qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-cli, qrier-transport і qrier-transport-lan. Методику описано в docs/research/mutation-testing.md.
+# Мутаційна перевірка qrier-crypto, qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-cli, qrier-core, qrier-transport і qrier-transport-lan. Методику описано в docs/research/mutation-testing.md.
 # Запуск у контейнері: docker compose run --rm dev just mutation [файл результату]
 #
 # Кожна мутація застосовується до окремої копії коду в /tmp і збирається в окремому target-томі
@@ -102,7 +102,7 @@ mut() {
     if [ -n "${MUTATION_ONLY:-}" ] && ! [[ "$module|$name" =~ $MUTATION_ONLY ]]; then
         return 0
     fi
-    # Модулі `bundle/x`, `store/x`, `sync/x`, `router/x`, `cli/x`, `transport/x` і `lan/x` належать крейтам qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-cli, qrier-transport і qrier-transport-lan, решта qrier-crypto.
+    # Модулі `bundle/x`, `store/x`, `sync/x`, `router/x`, `cli/x`, `core/x`, `transport/x` і `lan/x` належать крейтам qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-cli, qrier-core, qrier-transport і qrier-transport-lan, решта qrier-crypto.
     local crate=qrier-crypto stem="$module"
     case "$module" in
         bundle/*)
@@ -124,6 +124,10 @@ mut() {
         cli/*)
             crate=qrier-cli
             stem="${module#cli/}"
+            ;;
+        core/*)
+            crate=qrier-core
+            stem="${module#core/}"
             ;;
         transport/*)
             crate=qrier-transport
@@ -1145,78 +1149,78 @@ mutations() {
     mut router/decide "заголовок не важить" 's/local\.max\(bundle\.priority\(\)\.min\(MAX_PRIORITY\)\)/local/'
     mut router/decide "доказ роботи сталий" 's/fn pow_params\(&self\) -> PowParams \{\n\s+self\.pow/fn pow_params(\&self) -> PowParams {\n        PowParams { mem_kib: 16, ..self.pow }/'
     # qrier-cli: параметри прогону доходять до bundle.
-    mut cli/node "L власних не з параметра" 's/copies: self\.params\.direct_copies,/copies: 8,/'
-    mut cli/node "TTL власних не з параметра" 's/ttl: self\.params\.direct_ttl,/ttl: 604_800,/'
-    mut cli/node "L ACK не з параметра" 's/ack_copies: self\.params\.ack_copies,/ack_copies: 8,/'
-    mut cli/node "TTL ACK не з параметра" 's/ack_ttl: self\.params\.ack_ttl,/ack_ttl: 172_800,/'
-    mut cli/node "γ зустрічі типове" 's/let old = self\.store\.prophet\(node, self\.params\.gamma, now\)\?;\n(\s+)let p = on_encounter/let old = self.store.prophet(node, PROPHET_GAMMA_PER_HOUR, now)?;\n$1let p = on_encounter/'
-    mut cli/node "γ обміну типове" 's/\.prophet_shared\(common, self\.params\.gamma, meeting\.now\)/.prophet_shared(common, PROPHET_GAMMA_PER_HOUR, meeting.now)/'
+    mut core/node "L власних не з параметра" 's/copies: self\.params\.direct_copies,/copies: 8,/'
+    mut core/node "TTL власних не з параметра" 's/ttl: self\.params\.direct_ttl,/ttl: 604_800,/'
+    mut core/node "L ACK не з параметра" 's/ack_copies: self\.params\.ack_copies,/ack_copies: 8,/'
+    mut core/node "TTL ACK не з параметра" 's/ack_ttl: self\.params\.ack_ttl,/ack_ttl: 172_800,/'
+    mut core/node "γ зустрічі типове" 's/let old = self\.store\.prophet\(node, self\.params\.gamma, now\)\?;\n(\s+)let p = on_encounter/let old = self.store.prophet(node, PROPHET_GAMMA_PER_HOUR, now)?;\n$1let p = on_encounter/'
+    mut core/node "γ обміну типове" 's/\.prophet_shared\(common, self\.params\.gamma, meeting\.now\)/.prophet_shared(common, PROPHET_GAMMA_PER_HOUR, meeting.now)/'
     # qrier-cli: надсилання.
-    mut cli/node "сесія без відповіді обирається" 's/\.find\(\|\(_, session\)\| !session\.awaiting_reply\(\)\)/.find(|(_, session)| session.awaiting_reply())/'
-    mut cli/node "старіша сесія" 's/\.iter\(\)\n\s+\.rev\(\)\n(\s+)\.find/.iter()\n$1.find/'
-    mut cli/node "тег першого контакту завжди" 's/let dest_tag = if session\.awaiting_reply\(\) \{/let dest_tag = if true {/'
-    mut cli/node "тег сесії завжди" 's/let dest_tag = if session\.awaiting_reply\(\) \{/let dest_tag = if false {/'
-    mut cli/node "без підказки" 's/route_hint: spec\.contact_key\.map\(\|key\| key\.route_hint\(epoch\)\),/route_hint: None,/'
-    mut cli/node "пріоритет заголовка найнижчий" 's/priority: 0,\n(\s+)size_class: class,/priority: 3,\n$1size_class: class,/'
-    mut cli/node "лише найбільший клас" 's/for class in \[SizeClass::K1, SizeClass::K4, SizeClass::K16, SizeClass::K64\]/for class in [SizeClass::K64]/'
-    mut cli/node "прострочена картка дає ключ" 's/if let Ok\(verified\) = card\.verify\(now\)/if let Ok(verified) = card.clone().verify(0)/'
-    mut cli/node "підказки не оновлюються щодня" 's/if self\.hints_epoch == Some\(epoch\) \{/if self.hints_epoch.is_some() {/'
-    mut cli/node "add_contact не скидає підказки" 's/self\.store\.add_contact\(card, now\)\?;\n\s+self\.hints_epoch = None;\n/self.store.add_contact(card, now)?;\n/'
+    mut core/node "сесія без відповіді обирається" 's/\.find\(\|\(_, session\)\| !session\.awaiting_reply\(\)\)/.find(|(_, session)| session.awaiting_reply())/'
+    mut core/node "старіша сесія" 's/\.iter\(\)\n\s+\.rev\(\)\n(\s+)\.find/.iter()\n$1.find/'
+    mut core/node "тег першого контакту завжди" 's/let dest_tag = if session\.awaiting_reply\(\) \{/let dest_tag = if true {/'
+    mut core/node "тег сесії завжди" 's/let dest_tag = if session\.awaiting_reply\(\) \{/let dest_tag = if false {/'
+    mut core/node "без підказки" 's/route_hint: spec\.contact_key\.map\(\|key\| key\.route_hint\(epoch\)\),/route_hint: None,/'
+    mut core/node "пріоритет заголовка найнижчий" 's/priority: 0,\n(\s+)size_class: class,/priority: 3,\n$1size_class: class,/'
+    mut core/node "лише найбільший клас" 's/for class in \[SizeClass::K1, SizeClass::K4, SizeClass::K16, SizeClass::K64\]/for class in [SizeClass::K64]/'
+    mut core/node "прострочена картка дає ключ" 's/if let Ok\(verified\) = card\.verify\(now\)/if let Ok(verified) = card.clone().verify(0)/'
+    mut core/node "підказки не оновлюються щодня" 's/if self\.hints_epoch == Some\(epoch\) \{/if self.hints_epoch.is_some() {/'
+    mut core/node "add_contact не скидає підказки" 's/self\.store\.add_contact\(card, now\)\?;\n\s+self\.hints_epoch = None;\n/self.store.add_contact(card, now)?;\n/'
     # qrier-cli: доставка.
-    mut cli/node "ACK у напрямку себе" 's/session\.send_tag_key\(\)\.dest_tag\(Epoch::from_unix\(spec\.now\)\)/session.recv_tag_key().dest_tag(Epoch::from_unix(spec.now))/'
-    mut cli/node "lamport з тексту ігнорується" 's/Ok\(Delivered \{\n(\s+)lamport,/Ok(Delivered {\n$1lamport: 1,/'
-    mut cli/node "sent_at з тексту ігнорується" 's/lamport,\n(\s+)sent_at,\n(\s+)body: Zeroizing/lamport,\n$1sent_at: 0,\n$2body: Zeroizing/'
-    mut cli/node "форма тексту не перевіряється" 's/message::decode\(inner\)\.ok_or\(NodeError::Malformed\)\?/message::decode(inner).unwrap_or((1, 0, b""))/'
-    mut cli/node "невідомий текст валить зустріч" 's/\| NodeError::Malformed\n(\s+)\| NodeError::Store\(/| NodeError::Store(/'
-    mut cli/node "тег сесії навпаки" 's/if session\.recv_tag_key\(\)\.dest_tag\(epoch\) != tag \{/if session.recv_tag_key().dest_tag(epoch) == tag {/'
-    mut cli/node "тег першого контакту навпаки" 's/if self\.first_contact\.dest_tag\(epoch\) != tag \{/if self.first_contact.dest_tag(epoch) == tag {/'
-    mut cli/node "тег за часом зустрічі" 's/let epoch = Epoch::from_unix\(bundle\.created_at\(\)\);/let epoch = Epoch::from_unix(now);/'
-    mut cli/node "мітка з ключа лінка" 's/PeerLabel\(self\.ephemeral\)/{ let mut label = [0u8; 16]; label.copy_from_slice(\&self.link_key.public()[..16]); PeerLabel(label) }/'
-    mut cli/node "мітка без ротації" 's/self\.ephemeral = random_label\(rng\);\n//'
-    mut cli/node "доставлене не в звіті" 's/meeting\.report\.received\.push\(Received \{/drop(Received {/'
+    mut core/node "ACK у напрямку себе" 's/session\.send_tag_key\(\)\.dest_tag\(Epoch::from_unix\(spec\.now\)\)/session.recv_tag_key().dest_tag(Epoch::from_unix(spec.now))/'
+    mut core/node "lamport з тексту ігнорується" 's/Ok\(Delivered \{\n(\s+)lamport,/Ok(Delivered {\n$1lamport: 1,/'
+    mut core/node "sent_at з тексту ігнорується" 's/lamport,\n(\s+)sent_at,\n(\s+)body: Zeroizing/lamport,\n$1sent_at: 0,\n$2body: Zeroizing/'
+    mut core/node "форма тексту не перевіряється" 's/message::decode\(inner\)\.ok_or\(NodeError::Malformed\)\?/message::decode(inner).unwrap_or((1, 0, b""))/'
+    mut core/node "невідомий текст валить зустріч" 's/\| NodeError::Malformed\n(\s+)\| NodeError::Store\(/| NodeError::Store(/'
+    mut core/node "тег сесії навпаки" 's/if session\.recv_tag_key\(\)\.dest_tag\(epoch\) != tag \{/if session.recv_tag_key().dest_tag(epoch) == tag {/'
+    mut core/node "тег першого контакту навпаки" 's/if self\.first_contact\.dest_tag\(epoch\) != tag \{/if self.first_contact.dest_tag(epoch) == tag {/'
+    mut core/node "тег за часом зустрічі" 's/let epoch = Epoch::from_unix\(bundle\.created_at\(\)\);/let epoch = Epoch::from_unix(now);/'
+    mut core/node "мітка з ключа лінка" 's/PeerLabel\(self\.ephemeral\)/{ let mut label = [0u8; 16]; label.copy_from_slice(\&self.link_key.public()[..16]); PeerLabel(label) }/'
+    mut core/node "мітка без ротації" 's/self\.ephemeral = random_label\(rng\);\n//'
+    mut core/node "доставлене не в звіті" 's/meeting\.report\.received\.push\(Received \{/drop(Received {/'
     # qrier-cli: зустріч.
-    mut cli/node "межа бану нестрога" 's/config\.now < \*until/config.now <= *until/'
-    mut cli/node "бан миттєвий" 's/meeting\.now\.saturating_add\(BAN_SECONDS\)/meeting.now/'
-    mut cli/node "бан не перевіряється" 's/if self\n(\s+)\.banned_until/if false \&\& self\n$1.banned_until/'
-    mut cli/node "зустрічі одночасно" 's/if self\.in_meeting \{/if false {/'
-    mut cli/node "зустріч не завершується" 's/self\.in_meeting = false;\n//'
-    mut cli/node "зустріч не позначається" 's/self\.in_meeting = true;\n//'
-    mut cli/node "межа ротації строга" 's/>= LINK_ROTATION_SECONDS/> LINK_ROTATION_SECONDS/'
-    mut cli/node "ротація без нового ключа" 's/self\.link_key = LinkKey::generate\(rng\);\n//'
-    mut cli/node "залишок очищення чекає проміжку" 's/if !result\.more \{/if true {/'
-    mut cli/node "очищення під час зустрічі" 's/gc_due\(self\.last_sweep, now, self\.in_meeting,/gc_due(self.last_sweep, now, false,/'
-    mut cli/node "очищення наприкінці зустрічі пропущено" 's/report\.own_expired = self\.maintain\(now\)\?;/report.own_expired = Vec::new();/'
-    mut cli/node "байти зустрічі не в звіті" 's/report\.stats = \*session\.stats\(\);\n//'
-    mut cli/node "доказ ACK не в звіті" 's/meeting\.report\.own_acked\.extend\(own_acked\);/let _ = own_acked;/'
-    mut cli/node "ACK адресата як повідомлення" 's/if bundle\.kind\(\) == Kind::Ack \{\n(\s+)return match self\.store\.accept_own_ack/if false {\n$1return match self.store.accept_own_ack/'
-    mut cli/node "доказ ACK-bundle не в звіті" 's/meeting\.report\.own_acked\.extend\(result\.own_acked\);/let _ = result.own_acked;/'
-    mut cli/node "видалене ACK-bundle не в звіті" 's/meeting\.report\.removed_by_acks \+= result\.removed;\n//'
-    mut cli/node "стратегія вузла не діє" 's/\n\s+\.with_strategy\(self\.params\.strategy\)//'
-    mut cli/node "типова стратегія вузла інша" 's/strategy: Strategy::SprayProphet,/strategy: Strategy::SprayWait,/'
-    mut cli/node "великі не лічаться" 's/=> meeting\.report\.large_deferred \+= count,/=> { let _ = count; }/'
-    mut cli/node "кінець сесії не в звіті" 's/Event::Closed\(outcome\) => meeting\.report\.outcome = Some\(outcome\),/Event::Closed(_) => {}/'
-    mut cli/node "співрозмовник не в звіті" 's/meeting\.report\.peer = Some\(node\);\n//'
+    mut core/node "межа бану нестрога" 's/config\.now < \*until/config.now <= *until/'
+    mut core/node "бан миттєвий" 's/meeting\.now\.saturating_add\(BAN_SECONDS\)/meeting.now/'
+    mut core/node "бан не перевіряється" 's/if self\n(\s+)\.banned_until/if false \&\& self\n$1.banned_until/'
+    mut core/node "зустрічі одночасно" 's/if self\.in_meeting \{/if false {/'
+    mut core/node "зустріч не завершується" 's/self\.in_meeting = false;\n//'
+    mut core/node "зустріч не позначається" 's/self\.in_meeting = true;\n//'
+    mut core/node "межа ротації строга" 's/>= LINK_ROTATION_SECONDS/> LINK_ROTATION_SECONDS/'
+    mut core/node "ротація без нового ключа" 's/self\.link_key = LinkKey::generate\(rng\);\n//'
+    mut core/node "залишок очищення чекає проміжку" 's/if !result\.more \{/if true {/'
+    mut core/node "очищення під час зустрічі" 's/gc_due\(self\.last_sweep, now, self\.in_meeting,/gc_due(self.last_sweep, now, false,/'
+    mut core/node "очищення наприкінці зустрічі пропущено" 's/report\.own_expired = self\.maintain\(now\)\?;/report.own_expired = Vec::new();/'
+    mut core/node "байти зустрічі не в звіті" 's/report\.stats = \*session\.stats\(\);\n//'
+    mut core/node "доказ ACK не в звіті" 's/meeting\.report\.own_acked\.extend\(own_acked\);/let _ = own_acked;/'
+    mut core/node "ACK адресата як повідомлення" 's/if bundle\.kind\(\) == Kind::Ack \{\n(\s+)return match self\.store\.accept_own_ack/if false {\n$1return match self.store.accept_own_ack/'
+    mut core/node "доказ ACK-bundle не в звіті" 's/meeting\.report\.own_acked\.extend\(result\.own_acked\);/let _ = result.own_acked;/'
+    mut core/node "видалене ACK-bundle не в звіті" 's/meeting\.report\.removed_by_acks \+= result\.removed;\n//'
+    mut core/node "стратегія вузла не діє" 's/\n\s+\.with_strategy\(self\.params\.strategy\)//'
+    mut core/node "типова стратегія вузла інша" 's/strategy: Strategy::SprayProphet,/strategy: Strategy::SprayWait,/'
+    mut core/node "великі не лічаться" 's/=> meeting\.report\.large_deferred \+= count,/=> { let _ = count; }/'
+    mut core/node "кінець сесії не в звіті" 's/Event::Closed\(outcome\) => meeting\.report\.outcome = Some\(outcome\),/Event::Closed(_) => {}/'
+    mut core/node "співрозмовник не в звіті" 's/meeting\.report\.peer = Some\(node\);\n//'
     # qrier-cli: PRoPHET і статистика.
-    mut cli/node "межа оновлення за зустріччю строга" 's/seconds >= self\.params\.prophet\.min_interval/seconds > self.params.prophet.min_interval/'
-    mut cli/node "оцінка за зустріччю не пишеться" 's/(let p = on_encounter\(old, since_last, &self\.params\.prophet\);\n)\s+self\.store\.set_prophet\(node, p, now\)\?;\n/$1/'
-    mut cli/node "час зустрічі не запам'ятовується" 's/self\.encounters\.insert\(\*node\.as_bytes\(\), now\);\n//'
-    mut cli/node "статистика контакта не діє" 's/\.set_peer_stats\(&stats, self\.params\.suspicion\.as_ref\(\)\)/.set_peer_stats(\&stats, None)/'
-    mut cli/node "транзитивне не пишеться" 's/if p > old\.unwrap_or\(0\.0\) \{/if false {/'
-    mut cli/node "транзитивне від одиниці" 's/on_transitive\(old, p_peer, p_peer_dest/on_transitive(old, 1.0, p_peer_dest/'
-    mut cli/node "оцінки співрозмовника не діють" 's/meeting\.policy\.set_peer_estimates\(estimates\);\n//'
-    mut cli/node "власні оцінки не оновлюються" 's/meeting\n\s+\.policy\n\s+\.set_own_estimates\(self\.own_estimates\(now\)/drop(\&meeting.policy);\n        drop(self.own_estimates(now)/'
-    mut cli/node "підказки порожні" 's/MeetingPolicy::new\(\n(\s+)self\.hints\.clone\(\),/MeetingPolicy::new(\n$1Hints::default(),/'
+    mut core/node "межа оновлення за зустріччю строга" 's/seconds >= self\.params\.prophet\.min_interval/seconds > self.params.prophet.min_interval/'
+    mut core/node "оцінка за зустріччю не пишеться" 's/(let p = on_encounter\(old, since_last, &self\.params\.prophet\);\n)\s+self\.store\.set_prophet\(node, p, now\)\?;\n/$1/'
+    mut core/node "час зустрічі не запам'ятовується" 's/self\.encounters\.insert\(\*node\.as_bytes\(\), now\);\n//'
+    mut core/node "статистика контакта не діє" 's/\.set_peer_stats\(&stats, self\.params\.suspicion\.as_ref\(\)\)/.set_peer_stats(\&stats, None)/'
+    mut core/node "транзитивне не пишеться" 's/if p > old\.unwrap_or\(0\.0\) \{/if false {/'
+    mut core/node "транзитивне від одиниці" 's/on_transitive\(old, p_peer, p_peer_dest/on_transitive(old, 1.0, p_peer_dest/'
+    mut core/node "оцінки співрозмовника не діють" 's/meeting\.policy\.set_peer_estimates\(estimates\);\n//'
+    mut core/node "власні оцінки не оновлюються" 's/meeting\n\s+\.policy\n\s+\.set_own_estimates\(self\.own_estimates\(now\)/drop(\&meeting.policy);\n        drop(self.own_estimates(now)/'
+    mut core/node "підказки порожні" 's/MeetingPolicy::new\(\n(\s+)self\.hints\.clone\(\),/MeetingPolicy::new(\n$1Hints::default(),/'
     # qrier-cli: текст повідомлення.
-    mut cli/message "поля тексту переставлено" 's/u64::from_le_bytes\(\*lamport\),\n(\s+)u64::from_le_bytes\(\*sent_at\),/u64::from_le_bytes(*sent_at),\n$1u64::from_le_bytes(*lamport),/'
-    mut cli/message "lamport у BE" 's/out\.extend_from_slice\(&lamport\.to_le_bytes\(\)\);/out.extend_from_slice(\&lamport.to_be_bytes());/'
-    mut cli/message "заголовок 8 байтів" 's/let \(sent_at, body\) = rest\.split_first_chunk::<8>\(\)\?;/let (sent_at, body) = (\&[0u8; 8], rest);/'
+    mut core/message "поля тексту переставлено" 's/u64::from_le_bytes\(\*lamport\),\n(\s+)u64::from_le_bytes\(\*sent_at\),/u64::from_le_bytes(*sent_at),\n$1u64::from_le_bytes(*lamport),/'
+    mut core/message "lamport у BE" 's/out\.extend_from_slice\(&lamport\.to_le_bytes\(\)\);/out.extend_from_slice(\&lamport.to_be_bytes());/'
+    mut core/message "заголовок 8 байтів" 's/let \(sent_at, body\) = rest\.split_first_chunk::<8>\(\)\?;/let (sent_at, body) = (\&[0u8; 8], rest);/'
     # qrier-cli: цикл потоку.
-    mut cli/pipe "кінець потоку не втрата" 's/Io::Closed\n(\s+)\} else \{\n(\s+)Io::Read\(filled\)/Io::Tick\n$1} else {\n$2Io::Read(filled)/'
-    mut cli/pipe "помилка запису ігнорується" 's/Poll::Ready\(Ok\(0\) \| Err\(_\)\) => return Poll::Ready\(Io::Closed\),/Poll::Ready(Ok(0) | Err(_)) => {}/'
-    mut cli/pipe "без ходу часу" 's/next_tick = Instant::now\(\) \+ TICK;\n\s+meeting\.on_tick\(elapsed_ms\(started\), rng\)\?;/next_tick = Instant::now() + TICK;/'
-    mut cli/pipe "закрита сесія чекає потоку без кінця" 's/if at\.elapsed\(\) >= CLOSE_GRACE \{/if false {/'
-    mut cli/pipe "лінк зник без сесії" 's/meeting\.on_link_lost\(rng\)\?;\n//'
-    mut cli/pipe "недописаний запис" 's/Io::Wrote\(written\) => offset \+= written,/Io::Wrote(_) => offset = pending.len(),/'
+    mut core/pipe "кінець потоку не втрата" 's/Io::Closed\n(\s+)\} else \{\n(\s+)Io::Read\(filled\)/Io::Tick\n$1} else {\n$2Io::Read(filled)/'
+    mut core/pipe "помилка запису ігнорується" 's/Poll::Ready\(Ok\(0\) \| Err\(_\)\) => return Poll::Ready\(Io::Closed\),/Poll::Ready(Ok(0) | Err(_)) => {}/'
+    mut core/pipe "без ходу часу" 's/next_tick = Instant::now\(\) \+ TICK;\n\s+meeting\.on_tick\(elapsed_ms\(started\), rng\)\?;/next_tick = Instant::now() + TICK;/'
+    mut core/pipe "закрита сесія чекає потоку без кінця" 's/if at\.elapsed\(\) >= CLOSE_GRACE \{/if false {/'
+    mut core/pipe "лінк зник без сесії" 's/meeting\.on_link_lost\(rng\)\?;\n//'
+    mut core/pipe "недописаний запис" 's/Io::Wrote\(written\) => offset \+= written,/Io::Wrote(_) => offset = pending.len(),/'
     # qrier-cli: команди.
     mut cli/app "короткий PIN дозволено" 's/if pin\.chars\(\)\.count\(\) < MIN_PIN_LEN \{/if false {/'
     mut cli/app "межа PIN нестрога" 's/if pin\.chars\(\)\.count\(\) < MIN_PIN_LEN \{/if pin.chars().count() <= MIN_PIN_LEN {/'
@@ -1232,13 +1236,13 @@ mutations() {
     mut cli/app "цифри node_id переставлено" 's/\(high \* 16 \+ low\) as u8/(low * 16 + high) as u8/'
 
     # qrier-cli: цикл LAN і сигнал рукостискання (ADR-0069).
-    mut cli/lan "кличе раніше за проміжок" 's/at\.elapsed\(\) >= remeet/at.elapsed() >= Duration::ZERO/'
-    mut cli/lan "кличе всіх знайдених" 's/\.filter\(\|\(peer, _\)\| dials_first\(own, peer, presence\)\)//'
-    mut cli/lan "кадровий лінк веде потоковий цикл" 's/if info\.framing != Framing::Stream \{\n        return None;\n    \}//'
-    mut cli/lan "ролі переставлено" 's/qrier_transport::Role::Dialer => qrier_sync::Role::Initiator,/qrier_transport::Role::Dialer => qrier_sync::Role::Responder,/'
-    mut cli/pipe "сигнал рукостискання не подається" 's/            on_handshake\(\);/            let _ = \&mut on_handshake;/'
-    mut cli/pipe "сигнал до кінця рукостискання" 's/!matches!\(meeting\.stage\(\), Stage::Handshake \| Stage::Closed\)/!matches!(meeting.stage(), Stage::Closed)/'
-    mut cli/pipe "transport_id не доходить до Noise" 's/transport_id: config\.transport_id,/transport_id: 0,/'
+    mut core/run "кличе раніше за проміжок" 's/at\.elapsed\(\) >= remeet/at.elapsed() >= Duration::ZERO/'
+    mut core/run "кличе всіх знайдених" 's/\.filter\(\|\(peer, _\)\| dials_first\(own, peer, presence\)\)//'
+    mut core/run "кадровий лінк веде потоковий цикл" 's/if info\.framing != Framing::Stream \{\n        return None;\n    \}//'
+    mut core/run "ролі переставлено" 's/qrier_transport::Role::Dialer => qrier_sync::Role::Initiator,/qrier_transport::Role::Dialer => qrier_sync::Role::Responder,/'
+    mut core/pipe "сигнал рукостискання не подається" 's/            on_handshake\(\);/            let _ = \&mut on_handshake;/'
+    mut core/pipe "сигнал до кінця рукостискання" 's/!matches!\(meeting\.stage\(\), Stage::Handshake \| Stage::Closed\)/!matches!(meeting.stage(), Stage::Closed)/'
+    mut core/pipe "transport_id не доходить до Noise" 's/transport_id: config\.transport_id,/transport_id: 0,/'
 
     # qrier-transport: хто кличе першим, сигнал рукостискання.
     mut transport/lib "пасивний не кличе" 's/Presence::Passive => true,/Presence::Passive => false,/'

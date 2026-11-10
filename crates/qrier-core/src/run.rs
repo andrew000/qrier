@@ -1,5 +1,5 @@
-//! Вузол у LAN: цикл над будь-яким [`Transport`]. Тимчасовий: на наступному кроці етапу 1 він переїде
-//! в `qrier-core` разом із `Node` (`docs/plan-core.md`, вимоги 25 і 28).
+//! Цикл вузла над будь-яким [`Transport`]. Переїхав із `qrier-cli` разом із `Node` (`docs/plan-core.md`,
+//! вимоги 25, 28, 30).
 //!
 //! Правила (рішення власника 2026-11-10, `docs/plan-transport-lan.md`):
 //! - знайденого співрозмовника вузол кличе сам, якщо [`dials_first`]: з двох, що анонсуються, — той, у
@@ -11,7 +11,7 @@
 //! - ротація ключа лінка (15 хв) дає новий `ephemeral_id`, і транспорт анонсується наново.
 //!
 //! ```
-//! use qrier_cli::lan::{REMEET, link_caps};
+//! use qrier_core::run::{REMEET, link_caps};
 //! use qrier_transport::{Framing, LinkClass, LinkInfo, Role};
 //!
 //! assert_eq!(REMEET.as_secs(), 900);
@@ -33,9 +33,61 @@ use qrier_transport::{
 use rand_core::CryptoRng;
 use tokio::time::{Instant, sleep};
 
-use crate::app::{CliError, hex};
+use crate::error::NodeError;
 use crate::node::{MeetingReport, Node};
 use crate::pipe::{PipeConfig, run_meeting_watched};
+
+/// Помилка циклу.
+#[derive(Debug)]
+pub enum RunError {
+    /// Вузол.
+    Node(NodeError),
+    /// Транспорт закрився або не прийняв нову ідентичність.
+    Transport(qrier_transport::TransportError),
+    /// Запис звіту.
+    Io(std::io::Error),
+}
+
+impl core::fmt::Display for RunError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Node(error) => write!(f, "{error}"),
+            Self::Transport(error) => write!(f, "транспорт: {error}"),
+            Self::Io(error) => write!(f, "введення або виведення: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for RunError {}
+
+impl From<NodeError> for RunError {
+    fn from(error: NodeError) -> Self {
+        Self::Node(error)
+    }
+}
+
+impl From<qrier_transport::TransportError> for RunError {
+    fn from(error: qrier_transport::TransportError) -> Self {
+        Self::Transport(error)
+    }
+}
+
+impl From<std::io::Error> for RunError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+/// Байти малими шістнадцятковими цифрами.
+fn hex(bytes: &[u8]) -> String {
+    use core::fmt::Write as _;
+    bytes
+        .iter()
+        .fold(String::with_capacity(2 * bytes.len()), |mut out, byte| {
+            let _ = write!(out, "{byte:02x}");
+            out
+        })
+}
 
 /// Типовий проміжок між зустрічами з тим самим співрозмовником.
 pub const REMEET: Duration = Duration::from_secs(900);
@@ -102,7 +154,7 @@ impl Peers {
 ///
 /// # Помилки
 ///
-/// [`CliError::Transport`], якщо транспорт закрився або не прийняв нову ідентичність; помилки вузла.
+/// [`RunError::Transport`], якщо транспорт закрився або не прийняв нову ідентичність; помилки вузла.
 /// Невдале з'єднання з одним співрозмовником лише записується.
 pub async fn serve<T, R>(
     node: &mut Node,
@@ -110,7 +162,7 @@ pub async fn serve<T, R>(
     config: LanConfig,
     out: &mut dyn Write,
     rng: &mut R,
-) -> Result<(), CliError>
+) -> Result<(), RunError>
 where
     T: Transport,
     R: CryptoRng + ?Sized,
@@ -178,7 +230,7 @@ async fn meet<R: CryptoRng + ?Sized>(
     now: u64,
     out: &mut dyn Write,
     rng: &mut R,
-) -> Result<(), CliError> {
+) -> Result<(), RunError> {
     let info = link.info();
     let Some((class, role)) = link_caps(&info) else {
         writeln!(out, "link without a stream is not supported")?;
@@ -206,7 +258,7 @@ fn write_meeting(
     label: &PeerLabel,
     role: qrier_sync::Role,
     report: &MeetingReport,
-) -> Result<(), CliError> {
+) -> Result<(), RunError> {
     writeln!(
         out,
         "meeting {} {role:?} outcome {:?} received {} acked {}",

@@ -2,8 +2,8 @@
 
 #![allow(dead_code, unused_imports)]
 
-use qrier_cli::node::provision;
-use qrier_cli::{Meeting, MeetingConfig, MeetingReport, Node, NodeParams};
+use qrier_core::node::provision;
+use qrier_core::{Meeting, MeetingConfig, MeetingReport, Node, NodeParams};
 use qrier_crypto::{NodeId, PowParams, PreKeyBundle, SenderForm};
 use qrier_store::{Limits, PeerLabel, ProfileDir, Store};
 use qrier_sync::{Framing, LinkCaps, LinkClass, Role};

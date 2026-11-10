@@ -16,8 +16,8 @@ use std::time::Instant;
 use qrier_bundle::{
     AckProof, Bundle, BundleError, BundleParams, Flags, Kind, MAX_PRIORITY, SizeClass,
 };
-use qrier_cli::node::provision;
-use qrier_cli::{Meeting, MeetingConfig, MeetingReport, Node, NodeError};
+use qrier_core::node::provision;
+use qrier_core::{Meeting, MeetingConfig, MeetingReport, Node, NodeError};
 use qrier_crypto::SenderForm;
 use qrier_crypto::tags::{DestTag, TagKey};
 use qrier_router::Strategy;

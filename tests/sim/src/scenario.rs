@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::path::PathBuf;
 
-use qrier_cli::NodeParams;
+use qrier_core::NodeParams;
 use qrier_crypto::{PowParams, SessionConfig};
 use qrier_router::{Gc, Prophet, Strategy, Suspicion};
 use qrier_store::Limits;

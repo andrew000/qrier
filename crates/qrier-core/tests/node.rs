@@ -7,8 +7,8 @@ use common::{
     rand_fill, store_common, talk,
 };
 use qrier_bundle::{BundleParams, Envelope, Flags, Kind, SizeClass, pad, split_frames};
-use qrier_cli::node::{BAN_SECONDS, LINK_ROTATION_SECONDS};
-use qrier_cli::{NodeError, NodeParams};
+use qrier_core::node::{BAN_SECONDS, LINK_ROTATION_SECONDS};
+use qrier_core::{NodeError, NodeParams};
 use qrier_crypto::{Epoch, SenderForm};
 use qrier_router::{Gc, Strategy, Suspicion, initial_copies, ttl_of};
 use qrier_store::{Incoming, Outgoing};
@@ -607,7 +607,8 @@ fn gamma_of_the_node_decays_the_estimates_it_shares() {
         let store = b.node.into_store();
         let mut rng = b.rng;
         let first_contact = qrier_crypto::TagKey::generate(&mut rng);
-        let node = qrier_cli::Node::new(store, first_contact, half_gamma(), NOW, &mut rng).unwrap();
+        let node =
+            qrier_core::Node::new(store, first_contact, half_gamma(), NOW, &mut rng).unwrap();
         Party {
             node,
             rng,
@@ -966,7 +967,7 @@ fn identity_is_required() {
     let store = dir
         .open_store_raw(&store_common::KEY_A, qrier_store::Limits::default(), NOW)
         .unwrap();
-    let error = qrier_cli::Node::new(
+    let error = qrier_core::Node::new(
         store,
         qrier_crypto::TagKey::generate(&mut rng),
         NodeParams::new(POW),

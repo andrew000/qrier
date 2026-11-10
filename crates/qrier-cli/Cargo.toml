@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 # Малі профілі й прохід повз розмір файлу лише для тестів і симулятора, як у qrier-store.
-test-support = ["qrier-store/test-support"]
+test-support = ["qrier-store/test-support", "qrier-core/test-support"]
 
 [dependencies]
 getrandom = { version = "=0.4.3", features = ["sys_rng"] }
@@ -17,6 +17,7 @@ qrier-bundle = { path = "../qrier-bundle" }
 qrier-crypto = { path = "../qrier-crypto" }
 qrier-router = { path = "../qrier-router" }
 qrier-store = { path = "../qrier-store" }
+qrier-core = { path = "../qrier-core" }
 qrier-sync = { path = "../qrier-sync" }
 qrier-transport = { path = "../qrier-transport" }
 qrier-transport-lan = { path = "../qrier-transport-lan" }
