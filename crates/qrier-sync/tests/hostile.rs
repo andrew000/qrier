@@ -1292,3 +1292,41 @@ fn cut_after_initiation_limit(link: LinkCaps, budget: bool) {
         assert!(holds(&a, &tagged_bundle(seed, seed, tag, SizeClass::K16)));
     }
 }
+
+/// Тег відсікає лише `InitiationLimit` (ADR-0076). Інша відмова на bundle з тим самим тегом, наприклад
+/// за лімітом частоти чи «вже маю», наступних bundle не зупиняє: з тегом сесії так відкладалися б
+/// звичайні повідомлення.
+#[test]
+fn only_the_initiation_limit_cuts_the_tag() {
+    let tag = [0x5c; 16];
+    for (reason, cut) in [
+        (DeclineReason::Known, 0),
+        (DeclineReason::RateLimit, 0),
+        (DeclineReason::InitiationLimit, 1),
+    ] {
+        let (mut session, mut peer) = stranger(STREAM, b"cut reason", 0);
+        let offer = |rid: i64| Offer {
+            rid,
+            class: OfferClass::Match,
+            priority: 3,
+            size: 1024,
+            give: 0,
+            keep: None,
+            order: u16::try_from(rid).unwrap(),
+        };
+        peer.reply(&mut session, Reply::Proofs(Vec::new()));
+        peer.reply(&mut session, Reply::Tags(vec![offer(1), offer(2)]));
+        assert!(session.poll_transmit(ROOM).is_none());
+        commands(&mut session);
+        let first = tagged_bundle(1, 1, tag, SizeClass::K1);
+        peer.reply(&mut session, Reply::Bundle(Some(Box::new(first))));
+        drain_plain(&mut session, &mut peer);
+        peer.send(&mut session, &decline(0, reason));
+        commands(&mut session);
+        let second = tagged_bundle(2, 2, tag, SizeClass::K1);
+        peer.reply(&mut session, Reply::Bundle(Some(Box::new(second))));
+        drain_plain(&mut session, &mut peer);
+        assert_eq!(session.stats().tag_cut, cut, "{reason:?}");
+        assert_eq!(session.violations(), 0, "{reason:?}");
+    }
+}
