@@ -1,0 +1,206 @@
+//! Два транспорти в одному процесі: mDNS у мережі контейнера, TCP, межі незавершених з'єднань.
+
+use std::time::Duration;
+
+use qrier_transport::{Presence, Role, Transport, TransportEvent};
+use qrier_transport_lan::{LanTransport, Limits, decode};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::time::timeout;
+
+const WAIT: Duration = Duration::from_secs(20);
+
+/// Наступна подія `PeerSeen` про `ephemeral`, пропускаючи інші.
+async fn seen(transport: &mut LanTransport, ephemeral: [u8; 16]) -> qrier_transport::PeerAddr {
+    timeout(WAIT, async {
+        loop {
+            if let TransportEvent::PeerSeen { addr, ephemeral: e } =
+                transport.next_event().await.unwrap()
+                && e == ephemeral
+            {
+                return addr;
+            }
+        }
+    })
+    .await
+    .expect("mDNS не знайшов співрозмовника")
+}
+
+async fn incoming(transport: &mut LanTransport) -> Box<dyn qrier_transport::LinkIo> {
+    timeout(WAIT, async {
+        loop {
+            if let TransportEvent::Incoming(link) = transport.next_event().await.unwrap() {
+                return link;
+            }
+        }
+    })
+    .await
+    .expect("немає вхідного з'єднання")
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn announced_node_is_found_and_bytes_flow_both_ways() {
+    let (eph_a, eph_b) = ([0x0a; 16], [0x0b; 16]);
+    let mut a = LanTransport::new(Presence::Announce, Limits::default()).unwrap();
+    let mut b = LanTransport::new(Presence::Passive, Limits::default()).unwrap();
+    a.set_identity(eph_a).unwrap();
+    b.set_identity(eph_b).unwrap();
+    assert!(a.local_port().is_some());
+    assert_eq!(b.local_port(), None, "пасивний не слухає");
+
+    let addr = seen(&mut b, eph_a).await;
+    assert_eq!(
+        decode(&addr).unwrap()[0].port(),
+        a.local_port().unwrap(),
+        "SRV несе порт прослуховування"
+    );
+    let (dialed, accepted) = tokio::join!(b.connect(&addr), incoming(&mut a));
+    let (mut dialed, mut accepted) = (dialed.unwrap(), accepted);
+    assert_eq!(dialed.info().role, Role::Dialer);
+    assert_eq!(accepted.info().role, Role::Listener);
+    assert_eq!(accepted.info().transport_id, 1);
+    assert_eq!(a.pending(), 1, "вхідне чекає рукостискання");
+    accepted.handshake_signal().done();
+    assert_eq!(a.pending(), 0, "сигнал звільняє місце");
+
+    dialed.write_all(b"noise?").await.unwrap();
+    let mut buf = [0; 6];
+    accepted.read_exact(&mut buf).await.unwrap();
+    assert_eq!(&buf, b"noise?");
+    accepted.write_all(b"ok").await.unwrap();
+    let mut back = [0; 2];
+    dialed.read_exact(&mut back).await.unwrap();
+    assert_eq!(&back, b"ok");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn connections_over_the_pending_limit_are_closed_at_once() {
+    let limits = Limits {
+        pending: 1,
+        ..Limits::default()
+    };
+    let mut a = LanTransport::new(Presence::Announce, limits).unwrap();
+    a.set_identity([0x1a; 16]).unwrap();
+    let port = a.local_port().unwrap();
+    let mut first = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let _held = incoming(&mut a).await;
+    let mut second = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    // Друге з'єднання транспорт приймає й одразу закриває, подія не з'являється.
+    let event = timeout(Duration::from_millis(500), a.next_event()).await;
+    assert!(event.is_err(), "понад ліміт подій немає");
+    let mut byte = [0; 1];
+    let read = timeout(WAIT, second.read(&mut byte)).await.unwrap();
+    assert!(
+        matches!(read, Ok(0) | Err(_)),
+        "понад ліміт з'єднання закрито"
+    );
+    first.write_all(b"x").await.unwrap();
+    assert_eq!(a.pending(), 1);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn unfinished_handshake_is_cut_after_the_timeout_even_unread() {
+    let limits = Limits {
+        handshake_timeout: Duration::from_millis(300),
+        ..Limits::default()
+    };
+    let mut a = LanTransport::new(Presence::Announce, limits).unwrap();
+    a.set_identity([0x2a; 16]).unwrap();
+    let port = a.local_port().unwrap();
+    let mut dialer = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let _unread = incoming(&mut a).await;
+    assert_eq!(a.pending(), 1);
+    let mut byte = [0; 1];
+    let read = timeout(WAIT, dialer.read(&mut byte)).await.unwrap();
+    assert!(matches!(read, Ok(0) | Err(_)), "сторож закрив сокет");
+    assert_eq!(a.pending(), 0, "місце звільнено");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn rotation_moves_to_a_new_port_and_passive_withdraws() {
+    let mut a = LanTransport::new(Presence::Announce, Limits::default()).unwrap();
+    a.set_identity([0x3a; 16]).unwrap();
+    let first = a.local_port().unwrap();
+    a.set_identity([0x3b; 16]).unwrap();
+    let second = a.local_port().unwrap();
+    assert_ne!(first, second, "новий порт на кожну ротацію");
+    assert!(
+        TcpStream::connect(("127.0.0.1", first)).await.is_err(),
+        "старий порт закрито"
+    );
+    a.set_presence(Presence::Passive).unwrap();
+    assert_eq!(a.local_port(), None);
+    assert!(TcpStream::connect(("127.0.0.1", second)).await.is_err());
+    a.set_presence(Presence::Announce).unwrap();
+    assert!(a.local_port().is_some());
+}
+
+/// Сусід бачить ротацію: старий `ephemeral_id` зникає з ефіру, новий з'являється.
+#[tokio::test(flavor = "current_thread")]
+async fn neighbour_sees_the_old_identity_go_and_the_new_one_come() {
+    let (old, new) = ([0x5a; 16], [0x5b; 16]);
+    let mut a = LanTransport::new(Presence::Announce, Limits::default()).unwrap();
+    let mut b = LanTransport::new(Presence::Passive, Limits::default()).unwrap();
+    a.set_identity(old).unwrap();
+    b.set_identity([0x5c; 16]).unwrap();
+    seen(&mut b, old).await;
+    a.set_identity(new).unwrap();
+    let (mut gone, mut came) = (false, false);
+    timeout(WAIT, async {
+        while !(gone && came) {
+            match b.next_event().await.unwrap() {
+                TransportEvent::PeerGone { ephemeral } if ephemeral == old => gone = true,
+                TransportEvent::PeerSeen { ephemeral, .. } if ephemeral == new => came = true,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("старий анонс не знято або новий не з'явився");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn own_announcement_and_other_versions_are_not_reported() {
+    let own = [0x4a; 16];
+    let mut a = LanTransport::new(Presence::Announce, Limits::default()).unwrap();
+    a.set_identity(own).unwrap();
+    // Чужий вузол із правильним ім'ям, але іншою версією, і наш вузол версії 1.
+    let daemon = mdns_sd::ServiceDaemon::new().unwrap();
+    let (other_version, ours) = ([0x4b; 16], [0x4c; 16]);
+    for (ephemeral, version) in [(other_version, "2"), (ours, "1")] {
+        let info = mdns_sd::ServiceInfo::new(
+            qrier_transport_lan::SERVICE_TYPE,
+            &qrier_transport_lan::instance_name(&ephemeral),
+            &qrier_transport_lan::host_name(&ephemeral),
+            "",
+            40_000,
+            &[("v", version)][..],
+        )
+        .unwrap()
+        .enable_addr_auto();
+        daemon.register(info).unwrap();
+    }
+    let mut reported = Vec::new();
+    let _ = timeout(Duration::from_secs(6), async {
+        loop {
+            if let TransportEvent::PeerSeen { ephemeral, .. } = a.next_event().await.unwrap() {
+                reported.push(ephemeral);
+                if ephemeral == ours {
+                    // Дочекаємося ще трохи: інші події могли прийти пізніше.
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+            }
+        }
+    })
+    .await;
+    assert!(
+        reported.contains(&ours),
+        "вузол версії 1 знайдено: {reported:?}"
+    );
+    assert!(!reported.contains(&own), "власний анонс не повідомляється");
+    assert!(
+        !reported.contains(&other_version),
+        "інша версія не повідомляється"
+    );
+    let _ = daemon.shutdown();
+}
