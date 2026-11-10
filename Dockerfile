@@ -47,3 +47,7 @@ WORKDIR /workspace
 RUN apt-get update \
     && apt-get install -y --no-install-recommends linux-perf=6.1.176-1 \
     && rm -rf /var/lib/apt/lists/*
+
+# Стандартна бібліотека Windows для `cargo check` транспортних крейтів без лінкування (рішення власника,
+# гілка transport-lan): несумісність із Windows видно одразу, а MSVC і лінкер не потрібні.
+RUN rustup target add --toolchain 1.99.1 x86_64-pc-windows-msvc

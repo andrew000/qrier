@@ -67,9 +67,40 @@ services:
       - .:/workspace:ro
       - ./dist:/out
 
+  # Двоконтейнерний тест LAN (just lan-test, ADR-0069): два вузли в окремій мережі, mDNS через multicast
+  # у ній. Бінарник — збірка dev у томі cargo-target, профілі — у томі lan-data.
+  lan-a: &lan
+    <<: *image
+    profiles: [lan]
+    working_dir: /workspace
+    volumes:
+      - .:/workspace:ro
+      - cargo-target:/cargo-target:ro
+      - lan-data:/lan
+    networks: [lan]
+    command: bash tests/lan/node.sh alice 111111
+
+  lan-b:
+    <<: *lan
+    command: bash tests/lan/node.sh bob 222222
+
+  # Той самий вузол B, але пасивний: без анонсу й без прийому, лише вихідні з'єднання.
+  lan-b-passive:
+    <<: *lan
+    command: bash tests/lan/node.sh bob 222222 --passive
+
+networks:
+  # Окрема bridge-мережа лише для двох вузлів. Не `internal: true`: у такій мережі Docker відкидає пакети з
+  # адресою призначення поза підмережею, а з ними й multicast mDNS 224.0.0.251 між контейнерами (перевірено:
+  # два вузли в одному контейнері тієї ж мережі знаходять один одного, у двох — ні). Вихід назовні в цій
+  # мережі є; вузли його не використовують, але й не доводять, що працюють без нього.
+  lan:
+    driver: bridge
+
 volumes:
   cargo-registry:
   cargo-git:
   cargo-target:
   mutation-target:
   profile-target:
+  lan-data:

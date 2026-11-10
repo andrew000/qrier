@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 
 use common::{DAY, NOW, Party, STREAM, befriend, meet_recorded, party, store_common, talk};
 use qrier_cli::MeetingReport;
-use qrier_cli::pipe::{PipeConfig, run_meeting};
+use qrier_cli::pipe::{PipeConfig, run_meeting, run_meeting_watched};
 use qrier_store::{Incoming, PeerLabel, SecretSnapshot, Snapshot};
 use qrier_sync::{LinkClass, Outcome, Role};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
@@ -173,6 +173,7 @@ fn config(role: Role, peer: PeerLabel) -> PipeConfig {
         class: LinkClass::High,
         peer,
         now: AT,
+        transport_id: 0,
     }
 }
 
@@ -589,4 +590,71 @@ fn garbage_on_the_stream_closes_the_session() {
     });
     assert_eq!(report.outcome, Some(Outcome::Malformed));
     a.assert_consistent();
+}
+
+/// Зустріч двох вузлів сценарію з заданими `transport_id`; повертає звіти й скільки разів кожен бік подав
+/// сигнал завершеного рукостискання.
+fn watched_pair(name: &str, transport: [u16; 2]) -> ([MeetingReport; 2], [usize; 2]) {
+    let (mut a, mut b) = scenario(name);
+    let label_a = a.node.ephemeral_id(AT, &mut a.rng);
+    let label_b = b.node.ephemeral_id(AT, &mut b.rng);
+    let (side_a, side_b) = tokio::io::duplex(1 << 16);
+    let with = |config: PipeConfig, transport_id| PipeConfig {
+        transport_id,
+        ..config
+    };
+    let (config_a, config_b) = (
+        with(config(Role::Initiator, label_b), transport[0]),
+        with(config(Role::Responder, label_a), transport[1]),
+    );
+    runtime().block_on(async move {
+        let task_a = tokio::spawn(async move {
+            let mut signals = 0;
+            let report = run_meeting_watched(&mut a.node, side_a, config_a, &mut a.rng, || {
+                signals += 1;
+            })
+            .await
+            .unwrap();
+            (report, signals)
+        });
+        let task_b = tokio::spawn(async move {
+            let mut signals = 0;
+            let report = run_meeting_watched(&mut b.node, side_b, config_b, &mut b.rng, || {
+                signals += 1;
+            })
+            .await
+            .unwrap();
+            (report, signals)
+        });
+        let (report_a, signals_a) = task_a.await.unwrap();
+        let (report_b, signals_b) = task_b.await.unwrap();
+        ([report_a, report_b], [signals_a, signals_b])
+    })
+}
+
+/// Сигнал завершеного рукостискання (ADR-0069) подається рівно один раз на кожному боці успішної
+/// зустрічі.
+#[test]
+fn handshake_signal_is_given_once_per_side() {
+    let (reports, signals) = watched_pair("signal", [1, 1]);
+    assert_eq!(reports[0].outcome, Some(Outcome::Completed));
+    assert_eq!(reports[1].outcome, Some(Outcome::Completed));
+    assert_eq!(signals, [1, 1]);
+}
+
+/// `transport_id` входить до `prologue` Noise: сторони різних транспортів не зустрічаються, і сигналу
+/// завершеного рукостискання немає.
+#[test]
+fn different_transport_ids_do_not_meet() {
+    let (reports, signals) = watched_pair("transport id", [1, 0]);
+    for report in &reports {
+        assert_ne!(
+            report.outcome,
+            Some(Outcome::Completed),
+            "{:?}",
+            report.outcome
+        );
+        assert!(report.received.is_empty());
+    }
+    assert_eq!(signals, [0, 0]);
 }

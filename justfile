@@ -1,6 +1,6 @@
 # Єдина точка входу (AGENTS.md §5). Рецепти виконуються в контейнері:
 #   docker compose run --rm dev just check
-# Винятки: `ci` — у сервісі `ci`; `build-repro` і `mutation-clean` — на хості, бо керують Docker.
+# Винятки: `ci` — у сервісі `ci`; `build-repro`, `lan-test` і `mutation-clean` — на хості, бо керують Docker.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 set windows-shell := ["powershell.exe", "-NoProfile", "-Command"]
@@ -57,6 +57,19 @@ boundaries:
         fi
     done
     cargo tree -p qrier-cli -e normal --locked --prefix none | grep -qE '^tokio '
+    # Транспорт не знає ядра і сховища, а з ними й C-коду SQLCipher (ADR-0069).
+    for crate in qrier-transport qrier-transport-lan; do
+        if cargo tree -p "$crate" -e normal --locked --prefix none | grep -E '^(qrier-(sync|store|crypto|bundle|router)|rusqlite|libsqlite3-sys|openssl-sys)( |$)'; then
+            echo "$crate тягне ядро або сховище" >&2
+            exit 1
+        fi
+    done
+
+# Транспорт перевіряється під Windows без лінкування: target запечено в образ (Dockerfile), MSVC не
+# потрібен, бо транспортні крейти не тягнуть C-коду (ADR-0069).
+windows:
+    cargo check --locked --target x86_64-pc-windows-msvc -p qrier-transport -p qrier-transport-lan
+    cargo clippy --locked --target x86_64-pc-windows-msvc -p qrier-transport -p qrier-transport-lan -- -D warnings
 
 # Фаззинг цілі t; типова тривалість — 1 година. Nightly лише тут (ADR-0004)
 fuzz t seconds="3600":
@@ -204,11 +217,23 @@ sim scenario="tests/sim/scenarios/sa-10x1.toml" out="dist/sim" *flags="":
     QRIER_COMMIT="$commit" QRIER_RUSTC="$(rustc --version)" "${CARGO_TARGET_DIR:-target}/release/qrier-sim" {{ scenario }} {{ out }} {{ flags }}
 
 # Повна перевірка перед злиттям
-check: fmt clippy boundaries test deny doc fuzz-build
+check: fmt clippy boundaries windows test deny doc fuzz-build
 
 # Локальний прогін GitHub Actions у тому самому образі: docker compose run --rm ci just ci
 ci:
     act workflow_dispatch -j check --var ACT=true --pull=false -P ubuntu-latest=qrier-dev:local --container-daemon-socket -
+
+# Два контейнери в окремій docker-мережі (запуск на хості): mDNS, зустріч TCP, доставка в обидва боки й ACK;
+# потім те саме з пасивним вузлом B. Збірка з test-support лише заради малих профілів (ADR-0069).
+lan-test:
+    docker compose --profile lan down
+    docker compose run --rm dev cargo build --locked -p qrier-cli --features test-support
+    docker compose --profile lan run --rm lan-a bash tests/lan/prepare.sh
+    docker compose --profile lan up lan-a lan-b
+    docker compose --profile lan run --rm lan-a bash tests/lan/verify.sh
+    docker compose --profile lan run --rm lan-a bash tests/lan/prepare.sh
+    docker compose --profile lan up lan-a lan-b-passive
+    docker compose --profile lan run --rm lan-a bash tests/lan/verify.sh
 
 # Дві чисті release-збірки і порівняння sha256 (запуск на хості)
 build-repro:

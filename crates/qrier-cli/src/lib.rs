@@ -17,6 +17,7 @@
 
 pub mod app;
 mod error;
+pub mod lan;
 pub mod message;
 pub mod node;
 pub mod pipe;
