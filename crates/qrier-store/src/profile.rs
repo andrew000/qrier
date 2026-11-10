@@ -11,7 +11,7 @@
 //! Обмеження описано в `docs/plan-store.md` §7.6: порівняння знімків у часі, `ctime`, журнал поруч
 //! із файлом після падіння.
 
-use std::fs::{self, File};
+use std::fs::{self, File, FileTimes};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
@@ -26,7 +26,7 @@ use crate::{Store, StoreError, failpoint};
 
 const CONTEXT_FILE_NAME: &str = "qrier 2026-11-05 profile-file v1";
 const EXTENSION: &str = "qdb";
-const SLOTS_NAME: &str = "slots.bin";
+pub(crate) const SLOTS_NAME: &str = "slots.bin";
 const TEMP_EXTENSION: &str = "tmp";
 const MIB: u64 = 1024 * 1024;
 const WRITE_CHUNK: u64 = MIB;
@@ -347,6 +347,8 @@ impl ProfileDir {
         let mut file = File::create_new(&temp)?;
         file.write_all(slots)?;
         file.sync_all()?;
+        // Час файлу слотів — той самий, що в файлів профілю, а не момент додавання PIN (ADR-0077).
+        file.set_times(times_of(&self.files[0])?)?;
         drop(file);
         fs::rename(&temp, self.path.join(SLOTS_NAME))?;
         sync_dir(&self.path)
@@ -393,6 +395,8 @@ impl ProfileDir {
         file.seek(SeekFrom::Start(0))?;
         file.write_all(&head)?;
         file.sync_all()?;
+        // Запис заголовка змінив час другого файлу; він має лишитися таким, як у першого (ADR-0077).
+        file.set_times(times_of(&self.path.join(file_name(active)))?)?;
         drop(file);
         failpoint::hit("duress:after_head");
 
@@ -532,6 +536,14 @@ impl ProfileDir {
     pub fn path_of(&self, key: &[u8; 32]) -> PathBuf {
         self.path.join(file_name(key))
     }
+}
+
+/// Час зміни й доступу файлу `path`, щоб поставити його іншому файлу профілю (ADR-0077).
+fn times_of(path: &Path) -> Result<FileTimes, StoreError> {
+    let metadata = fs::metadata(path)?;
+    Ok(FileTimes::new()
+        .set_modified(metadata.modified()?)
+        .set_accessed(metadata.accessed()?))
 }
 
 #[cfg(test)]

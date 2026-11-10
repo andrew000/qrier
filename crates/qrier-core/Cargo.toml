@@ -8,13 +8,16 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+# Keystore ОС під Linux (Secret Service поверх zbus). Типово ввімкнено; fuzz-робочий простір вимикає.
+default = ["system-keystore"]
+system-keystore = ["qrier-keystore/secret-service"]
 # Малі профілі й прохід повз розмір файлу лише для тестів і симулятора, як у qrier-store.
 test-support = ["qrier-store/test-support"]
 
 [dependencies]
 qrier-bundle = { path = "../qrier-bundle" }
 qrier-crypto = { path = "../qrier-crypto" }
-qrier-keystore = { path = "../qrier-keystore" }
+qrier-keystore = { path = "../qrier-keystore", default-features = false }
 qrier-router = { path = "../qrier-router" }
 qrier-store = { path = "../qrier-store" }
 qrier-sync = { path = "../qrier-sync" }

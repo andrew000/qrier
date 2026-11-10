@@ -12,8 +12,9 @@ use qrier_bundle::{FrameLimits, HEADER_LEN, Kind, MAX_STREAM_LEN, SizeClass, spl
 use qrier_store::Accepted;
 use qrier_sync::{
     AbortReason, CONTACT_TAG_BUNDLES, CONTACT_VARIANTS, Chunk, Command, DeclineReason, Event,
-    Input, MAX_PLAINTEXT, MAX_UNWRITTEN, MAX_VIOLATIONS, Message, Offer, OfferClass, Outcome,
-    POW_CHECKS_HIGH, POW_CHECKS_LOW, Reply, STRANGER_TAG_BUNDLES, STRANGER_VARIANTS, Session,
+    Input, LinkCaps, MAX_PLAINTEXT, MAX_UNWRITTEN, MAX_VIOLATIONS, Message, Offer, OfferClass,
+    Outcome, POW_CHECKS_HIGH, POW_CHECKS_LOW, Reply, STRANGER_TAG_BUNDLES, STRANGER_VARIANTS,
+    Session,
 };
 
 fn k1(seed: u64) -> qrier_bundle::Bundle {
@@ -1204,10 +1205,11 @@ fn initiation_over_the_limit_with_copies_is_not_stored_as_foreign() {
         })
         .sum();
     assert_eq!(foreign, 0, "власне перше повідомлення не стає чужим");
-    // Кур'єр дістає відмову за лімітом і лишає копії собі; порушенням це не є.
+    // Кур'єр дістає відмову за лімітом перших повідомлень (окрема причина, ADR-0076) і лишає копії
+    // собі; порушенням це не є.
     assert!(drain_plain(&mut session, &mut peer).contains(&decline(
         qrier_sync::INITIATIONS as u16,
-        DeclineReason::RateLimit
+        DeclineReason::InitiationLimit
     )));
     assert_eq!(session.violations(), 0);
 }
@@ -1234,4 +1236,97 @@ fn honest_courier_stops_relay_before_a_ban_for_one_tag() {
     assert!(!meeting.events_b.contains(&Event::PeerBanned));
     // Ще одна передача могла бути в дорозі, коли кур'єр отримав четверту відмову.
     assert!(meeting.b.violations() < MAX_VIOLATIONS);
+}
+
+/// Знахідка №9 (ручний тест власника): кур'єр передавав повністю всі перші повідомлення понад ліміт
+/// адресата, і кожне діставало відмову вже після прийому. Тепер перша відмова `InitiationLimit`
+/// відсікає тег до кінця сесії: зайвих передач щонайбільше стільки, скільки кур'єр устиг почати, поки
+/// йшла відмова. Решта лишається в кур'єра з копіями.
+#[test]
+fn courier_stops_a_tag_after_the_first_initiation_limit_decline() {
+    for (link, budget) in [(STREAM, false), (BLE, true)] {
+        cut_after_initiation_limit(link, budget);
+    }
+}
+
+/// `budget`: на лінку `Low` частину bundle 16 KiB відкладає ще й бюджет контакту.
+fn cut_after_initiation_limit(link: LinkCaps, budget: bool) {
+    let (mut a, mut b) = (common::node("cut a"), common::node("cut b"));
+    let epoch = qrier_crypto::Epoch::from_unix(common::NOW);
+    let tag = *b.keys.tag_key.first_contact_tag(epoch).as_bytes();
+    // 12, а не 20, як у ручному тесті власника: у тестовому сховищі квота peer тримає близько 15
+    // bundle 16 KiB, і старші витіснялися б ще до зустрічі. Властивість та сама: 12 > ліміт + 2.
+    let total = 12;
+    for seed in 1..=total {
+        common::hold(
+            &mut a,
+            &tagged_bundle(seed, seed, tag, SizeClass::K16),
+            3,
+            8,
+        );
+    }
+    let mut meeting = common::Meeting::new(&a, &b, link);
+    meeting.run(&mut a, &mut b);
+    let limit = u64::from(qrier_sync::INITIATIONS);
+    let mine = meeting
+        .events_b
+        .iter()
+        .filter(|event| matches!(event, Event::Mine { .. }))
+        .count();
+    assert_eq!(mine as u64, limit);
+    let stats = *meeting.a.stats();
+
+    let started = u64::from(stats.k16_started);
+    assert!(
+        started <= limit + 2,
+        "почато {started} передач 16 KiB, а ліміт {limit}"
+    );
+    assert_eq!(u64::from(stats.k16_declined), started - limit);
+    if budget {
+        assert!(stats.tag_cut >= 1 && u64::from(stats.tag_cut) <= total - started);
+    } else {
+        assert_eq!(u64::from(stats.tag_cut), total - started);
+    }
+    // Нічого не втрачено: усі bundle лишаються в кур'єра до наступної зустрічі.
+    for seed in 1..=total {
+        assert!(holds(&a, &tagged_bundle(seed, seed, tag, SizeClass::K16)));
+    }
+}
+
+/// Тег відсікає лише `InitiationLimit` (ADR-0076). Інша відмова на bundle з тим самим тегом, наприклад
+/// за лімітом частоти чи «вже маю», наступних bundle не зупиняє: з тегом сесії так відкладалися б
+/// звичайні повідомлення.
+#[test]
+fn only_the_initiation_limit_cuts_the_tag() {
+    let tag = [0x5c; 16];
+    for (reason, cut) in [
+        (DeclineReason::Known, 0),
+        (DeclineReason::RateLimit, 0),
+        (DeclineReason::InitiationLimit, 1),
+    ] {
+        let (mut session, mut peer) = stranger(STREAM, b"cut reason", 0);
+        let offer = |rid: i64| Offer {
+            rid,
+            class: OfferClass::Match,
+            priority: 3,
+            size: 1024,
+            give: 0,
+            keep: None,
+            order: u16::try_from(rid).unwrap(),
+        };
+        peer.reply(&mut session, Reply::Proofs(Vec::new()));
+        peer.reply(&mut session, Reply::Tags(vec![offer(1), offer(2)]));
+        assert!(session.poll_transmit(ROOM).is_none());
+        commands(&mut session);
+        let first = tagged_bundle(1, 1, tag, SizeClass::K1);
+        peer.reply(&mut session, Reply::Bundle(Some(Box::new(first))));
+        drain_plain(&mut session, &mut peer);
+        peer.send(&mut session, &decline(0, reason));
+        commands(&mut session);
+        let second = tagged_bundle(2, 2, tag, SizeClass::K1);
+        peer.reply(&mut session, Reply::Bundle(Some(Box::new(second))));
+        drain_plain(&mut session, &mut peer);
+        assert_eq!(session.stats().tag_cut, cut, "{reason:?}");
+        assert_eq!(session.violations(), 0, "{reason:?}");
+    }
 }

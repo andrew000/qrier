@@ -258,6 +258,10 @@ async fn a_message_sent_through_core_is_delivered_and_acknowledged() {
             .iter()
             .any(|c| c.node_id == alice_id && c.marks.heard && c.marks.mutual)
     );
+    // Відбиток для звірення: власний у A той самий, що B рахує з node_id A.
+    assert_eq!(core_a.my_fingerprint(), Core::fingerprint(&alice_id));
+    assert_ne!(core_a.my_fingerprint(), Core::fingerprint(&bob_id));
+    assert_eq!(core_a.node_id(), alice_id);
     core_a.verify(bob_id).await.unwrap();
     let contacts = core_a.contacts().await.unwrap();
     assert!(

@@ -3,7 +3,8 @@
 //! машині (або з тим самим перенесеним профілем Windows).
 //!
 //! Модуль збирається лише під Windows. `just windows` перевіряє його `cargo check` і `clippy` без
-//! лінкування; під час виконання він перевіряється на гілці UI (рішення власника).
+//! лінкування; під час виконання його перевірено вручну release-бінарником на Windows-хості
+//! (`docs/pr-core.md`).
 
 use std::path::{Path, PathBuf};
 
@@ -11,7 +12,7 @@ use windows_sys::Win32::Foundation::LocalFree;
 use windows_sys::Win32::Security::Cryptography::{
     CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
 };
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::{KeystoreError, Kind, SECRETS_LEN, SecretStore, Secrets, destroy_file, write_new};
 
@@ -38,7 +39,8 @@ fn blob(bytes: &[u8]) -> Result<CRYPT_INTEGER_BLOB, KeystoreError> {
     })
 }
 
-/// Копіює вихід DPAPI і звільняє його пам'ять.
+/// Копіює вихід DPAPI, занулює буфер Windows і лише тоді звільняє його. Після `CryptUnprotectData`
+/// там лежать відкриті секрети, а `LocalFree` пам'ять не очищає (рішення власника 2026-11-10).
 ///
 /// # Safety
 ///
@@ -46,9 +48,13 @@ fn blob(bytes: &[u8]) -> Result<CRYPT_INTEGER_BLOB, KeystoreError> {
 /// виділених `LocalAlloc`.
 unsafe fn take(out: &CRYPT_INTEGER_BLOB) -> Zeroizing<Vec<u8>> {
     let len = usize::try_from(out.cbData).unwrap_or(0);
-    // SAFETY: за умовою функції `pbData` вказує на `len` ініціалізованих байтів.
-    let bytes = Zeroizing::new(unsafe { core::slice::from_raw_parts(out.pbData, len) }.to_vec());
-    // SAFETY: пам'ять виділила DPAPI через `LocalAlloc`; звільняється рівно один раз.
+    // SAFETY: за умовою функції `pbData` вказує на `len` ініціалізованих байтів, якими володіємо ми.
+    let buffer = unsafe { core::slice::from_raw_parts_mut(out.pbData, len) };
+    let bytes = Zeroizing::new(buffer.to_vec());
+    // Volatile-записи `zeroize`: компілятор не викине занулення перед звільненням.
+    buffer.zeroize();
+    // SAFETY: пам'ять виділила DPAPI через `LocalAlloc`; звільняється рівно один раз, після чого
+    // `buffer` більше не використовується.
     unsafe { LocalFree(out.pbData.cast()) };
     bytes
 }

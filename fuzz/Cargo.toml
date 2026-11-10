@@ -16,7 +16,9 @@ blake3 = "=1.8.7"
 ed25519-dalek = "=3.0.0"
 libfuzzer-sys = "=0.4.13"
 qrier-bundle = { path = "../crates/qrier-bundle" }
-qrier-core = { path = "../crates/qrier-core" }
+# Без Secret Service: nightly цього робочого простору не збирає zbus 6.2.1 (E0391), а ціль
+# core_card_file keystore не потребує.
+qrier-core = { path = "../crates/qrier-core", default-features = false }
 qrier-crypto = { path = "../crates/qrier-crypto" }
 qrier-store = { path = "../crates/qrier-store" }
 qrier-sync = { path = "../crates/qrier-sync" }

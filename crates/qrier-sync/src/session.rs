@@ -280,6 +280,9 @@ pub struct PhaseStats {
     pub k16_received: u32,
     /// Передачі 16 KiB, на які прийшла відмова.
     pub k16_declined: u32,
+    /// Bundle, які не почато, бо співрозмовник відмовив за лімітом перших повідомлень на їхній
+    /// `dest_tag` у цій сесії (знахідка №9, ADR-0076).
+    pub tag_cut: u32,
 }
 
 impl PhaseStats {
@@ -380,6 +383,11 @@ struct Outbound {
     in_flight: BTreeMap<u16, InFlight>,
     /// Ті з них, що несуть bundle 16 KiB: для лічильників обривів.
     k16_in_flight: BTreeSet<u16>,
+    /// `dest_tag` кожної передачі без відповіді: за ним відсікається тег після відмови.
+    tags_in_flight: BTreeMap<u16, [u8; 16]>,
+    /// Теги, на які співрозмовник відмовив за лімітом перших повідомлень: до кінця сесії bundle з
+    /// ними не починаються (знахідка №9, ADR-0076).
+    cut_tags: BTreeSet<[u8; 16]>,
     /// Фільтр співрозмовника чекає його оцінок.
     relay_waiting: Option<Filter>,
     done: bool,
@@ -1137,6 +1145,14 @@ impl Session {
         let (Some(offer), Some(mut bundle)) = (offer, bundle) else {
             return;
         };
+        let tag = *bundle.dest_tag().as_bytes();
+        // Адресат уже відмовив за лімітом перших повідомлень на цей тег: решта таких bundle прийшла б
+        // повністю й отримала б ту саму відмову. Bundle лишається в сховищі з копіями до наступної
+        // зустрічі.
+        if self.outbound.cut_tags.contains(&tag) {
+            self.stats.tag_cut += 1;
+            return;
+        }
         bundle.increment_hops();
         let id = *bundle.id();
         let Ok(transfer_id) = u16::try_from(self.outbound.next_transfer) else {
@@ -1146,6 +1162,7 @@ impl Session {
         self.outbound
             .in_flight
             .insert(transfer_id, offer.keep.map(|keep| (id, keep)));
+        self.outbound.tags_in_flight.insert(transfer_id, tag);
         if bundle.size_class() == SizeClass::K16 {
             self.stats.k16_started += 1;
             self.outbound.k16_in_flight.insert(transfer_id);
@@ -1327,9 +1344,10 @@ impl Session {
             // Наш тег, але понад ліміт перших повідомлень. Як чужий він не зберігається ні за збігом
             // фільтра (`copies = 0`, ADR-0063), ні як копія: інакше лишився б у нас нерозшифрованим, і
             // звіряння більше ніколи його не запропонувало б. Кур'єр лишає копії собі й запропонує
-            // знову (ADR-0064).
+            // знову (ADR-0064). Окрема причина каже кур'єру не пропонувати решти bundle з цим тегом
+            // до кінця сесії (знахідка №9, ADR-0076).
             self.inbound.unwritten = self.inbound.unwritten.saturating_sub(len);
-            self.refuse(transfer_id, DeclineReason::RateLimit);
+            self.refuse(transfer_id, DeclineReason::InitiationLimit);
             return;
         }
         self.route_foreign(Unwritten {
@@ -1463,6 +1481,7 @@ impl Session {
                 self.fail(AbortReason::Malformed, Outcome::Malformed);
                 return;
             }
+            self.outbound.tags_in_flight.remove(&transfer_id);
             match self.outbound.in_flight.remove(&transfer_id) {
                 Some(keep) => {
                     if self.outbound.k16_in_flight.remove(&transfer_id) {
@@ -1497,6 +1516,12 @@ impl Session {
         }
         if self.outbound.k16_in_flight.remove(&transfer_id) {
             self.stats.k16_declined += 1;
+        }
+        let tag = self.outbound.tags_in_flight.remove(&transfer_id);
+        if reason == DeclineReason::InitiationLimit
+            && let Some(tag) = tag
+        {
+            self.outbound.cut_tags.insert(tag);
         }
         if self
             .outbound

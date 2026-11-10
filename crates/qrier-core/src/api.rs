@@ -10,6 +10,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::NodeError;
+use crate::fingerprint::Fingerprint;
 use crate::node::Node;
 use crate::run::{Command, ContactInfo, CoreEvent, HistoryItem, RunConfig, RunError, serve};
 
@@ -50,6 +51,7 @@ pub type CommandSender = mpsc::Sender<Command>;
 pub struct Core {
     commands: CommandSender,
     task: JoinHandle<(Node, Result<(), RunError>)>,
+    node_id: NodeId,
 }
 
 impl Core {
@@ -63,6 +65,7 @@ impl Core {
     where
         R: CryptoRng + Send + 'static,
     {
+        let node_id = node.node_id();
         let (commands, mut receiver) = mpsc::channel(COMMAND_QUEUE);
         let (events, listener) = mpsc::unbounded_channel();
         let task = tokio::spawn(async move {
@@ -79,7 +82,14 @@ impl Core {
             .await;
             (node, result)
         });
-        (Self { commands, task }, listener)
+        (
+            Self {
+                commands,
+                task,
+                node_id,
+            },
+            listener,
+        )
     }
 
     /// Канал команд для іншого потоку.
@@ -139,6 +149,25 @@ impl Core {
     /// [`ApiError`].
     pub async fn verify(&self, node: NodeId) -> Result<(), ApiError> {
         self.ask(|reply| Command::Verify { node, reply }).await
+    }
+
+    /// Власний `node_id`.
+    #[must_use]
+    pub const fn node_id(&self) -> NodeId {
+        self.node_id
+    }
+
+    /// Власний відбиток із шести слів: його показують контакту для звірення.
+    #[must_use]
+    pub fn my_fingerprint(&self) -> Fingerprint {
+        Fingerprint::of(&self.node_id)
+    }
+
+    /// Відбиток контакта: його звіряють із тим, що показує контакт, і лише тоді кличуть
+    /// [`Self::verify`].
+    #[must_use]
+    pub fn fingerprint(node: &NodeId) -> Fingerprint {
+        Fingerprint::of(node)
     }
 
     /// Контакти з позначками.

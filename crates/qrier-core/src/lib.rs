@@ -19,6 +19,7 @@
 pub mod api;
 pub mod card;
 mod error;
+pub mod fingerprint;
 pub mod message;
 pub mod node;
 pub mod pipe;

@@ -432,3 +432,34 @@ fn pin_prompt_goes_only_to_the_prompt_stream() {
         assert!(!String::from_utf8(out).unwrap().contains("PIN: "));
     }
 }
+
+/// Відбиток із шести слів: власний (за PIN) і чужий (за `node_id`, без профілю) однакові для того
+/// самого вузла (рішення власника 2026-11-10).
+#[test]
+fn own_fingerprint_matches_the_one_computed_from_node_id() {
+    let mut w = Work::new("cli fingerprint");
+    let node_id = w.init("gina", "888888");
+    let [profile, secrets] = w.profile("gina");
+    let own = w
+        .run(&["fingerprint", &profile, &secrets], "888888\n")
+        .unwrap();
+    let words = own.trim().strip_prefix("fingerprint ").unwrap().to_owned();
+    assert_eq!(words.split(' ').count(), 6, "{own}");
+
+    let args = vec!["fingerprint".to_owned(), node_id];
+    let mut input = &b""[..];
+    let mut out = Vec::new();
+    let mut env = Env {
+        now: NOW,
+        rng: &mut w.rng,
+        second_rng: &mut w.second,
+        input: &mut input,
+        out: &mut out,
+        prompt: None,
+    };
+    run(&args, &mut env, || TestRng::new(b"node task")).unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap().trim(),
+        format!("fingerprint {words}")
+    );
+}

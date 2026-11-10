@@ -114,3 +114,5 @@
 - **[Ref 69]** NIST NVD. *CVE-2026-119375.* <https://nvd.nist.gov/vuln/detail/CVE-2026-119375>
 - **[Ref 70]** S. Cheshire, M. Krochmal. *DNS-Based Service Discovery.* RFC 6763, IETF, 2013. <https://www.rfc-editor.org/rfc/rfc6763>
 - **[Ref 71]** ISO/IEC 18004:2015. *Information technology — Automatic identification and data capture techniques — QR Code bar code symbology specification.* Місткість символу версії 40 з рівнем корекції L — 2 953 байти в режимі байтів.
+- **[Ref 72]** freedesktop.org. *Secret Service API Draft*, версія 0.2. <https://specifications.freedesktop.org/secret-service-spec/latest/> Інтерфейси `org.freedesktop.Secret.Service`, `Collection`, `Item`, `Prompt`; алгоритм сеансу `plain`; запит розблокування і сигнал `Completed`.
+- **[Ref 73]** M. Palatinus, P. Rusnak, A. Voisine, S. Bowe. *BIP 39: Mnemonic code for generating deterministic keys.* Bitcoin Improvement Proposals, 2013. <https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki> Англійський список із 2 048 слів, 11 бітів на слово.
