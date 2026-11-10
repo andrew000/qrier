@@ -17,9 +17,10 @@
 | `message` | `Message` v1: `версія ‖ вид ‖ lamport ‖ sent_at ‖ тіло` (ADR-0070) |
 | `pipe` | `run_meeting`, `run_meeting_watched`, `PipeConfig` |
 | `run` | `serve` — цикл над `DynTransport` і каналом команд; `Command`, `CoreEvent`, `HistoryItem`, `ContactInfo`, `RunConfig`, `REMEET`, `MIN_REMEET`, `link_caps` |
-| `api` | `Core::spawn`, команди `send`, `add_contact`, `my_card`, `verify`, `contacts`, `conversation`, `set_presence`, `stop`, `join`; `commands()` — канал для іншого потоку |
+| `api` | `Core::spawn`, команди `send`, `add_contact`, `my_card`, `verify`, `contacts`, `conversation`, `set_presence`, `stop`, `join`; `commands()` — канал для іншого потоку; без завдання вузла — `node_id`, `my_fingerprint`, `fingerprint(&NodeId)` (ADR-0075) |
 | `profile` | `create`, `open` (normal, duress, nuke), `add_pin`, `wipe`, `Size`, `CoreError`, `MIN_PIN_LEN` (ADR-0072) |
 | `card` | файл `.qrier-card`: `encode`, `decode`, `CardFileError` (ADR-0073) |
+| `fingerprint` | відбиток `node_id` із шести слів BIP-39 [Ref 73]: `Fingerprint::of`, `parse` (регістр не важить, досить чотирьох літер), `matches`, `words`, `Display`; словник — `data/bip39-english.txt` (ADR-0075) |
 
 ## Цикл вузла
 
@@ -54,13 +55,13 @@
 | `tests/node.rs`, `tests/pipe.rs` | перенесено з `qrier-cli` без зміни перевірок |
 | `tests/api.rs` | два `Core`, з'єднані транспортом у пам'яті: доставка й ACK через команди й події, історія, позначки `heard`, `mutual`, `verified`; правило «раніше при новому повідомленні» (за `remeet` 900 с повідомлення доходить лише завдяки йому); форма першого повідомлення; кур'єр із двома транспортами, які повідомляють той самий `ephemeral_id`, переносить повідомлення й ACK |
 | `tests/profile.rs` | створення й відкриття за PIN, короткий і чужий PIN; duress відкриває окремий decoy і не чіпає справжній; nuke стирає й відкриває новий; wipe знищує секрети першими; файл картки туди й назад |
-| `src/card.rs`, `src/message.rs`, `src/run.rs` | формат, черговість, «раніше при новому повідомленні», `link_caps` |
+| `src/card.rs`, `src/message.rs`, `src/run.rs`, `src/fingerprint.rs` | формат, черговість, «раніше при новому повідомленні», `link_caps`; властивості словника BIP-39, розташування бітів відбитка, розбір і відмови |
 
 Наскрізно ядро перевіряють тест двох процесів `qrier-cli run` і `just lan-test` (два контейнери; кур'єр у двох мережах). Fuzz — `core_card_file`. Мутації — 94, усі виявлено (розділи `core/` у [mutation-testing.md](../research/mutation-testing.md#qrier-core-qrier-keystore-qrier-cli-і-qrier-store-на-гілці-core-етап-1)).
 
 ## Відомі обмеження
 
-- Linux keystore чекає рішення про крейт; у контейнері — лише запасний файл (ADR-0072).
-- Відбиток `node_id` із 6 слів ще не зроблено: потрібен словник (REQUEST).
+- У контейнері немає сеансу D-Bus, тож там лише запасний файл (ADR-0072).
+- Відбиток лише англійським словником; український — окремим рішенням (ADR-0075).
 - Вкладення (вимоги 1, 2), групи й канали — поза гілкою.
 - Decoy порожній (питання 8 плану).
