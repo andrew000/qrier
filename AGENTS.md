@@ -112,7 +112,7 @@ just ci          # act workflow_dispatch -j check --var ACT=true (локальн
 - Невизначеність в архітектурі → питання, не припущення. Відповіді власника мають пріоритет над документом архітектури; після відповіді оновити документ.
 - Комітити часто, повідомлення у стилі `crypto: add hybrid KEM combiner`. Коміт — лише після зеленого `just check`; експерименти (мутаційні копії тощо) — в окремому target-томі, не в робочому.
 - Коміти **без підпису** (без GPG/SSH signing, `commit.gpgsign=false`), без Co-authored-by і без згадок інструментів у повідомленні.
-- Remote: `git@github.com:andrew000/qrier.git` (приватний). Push лише `master` і гілок крейтів після злиття; force-push заборонений. PR-описи лишаються в `docs/pr-<crate>.md` (GitHub PR не використовуються).
+- Remote: `git@github.com:andrew000/qrier.git` (приватний). Push: `master` — після злиття; робоча гілка етапу 1 — після кожної зупинки (план, PR), щоб власник бачив код на remote до злиття (рішення власника 2026-11-10); force-push заборонений. PR-описи лишаються в `docs/pr-<crate>.md` (GitHub PR не використовуються).
 - **GitHub Actions на remote вимкнено і не вмикаються.** Workflow `check.yml` існує лише для `act`: тригер `workflow_dispatch`, job під умовою `if: ${{ vars.ACT == 'true' }}`: `just ci` передає `--var ACT=true`, а на GitHub такої змінної немає (умова `env.ACT` на рівні job неможлива). CI = `just ci` локально, перед кожним злиттям у `master`.
 - Не чіпати `AGENTS.md` без запиту.
 

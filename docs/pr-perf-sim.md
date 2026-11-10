@@ -55,3 +55,7 @@
 - а2 — окремий крок (рішення власника).
 - Профіль зустрічі після змін, якщо знадобиться ще прискорення.
 - Злиття: `just ci`, потім `merge perf-sim` у `master`; далі — план `docs/plan-transport-lan.md`.
+
+## Рішення власника (2026-11-10)
+
+PR прийнято: `just ci` → злиття в `master` (`--no-ff`, «merge perf-sim: known ACK proofs, sim memory security off, --workers») → `git push origin master perf-sim`. Кеш підготовлених запитів (`hashlink`) не потрібен; профіль «що тепер найдорожче в зустрічі» — не зараз. Правило push на етапі 1 змінено: робоча гілка пушиться після кожної зупинки (план, PR); `AGENTS.md` §8 оновлено. Далі — `docs/plan-transport-lan.md` на гілці `transport-lan`, push і зупинка.
