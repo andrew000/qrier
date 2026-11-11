@@ -161,7 +161,8 @@ fn running(opened: Opened, rng: TestRng) -> qrier_core::api::Core {
     let config = qrier_core::run::RunConfig {
         presence: qrier_core::Presence::Passive,
         remeet: std::time::Duration::from_secs(900),
-        min_remeet: std::time::Duration::from_secs(30),
+        min_remeet_high: std::time::Duration::from_secs(30),
+        min_remeet_low: std::time::Duration::from_secs(30),
         run_for: None,
         started_unix: NOW,
     };

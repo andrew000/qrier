@@ -15,6 +15,7 @@ use core::pin::{Pin, pin};
 use core::task::Poll;
 use core::time::Duration;
 use std::future::{Future, poll_fn};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use qrier_store::PeerLabel;
 use qrier_sync::{Framing, LinkCaps, LinkClass, Role, Stage};
@@ -125,10 +126,42 @@ where
 /// Як [`run_meeting`].
 pub async fn run_meeting_watched<S, R, F>(
     node: &mut Node,
+    stream: S,
+    config: PipeConfig,
+    rng: &mut R,
+    on_handshake: F,
+) -> Result<MeetingReport, NodeError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    R: CryptoRng + ?Sized,
+    F: FnMut(),
+{
+    run_meeting_abortable(
+        node,
+        stream,
+        config,
+        rng,
+        on_handshake,
+        &AtomicBool::new(false),
+    )
+    .await
+}
+
+/// Те саме, що [`run_meeting_watched`], але `abort` обриває лінк ззовні: щойно прапорець піднято, зустріч
+/// іде шляхом втраченого лінка (`on_link_lost`), не пізніше ніж за [`TICK`]. Так цикл вузла віддає
+/// власне з'єднання, коли співрозмовник подзвонив одночасно (ADR-0083): до кінця рукостискання це не
+/// порушення.
+///
+/// # Помилки
+///
+/// Як [`run_meeting`].
+pub async fn run_meeting_abortable<S, R, F>(
+    node: &mut Node,
     mut stream: S,
     config: PipeConfig,
     rng: &mut R,
     mut on_handshake: F,
+    abort: &AtomicBool,
 ) -> Result<MeetingReport, NodeError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -174,6 +207,13 @@ where
             if at.elapsed() >= CLOSE_GRACE {
                 break;
             }
+        }
+        if link_open && abort.load(Ordering::Relaxed) {
+            link_open = false;
+            pending.clear();
+            offset = 0;
+            meeting.on_link_lost(rng)?;
+            continue;
         }
         if !link_open {
             sleep_until(next_tick).await;

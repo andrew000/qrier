@@ -18,7 +18,8 @@ use qrier_core::keystore::{self, KeystoreError, Kind, SecretStore};
 use qrier_core::node::{APP_POW, NodeParams};
 use qrier_core::profile::{self, CoreError, MIN_PIN_LEN, Size};
 use qrier_core::run::{
-    CoreEvent, HistoryItem, MAX_TEXT_BYTES, MIN_REMEET, REMEET, RunConfig, SentState,
+    CoreEvent, HistoryItem, MAX_TEXT_BYTES, MIN_REMEET_HIGH, MIN_REMEET_LOW, REMEET, RunConfig,
+    SentState,
 };
 use qrier_core::{
     DynTransport, LABEL_MAX_CHARS, NodeId, PreKeyBundle, Presence, ProfileSize, SlotKind,
@@ -426,7 +427,8 @@ impl App {
         let config = RunConfig {
             presence,
             remeet: REMEET,
-            min_remeet: MIN_REMEET,
+            min_remeet_high: MIN_REMEET_HIGH,
+            min_remeet_low: MIN_REMEET_LOW,
             run_for: None,
             started_unix: now(),
         };
