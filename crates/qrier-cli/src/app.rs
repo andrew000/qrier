@@ -169,8 +169,9 @@ pub struct Env<'a, R: CryptoRng + ?Sized> {
     pub rng: &'a mut R,
     /// Випадковість другого вузла в `meet`.
     pub second_rng: &'a mut R,
-    /// Стандартний ввід: PIN, у `run` далі — команди.
-    pub input: &'a mut dyn BufRead,
+    /// Стандартний ввід: PIN, у `run` далі — команди. `Send`: у `run` ввід читає окремий потік, щоб події
+    /// друкувалися одразу, а не лише між командами.
+    pub input: &'a mut (dyn BufRead + Send),
     /// Стандартний вивід.
     pub out: &'a mut dyn Write,
     /// Куди друкувати підказку перед кожним PIN: стандартний потік помилок, якщо ввід — термінал, інакше
@@ -710,7 +711,8 @@ where
     let config = RunConfig {
         presence,
         remeet: core::time::Duration::from_secs(options.remeet),
-        min_remeet: qrier_core::run::MIN_REMEET,
+        min_remeet_high: qrier_core::run::MIN_REMEET_HIGH,
+        min_remeet_low: qrier_core::run::MIN_REMEET_LOW,
         run_for: options.seconds.map(core::time::Duration::from_secs),
         started_unix: env.now,
     };
@@ -749,16 +751,33 @@ where
             })
         });
         let commands = sender_in.recv().ok();
-        // Команди зі вводу, доки він не закінчиться. Події друкуються між командами.
-        let mut line = String::new();
+        // Команди зі вводу, доки він не закінчиться. Ввід читає окремий потік, тож події друкуються, щойно
+        // прийшли, а не лише між командами (за цим часом just lan-test міряє доставку).
+        let (typed, lines_in) = std::sync::mpsc::channel::<String>();
+        let input = &mut *env.input;
+        scope.spawn(move || {
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match input.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        if typed.send(line.clone()).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
         loop {
             while let Ok(text) = printed.try_recv() {
                 writeln!(env.out, "{text}")?;
             }
-            line.clear();
-            if env.input.read_line(&mut line)? == 0 {
-                break;
-            }
+            let line = match lines_in.recv_timeout(core::time::Duration::from_millis(100)) {
+                Ok(line) => line,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            };
             let Some(commands) = &commands else { break };
             match parse_send(line.trim_end()) {
                 Some(Ok((to, text))) => {
@@ -792,6 +811,10 @@ where
             let _ = commands.blocking_send(Command::Stop);
         }
         drop(commands);
+        // Ввід скінчився, а вузол ще працює до кінця строку: його події друкуються, щойно прийшли.
+        for text in &printed {
+            writeln!(env.out, "{text}")?;
+        }
         let (node, result) = worker
             .join()
             .map_err(|_| CliError::BadInput("завдання вузла впало"))?;

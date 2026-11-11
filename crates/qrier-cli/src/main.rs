@@ -19,7 +19,8 @@ fn main() -> ExitCode {
     let mut rng = UnwrapErr(getrandom::SysRng);
     let mut second_rng = UnwrapErr(getrandom::SysRng);
     let stdin = io::stdin();
-    let mut input = stdin.lock();
+    // `BufReader` над `Stdin`, а не `StdinLock`: ввід `run` читає окремий потік (`Env::input` — `Send`).
+    let mut input = io::BufReader::new(io::stdin());
     let stdout = io::stdout();
     let mut out = stdout.lock();
     // Підказка PIN лише для людини за терміналом і в stderr: конвеєр і вивід команд не змінюються.
