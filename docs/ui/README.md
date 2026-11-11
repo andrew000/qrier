@@ -1,0 +1,37 @@
+# Знімки екранів `qrier-desktop`
+
+Кожен екран десктоп-застосунку в світлій і темній темах. Знімки зроблено без вікна, програмним рендерером tiny-skia (`iced_test`, ADR-0084), рецептом:
+
+```bash
+docker compose run --rm dev just ui-shots
+```
+
+Рецепт видаляє старі PNG і малює нові з тих самих станів, що й тест `crates/qrier-desktop/tests/shots.rs`. Знімки зроблено у 2× масштабі: вікно 1000×700 логічних пікселів, PNG — 2000×1400. Налаштування — на всю висоту, 1000×1640. Суфікс `-tiny-skia` у назві файла додає `iced_test` — він показує, яким рендерером намальовано знімок.
+
+Дані на знімках вигадані: контакти, відбитки й повідомлення задає тест. Час — 11.11.2026 у UTC.
+
+| Екран | Світла | Темна | Що показує |
+| --- | --- | --- | --- |
+| Створення профілю без keystore ОС | [1-create-light](1-create-light-tiny-skia.png) | [1-create-dark](1-create-dark-tiny-skia.png) | PIN двічі (режим пароля), розмір, попередження й згода на файл секретів |
+| Створення з DPAPI | [2-create-dpapi-light](2-create-dpapi-light-tiny-skia.png) | [2-create-dpapi-dark](2-create-dpapi-dark-tiny-skia.png) | попередження про DPAPI |
+| Розблокування | [3-unlock-light](3-unlock-light-tiny-skia.png) | [3-unlock-dark](3-unlock-dark-tiny-skia.png) | одне поле PIN і однакова відмова «PIN не підходить» |
+| Порожнє головне вікно | [4-empty-light](4-empty-light-tiny-skia.png) | [4-empty-dark](4-empty-dark-tiny-skia.png) | профіль без контактів |
+| Розмова | [5-chat-light](5-chat-light-tiny-skia.png) | [5-chat-dark](5-chat-dark-tiny-skia.png) | дві панелі; бульбашки; усі чотири статуси (`○` у черзі, `✓` у кур'єрів, `✓✓` доставлено, `⊘` строк минув); пропуск «очікуємо»; лічильник байтів |
+| Підказка про брандмауер і мітка | [6-firewall-label-light](6-firewall-label-light-tiny-skia.png) | [6-firewall-label-dark](6-firewall-label-dark-tiny-skia.png) | банер «схоже, брандмауер блокує пошук…»; редагування мітки |
+| Моя картка й нова картка | [7-card-light](7-card-light-tiny-skia.png) | [7-card-dark](7-card-dark-tiny-skia.png) | власний відбиток, строк 7/30/90, попередній перегляд картки з міткою й позначками |
+| Налаштування | [8-settings-light](8-settings-light-tiny-skia.png) | [8-settings-dark](8-settings-dark-tiny-skia.png) | пасивний режим, тема, блокування й автоблокування, PIN примусу, сховище, знищення з утриманням (смуга на 40 %) |
+| Вузли поруч | [9-nearby-light](9-nearby-light-tiny-skia.png) | [9-nearby-dark](9-nearby-dark-tiny-skia.png) | анонімні вузли, підсумки зустрічей, збої з'єднання, нещодавні зустрічі |
+
+## Розмова
+
+![Розмова, світла тема](5-chat-light-tiny-skia.png)
+
+![Розмова, темна тема](5-chat-dark-tiny-skia.png)
+
+## Створення профілю
+
+![Створення профілю, світла тема](1-create-light-tiny-skia.png)
+
+## Налаштування
+
+![Налаштування, темна тема](8-settings-dark-tiny-skia.png)
