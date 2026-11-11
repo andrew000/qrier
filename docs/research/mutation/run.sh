@@ -1476,7 +1476,7 @@ mutations() {
     mut desktop/ui/state "знищення двічі" 's/            && !self\.hold_fired\n        \{/        {/'
     mut desktop/ui/state "відпускання не скидає" 's/                if !self\.hold_fired \{\n                    self\.hold = None;\n/                if !self.hold_fired {\n/'
     mut desktop/ui/state "фокус не в тому полі" 's/Effect::Focus\(if info_phase == dto::Phase::NoProfile \{/Effect::Focus(if info_phase != dto::Phase::NoProfile {/'
-    mut desktop/ui/state "відлік від застарілого часу"'s/                    self\.hold_pending = true;/                    self.hold = Some(self.now);/'
+    mut desktop/ui/state "відлік від застарілого часу" 's/                    self\.hold_pending = true;/                    self.hold = Some(self.now);/'
     mut desktop/ui/state "підказка без очікування" 's/>= DISCOVERY_GRACE\)/>= Duration::ZERO)/'
     mut desktop/ui/state "підказка в пасивному режимі" 's/            && self\.passive\(\) == Some\(false\)/            \&\& self.passive() != Some(true)/'
     mut desktop/ui/state "закрита підказка вертається" 's/            && !self\.firewall_dismissed;/;/'
