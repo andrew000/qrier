@@ -1,0 +1,31 @@
+2026-11-11T12:03:15Z begin всього=10 commit=e08ad991fd9749d3326a6295ced5a5e39e7651ab змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-all.txt
+2026-11-11T12:03:52Z control start qrier-desktop
+2026-11-11T12:03:57Z control qrier-desktop збірка=5s
+2026-11-11T12:03:58Z control qrier-desktop тестів=35 разом=6s найповільніший=1s every_screen_renders_in_both_themes
+2026-11-11T12:04:57Z прогрів worker=1 11s
+2026-11-11T12:04:57Z start worker=1 desktop/ui/format | рік без поправки на січень і лютий
+2026-11-11T12:05:01Z прогрів worker=5 15s
+2026-11-11T12:05:01Z start worker=5 desktop/ui/format | статуси навпаки
+2026-11-11T12:05:02Z прогрів worker=2 15s
+2026-11-11T12:05:02Z start worker=2 desktop/ui/format | ініціали малими
+2026-11-11T12:05:02Z прогрів worker=3 14s
+2026-11-11T12:05:02Z start worker=3 desktop/ui/format | назва без мітки
+2026-11-11T12:05:08Z done=1/10 worker=1 caught 11s (збірка 7s, найдовший тест 2s every_screen_renders_in_both_themes) desktop/ui/format | рік без поправки на січень і лютий
+2026-11-11T12:05:08Z start worker=1 desktop/ui/state | кроки підказки не розгортаються
+2026-11-11T12:05:11Z done=2/10 worker=5 caught 10s (збірка 5s, найдовший тест 3s every_screen_renders_in_both_themes) desktop/ui/format | статуси навпаки
+2026-11-11T12:05:11Z start worker=5 desktop/ui/format | секунди дня від.ємні до 1970
+2026-11-11T12:05:16Z done=3/10 worker=3 caught 14s (збірка 8s, найдовший тест 4s every_screen_renders_in_both_themes) desktop/ui/format | назва без мітки
+2026-11-11T12:05:16Z прогрів worker=4 14s
+2026-11-11T12:05:16Z start worker=4 desktop/ui/format | зсув поясу не враховується
+2026-11-11T12:05:16Z прогрів worker=0 11s
+2026-11-11T12:05:17Z start worker=0 desktop/ui/format | строк минув вище за доставлено
+2026-11-11T12:05:18Z done=4/10 worker=2 caught 16s (збірка 10s, найдовший тест 3s cards_are_exported_previewed_and_added_by_token) desktop/ui/format | ініціали малими
+2026-11-11T12:05:18Z start worker=2 desktop/ui/state | кроки підказки лишаються після блокування
+2026-11-11T12:05:21Z done=5/10 worker=1 caught 13s (збірка 10s, найдовший тест 1s lifecycle_goes_from_creation_to_lock_unlock_and_wipe) desktop/ui/state | кроки підказки не розгортаються
+2026-11-11T12:05:23Z done=6/10 worker=5 caught 12s (збірка 8s, найдовший тест 2s leftover_secrets_do_not_block_creation) desktop/ui/format | секунди дня від.ємні до 1970
+2026-11-11T12:05:23Z done=7/10 worker=4 caught 7s (збірка 6s, найдовший тест 1s sending_checks_the_length_and_shows_the_message_queued) desktop/ui/format | зсув поясу не враховується
+2026-11-11T12:05:23Z done=8/10 worker=0 caught 6s (збірка 5s, найдовший тест 1s passive_mode_and_labels_survive_locking) desktop/ui/format | строк минув вище за доставлено
+2026-11-11T12:05:23Z start worker=0 desktop/ui/format | короткий час не для сьогодні
+2026-11-11T12:05:26Z done=9/10 worker=2 caught 8s (збірка 6s, найдовший тест 1s leftover_secrets_do_not_block_creation) desktop/ui/state | кроки підказки лишаються після блокування
+2026-11-11T12:05:27Z done=10/10 worker=0 caught 4s (збірка 3s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/ui/format | короткий час не для сьогодні
+2026-11-11T12:05:27Z finished найбільше_в_пам'яті=25МіБ

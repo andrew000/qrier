@@ -1,0 +1,13 @@
+# мутаційна перевірка
+# commit=e08ad991fd9749d3326a6295ced5a5e39e7651ab змінених файлів у crates=0 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+1157|desktop/ui/format|caught|статуси навпаки|2|core_events_update_statuses_reload_and_warn statuses_never_go_back
+1158|desktop/ui/format|caught|строк минув вище за доставлено|1|statuses_never_go_back
+1159|desktop/ui/format|caught|рік без поправки на січень і лютий|1|times_follow_the_local_offset
+1160|desktop/ui/format|caught|ініціали малими|1|names_fall_back_to_two_fingerprint_words
+1161|desktop/ui/format|caught|назва без мітки|1|names_fall_back_to_two_fingerprint_words
+1162|desktop/ui/format|caught|зсув поясу не враховується|1|times_follow_the_local_offset
+1163|desktop/ui/format|caught|секунди дня від.ємні до 1970|1|times_follow_the_local_offset
+1164|desktop/ui/format|caught|короткий час не для сьогодні|1|times_follow_the_local_offset
+1165|desktop/ui/state|caught|кроки підказки не розгортаються|1|firewall_details_expand_in_the_window_and_collapse_on_lock
+1166|desktop/ui/state|caught|кроки підказки лишаються після блокування|1|firewall_details_expand_in_the_window_and_collapse_on_lock
