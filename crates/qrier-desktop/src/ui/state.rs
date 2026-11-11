@@ -186,6 +186,8 @@ pub enum Message {
     DismissBanner,
     /// Закрити підказку про брандмауер.
     DismissFirewall,
+    /// Розгорнути чи згорнути кроки підказки про брандмауер.
+    ToggleFirewallDetails,
     /// Відповідь: стан застосунку.
     StateLoaded(dto::State),
     /// Відповідь: створення або розблокування.
@@ -453,6 +455,8 @@ pub struct Ui {
     pub banner: Option<String>,
     /// Підказка «брандмауер блокує пошук».
     pub firewall: bool,
+    /// Кроки підказки розгорнуто.
+    pub firewall_details: bool,
     firewall_dismissed: bool,
 }
 
@@ -476,6 +480,7 @@ impl Ui {
             unlocked_at: None,
             banner: None,
             firewall: false,
+            firewall_details: false,
             firewall_dismissed: false,
         };
         (ui, vec![Effect::LoadState])
@@ -851,6 +856,10 @@ impl Ui {
                 self.banner = None;
                 Vec::new()
             }
+            Message::ToggleFirewallDetails => {
+                self.firewall_details = !self.firewall_details;
+                Vec::new()
+            }
             Message::DismissFirewall => {
                 self.firewall = false;
                 self.firewall_dismissed = true;
@@ -987,6 +996,7 @@ impl Ui {
             self.autolock = 0;
             self.unlocked_at = None;
             self.firewall = false;
+            self.firewall_details = false;
             self.firewall_dismissed = false;
             self.hold = None;
             self.hold_pending = false;

@@ -474,17 +474,31 @@ fn banners(ui: &Ui, c: Colors) -> El<'_> {
         ));
     }
     if ui.firewall {
-        items = items.push(warning(
+        let toggle = if ui.firewall_details {
+            strings::FIREWALL_LESS
+        } else {
+            strings::FIREWALL_MORE
+        };
+        let mut hint = column![
             row![
                 text(strings::FIREWALL).size(14).width(Length::Fill),
+                button(text(toggle).size(13))
+                    .style(theme::flat(c))
+                    .on_press(Message::ToggleFirewallDetails),
                 button(text(strings::CLOSE).size(13))
                     .style(theme::flat(c))
                     .on_press(Message::DismissFirewall)
             ]
             .align_y(Alignment::Center)
-            .spacing(8),
-            c,
-        ));
+            .spacing(8)
+        ]
+        .spacing(6);
+        if ui.firewall_details {
+            for step in strings::FIREWALL_STEPS {
+                hint = hint.push(row![text("•").size(14), text(step).size(14)].spacing(8));
+            }
+        }
+        items = items.push(warning(hint, c));
     }
     items.into()
 }
@@ -640,7 +654,7 @@ fn bubble<'a>(entry: &'a dto::HistoryEntry, now: u64, c: Colors) -> El<'a> {
         dto::HistoryEntry::Waiting { first, last } => container(
             container(muted(strings::waiting(*first, *last), c))
                 .padding([4, 10])
-                .style(move |_| theme::bubble(c.sidebar, c.muted)),
+                .style(move |_| theme::pill(c.sidebar, c.muted)),
         )
         .width(Length::Fill)
         .align_x(Horizontal::Center)

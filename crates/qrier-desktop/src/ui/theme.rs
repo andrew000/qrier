@@ -130,6 +130,21 @@ pub fn bubble(color: Color, text: Color) -> container::Style {
     }
 }
 
+/// Системний рядок у розмові («очікуємо …»): без тіні, щоб частково прокручений рядок не малювався поза
+/// областю прокрутки.
+#[must_use]
+pub fn pill(color: Color, text: Color) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(color)),
+        text_color: Some(text),
+        border: Border {
+            radius: 12.0.into(),
+            ..Border::default()
+        },
+        ..container::Style::default()
+    }
+}
+
 /// Картка (форма, розділ налаштувань).
 #[must_use]
 pub fn card(c: Colors) -> container::Style {

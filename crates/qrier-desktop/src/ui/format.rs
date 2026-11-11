@@ -57,29 +57,59 @@ const fn civil(days: i64) -> (i64, i64, i64) {
     (year, month, day)
 }
 
-/// Час Unix як `ДД.ММ.РРРР ГГ:ХХ UTC`. Місцевий часовий пояс стандартна бібліотека не дає, а нова
-/// залежність — окремий REQUEST; тому час явно позначено як UTC (ADR-0084).
+/// Секунди Unix у місцевому часі зі зсувом `offset` секунд від UTC; від'ємні межі не потрібні, бо час
+/// повідомлень — після 1970 року.
+fn local_seconds(unix: u64, offset: i32) -> i64 {
+    i64::try_from(unix).unwrap_or(i64::MAX / 2) + i64::from(offset)
+}
+
+/// Час Unix як `ДД.ММ.РРРР ГГ:ХХ` за зсувом `offset` секунд від UTC.
 #[must_use]
-pub fn time(unix: u64) -> String {
-    let days = i64::try_from(unix / 86_400).unwrap_or(i64::MAX / 2);
-    let (year, month, day) = civil(days);
-    let seconds = unix % 86_400;
+pub fn time_at(unix: u64, offset: i32) -> String {
+    let local = local_seconds(unix, offset);
+    let (year, month, day) = civil(local.div_euclid(86_400));
+    let seconds = local.rem_euclid(86_400);
     format!(
-        "{day:02}.{month:02}.{year} {:02}:{:02} UTC",
+        "{day:02}.{month:02}.{year} {:02}:{:02}",
         seconds / 3600,
         seconds % 3600 / 60
     )
 }
 
-/// Час без дати для бульбашки, якщо повідомлення сьогоднішнє (за UTC), інакше повний.
+/// Час без дати, якщо `unix` того самого місцевого дня, що й `now`, інакше повний. Зсуви — свої для кожного
+/// моменту: між ними міг змінитися літній час.
 #[must_use]
-pub fn short_time(unix: u64, now: u64) -> String {
-    if unix / 86_400 == now / 86_400 {
-        let seconds = unix % 86_400;
+pub fn short_time_at(unix: u64, unix_offset: i32, now: u64, now_offset: i32) -> String {
+    let local = local_seconds(unix, unix_offset);
+    if local.div_euclid(86_400) == local_seconds(now, now_offset).div_euclid(86_400) {
+        let seconds = local.rem_euclid(86_400);
         format!("{:02}:{:02}", seconds / 3600, seconds % 3600 / 60)
     } else {
-        time(unix)
+        time_at(unix, unix_offset)
     }
+}
+
+/// Зсув місцевого часу від UTC у момент `unix`, секунд: часовий пояс ОС (`chrono`, фіча `clock`;
+/// рішення власника 2026-11-11). Якщо пояс не визначено, — UTC.
+#[must_use]
+pub fn local_offset(unix: u64) -> i32 {
+    use chrono::{Offset, TimeZone};
+    i64::try_from(unix)
+        .ok()
+        .and_then(|secs| chrono::Local.timestamp_opt(secs, 0).single())
+        .map_or(0, |time| time.offset().fix().local_minus_utc())
+}
+
+/// Час Unix за місцевим часом машини.
+#[must_use]
+pub fn time(unix: u64) -> String {
+    time_at(unix, local_offset(unix))
+}
+
+/// Час для бульбашки за місцевим часом: сьогоднішнє — лише `ГГ:ХХ`.
+#[must_use]
+pub fn short_time(unix: u64, now: u64) -> String {
+    short_time_at(unix, local_offset(unix), now, local_offset(now))
 }
 
 /// Відбиток: шість слів, по три в рядку для читання вголос.
@@ -147,16 +177,36 @@ mod tests {
     }
 
     #[test]
-    fn times_are_utc_calendar_dates() {
-        assert_eq!(time(0), "01.01.1970 00:00 UTC");
-        assert_eq!(time(951_782_400), "29.02.2000 00:00 UTC", "високосний рік");
-        assert_eq!(time(1_794_389_580), "11.11.2026 09:33 UTC");
-        assert_eq!(time(4_133_980_740), "31.12.2100 23:59 UTC");
-        assert_eq!(short_time(1_794_389_580, 1_794_400_000), "09:33");
+    fn times_follow_the_local_offset() {
+        assert_eq!(time_at(0, 0), "01.01.1970 00:00");
         assert_eq!(
-            short_time(1_794_389_580, 1_794_478_400),
-            "11.11.2026 09:33 UTC"
+            time_at(951_782_400, 0),
+            "29.02.2000 00:00",
+            "високосний рік"
         );
+        assert_eq!(time_at(1_794_389_580, 0), "11.11.2026 09:33");
+        assert_eq!(time_at(4_133_980_740, 0), "31.12.2100 23:59");
+        // Київ узимку UTC+2: та сама мить — 11:33.
+        assert_eq!(time_at(1_794_389_580, 7200), "11.11.2026 11:33");
+        // Зсув переносить через північ і через рік.
+        assert_eq!(time_at(4_133_980_740, 3600), "01.01.2101 00:59");
+        assert_eq!(time_at(0, -3600), "31.12.1969 23:00");
+        assert_eq!(short_time_at(1_794_389_580, 0, 1_794_400_000, 0), "09:33");
+        assert_eq!(
+            short_time_at(1_794_389_580, 0, 1_794_478_400, 0),
+            "11.11.2026 09:33"
+        );
+        // 23:30 UTC 11.11 — це вже 12.11 у Києві, як і «зараз» 08:00 UTC 12.11: той самий місцевий день.
+        let late = 1_794_355_200 + 23 * 3600 + 1800;
+        let next_morning = 1_794_355_200 + 86_400 + 8 * 3600;
+        assert_eq!(short_time_at(late, 7200, next_morning, 7200), "01:30");
+        assert_eq!(
+            short_time_at(late, 0, next_morning, 0),
+            "11.11.2026 23:30",
+            "за UTC це вчора"
+        );
+        // Зсув самого моменту береться окремо від зсуву «зараз» (перехід на літній час між ними).
+        assert_eq!(short_time_at(late, 7200, next_morning, 10_800), "01:30");
     }
 
     #[test]

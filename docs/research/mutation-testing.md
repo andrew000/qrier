@@ -111,8 +111,8 @@ docker compose run --rm -T -e MUTATION_ONLY='^store/' dev just mutation docs/res
 | `qrier-cli` | 12 | 12 | 0 | 0 | 0 |
 | `qrier-transport` | 4 | 4 | 0 | 0 | 0 |
 | `qrier-transport-lan` | 45 | 45 | 0 | 0 | 0 |
-| `qrier-desktop` | 50 | 50 | 0 | 0 | 0 |
-| **Разом** | **1167** | **1151** | **12** | **4** | **2** |
+| `qrier-desktop` | 55 | 55 | 0 | 0 | 0 |
+| **Разом** | **1172** | **1156** | **12** | **4** | **2** |
 
 `qrier-core` і `qrier-transport-lan` — за гілкою `lan-fixes` ([нижче](#гілка-lan-fixes-етап-1)), ознака `heard` транспорту й увесь `qrier-desktop` — за гілкою `ui-iced` ([нижче](#гілка-ui-iced-етап-1)); `qrier-store` — за гілкою `ui` ([нижче](#гілка-ui-етап-1)); `qrier-keystore`, `qrier-cli` і `qrier-sync` — за гілкою `core-followup` ([нижче](#гілка-core-followup-етап-1)); мутації `qrier-cli` етапу 0 і гілки `transport-lan` для вузла, зустрічі й циклу тепер лічаться в `qrier-core`.
 
@@ -517,6 +517,8 @@ docker compose run --rm -T -e MUTATION_ONLY='^store/' dev just mutation docs/res
 Перший повтор на `d03ce3f` зупинився на 26 мутаціях ([результат](data/mutation-ui-iced-fix-d03ce3f-20261111T102455Z-run1.txt)): у новому рядку списку бракувало пробілу між назвою й шаблоном, і під `set -u` процеси обривали список на ньому. Рядок виправлено (`594f37d`); перевірка шаблонів тепер теж іде під `set -u`.
 
 **Повтор** `MUTATION_ONLY='^desktop/'` на `594f37d`: 50 мутацій, 6 процесів, 4 хв 4 с, **виявлено всі**, таймаутів немає ([результат](data/mutation-ui-iced-fix-594f37d-20261111T102918Z-run1.txt), [стан](data/mutation-ui-iced-fix-594f37d-20261111T102918Z-run1-progress.txt)). Контрольний прогін: `qrier-desktop` 34 тести. Чинний файл `qrier-desktop` — з цього повтору.
+
+**Правки перед злиттям.** Місцевий час замість UTC (`format::time_at` зі зсувом поясу) і кроки підказки про брандмауер у вікні. Нові мутації — 5: зсув поясу не враховується, секунди дня від'ємні до 1970, короткий час не для сьогодні, кроки підказки не розгортаються, кроки лишаються після блокування. Повтор лише зміненого (рішення власника) — `MUTATION_ONLY='^desktop/ui/format\||кроки підказки'` на `5dc4e9c`: 10 мутацій, **виявлено всі**, таймаутів немає ([результат](data/mutation-ui-iced-time-5dc4e9c-20261111T114358Z-run1.txt)). Разом `desktop/*` — 55; рядки `desktop/ui/format` у чинному файлі — з цього прогону.
 
 ### Гілка `ui` (етап 1)
 

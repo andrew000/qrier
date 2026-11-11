@@ -12,7 +12,7 @@ use qrier_desktop::ui::state::{Message, Pane, PinField, ThemeChoice, Ui};
 use qrier_desktop::ui::{theme, view};
 use qrier_desktop::{INTER_REGULAR, INTER_SEMIBOLD};
 
-/// 11.11.2026 09:30 UTC: сталий час для повідомлень на знімках.
+/// 11.11.2026 09:30 UTC: сталий час для повідомлень на знімках. На екрані — місцевий час машини рендеру (у контейнері — UTC).
 const AT: u64 = 1_794_389_400;
 
 fn info(phase: dto::Phase, keystore: dto::Keystore) -> dto::State {
@@ -200,6 +200,7 @@ fn screens() -> Vec<(&'static str, Ui, f32)> {
     firewall.update(Message::Tick(t0 + Duration::from_secs(30)));
     firewall.update(Message::Discovery(Some(false)));
     assert!(firewall.firewall, "підказка про брандмауер на знімку");
+    firewall.update(Message::ToggleFirewallDetails);
     firewall.update(Message::EditLabel);
     shots.push(("6-firewall-label", firewall, 700.0));
 

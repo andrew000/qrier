@@ -784,3 +784,26 @@ fn a_stale_clock_does_not_shorten_the_hold() {
     assert!(ui.update(Message::Tick(at(2899))).is_empty());
     assert_eq!(ui.update(Message::Tick(at(2900))), vec![Effect::Nuke]);
 }
+
+#[test]
+fn firewall_details_expand_in_the_window_and_collapse_on_lock() {
+    let (mut ui, _) = unlocked();
+    assert!(!ui.firewall_details);
+    assert!(ui.update(Message::ToggleFirewallDetails).is_empty());
+    assert!(ui.firewall_details, "«Докладніше» розгортає кроки");
+    ui.update(Message::ToggleFirewallDetails);
+    assert!(!ui.firewall_details, "«Згорнути» згортає");
+    ui.update(Message::ToggleFirewallDetails);
+    ui.update(Message::StateLoaded(info(
+        dto::Phase::Locked,
+        dto::Keystore::Dpapi,
+    )));
+    assert!(!ui.firewall_details, "після блокування згорнуто");
+    assert!(
+        strings::FIREWALL_STEPS
+            .iter()
+            .chain([&strings::FIREWALL])
+            .all(|line| !line.contains("docs/")),
+        "у вікні немає посилань на файли, яких у користувача немає"
+    );
+}

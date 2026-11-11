@@ -301,6 +301,20 @@ build-windows:
     cargo build --release --locked -p qrier-cli -p qrier-desktop
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-windows-report.ps1
 
+# Linux-бінарники для приймання (docs/acceptance-stage1.md): release qrier-desktop і qrier-cli з контейнера в
+# dist/linux разом із SHA256SUMS. Бінарники прив'язані до glibc образу (bookworm, 2.36), але просять не новіше
+# GLIBC_2.35: найстаріша Ubuntu — 22.04.
+build-linux:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo build --release --locked -p qrier-desktop -p qrier-cli
+    mkdir -p dist/linux
+    cp "${CARGO_TARGET_DIR:-target}/release/qrier-desktop" "${CARGO_TARGET_DIR:-target}/release/qrier-cli" dist/linux/
+    cd dist/linux
+    sha256sum qrier-desktop qrier-cli | tee SHA256SUMS
+    echo "найновіша версія glibc, якої просять бінарники:"
+    objdump -T qrier-desktop qrier-cli | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+
 # Дві чисті release-збірки і порівняння sha256 (запуск на хості)
 build-repro:
     docker compose build repro

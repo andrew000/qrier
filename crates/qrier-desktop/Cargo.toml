@@ -16,6 +16,10 @@ qrier-transport-lan = { path = "../qrier-transport-lan" }
 iced = { version = "=0.14.0", default-features = false, features = ["wgpu", "tiny-skia", "tokio", "x11", "wayland"] }
 # Нативний діалог файлів: під Windows — системний, під Linux — xdg-desktop-portal поверх D-Bus, без GTK.
 rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal"] }
+# Місцевий час на екрані (рішення власника 2026-11-11): лише зсув часового поясу ОС — фіча `clock`. Дерево:
+# iana-time-zone, num-traits, libm (Linux), windows-link (Windows). `time` не дає зсуву в багатопотоковому
+# процесі під Linux, `jiff` більший.
+chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 # Уже в дереві через qrier-core; тут — блокувальні виклики Argon2 і запис профілю поза потоком інтерфейсу.
 tokio = { version = "=1.54.1", default-features = false, features = ["rt", "rt-multi-thread", "sync"] }
 
