@@ -1,0 +1,17 @@
+<!-- Маніфест Windows для qrier-desktop: залежність від Common Controls v6, без якої діалоги Tauri (muda,
+     TaskDialogIndirect) не завантажуються. Той самий текст, що типовий маніфест tauri-build 2.7.4
+     (src/windows-app-manifest.xml). Вбудовується лінкером у всі цілі, зокрема в тести (build.rs). -->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity
+        type="win32"
+        name="Microsoft.Windows.Common-Controls"
+        version="6.0.0.0"
+        processorArchitecture="*"
+        publicKeyToken="6595b64144ccf1df"
+        language="*"
+      />
+    </dependentAssembly>
+  </dependency>
+</assembly>
