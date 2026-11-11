@@ -787,6 +787,7 @@ async fn new_outgoing_calls_at_once_and_simultaneous_calls_settle() {
     let _ = from;
 
     // Обидва надсилають одночасно: виклики назустріч розходяться, обидва повідомлення доставлено.
+    let crossing = tokio::time::Instant::now();
     shared.armed.store(true, Ordering::SeqCst);
     let (one, two) = tokio::join!(
         core_a.send(bob_id, b"simultaneous a".to_vec()),
@@ -816,6 +817,12 @@ async fn new_outgoing_calls_at_once_and_simultaneous_calls_settle() {
     assert!(
         got_a && got_b,
         "одночасні повідомлення не доставлено: {got_a} {got_b}"
+    );
+    // Власний лінк обірвано одразу, а не через тайм-аут рукостискання (10 с).
+    assert!(
+        crossing.elapsed() < Duration::from_secs(9),
+        "одночасний виклик розв'язано лише за {:?}",
+        crossing.elapsed()
     );
     assert!(
         no_violations(&seen_a) && no_violations(&seen_b),

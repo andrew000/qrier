@@ -394,3 +394,32 @@ async fn a_dead_first_address_leaves_time_for_the_next() {
         started.elapsed()
     );
 }
+
+/// Вхідний лінк від знайденого вузла несе його `ephemeral_id`: слухач подвійного стеку бачить IPv4 як
+/// `::ffff:a.b.c.d`, і без зведення до IPv4 адресу не впізнано б (цикл вузла тоді не розв'язав би
+/// одночасний виклик, ADR-0083).
+#[tokio::test(flavor = "current_thread")]
+async fn incoming_link_from_a_seen_node_carries_its_ephemeral() {
+    let (eph_a, eph_b) = ([0x2a; 16], [0x2b; 16]);
+    let mut a = LanTransport::new(Presence::Announce, unbounded()).unwrap();
+    let mut b = LanTransport::new(Presence::Announce, unbounded()).unwrap();
+    a.set_identity(eph_a).unwrap();
+    b.set_identity(eph_b).unwrap();
+    let to_a = seen(&mut b, eph_a).await;
+    let _ = seen(&mut a, eph_b).await;
+    let (dialed, accepted) = tokio::join!(b.connect(&to_a), incoming(&mut a));
+    assert_eq!(dialed.unwrap().peer(), Some(eph_a));
+    assert_eq!(
+        accepted.peer(),
+        Some(eph_b),
+        "вхідний від знайденого не впізнано"
+    );
+    accepted.handshake_signal().done();
+}
+
+/// Типова межа частоти — 12 нових з'єднань з однієї адреси за хвилину (рішення власника 2026-11-11).
+#[test]
+fn default_rate_limit_is_twelve_a_minute() {
+    assert_eq!(Limits::default().per_addr_per_minute, 12);
+    assert_eq!(qrier_transport_lan::PER_ADDR_PER_MINUTE, 12);
+}

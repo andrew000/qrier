@@ -1334,7 +1334,7 @@ mutations() {
     mut core/profile "wipe лишає секрети" 's/    secrets\.destroy\(\)\?;\n    let dir = ProfileDir::open\(path, rng\)\?;/    let dir = ProfileDir::open(path, rng)?;/'
 
     # qrier-core: цикл і API (рішення власника 2026-11-10).
-    mut core/run "раніше при повідомленні не діє" 's/                            peers\.hurry\(config\.remeet, config\.min_remeet\);/                            let _ = \&peers;/'
+    mut core/run "раніше при повідомленні не діє" 's/                            peers\.hurry\(config\.remeet, config\.min_remeet_high, config\.min_remeet_low\);\n                            warn_if_full/                            let _ = \&peers;\n                            warn_if_full/'
     mut core/run "форма завжди повна" 's/Ok\(if marks\.mutual \|\| marks\.heard \{/Ok(if false {/'
     mut core/run "форма завжди коротка" 's/Ok\(if marks\.mutual \|\| marks\.heard \{/Ok(if true {/'
     mut core/run "доставка не позначається" 's/    node\.store_mut\(\)\.mark_delivered\(&report\.own_acked, now\)\?;\n//'
@@ -1344,7 +1344,7 @@ mutations() {
 
     # qrier-cli: цикл LAN і сигнал рукостискання (ADR-0069).
     mut core/run "кличе раніше за проміжок" 's/at\.elapsed\(\) >= remeet/at.elapsed() >= Duration::ZERO/'
-    mut core/run "кличе всіх знайдених" 's/\.filter\(\|\(\(_, peer\), _\)\| dials_first\(own, peer, presence\)\)//'
+    mut core/run "кличе всіх знайдених" 's/                Self::by_rule\(own, key, presence\)\n/                true\n/'
     mut core/run "кадровий лінк веде потоковий цикл" 's/if info\.framing != Framing::Stream \{\n        return None;\n    \}//'
     mut core/run "ролі переставлено" 's/qrier_transport::Role::Dialer => qrier_sync::Role::Initiator,/qrier_transport::Role::Dialer => qrier_sync::Role::Responder,/'
     mut core/pipe "сигнал рукостискання не подається" 's/            on_handshake\(\);/            let _ = \&mut on_handshake;/'
@@ -1363,7 +1363,7 @@ mutations() {
     mut lan/announce "великі літери в імені" 's/(b\x27a\x27\.\.=b\x27f\x27 => Some\(byte - b\x27a\x27 \+ 10\),)/$1\n        b\x27A\x27..=b\x27F\x27 => Some(byte - b\x27A\x27 + 10),/'
     mut lan/announce "версія будь-яка" 's/value == Some\(VERSION\)/value.is_some()/'
     mut lan/announce "ім.я хоста без .local" 's/format!\("\{\}\.local\.", instance_name\(ephemeral\)\)/instance_name(ephemeral)/'
-    mut lan/addr "IPv6 першим" 's/sorted\.sort_by_key\(\|addr\| \(addr\.is_ipv6\(\), \*addr\)\);/sorted.sort_by_key(|addr| (addr.is_ipv4(), *addr));/'
+    mut lan/addr "IPv6 першим" 's/        SocketAddr::V4\(_\) => 0,\n        SocketAddr::V6\(v6\) if is_link_local_v6\(v6\.ip\(\)\) => 3,\n        SocketAddr::V6\(_\) => 1,/        SocketAddr::V4(_) => 1,\n        SocketAddr::V6(v6) if is_link_local_v6(v6.ip()) => 3,\n        SocketAddr::V6(_) => 0,/'
     mut lan/addr "нульовий порт приймається" 's/if socket\.port\(\) == 0 \|\| out\.len\(\) == MAX_ADDRS \{/if out.len() == MAX_ADDRS {/'
     mut lan/addr "межа адрес не перевіряється" 's/if socket\.port\(\) == 0 \|\| out\.len\(\) == MAX_ADDRS \{/if socket.port() == 0 {/'
     mut lan/addr "адреса чужого транспорту" 's/    if addr\.transport_id\(\) != TRANSPORT_ID \{\n        return Err\(TransportError::BadAddr\);\n    \}\n//'
@@ -1391,6 +1391,28 @@ mutations() {
     mut lan/lib "власний анонс повідомляється" 's/if Some\(ephemeral\) == self\.ephemeral\n\s+\|\| /if /'
     mut lan/lib "інша версія повідомляється" 's/\n\s+\|\| !version_matches\(service\.get_property_val_str\(VERSION_KEY\)\)//'
     mut lan/lib "ротація лишає старий порт" 's/        self\.withdraw\(\);\n        let Some\(ephemeral\) = self\.ephemeral else \{/        let Some(ephemeral) = self.ephemeral else {/'
+    # Гілка lan-fixes (ADR-0083): адреси, слухачі, поспіх, одночасний виклик.
+    mut lan/addr "link-local IPv4 раніше за глобальні IPv6" 's/SocketAddr::V4\(v4\) if v4\.ip\(\)\.is_link_local\(\) => 2,/SocketAddr::V4(v4) if v4.ip().is_link_local() => 1,/'
+    mut lan/addr "link-local IPv6 раніше" 's/SocketAddr::V6\(v6\) if is_link_local_v6\(v6\.ip\(\)\) => 3,/SocketAddr::V6(v6) if is_link_local_v6(v6.ip()) => 1,/'
+    mut lan/addr "link-local за ширшою маскою" 's/ip\.segments\(\)\[0\] & 0xffc0 == 0xfe80/ip.segments()[0] \& 0xff00 == 0xfe00/'
+    mut lan/addr "link-local без scope пробується" 's/!is_link_local_v6\(v6\.ip\(\)\) \|\| v6\.scope_id\(\) != 0/true/'
+    mut lan/addr "межа без черги рангів" 's/            if count < MAX_ADDRS && taken\[index\] < group\.len\(\) \{/            while count < MAX_ADDRS \&\& taken[index] < group.len() {/'
+    mut lan/addr "повтори не відкидаються" 's/        if !group\.contains\(addr\) \{\n            group\.push\(\*addr\);\n        \}/        group.push(*addr);/'
+    mut lan/lib "подвійний стек — лише IPv4" 's/                if dual_stack\(&v6, port\)\? \{\n                    return Ok\(vec!\[v6\]\);\n                \}/                let _ = (\&v6, dual_stack);\n                return Ok(vec![std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0))?]);/'
+    mut lan/lib "адреса джерела не зводиться до IPv4" 's/        let from = SocketAddr::new\(from\.ip\(\)\.to_canonical\(\), from\.port\(\)\);\n//'
+    mut lan/lib "мертва адреса бере весь бюджет" 's/let share = left \/ u32::try_from\(sockets\.len\(\) - index\)\.unwrap_or\(u32::MAX\);/let share = left;/'
+    mut lan/lib "ліміт частоти 6" 's/pub const PER_ADDR_PER_MINUTE: usize = 12;/pub const PER_ADDR_PER_MINUTE: usize = 6;/'
+    mut core/run "поспіх не кличе всупереч правилу" 's/                    \|\| \(self\.urgent\.contains\(\*key\) && !self\.yielded\.contains\(\*key\)\)/                    || false/'
+    mut core/run "поступка не діє" 's/\(self\.urgent\.contains\(\*key\) && !self\.yielded\.contains\(\*key\)\)/self.urgent.contains(*key)/'
+    mut core/run "поспіх не позначає знайдених" 's/        self\.urgent\.extend\(self\.seen\.keys\(\)\.copied\(\)\);\n//'
+    mut core/run "завершена зустріч не знімає поспіху" 's/        if completed \{\n            self\.urgent\.remove\(&key\);/        if false {\n            self.urgent.remove(\&key);/'
+    mut core/run "зниклий лишається в поспіху" 's/    fn gone\(&mut self, key: &Key\) -> bool \{\n        self\.urgent\.remove\(key\);/    fn gone(\&mut self, key: \&Key) -> bool {/'
+    mut core/run "Low як High" 's/            let min = if self\.low\.contains\(&key\.0\) \{/            let min = if false {/'
+    mut core/run "новий ACK не поспішає" 's/    if met\.received \{\n        peers\.hurry/    if false {\n        peers.hurry/'
+    mut core/run "будь-який підсумок — завершена зустріч" 's/        completed: report\.outcome == Some\(Outcome::Completed\),/        completed: report.outcome.is_some(),/'
+    mut core/run "невдалий виклик не поступається" 's/                        if !met\.completed \{\n                            peers\.yielded\.insert\(key\);\n                        \}/                        let _ = \&met;/'
+    mut core/run "власний лінк не обривається" 's/                        abort\.store\(true, Ordering::Relaxed\);/                        let _ = \&abort;/'
+    mut core/pipe "обрив ззовні не діє" 's/        if link_open && abort\.load\(Ordering::Relaxed\) \{/        if false \&\& abort.load(Ordering::Relaxed) {/'
 
     # Гілка ui (docs/plan-ui.md): мітки, налаштування, заповнення, поступ, стан власних повідомлень.
     mut store/settings "мітка без обрізання" 's/let label = label\.trim\(\);/let label = label;/'
