@@ -58,27 +58,3 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends iproute2=6.1.0-3 \
     && rm -rf /var/lib/apt/lists/*
 
-# Десктоп-UI (гілка ui, REQUEST схвалено власником 2026-11-10). Окремий шар у кінці, щоб не перезбирати
-# інструменти вище.
-# - Node.js LTS — офіційний архів із перевіркою SHA-256 з SHASUMS256.txt релізу v24.22.2: збирає
-#   статичний ui/dist і запускає перевірки фронтенду. На Windows-хост Node не ставиться.
-# - Системні пакети Tauri під Linux (WebKitGTK 4.1, librsvg, libxdo, file). libssl-dev не береться:
-#   прямий OpenSSL заборонено (AGENTS.md §3); libayatana-appindicator — ні, трею немає.
-RUN set -eu; \
-    case "$(uname -m)" in \
-        x86_64) arch=x64; sum=48cc0e21e048790e54c0cf5749c2725005313d652651c40b7a21feb9697aaf75 ;; \
-        aarch64) arch=arm64; sum=eb187837a2230d4047161ac0be008584e16b46f726e9c9490ee35dc6b17d9ba8 ;; \
-        *) echo "Непідтримувана архітектура: $(uname -m)" >&2; exit 1 ;; \
-    esac; \
-    curl -fsSL -o /tmp/node.tar.xz "https://nodejs.org/dist/v24.22.2/node-v24.22.2-linux-$arch.tar.xz"; \
-    echo "$sum  /tmp/node.tar.xz" | sha256sum -c -; \
-    tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 --no-same-owner; \
-    rm /tmp/node.tar.xz; \
-    node --version; npm --version
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        libwebkit2gtk-4.1-dev=2.50.6-1~deb12u2 \
-        librsvg2-dev=2.54.7+dfsg-1~deb12u1 \
-        libxdo-dev=1:3.20160805.1-5 \
-        file=1:5.44-3 \
-    && rm -rf /var/lib/apt/lists/*
