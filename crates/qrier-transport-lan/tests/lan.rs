@@ -316,3 +316,81 @@ async fn new_connections_from_one_address_are_rate_limited() {
     assert!(closed(&mut third).await);
     assert_eq!(a.open(), 0);
 }
+
+/// Чи є на машині IPv6 (хоча б `::1`). Без нього перевірка IPv6 неможлива: тест каже це вголос.
+fn ipv6_available() -> bool {
+    std::net::TcpListener::bind("[::1]:0").is_ok()
+}
+
+/// Обидві родини адрес доходять до того самого порту (ADR-0083). Відтворює падіння CI: mDNS дав лише
+/// адреси IPv6, а слухач був лише IPv4.
+#[tokio::test(flavor = "current_thread")]
+async fn both_address_families_reach_the_same_port() {
+    let mut a = LanTransport::new(Presence::Announce, unbounded()).unwrap();
+    let b = LanTransport::new(Presence::Passive, unbounded()).unwrap();
+    a.set_identity([0x1c; 16]).unwrap();
+    let port = a.local_port().unwrap();
+    let mut families = vec![std::net::SocketAddr::from(([127, 0, 0, 1], port))];
+    if ipv6_available() {
+        families.push(std::net::SocketAddr::from((
+            std::net::Ipv6Addr::LOCALHOST,
+            port,
+        )));
+    } else {
+        eprintln!("УВАГА: IPv6 на цій машині немає — перевірено лише IPv4");
+    }
+    for socket in families {
+        // Лише одна адреса в PeerAddr: з\'єднання мусить пройти саме нею.
+        let only = qrier_transport_lan::encode(&[socket]);
+        assert_eq!(decode(&only).unwrap(), vec![socket]);
+        let (dialed, accepted) = tokio::join!(b.connect(&only), incoming(&mut a));
+        assert!(dialed.is_ok(), "{socket}: {:?}", dialed.err());
+        accepted.handshake_signal().done();
+    }
+}
+
+/// Мертва перша адреса не з'їдає весь час: кожна дістає частку бюджету, і жива друга з'єднується
+/// в межах `connect_timeout`.
+#[tokio::test(flavor = "current_thread")]
+async fn a_dead_first_address_leaves_time_for_the_next() {
+    let limits = Limits {
+        connect_timeout: Duration::from_secs(2),
+        ..unbounded()
+    };
+    let mut a = LanTransport::new(Presence::Announce, limits).unwrap();
+    let b = LanTransport::new(Presence::Passive, limits).unwrap();
+    a.set_identity([0x1d; 16]).unwrap();
+    let port = a.local_port().unwrap();
+    // 192.0.2.1 — TEST-NET-1 (RFC 5737): відповіді не буде, а ранг IPv4 ставить її першою.
+    let dead = std::net::SocketAddr::from(([192, 0, 2, 1], port));
+    if ipv6_available() {
+        let live = std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, port));
+        let addr = qrier_transport_lan::encode(&[live, dead]);
+        assert_eq!(
+            decode(&addr).unwrap(),
+            vec![dead, live],
+            "IPv4 раніше за IPv6"
+        );
+        let started = std::time::Instant::now();
+        let (dialed, accepted) = tokio::join!(b.connect(&addr), incoming(&mut a));
+        assert!(dialed.is_ok(), "{:?}", dialed.err());
+        accepted.handshake_signal().done();
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+    } else {
+        eprintln!("УВАГА: IPv6 на цій машині немає — перевірено лише відмову мертвої адреси");
+    }
+
+    // Лише мертва адреса: відмова не пізніше за бюджет.
+    let started = std::time::Instant::now();
+    let refused = b.connect(&qrier_transport_lan::encode(&[dead])).await;
+    assert!(refused.is_err());
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
+}
