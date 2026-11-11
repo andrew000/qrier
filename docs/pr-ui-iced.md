@@ -161,12 +161,12 @@ REQUEST, схвалені наперед: `iced` (фічі `tokio`, `wgpu`, `tin
 | Перевірка | Результат |
 | --- | --- |
 | `just check` (новий образ) | зелений на `7c322d9`, 73 набори тестів |
-| `just ci` (act) | ОЧІКУЄ |
-| `just build-repro` | ОЧІКУЄ |
+| `just ci` (act) | на `a845819` зелений **з першого прогону**, 73 набори тестів |
+| `just build-repro` | на `a845819`: дві чисті збірки **ідентичні**, 17 артефактів; `qrier-desktop` (Linux) SHA-256 `a864764e9f75df2ee7923f7408c08b00ba6dd021c6f505533a99ae80abda98f0`, `qrier-cli` — `6b624dad5020634dbc31bcb33642221925e9fe37e2cbefda2afeac34bd9fa12b` |
 | Мутації `desktop/*` і нова `lan/lib` (раз на гілку) | на `7c322d9`: 49 мутацій, 6 процесів, 7 хв 6 с, **виявлено всі**, таймаутів немає. `qrier-desktop` 48, нова ознака `heard` у `qrier-transport-lan` 1 ([mutation-testing.md](research/mutation-testing.md#гілка-ui-iced-етап-1)) |
 | `cargo deny` | зелений; вразливостей немає (див. «Залежності») |
 | Тести `qrier-desktop` на Windows-хості | усі зелені (25 модульних, 6 `app`, `shots`, doctest): тестові бінарники вантажаться без маніфесту comctl |
-| `just build-windows` | зелений; версії інструментів збігаються з `overview.md`. SHA-256 — у підсумку нижче |
+| `just build-windows` | на `a845819` зелений; версії інструментів збігаються з `overview.md`. `qrier-desktop.exe` SHA-256 `1cf7dc4433ebf60030c883d6e968e6fae2777163bc69048c842d6e28bd0b8aec`, `qrier-cli.exe` — `aea49d4a6a712cd6e3f61c9e74c7425344aba5fe39557986f271bd575bab8edf`. Release запускається й закривається з кодом 0 (типовий рендерер і `tiny-skia`) |
 | Запуск `qrier-desktop.exe` на Windows-хості (`QRIER_DESKTOP_EXIT_AFTER=6`) | debug і release: типовий рендерер — код 0; `ICED_BACKEND=tiny-skia` — 0; `ICED_BACKEND=wgpu` — 0 |
 | Запасний програмний рендерер | `WGPU_BACKEND=metal` (у Windows такого адаптера немає): лише `wgpu` — код 1 «graphics context could not be created»; типовий запуск сам перейшов на `tiny-skia` — код 0. Неіснуючий `ICED_BACKEND` — код 1, тобто змінна справді вибирає рендерер |
 | Файли застосунку на диску | release до створення профілю не створив жодного файлу в каталозі даних |
