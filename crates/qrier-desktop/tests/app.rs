@@ -1,4 +1,4 @@
-//! Логіка команд десктопа без WebView: стани, PIN, картки, мітки, статуси, режим присутності
+//! Логіка команд десктопа без вікна: стани, PIN, картки, мітки, статуси, режим присутності
 //! (`docs/plan-ui.md`, «Тести»). Профілі малі (`Size::Test`), Argon2 — найменший дозволений, транспортів
 //! немає: доставку через кур'єра перевіряють тести `qrier-core`.
 
@@ -57,7 +57,7 @@ fn config(dir: &Path) -> Config {
             iterations: 1,
             parallelism: 1,
         },
-        transports: Arc::new(|_| Ok(Vec::new())),
+        transports: Arc::new(|_| Ok((Vec::new(), None))),
     }
 }
 
@@ -76,8 +76,12 @@ fn pin(text: &str) -> Zeroizing<String> {
     Zeroizing::new(text.to_owned())
 }
 
+/// Один рантайм на весь тестовий процес, як у застосунку: задачі вузла живуть між викликами.
 fn run<T>(future: impl core::future::Future<Output = T>) -> T {
-    tauri::async_runtime::block_on(future)
+    static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    RUNTIME
+        .get_or_init(|| tokio::runtime::Runtime::new().unwrap())
+        .block_on(future)
 }
 
 /// Профіль із запасним файлом секретів: у контейнері немає ні DPAPI, ні служби Secret Service.
@@ -381,4 +385,22 @@ fn leftover_secrets_do_not_block_creation() {
     run(h.app.lock()).unwrap();
     run(h.app.unlock(pin("111111"))).unwrap();
     run(h.app.lock()).unwrap();
+}
+
+/// Ознака транспорту «чули mDNS» доходить до інтерфейсу лише для відкритого профілю (ADR-0084).
+#[test]
+fn discovery_reports_the_transport_flag() {
+    use std::sync::atomic::AtomicBool;
+    let temp = TempDir::new("discovery");
+    let heard = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&heard);
+    let mut config = config(temp.path());
+    config.transports = Arc::new(move |_| Ok((Vec::new(), Some(Arc::clone(&flag)))));
+    let app = App::new(config, Arc::new(|_| {}));
+    assert_eq!(app.discovery(), None, "профілю ще немає");
+    run(app.create(pin("111111"), ProfileSize::M256, true, |_, _| {})).unwrap();
+    assert_eq!(app.discovery(), Some(false));
+    heard.store(true, Ordering::Relaxed);
+    assert_eq!(app.discovery(), Some(true));
+    run(app.lock()).unwrap();
 }

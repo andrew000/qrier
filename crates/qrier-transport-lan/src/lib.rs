@@ -28,6 +28,7 @@ use core::future::Future;
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use mdns_sd::{ResolvedService, ServiceDaemon, ServiceEvent, ServiceInfo};
@@ -106,6 +107,8 @@ pub struct LanTransport {
     pending: Arc<PendingCount>,
     admission: Arc<Admission>,
     limits: Limits,
+    /// Чи розв'язано хоч один анонс служби Qrier, включно з власним (ADR-0084).
+    heard: Arc<AtomicBool>,
 }
 
 impl LanTransport {
@@ -129,7 +132,16 @@ impl LanTransport {
             pending: Arc::new(PendingCount::default()),
             admission: Arc::new(Admission::default()),
             limits,
+            heard: Arc::new(AtomicBool::new(false)),
         })
+    }
+
+    /// Ознака «демон mDNS чув хоч один анонс служби Qrier, включно з власним» (ADR-0084). Якщо за кілька
+    /// секунд після анонсу її немає, multicast блокує брандмауер або мережі немає: інтерфейс показує підказку.
+    /// Ставиться, коли вузол обробляє події транспорту ([`Transport::next_event`]), і більше не знімається.
+    #[must_use]
+    pub fn heard(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.heard)
     }
 
     /// Порт прослуховування, якщо вузол анонсується.
@@ -200,7 +212,11 @@ impl LanTransport {
     /// Подія з анонсу, якщо він наш і чужий для цього вузла.
     fn on_service(&mut self, event: ServiceEvent) -> Option<TransportEvent> {
         match event {
-            ServiceEvent::ServiceResolved(service) => self.on_resolved(&service),
+            ServiceEvent::ServiceResolved(service) => {
+                // До фільтра «свій»: власний анонс теж доводить, що multicast доходить.
+                self.heard.store(true, Ordering::Relaxed);
+                self.on_resolved(&service)
+            }
             ServiceEvent::ServiceRemoved(_, full) => {
                 let ephemeral = parse_full_name(&full)?;
                 self.known.retain(|_, known| *known != ephemeral);

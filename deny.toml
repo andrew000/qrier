@@ -18,7 +18,7 @@ ignore = [
     # review-by: 2026-12-31
     { id = "RUSTSEC-2026-0459", reason = "SQLite < 3.54 у SQLCipher (`-wal` з іншим розміром сторінки); виправленої збірки SQLCipher немає; вектор вимагає права запису в каталог профілю, поза моделлю етапу 0; перегляд до 2026-12-31; ADR-0066" },
     # review-by: 2027-05-31
-    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error (unmaintained, не вразливість): лише процедурний макрос glib-macros у прив'язках GTK3 (gtk-rs 0.18), які тягне Tauri під Linux; заміни без переходу Tauri на GTK4 немає; відповідь власника 3 до docs/plan-ui.md; ADR-0081" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser (unmaintained, не вразливість): розбір шрифтів у fontdb ← cosmic-text ← iced; читає лише вбудований шрифт застосунку й системні шрифти машини, а не дані з мережі; виправленої версії немає, iced 0.14 іншого розбирача не має; перегляд — з наступним випуском iced; ADR-0084" },
 ]
 
 [licenses]
@@ -32,26 +32,26 @@ allow = [
     "Unicode-3.0",
 ]
 confidence-threshold = 0.8
-# Винятки окремих крейтів (відповідь власника 3 до docs/plan-ui.md, ADR-0081): кожен з причиною й строком
-# перегляду, як винятки advisories. Перевірено `cargo tree -e normal` для Linux і Windows.
+# Винятки окремих крейтів (відповідь власника 3 до docs/plan-ui.md, ADR-0084): кожен з причиною й строком
+# перегляду, як винятки advisories. Усі ліцензії тут дозвільні; перевірено `cargo tree -i` для Linux і Windows.
 exceptions = [
     # review-by: 2027-05-31
-    # option-ext: у бінарнику: dirs-sys ← dirs ← tauri; MPL-2.0 — copyleft на рівні файлу, код не змінюється, джерело на crates.io
-    { crate = "option-ext", allow = ["MPL-2.0"] },
+    # arrayref: BSD-2-Clause; tiny-skia ← iced_tiny_skia (програмний рендерер)
+    { crate = "arrayref", allow = ["BSD-2-Clause"] },
     # review-by: 2027-05-31
-    # cssparser: лише під час збирання (dom_query ← tauri-utils ← tauri-codegen, процедурний макрос); у бінарнику — лише під Android (wry), поза етапом 1
-    { crate = "cssparser", allow = ["MPL-2.0"] },
+    # clipboard-win: BSL-1.0; буфер обміну під Windows: window_clipboard ← iced_winit
+    { crate = "clipboard-win", allow = ["BSL-1.0"] },
     # review-by: 2027-05-31
-    # cssparser-macros: процедурний макрос cssparser; те саме
-    { crate = "cssparser-macros", allow = ["MPL-2.0"] },
+    # error-code: BSL-1.0; залежність clipboard-win
+    { crate = "error-code", allow = ["BSL-1.0"] },
     # review-by: 2027-05-31
-    # dtoa-short: залежність cssparser; те саме
-    { crate = "dtoa-short", allow = ["MPL-2.0"] },
+    # libloading: ISC; завантаження Vulkan (ash ← wgpu-hal) і Wayland (dlib ← wayland-sys) під час виконання
+    { crate = "libloading", allow = ["ISC"] },
     # review-by: 2027-05-31
-    # selectors: залежність dom_query; те саме
-    { crate = "selectors", allow = ["MPL-2.0"] },
+    # slotmap: Zlib; база шрифтів fontdb ← cosmic-text
+    { crate = "slotmap", allow = ["Zlib"] },
     # review-by: 2027-05-31
-    # foldhash: Zlib — дозвільна ліцензія; лише під час збирання (dom_query ← tauri-codegen)
+    # foldhash: Zlib; hashbrown ← naga, wgpu-hal (рендерер wgpu)
     { crate = "foldhash", allow = ["Zlib"] },
 ]
 

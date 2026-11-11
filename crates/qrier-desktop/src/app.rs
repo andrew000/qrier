@@ -1,14 +1,14 @@
-//! Стан застосунку й логіка команд без WebView (`docs/plan-ui.md`, «Структура»): `NoProfile` → `Locked` →
-//! `Unlocked(Core)`, один профіль на процес. Кожна команда над відкритим вузлом викликає рівно одну
+//! Стан застосунку й логіка команд без вікна (`docs/plan-ui.md`, «Структура»; ADR-0084): `NoProfile` →
+//! `Locked` → `Unlocked(Core)`, один профіль на процес. Кожна команда над відкритим вузлом викликає рівно одну
 //! команду [`Core`]; команди життєвого циклу — вільні функції `qrier_core::profile` у блокувальному
-//! потоці (Argon2, запис 2·`S`).
+//! потоці tokio (Argon2, запис 2·`S`), тож потік інтерфейсу не блокується.
 //!
-//! PIN приходить рядком із WebView і одразу загортається в [`Zeroizing`]; назад він не повертається
-//! ніколи (ADR-0080). Будь-яка відмова PIN — однаковий [`Failure::WrongPin`], і для неправильного PIN, і для
-//! «додати PIN» у decoy (відповідь власника 6).
+//! PIN приходить у [`Zeroizing`] і назад не повертається ніколи. Будь-яка відмова PIN — однаковий
+//! [`Failure::WrongPin`], і для неправильного PIN, і для «додати PIN» у decoy (відповідь власника 6).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as SyncMutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -25,19 +25,26 @@ use qrier_core::{
     DynTransport, LABEL_MAX_CHARS, NodeId, PreKeyBundle, Presence, ProfileSize, SlotKind,
     SlotParams, Zeroizing, card,
 };
-use tauri::async_runtime::{JoinHandle, Mutex};
+use tokio::sync::Mutex;
+use tokio::task::JoinHandle;
 
-use crate::dto;
 use crate::nearby::Nearby;
+use crate::{dto, strings};
 
 /// Строки дії власної картки на вибір, діб (відповідь власника 14).
 pub const CARD_DAYS: [u64; 3] = [7, 30, 90];
 
-/// Транспорти для вузла: у застосунку — LAN, у тестах — порожньо або в пам'яті.
-pub type Transports =
-    Arc<dyn Fn(Presence) -> Result<Vec<Box<dyn DynTransport>>, String> + Send + Sync>;
+/// Ознака транспорту «чув хоч один анонс mDNS, включно з власним» (ADR-0084): ставить транспорт, читає
+/// інтерфейс для підказки про брандмауер.
+pub type Heard = Arc<AtomicBool>;
 
-/// Куди йдуть події для фронтенду.
+/// Транспорти вузла й ознака [`Heard`], якщо транспорт її дає.
+pub type TransportSet = (Vec<Box<dyn DynTransport>>, Option<Heard>);
+
+/// Звідки беруться транспорти: у застосунку — LAN, у тестах — порожньо.
+pub type Transports = Arc<dyn Fn(Presence) -> Result<TransportSet, String> + Send + Sync>;
+
+/// Куди йдуть події для інтерфейсу.
 pub type Sink = Arc<dyn Fn(dto::Event) + Send + Sync>;
 
 /// Умови застосунку.
@@ -95,31 +102,19 @@ pub enum Failure {
 }
 
 impl Failure {
-    /// Для фронтенду.
+    /// Для інтерфейсу: код для логіки й текст для людини.
     #[must_use]
     pub fn to_dto(&self) -> dto::Failure {
         let (code, message) = match self {
-            Self::WrongPin => ("wrongPin", "PIN не підходить".to_owned()),
-            Self::ShortPin => (
-                "shortPin",
-                format!("PIN має містити щонайменше {MIN_PIN_LEN} символів"),
-            ),
-            Self::State => ("state", "дія зараз недоступна".to_owned()),
+            Self::WrongPin => ("wrongPin", strings::WRONG_PIN.to_owned()),
+            Self::ShortPin => ("shortPin", strings::short_pin(MIN_PIN_LEN)),
+            Self::State => ("state", strings::STATE.to_owned()),
             Self::Keystore(text) => ("keystore", text.clone()),
-            Self::NoCard => (
-                "noCard",
-                "картку не знайдено: відкрийте файл ще раз".to_owned(),
-            ),
-            Self::BadCard(text) => ("badCard", format!("файл картки не прочитано: {text}")),
-            Self::Days => ("days", "строк дії картки: 7, 30 або 90 діб".to_owned()),
-            Self::TextLength => (
-                "textLength",
-                format!("текст має бути від 1 до {MAX_TEXT_BYTES} байтів"),
-            ),
-            Self::Label => (
-                "label",
-                format!("мітка — до {LABEL_MAX_CHARS} символів, без керівних символів"),
-            ),
+            Self::NoCard => ("noCard", strings::NO_CARD.to_owned()),
+            Self::BadCard(text) => ("badCard", strings::bad_card(text)),
+            Self::Days => ("days", strings::DAYS.to_owned()),
+            Self::TextLength => ("textLength", strings::text_length(MAX_TEXT_BYTES)),
+            Self::Label => ("label", strings::label(LABEL_MAX_CHARS)),
             Self::Other(text) => ("other", text.clone()),
         };
         dto::Failure { code, message }
@@ -172,7 +167,7 @@ fn hex(bytes: &[u8]) -> String {
 ///
 /// [`Failure::Other`], якщо це не 64 шістнадцяткові цифри.
 pub fn node_of(text: &str) -> Result<NodeId, Failure> {
-    let bad = || Failure::Other("неправильний node_id".to_owned());
+    let bad = || Failure::Other(strings::BAD_NODE.to_owned());
     if text.len() != 64 || !text.is_ascii() {
         return Err(bad());
     }
@@ -248,6 +243,7 @@ pub struct App {
     phase: Mutex<Phase>,
     nearby: Arc<SyncMutex<Nearby>>,
     cards: SyncMutex<(u64, BTreeMap<u64, PreKeyBundle>)>,
+    heard: SyncMutex<Option<Heard>>,
     sink: Sink,
 }
 
@@ -265,6 +261,7 @@ impl App {
             phase: Mutex::new(phase),
             nearby: Arc::default(),
             cards: SyncMutex::new((0, BTreeMap::new())),
+            heard: SyncMutex::new(None),
             sink,
         }
     }
@@ -285,7 +282,7 @@ impl App {
             Phase::Unlocked(session) => (dto::Phase::Unlocked, session.keystore, None),
             other => {
                 let config = self.config.clone();
-                let probe = tauri::async_runtime::spawn_blocking(move || {
+                let probe = tokio::task::spawn_blocking(move || {
                     if config.insecure_secrets().exists() {
                         return (dto::Keystore::InsecureFile, None);
                     }
@@ -337,7 +334,7 @@ impl App {
         let config = self.config.clone();
         let size = config.size_override.unwrap_or(Size::Standard(size));
         let creating = Zeroizing::new(pin.as_bytes().to_vec());
-        tauri::async_runtime::spawn_blocking(move || -> Result<(), Failure> {
+        tokio::task::spawn_blocking(move || -> Result<(), Failure> {
             let mut progress = progress;
             // Профілю немає, тож секрети в каталозі — залишок невдалого створення; з ними новий профіль не
             // записав би своїх (`KeystoreError::Exists`).
@@ -394,7 +391,7 @@ impl App {
 
     async fn open(&self, phase: &mut Phase, pin: Zeroizing<String>) -> Result<(), Failure> {
         let config = self.config.clone();
-        let (opened, kind) = tauri::async_runtime::spawn_blocking(move || {
+        let (opened, kind) = tokio::task::spawn_blocking(move || {
             let secrets = existing_secrets(&config).map_err(|error| match error {
                 // Без keystore профіль однаково не відкривається: це не відрізняється від PIN.
                 Failure::Keystore(_) | Failure::Other(_) => Failure::WrongPin,
@@ -417,7 +414,7 @@ impl App {
             .node
             .stored_presence()
             .map_err(|error| Failure::Other(error.to_string()))?;
-        let transports = match (self.config.transports)(presence) {
+        let (transports, heard) = match (self.config.transports)(presence) {
             Ok(transports) => transports,
             Err(text) => {
                 let _ = opened.node.into_store().close(now());
@@ -442,15 +439,19 @@ impl App {
         *nearby
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Nearby::default();
-        let forward = tauri::async_runtime::spawn(async move {
+        let forward = tokio::spawn(async move {
             while let Some(event) = events.recv().await {
                 forward(&event, &nearby, &sink);
             }
             // Канал закрився без блокування: цикл вузла закінчився сам.
             sink(dto::Event::Stopped {
-                message: "вузол зупинився; розблокуйте профіль знову".to_owned(),
+                message: strings::STOPPED.to_owned(),
             });
         });
+        *self
+            .heard
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = heard;
         *phase = Phase::Unlocked(Session {
             core,
             forward,
@@ -497,7 +498,7 @@ impl App {
             Err(error) => return Err(error.into()),
         }
         let config = self.config.clone();
-        tauri::async_runtime::spawn_blocking(move || {
+        tokio::task::spawn_blocking(move || {
             let secrets = existing_secrets(&config)?;
             profile::wipe(
                 &config.profile(),
@@ -533,7 +534,7 @@ impl App {
             return Err(Failure::State);
         }
         let config = self.config.clone();
-        tauri::async_runtime::spawn_blocking(move || {
+        tokio::task::spawn_blocking(move || {
             let secrets = existing_secrets(&config).map_err(|_| Failure::WrongPin)?;
             profile::add_pin(
                 &config.profile(),
@@ -785,6 +786,18 @@ impl App {
         })
     }
 
+    /// Чи чув транспорт хоч один анонс mDNS, включно з власним (ADR-0084): `None` — профіль не відкрито або
+    /// транспорт ознаки не дає. Ознака лишається від останнього відкриття; інтерфейс питає її лише для
+    /// відкритого профілю.
+    #[must_use]
+    pub fn discovery(&self) -> Option<bool> {
+        self.heard
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(|heard| heard.load(Ordering::Relaxed))
+    }
+
     /// Знімок «вузлів поруч».
     #[must_use]
     pub fn nearby(&self) -> dto::Nearby {
@@ -807,7 +820,25 @@ impl App {
     }
 }
 
-/// Подія ядра → проєкція «вузлів поруч» і подія фронтенду.
+/// Читає файл картки, не більший за межу формату: недовірений файл не читається в пам'ять цілком.
+///
+/// # Помилки
+///
+/// [`Failure::BadCard`] для завеликого файлу, [`Failure::Other`], якщо файл не прочитано.
+pub fn read_card_file(path: &Path) -> Result<Vec<u8>, Failure> {
+    use std::io::Read;
+    let limit = u64::try_from(card::MAX_CARD_LEN).unwrap_or(u64::MAX) + 1;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(limit).read_to_end(&mut bytes))
+        .map_err(|error| Failure::Other(error.to_string()))?;
+    if bytes.len() > card::MAX_CARD_LEN {
+        return Err(Failure::BadCard(strings::CARD_TOO_LARGE.to_owned()));
+    }
+    Ok(bytes)
+}
+
+/// Подія ядра → проєкція «вузлів поруч» і подія інтерфейсу.
 fn forward(event: &CoreEvent, nearby: &SyncMutex<Nearby>, sink: &Sink) {
     let changed = nearby
         .lock()
@@ -857,7 +888,7 @@ mod tests {
         (out, nearby.lock().unwrap().snapshot())
     }
 
-    /// Події ядра стають подіями фронтенду: статуси за `bundle_id`, нове повідомлення, заповнення, зміна
+    /// Події ядра стають подіями інтерфейсу: статуси за `bundle_id`, нове повідомлення, заповнення, зміна
     /// «вузлів поруч».
     #[test]
     fn core_events_become_frontend_events() {
@@ -906,6 +937,17 @@ mod tests {
             ]
         );
         assert_eq!(nearby.peers.len(), 1);
+    }
+
+    #[test]
+    fn a_card_file_larger_than_the_format_is_refused_unread() {
+        let path = std::env::temp_dir().join(format!("qrier-card-limit-{}", std::process::id()));
+        std::fs::write(&path, vec![0u8; card::MAX_CARD_LEN]).unwrap();
+        assert_eq!(read_card_file(&path).unwrap().len(), card::MAX_CARD_LEN);
+        std::fs::write(&path, vec![0u8; card::MAX_CARD_LEN + 1]).unwrap();
+        assert!(matches!(read_card_file(&path), Err(Failure::BadCard(_))));
+        std::fs::remove_file(&path).unwrap();
+        assert!(read_card_file(&path).is_err(), "немає файла");
     }
 
     #[test]

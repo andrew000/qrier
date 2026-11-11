@@ -1,0 +1,419 @@
+//! Усі рядки інтерфейсу українською — в одному модулі (ADR-0084). Інші модулі не містять тексту для людини,
+//! лише посилаються сюди.
+
+use crate::dto::{Keystore, SentStatus};
+
+/// Назва застосунку й заголовок вікна.
+pub const APP: &str = "Qrier";
+
+// Створення профілю.
+/// Заголовок екрана створення.
+pub const CREATE_TITLE: &str = "Новий профіль";
+/// Поле PIN.
+pub fn create_pin(min: usize) -> String {
+    format!("PIN (щонайменше {min} символів)")
+}
+/// Повтор PIN.
+pub const CREATE_REPEAT: &str = "PIN ще раз";
+/// Розмір профілю.
+pub const CREATE_SIZE: &str = "Розмір профілю";
+/// Пояснення про два файли.
+pub fn create_size_note(both: &str) -> String {
+    format!(
+        "На диску профіль займе {both} одразу: два файли однакового розміру, щоб зовні не було видно, чи є \
+         профіль примусу. Розмір потім не змінюється."
+    )
+}
+/// Попередження про DPAPI.
+pub const KEYSTORE_DPAPI: &str = "Секрети профілю зберігає Windows (DPAPI) і прив'язує до цього облікового запису. \
+     Будь-яка програма, запущена під цим користувачем, може попросити Windows їх розшифрувати. Після \
+     перевстановлення Windows чи в іншому обліковому записі профіль не відкриється; резервної копії немає.";
+/// Попередження про Secret Service.
+pub const KEYSTORE_SECRET_SERVICE: &str = "Секрети профілю зберігає служба Secret Service (наприклад, GNOME Keyring). \
+     Поки keyring розблоковано, він віддає секрети будь-якій програмі цього користувача. Без keyring профіль не \
+     відкриється.";
+/// Keystore ОС недоступний.
+pub fn keystore_unavailable(note: Option<&str>) -> String {
+    match note {
+        Some(note) => format!("Keystore ОС недоступний: {note}."),
+        None => "Keystore ОС недоступний.".to_owned(),
+    }
+}
+/// Ризик запасного файлу.
+pub const KEYSTORE_FILE_RISK: &str = "Секрети можна зберегти лише у звичайному файлі поруч із профілем. Хто скопіює \
+     цей файл разом із профілем, зможе перебирати PIN на іншому комп'ютері; стримує його лише повільний Argon2id.";
+/// Згода на запасний файл.
+pub const KEYSTORE_FILE_CONSENT: &str = "Я розумію ризик і зберігаю секрети у файлі";
+/// Кнопка створення.
+pub const CREATE_BUTTON: &str = "Створити профіль";
+/// Поки обчислюється ключ.
+pub const CREATE_DERIVING: &str = "Обчислення ключа з PIN…";
+/// Поступ запису.
+pub fn create_progress(done: &str, total: &str) -> String {
+    format!("Запис файлів: {done} з {total}")
+}
+/// PIN не збігаються.
+pub const PINS_DIFFER: &str = "PIN не збігаються";
+/// Без згоди на файл.
+pub const NEEDS_CONSENT: &str =
+    "Без keystore ОС профіль можна створити лише з явною згодою на файл секретів";
+
+// Розблокування.
+/// Поле PIN.
+pub const UNLOCK_PIN: &str = "PIN";
+/// Кнопка.
+pub const UNLOCK_BUTTON: &str = "Відкрити";
+/// Поки відкривається.
+pub const UNLOCK_BUSY: &str = "Відкриваємо…";
+/// Найменша довжина.
+pub fn unlock_min(min: usize) -> String {
+    format!("Найменша довжина PIN — {min} символів.")
+}
+/// Поки читається стан.
+pub const LOADING: &str = "Завантаження…";
+
+// Головне вікно.
+/// Пошуку немає, тож порожній список пояснює, що робити.
+pub const NO_CONTACTS: &str =
+    "Контактів ще немає. Обміняйтеся файлами карток і звірте відбитки — кнопка «Моя картка».";
+/// Позначка звіреного відбитка.
+pub const VERIFIED: &str = "✓ звірено";
+/// Не звірено.
+pub const NOT_VERIFIED: &str = "не звірено";
+/// Картками обмінялися взаємно.
+pub const MUTUAL: &str = "взаємно";
+/// Від контакта вже приходило повідомлення.
+pub const HEARD: &str = "писав";
+/// Рядок «вузли поруч».
+pub fn nearby_row(count: usize) -> String {
+    format!("Вузли поруч: {count}")
+}
+/// Кнопка власної картки.
+pub const MY_CARD: &str = "Моя картка";
+/// Налаштування.
+pub const SETTINGS: &str = "Налаштування";
+/// Заблокувати.
+pub const LOCK: &str = "Заблокувати";
+/// Порожня права панель.
+pub const PICK_CONTACT: &str = "Оберіть контакт ліворуч або додайте новий через «Моя картка».";
+/// Закрити банер.
+pub const CLOSE: &str = "Закрити";
+
+// Розмова.
+/// Повідомлень ще немає.
+pub const NO_MESSAGES: &str = "Повідомлень ще немає.";
+/// Поле вводу.
+pub const MESSAGE_PLACEHOLDER: &str = "Повідомлення";
+/// Надіслати.
+pub const SEND: &str = "Надіслати";
+/// Лічильник байтів.
+pub fn bytes_counter(used: usize, max: usize) -> String {
+    format!("{used} / {max} байтів")
+}
+/// Пропуск у розмові.
+pub fn waiting(first: u64, last: u64) -> String {
+    if first == last {
+        "Очікуємо повідомлення, надісланого раніше: воно ще в дорозі.".to_owned()
+    } else {
+        format!(
+            "Очікуємо {} повідомлень, надісланих раніше: вони ще в дорозі.",
+            last - first + 1
+        )
+    }
+}
+/// Час отриманого: за годинником відправника.
+pub fn received_at(time: &str) -> String {
+    format!("{time} (годинник відправника)")
+}
+/// Відбиток не звірено — у заголовку розмови.
+pub const HEADER_NOT_VERIFIED: &str = "відбиток не звірено";
+/// Мітка.
+pub const LABEL: &str = "Мітка";
+/// Зберегти.
+pub const SAVE: &str = "Зберегти";
+/// Скасувати.
+pub const CANCEL: &str = "Скасувати";
+/// Поставити позначку звірення.
+pub const MARK_VERIFIED: &str = "Відбиток звірено";
+
+/// Значок статусу власного повідомлення (ADR-0079): лише гліфи, що є у вбудованому шрифті.
+#[must_use]
+pub const fn status_icon(status: SentStatus) -> &'static str {
+    match status {
+        SentStatus::Queued => "○",
+        SentStatus::WithCouriers => "✓",
+        SentStatus::Delivered => "✓✓",
+        SentStatus::Expired => "⊘",
+    }
+}
+
+/// Назва статусу.
+#[must_use]
+pub const fn status_text(status: SentStatus) -> &'static str {
+    match status {
+        SentStatus::Queued => "у черзі",
+        SentStatus::WithCouriers => "у кур'єрів",
+        SentStatus::Delivered => "доставлено",
+        SentStatus::Expired => "строк минув",
+    }
+}
+
+/// Пояснення статусу (підказка над значком).
+#[must_use]
+pub const fn status_hint(status: SentStatus) -> &'static str {
+    match status {
+        SentStatus::Queued => "У черзі: жодної копії ще не передано іншому вузлу.",
+        SentStatus::WithCouriers => {
+            "У кур'єрів: копія залишила пристрій, її прийняв інший вузол. Це не означає, що вона вже ближче до \
+             адресата."
+        }
+        SentStatus::Delivered => "Доставлено: адресат підтвердив отримання.",
+        SentStatus::Expired => {
+            "Строк минув: за 7 діб підтвердження не прийшло; повідомлення більше не передається."
+        }
+    }
+}
+
+// Картка.
+/// Мій відбиток.
+pub const MY_FINGERPRINT: &str = "Мій відбиток";
+/// Пояснення.
+pub const MY_FINGERPRINT_NOTE: &str =
+    "Прочитайте його вголос співрозмовнику, коли він додає вашу картку.";
+/// Строк дії картки.
+pub const CARD_DAYS: &str = "Строк дії картки";
+/// Діб.
+pub fn days(n: u64) -> String {
+    format!("{n} діб")
+}
+/// Зберегти картку.
+pub const EXPORT_CARD: &str = "Зберегти мою картку у файл…";
+/// Додати контакт.
+pub const IMPORT_CARD: &str = "Додати контакт із файлу…";
+/// Картку збережено.
+pub fn card_saved(days: u64) -> String {
+    format!("Картку збережено, строк дії — {days} діб.")
+}
+/// Нова картка.
+pub const NEW_CARD: &str = "Нова картка";
+/// Вже є.
+pub const CARD_KNOWN: &str = "Цей контакт уже є: картку буде оновлено.";
+/// Прострочена.
+pub fn card_expired(at: &str) -> String {
+    format!("Строк дії картки минув {at}: попросіть нову.")
+}
+/// Діє до.
+pub fn card_valid(until: &str) -> String {
+    format!("Діє до {until}.")
+}
+/// Звірте.
+pub const CARD_COMPARE: &str = "Звірте відбиток із тим, що співрозмовник бачить у себе:";
+/// Мітка.
+pub fn label_field(max: usize) -> String {
+    format!("Мітка (лише на цьому пристрої, до {max} символів)")
+}
+/// Звірено вголос.
+pub const CARD_VERIFIED: &str = "Відбиток звірено вголос — слова збігаються";
+/// Взаємно.
+pub const CARD_MUTUAL: &str = "Ми обмінялися картками взаємно (тоді перше повідомлення коротше)";
+/// Додати.
+pub const ADD: &str = "Додати";
+
+// Вузли поруч.
+/// Заголовок.
+pub const NEARBY_TITLE: &str = "Вузли поруч";
+/// Пояснення.
+pub const NEARBY_NOTE: &str = "Вузли знають одне одного лише за випадковими мітками, що змінюються кожні 15 хвилин: \
+     тут не видно, хто саме поруч. Будь-який із них може бути кур'єром для ваших повідомлень.";
+/// Нікого.
+pub const NEARBY_NONE: &str = "Зараз нікого не видно.";
+/// Назва транспорту.
+pub fn transport(id: u16) -> String {
+    match id {
+        1 => "LAN".to_owned(),
+        other => format!("транспорт {other}"),
+    }
+}
+/// Знайдено.
+pub fn found_at(transport: &str, time: &str) -> String {
+    format!("{transport}, знайдено {time}")
+}
+/// Підсумок зустрічі.
+pub fn meeting(
+    time: &str,
+    completed: bool,
+    initiator: bool,
+    received: usize,
+    acked: usize,
+) -> String {
+    let end = if completed {
+        "завершена"
+    } else {
+        "обірвана"
+    };
+    let who = if initiator {
+        "кликав цей вузол"
+    } else {
+        "кликали цей вузол"
+    };
+    format!("{time}: {end}, {who}; отримано {received}, підтверджено {acked}")
+}
+/// Невдалі з'єднання.
+pub fn connect_failures(n: u32) -> String {
+    format!("Не вдалося з'єднатися: {n} разів.")
+}
+/// Великі bundle.
+pub fn large_deferred(n: u32) -> String {
+    format!("{n} великих повідомлень чекають кращого з'єднання.")
+}
+/// Нещодавні.
+pub const RECENT: &str = "Нещодавні зустрічі";
+
+// Налаштування.
+/// Присутність.
+pub const PRESENCE: &str = "Присутність";
+/// Пасивний режим.
+pub const PASSIVE: &str = "Пасивний режим: вузол не оголошує себе в мережі, а сам кличе тих, кого бачить. Режим \
+     зберігається в профілі.";
+/// Тема.
+pub const THEME: &str = "Тема";
+/// Світла.
+pub const THEME_LIGHT: &str = "Світла";
+/// Темна.
+pub const THEME_DARK: &str = "Темна";
+/// Блокування.
+pub const LOCKING: &str = "Блокування";
+/// Пояснення.
+pub const LOCKING_NOTE: &str = "Блокування зупиняє вузол і закриває профіль: ключі зникають із пам'яті, і відкрити \
+     профіль знову можна лише PIN. Заблокований вузол не переносить нічиїх повідомлень.";
+/// Кнопка.
+pub const LOCK_NOW: &str = "Заблокувати зараз";
+/// Автоблокування.
+pub const AUTOLOCK: &str = "Автоблокування без дій";
+/// Варіант автоблокування.
+pub fn autolock(minutes: u32) -> String {
+    if minutes == 0 {
+        "вимкнено".to_owned()
+    } else {
+        format!("{minutes} хв")
+    }
+}
+/// Чому вимкнене.
+pub const AUTOLOCK_NOTE: &str =
+    "Типово вимкнене: поки профіль відкритий, вузол працює кур'єром для інших.";
+/// Додатковий PIN.
+pub const EXTRA_PIN: &str = "Додатковий PIN";
+/// Примусу.
+pub const PIN_DURESS: &str = "PIN примусу — відкриває окремий порожній профіль";
+/// Стирання.
+pub const PIN_NUKE: &str = "PIN стирання — знищує профіль і відкриває новий порожній";
+/// Попередження про примус.
+pub const DURESS_WARNING: &str = "Порожній профіль примусу може виглядати підозріло, якщо від вас очікують \
+     листування. Новий PIN примусу знищує попередній профіль примусу.";
+/// Ваш PIN.
+pub const YOUR_PIN: &str = "Ваш PIN";
+/// Новий PIN.
+pub fn new_pin(min: usize) -> String {
+    format!("Новий PIN (щонайменше {min} символів)")
+}
+/// Повтор.
+pub const NEW_PIN_REPEAT: &str = "Новий PIN ще раз";
+/// Кнопка.
+pub const ADD_PIN: &str = "Додати PIN";
+/// Нові PIN не збігаються.
+pub const NEW_PINS_DIFFER: &str = "Нові PIN не збігаються";
+/// Додано примусу.
+pub const DURESS_ADDED: &str = "PIN примусу додано.";
+/// Додано стирання.
+pub const NUKE_ADDED: &str = "PIN стирання додано.";
+/// Сховище.
+pub const STORAGE: &str = "Сховище";
+/// Розмір файлу.
+pub fn profile_size(size: &str) -> String {
+    format!("Профіль: {size} на файл, двічі.")
+}
+/// Заповнено.
+pub fn filled(used: &str, capacity: &str, percent: u8) -> String {
+    format!("Заповнено: {used} з {capacity} ({percent} %).")
+}
+/// Механізм секретів.
+pub fn secrets(keystore: Keystore) -> String {
+    let name = match keystore {
+        Keystore::Dpapi => "Windows DPAPI",
+        Keystore::SecretService => "Secret Service (keyring)",
+        Keystore::InsecureFile => "звичайний файл — захищений лише PIN і Argon2id",
+        Keystore::Unavailable => "недоступний",
+    };
+    format!("Секрети профілю: {name}.")
+}
+/// Знищення.
+pub const NUKE_TITLE: &str = "Знищити профіль";
+/// Пояснення.
+pub const NUKE_NOTE: &str = "Спершу знищуються секрети, потім файли профілю. Повідомлення й контакти відновити буде \
+     неможливо. Утримуйте кнопку 2 секунди.";
+/// Кнопка.
+pub const NUKE_HOLD: &str = "Утримуйте, щоб знищити";
+
+// Банери.
+/// Заповнення.
+pub fn storage_warning(percent: u8) -> String {
+    format!("Файл профілю заповнено на {percent} %: скоро надсилання зупиниться.")
+}
+/// Вузол зупинився.
+pub const STOPPED: &str = "Вузол зупинився; розблокуйте профіль знову.";
+/// Брандмауер (ADR-0084).
+pub const FIREWALL: &str = "Схоже, брандмауер блокує пошук у локальній мережі: вузол не чує навіть власного \
+     анонсу, тож інші вузли його не знайдуть.";
+/// Розгорнути кроки.
+pub const FIREWALL_MORE: &str = "Докладніше";
+/// Згорнути кроки.
+pub const FIREWALL_LESS: &str = "Згорнути";
+/// Кроки, що розгортаються в банері (рішення власника 2026-11-11): обидва шляхи перевірено на його машині.
+pub const FIREWALL_STEPS: [&str; 4] = [
+    "Рекомендовано: дозвольте саме qrier-desktop — вхідний і вихідний UDP 5353 (mDNS) і вхідні TCP-з'єднання. \
+     Мережу можна лишити публічною: дозвіл стосується лише цієї програми.",
+    "Простіше: позначте мережу як приватну (довірену). Тоді брандмауер пропускає пошук у цій мережі для всіх \
+     програм.",
+    "Якщо брандмауер стоїть окремо від Windows (у складі антивірусу), зробіть те саме в його налаштуваннях: \
+     розблокуйте qrier-desktop або на його запит оберіть «дозволити» й «запам'ятати».",
+    "Після зміни заблокуйте й відкрийте профіль знову: підказка зникне, щойно вузол почує себе.",
+];
+
+// Помилки.
+/// PIN не підходить: однаково для будь-якої причини (ADR-0072).
+pub const WRONG_PIN: &str = "PIN не підходить";
+/// Закороткий PIN.
+pub fn short_pin(min: usize) -> String {
+    format!("PIN має містити щонайменше {min} символів")
+}
+/// Дія недоступна.
+pub const STATE: &str = "дія зараз недоступна";
+/// Немає картки.
+pub const NO_CARD: &str = "картку не знайдено: відкрийте файл ще раз";
+/// Файл картки не прочитано.
+pub fn bad_card(reason: &str) -> String {
+    format!("файл картки не прочитано: {reason}")
+}
+/// Завеликий файл.
+pub const CARD_TOO_LARGE: &str = "файл завеликий";
+/// Строк картки.
+pub const DAYS: &str = "строк дії картки: 7, 30 або 90 діб";
+/// Довжина тексту.
+pub fn text_length(max: usize) -> String {
+    format!("текст має бути від 1 до {max} байтів")
+}
+/// Мітка.
+pub fn label(max: usize) -> String {
+    format!("мітка — до {max} символів, без керівних символів")
+}
+/// Розмір профілю.
+pub const BAD_SIZE: &str = "розмір профілю: 256, 512, 1024, 2048 або 4096 МіБ";
+/// Неправильний `node_id`.
+pub const BAD_NODE: &str = "неправильний node_id";
+/// LAN-транспорт.
+pub fn lan(error: &str) -> String {
+    format!("LAN-транспорт: {error}")
+}
+
+/// Одиниці розміру.
+pub const UNITS: [&str; 4] = ["Б", "КіБ", "МіБ", "ГіБ"];

@@ -1,6 +1,6 @@
 # `qrier-core`
 
-Застосунок Qrier без інтерфейсу: вузол, профілі, файл картки, цикл над транспортами й API, яке десктоп-UI ([`qrier-desktop`](qrier-desktop.md), Tauri 2 + Svelte) викликає як команди й слухає як події. План — [plan-core.md](../plan-core.md), рішення — [ADR-0070](../decisions/ADR-0070-message-v1.md)…[ADR-0074](../decisions/ADR-0074-core-boundary-and-run-loop.md).
+Застосунок Qrier без інтерфейсу: вузол, профілі, файл картки, цикл над транспортами й API, яке десктоп-UI ([`qrier-desktop`](qrier-desktop.md), нативний на iced, ADR-0084) викликає як команди й слухає як події. План — [plan-core.md](../plan-core.md), рішення — [ADR-0070](../decisions/ADR-0070-message-v1.md)…[ADR-0074](../decisions/ADR-0074-core-boundary-and-run-loop.md).
 
 ## Межі
 

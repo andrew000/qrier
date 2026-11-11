@@ -1447,7 +1447,7 @@ mutations() {
     mut core/profile "поступ не передається" 's/    let dir = create_dir\(path, size, &slots, session\.profile_key\(\), rng, progress\)\?;/    let _ = \&progress;\n    let dir = create_dir(path, size, \&slots, session.profile_key(), rng, \&mut |_, _| {})?;/'
     mut core/profile "профіль є завжди" 's/    ProfileDir::is_created\(path\)\n/    { let _ = path; true }\n/'
 
-    # Команди десктопа: стан, PIN, картки, текст, проєкція «вузлів поруч», навігація.
+    # Команди десктопа: стан, PIN, картки, текст, проєкція «вузлів поруч».
     mut desktop/app "decoy відповідає інакше" 's/                _ => Failure::WrongPin,/                other => Failure::Other(other.to_string()),/'
     mut desktop/app "строк картки будь-який" 's/        if !CARD_DAYS\.contains\(&days\) \{/        if false {/'
     mut desktop/app "текст без межі" 's/text\.trim\(\)\.is_empty\(\) \|\| text\.len\(\) > MAX_TEXT_BYTES/text.trim().is_empty()/'
@@ -1459,15 +1459,53 @@ mutations() {
     mut desktop/nearby "роль переставлено" 's/initiator: \*role == qrier_core::run::SyncRole::Initiator,/initiator: *role != qrier_core::run::SyncRole::Initiator,/'
     mut desktop/nearby "збої з.єднання не лічаться" 's/self\.connect_failures = self\.connect_failures\.saturating_add\(1\);/let _ = self.connect_failures;/'
     mut desktop/nearby "зниклий не переходить до нещодавніх" 's/                    self\.remember\(meeting\);\n                \}\n                true/                    let _ = meeting;\n                }\n                true/'
-    mut desktop/lib "навігація на будь-який хост tauri" 's/"tauri" => url\.host_str\(\) == Some\("localhost"\),/"tauri" => true,/'
-    mut desktop/lib "навігація на будь-який http" 's/"http" \| "https" => url\.host_str\(\) == Some\("tauri\.localhost"\),/"http" | "https" => true,/'
-    mut desktop/lib "файл картки без межі" 's/    if bytes\.len\(\) > card::MAX_CARD_LEN \{/    if false {/'
-    mut desktop/lib "розмір не з переліку" 's/        256 => ProfileSize::M256,/        256 | 300 => ProfileSize::M256,/'
+    mut desktop/app "файл картки без межі" 's/    if bytes\.len\(\) > card::MAX_CARD_LEN \{/    if false {/'
+    mut desktop/app "ознака mDNS не читається" 's/\.map\(\|heard\| heard\.load\(Ordering::Relaxed\)\)/.map(|_| false)/'
+
+    # Інтерфейс на iced (ADR-0084): чистий update і форматування.
+    mut desktop/ui/state "PIN-и не порівнюються" 's/        if pin != repeat \{/        if false {/'
+    mut desktop/ui/state "короткий PIN приймається" 's/        if pin\.0\.len\(\) < min \{/        if false {/'
+    mut desktop/ui/state "згода на файл не потрібна" 's/        if needs_file && !self\.create\.consent \{/        if false {/'
+    mut desktop/ui/state "запасний файл без потреби" 's/            insecure: needs_file && self\.create\.consent,/            insecure: self.create.consent,/'
+    mut desktop/ui/state "розблокування двічі" 's/                if self\.unlock\.busy \{\n                    return Vec::new\(\);/                if false {\n                    return Vec::new();/'
+    mut desktop/ui/state "простій у секундах" 's/idle >= Duration::from_secs\(u64::from\(self\.autolock\) \* 60\)/idle >= Duration::from_secs(u64::from(self.autolock))/'
+    mut desktop/ui/state "вимкнене автоблокування діє" 's/            && self\.autolock > 0\n//'
+    mut desktop/ui/state "дія не скидає відлік" 's/                self\.now = now;\n                self\.last_activity = now;/                self.now = now;/'
+    mut desktop/ui/state "блокування повторюється" 's/        if self\.locking \{\n            return Vec::new\(\);/        if false {\n            return Vec::new();/'
+    mut desktop/ui/state "утримання коротше" 's/now\.saturating_duration_since\(started\) >= HOLD\)/now.saturating_duration_since(started) >= HOLD \/ 2)/'
+    mut desktop/ui/state "знищення двічі" 's/            && !self\.hold_fired\n        \{/        {/'
+    mut desktop/ui/state "відпускання не скидає" 's/                if !self\.hold_fired \{\n                    self\.hold = None;\n/                if !self.hold_fired {\n/'
+    mut desktop/ui/state "фокус не в тому полі" 's/Effect::Focus\(if info_phase == dto::Phase::NoProfile \{/Effect::Focus(if info_phase != dto::Phase::NoProfile {/'
+    mut desktop/ui/state "відлік від застарілого часу" 's/                    self\.hold_pending = true;/                    self.hold = Some(self.now);/'
+    mut desktop/ui/state "підказка без очікування" 's/>= DISCOVERY_GRACE\)/>= Duration::ZERO)/'
+    mut desktop/ui/state "підказка в пасивному режимі" 's/            && self\.passive\(\) == Some\(false\)/            \&\& self.passive() != Some(true)/'
+    mut desktop/ui/state "закрита підказка вертається" 's/            && !self\.firewall_dismissed;/;/'
+    mut desktop/ui/state "межа байтів не діє" 's/            && draft\.len\(\) <= self\.max_text_bytes\(\)/            \&\& true/'
+    mut desktop/ui/state "порожній текст надсилається з інтерфейсу" 's/            && !draft\.trim\(\)\.is_empty\(\)\n//'
+    mut desktop/ui/state "статус повертається назад" 's/\*current = format::later_status\(\*current, status\);/*current = status;/'
+    mut desktop/ui/state "чужа розмова на екрані" 's/                    if self\.main\.selected\.as_ref\(\) == Some\(&node\) \{\n                        self\.main\.history = history;/                    if true {\n                        self.main.history = history;/'
+    mut desktop/ui/state "прострочену картку додано" 's/            Some\(preview\) if !preview\.card\.expired => \{/            Some(preview) => {/'
+    mut desktop/ui/state "зупинка вузла не блокує" 's/                self\.banner = Some\(message\);\n                self\.lock\(\)/                self.banner = Some(message);\n                Vec::new()/'
+    mut desktop/ui/state "відкриття двічі читає все" 's/        if was_unlocked \{\n            return Vec::new\(\);/        if false {\n            return Vec::new();/'
+    mut desktop/ui/state "блокування лишає вікно" 's/            self\.main = Main::default\(\);\n//'
+    mut desktop/ui/state "новий PIN без повтору" 's/        if new != repeat \{/        if false {/'
+    mut desktop/ui/state "помилка стану не перечитує стан" 's/let state = failure\.code == "state";/let state = false;/'
+    mut desktop/ui/format "статуси навпаки" 's/if rank\(next\) > rank\(current\)/if rank(next) < rank(current)/'
+    mut desktop/ui/format "строк минув вище за доставлено" 's/        SentStatus::Expired => 2,/        SentStatus::Expired => 4,/'
+    mut desktop/ui/format "рік без поправки на січень і лютий" 's/let year = yoe \+ era \* 400 \+ if month <= 2 \{ 1 \} else \{ 0 \};/let year = yoe + era * 400;/'
+    mut desktop/ui/format "ініціали малими" 's/\.flat_map\(char::to_uppercase\)/.flat_map(char::to_lowercase)/'
+    mut desktop/ui/format "назва без мітки" 's/    contact\.label\.clone\(\)\.unwrap_or_else/    contact.label.clone().filter(|_| false).unwrap_or_else/'
+    mut desktop/ui/format "зсув поясу не враховується" 's/    i64::try_from\(unix\)\.unwrap_or\(i64::MAX \/ 2\) \+ i64::from\(offset\)/    i64::try_from(unix).unwrap_or(i64::MAX \/ 2)/'
+    mut desktop/ui/format "секунди дня від.ємні до 1970" 's/    let seconds = local\.rem_euclid\(86_400\);\n    format!\(\n        "\{day:02\}/    let seconds = local % 86_400;\n    format!(\n        "{day:02}/'
+    mut desktop/ui/format "короткий час не для сьогодні" 's/if local\.div_euclid\(86_400\) == local_seconds\(now, now_offset\)/if local.div_euclid(86_400) != local_seconds(now, now_offset)/'
+    mut desktop/ui/state "кроки підказки не розгортаються" 's/self\.firewall_details = !self\.firewall_details;/self.firewall_details = false;/'
+    mut desktop/ui/state "кроки підказки лишаються після блокування" 's/            self\.firewall_details = false;\n//'
     mut desktop/app "подія у кур.єрів як доставлено" 's/            bundle_ids: ids\(bundle_ids\),\n            status: dto::SentStatus::WithCouriers,/            bundle_ids: ids(bundle_ids),\n            status: dto::SentStatus::Delivered,/'
     mut desktop/app "подія строк минув не пересилається" 's/        CoreEvent::Expired \{ bundle_ids \} => sink\(dto::Event::StatusChanged \{/        CoreEvent::Expired { bundle_ids } if false => sink(dto::Event::StatusChanged {/'
-    mut desktop/app "подія фронтенду без лічильника" 's/            lamport: \*lamport,\n        \}\),/            lamport: 0,\n        }),/'
+    mut desktop/app "подія інтерфейсу без лічильника" 's/            lamport: \*lamport,\n        \}\),/            lamport: 0,\n        }),/'
     mut desktop/app "залишок секретів не прибирається" 's/            let _ = keystore::insecure_file\(&config\.insecure_secrets\(\)\)\.destroy\(\);\n//'
     mut desktop/app "знищення без профілю блокує" 's/        let Phase::Unlocked\(session\) = core::mem::replace\(&mut \*phase, Phase::Locked\) else \{\n            \*phase = self\.idle\(\);\n            return Err\(Failure::State\);\n        \};\n        session\.forward\.abort\(\);\n        match session\.core\.close\(now\(\)\)\.await \{\n            Ok\(\(\)\) \| Err\(ApiError::Run\(_\)\) => \{\}/        let Phase::Unlocked(session) = core::mem::replace(\&mut *phase, Phase::Locked) else {\n            *phase = Phase::Locked;\n            return Err(Failure::State);\n        };\n        session.forward.abort();\n        match session.core.close(now()).await {\n            Ok(()) | Err(ApiError::Run(_)) => {}/'
+    mut lan/lib "власний анонс не ставить ознаку" 's/                self\.heard\.store\(true, Ordering::Relaxed\);\n//'
 }
 
 # Окрема копія коду і окремий target на кожен робочий процес. Час файлів крейтів оновлюється: tar
@@ -1478,7 +1516,7 @@ prepare_tree() {
     WORK="/tmp/mutation-$WORKER"
     rm -rf "$WORK"
     mkdir -p "$WORK/tree"
-    (cd "$ROOT" && tar --exclude=./target --exclude=./.git --exclude=./fuzz --exclude=./dist --exclude=./crates/qrier-desktop/ui/node_modules -cf - .) | (cd "$WORK/tree" && tar xf -)
+    (cd "$ROOT" && tar --exclude=./target --exclude=./.git --exclude=./fuzz --exclude=./dist -cf - .) | (cd "$WORK/tree" && tar xf -)
     cd "$WORK/tree" || exit 1
     find crates -type f -exec touch {} +
     export CARGO_TARGET_DIR="$TARGET_ROOT/$WORKER"

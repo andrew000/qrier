@@ -1,0 +1,1093 @@
+//! Стан інтерфейсу, повідомлення й `update` (ADR-0084). Функція чиста: не знає вікна, `iced::Task` і
+//! годинника. Час приходить повідомленнями [`Message::Tick`] і [`Message::Activity`], а побічні дії
+//! повертаються переліком [`Effect`], який виконує тонкий адаптер (`crate::ui::run`). Тож уся поведінка
+//! екранів перевіряється звичайними тестами без вікна.
+
+use std::time::{Duration, Instant};
+
+use qrier_core::{ProfileSize, SlotKind, Zeroizing};
+
+use crate::dto;
+use crate::strings;
+use crate::ui::format;
+
+/// Скільки утримувати кнопку знищення (захист від випадкового натискання, не межа безпеки).
+pub const HOLD: Duration = Duration::from_secs(2);
+/// Скільки чекати після відкриття профілю, перш ніж вважати, що mDNS заблоковано: власний анонс у пробі
+/// на Windows-хості приходив за 0,8–7,7 с (`docs/pr-ui-iced.md`), тож із запасом.
+pub const DISCOVERY_GRACE: Duration = Duration::from_secs(20);
+/// Варіанти автоблокування, хвилин; 0 — вимкнено (відповідь власника 8).
+pub const AUTOLOCK_MINUTES: [u32; 4] = [0, 5, 15, 60];
+/// Розміри профілю з переліку ADR-0025.
+pub const SIZES: [ProfileSize; 5] = [
+    ProfileSize::M256,
+    ProfileSize::M512,
+    ProfileSize::G1,
+    ProfileSize::G2,
+    ProfileSize::G4,
+];
+
+/// Розмір профілю, МіБ.
+#[must_use]
+pub const fn size_mib(size: ProfileSize) -> u64 {
+    match size {
+        ProfileSize::M256 => 256,
+        ProfileSize::M512 => 512,
+        ProfileSize::G1 => 1024,
+        ProfileSize::G2 => 2048,
+        ProfileSize::G4 => 4096,
+    }
+}
+
+/// PIN на шляху до ядра. `Debug` не показує вмісту; пам'ять занулюється при знищенні.
+pub struct Pin(Zeroizing<String>);
+
+impl Pin {
+    /// Рядок у [`Zeroizing`] для `crate::app`.
+    #[must_use]
+    pub fn into_inner(self) -> Zeroizing<String> {
+        self.0
+    }
+}
+
+impl core::fmt::Debug for Pin {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("Pin(…)")
+    }
+}
+
+// Порівнюються два щойно введені PIN між собою (створення, новий PIN), а не з секретом профілю.
+impl PartialEq for Pin {
+    fn eq(&self, other: &Self) -> bool {
+        *self.0 == *other.0
+    }
+}
+
+/// Бере PIN із поля й лишає поле порожнім.
+fn take(field: &mut Zeroizing<String>) -> Pin {
+    Pin(core::mem::take(field))
+}
+
+/// Тема.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeChoice {
+    /// Світла.
+    Light,
+    /// Темна.
+    Dark,
+}
+
+/// Що показує права панель головного вікна.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pane {
+    /// Розмова з вибраним контактом (або запрошення вибрати).
+    Chat,
+    /// Власна картка й додавання контакта.
+    Card,
+    /// Налаштування.
+    Settings,
+    /// Вузли поруч.
+    Nearby,
+}
+
+/// Поле PIN.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PinField {
+    /// Створення: PIN.
+    CreatePin,
+    /// Створення: повтор.
+    CreateRepeat,
+    /// Розблокування.
+    Unlock,
+    /// Додатковий PIN: ваш PIN.
+    Normal,
+    /// Додатковий PIN: новий.
+    New,
+    /// Додатковий PIN: повтор нового.
+    Repeat,
+}
+
+/// Повідомлення інтерфейсу. `Debug` навмисно немає: [`Message::Pin`] несе введений PIN.
+#[derive(Clone)]
+pub enum Message {
+    /// Такт годинника: автоблокування, утримання, поступ.
+    Tick(Instant),
+    /// Дія користувача (миша, клавіатура): скидає відлік автоблокування.
+    Activity(Instant),
+    /// Користувач закриває вікно.
+    CloseRequested,
+    /// Подія ядра.
+    Core(dto::Event),
+    /// Чи чув транспорт mDNS (`None` — профіль не відкрито або ознаки немає).
+    Discovery(Option<bool>),
+    /// Поступ створення профілю: записано, усього.
+    CreateProgress(u64, u64),
+    /// Ввід у поле PIN.
+    Pin(PinField, String),
+    /// Розмір нового профілю.
+    CreateSize(ProfileSize),
+    /// Згода на запасний файл секретів.
+    CreateConsent(bool),
+    /// Створити профіль.
+    SubmitCreate,
+    /// Розблокувати.
+    SubmitUnlock,
+    /// Відкрити розмову.
+    Select(String),
+    /// Відкрити панель.
+    Open(Pane),
+    /// Текст повідомлення.
+    Draft(String),
+    /// Надіслати текст.
+    SendDraft,
+    /// Строк дії картки.
+    CardDays(u64),
+    /// Зберегти власну картку.
+    ExportCard,
+    /// Відкрити файл картки.
+    ImportCard,
+    /// Мітка нового контакта.
+    PreviewLabel(String),
+    /// Відбиток звірено.
+    PreviewVerified(bool),
+    /// Обмін взаємний.
+    PreviewMutual(bool),
+    /// Додати контакт із картки.
+    ConfirmAdd,
+    /// Не додавати.
+    CancelAdd,
+    /// Почати редагування мітки вибраного контакта.
+    EditLabel,
+    /// Текст мітки.
+    LabelInput(String),
+    /// Зберегти мітку.
+    SaveLabel,
+    /// Скасувати редагування.
+    CancelLabel,
+    /// Позначка «відбиток звірено» для вибраного контакта.
+    MarkVerified,
+    /// Пасивний режим.
+    SetPassive(bool),
+    /// Заблокувати зараз.
+    LockNow,
+    /// Автоблокування, хвилин.
+    Autolock(u32),
+    /// Вид додаткового PIN.
+    PinKind(SlotKind),
+    /// Додати PIN.
+    SubmitAddPin,
+    /// Кнопку знищення натиснуто.
+    HoldPress,
+    /// Кнопку знищення відпущено або курсор вийшов.
+    HoldRelease,
+    /// Тема.
+    Theme(ThemeChoice),
+    /// Закрити банер.
+    DismissBanner,
+    /// Закрити підказку про брандмауер.
+    DismissFirewall,
+    /// Розгорнути чи згорнути кроки підказки про брандмауер.
+    ToggleFirewallDetails,
+    /// Відповідь: стан застосунку.
+    StateLoaded(dto::State),
+    /// Відповідь: створення або розблокування.
+    Opened(Result<(), dto::Failure>),
+    /// Відповідь: блокування.
+    Locked(Result<(), dto::Failure>),
+    /// Відповідь: знищення.
+    Nuked(Result<(), dto::Failure>),
+    /// Відповідь: додатковий PIN.
+    PinAdded(SlotKind, Result<(), dto::Failure>),
+    /// Відповідь: контакти.
+    Contacts(Result<Vec<dto::Contact>, dto::Failure>),
+    /// Відповідь: власний відбиток.
+    Mine(Result<Vec<String>, dto::Failure>),
+    /// Відповідь: розмова з контактом.
+    Conversation(String, Result<Vec<dto::HistoryEntry>, dto::Failure>),
+    /// Відповідь: надіслано контакту.
+    Sent(String, Result<dto::Sent, dto::Failure>),
+    /// Відповідь: картку збережено (`false` — діалог скасовано).
+    CardSaved(u64, Result<bool, dto::Failure>),
+    /// Відповідь: картку відкрито (`None` — діалог скасовано).
+    CardPicked(Result<Option<dto::CardPreview>, dto::Failure>),
+    /// Відповідь: контакт додано.
+    ContactAdded(Result<String, dto::Failure>),
+    /// Відповідь: мітку, позначку або режим змінено.
+    Updated(Result<(), dto::Failure>),
+    /// Відповідь: заповнення й налаштування.
+    Status(Result<dto::Status, dto::Failure>),
+    /// Відповідь: знімок «вузлів поруч».
+    Nearby(dto::Nearby),
+}
+
+/// Побічна дія для адаптера.
+#[derive(Debug)]
+#[cfg_attr(test, derive(PartialEq))]
+pub enum Effect {
+    /// Перечитати стан застосунку.
+    LoadState,
+    /// Створити профіль.
+    Create {
+        /// PIN.
+        pin: Pin,
+        /// Розмір.
+        size: ProfileSize,
+        /// Згода на запасний файл секретів.
+        insecure: bool,
+    },
+    /// Розблокувати.
+    Unlock(Pin),
+    /// Заблокувати.
+    Lock,
+    /// Знищити профіль.
+    Nuke,
+    /// Додати PIN примусу чи стирання.
+    AddPin {
+        /// Вид.
+        kind: SlotKind,
+        /// Звичайний PIN.
+        normal: Pin,
+        /// Новий.
+        new: Pin,
+    },
+    /// Зберегти власну картку у файл (діалог ОС).
+    ExportCard(u64),
+    /// Відкрити файл картки (діалог ОС).
+    PickCard,
+    /// Додати контакт.
+    AddContact {
+        /// Токен картки.
+        token: u64,
+        /// Взаємно.
+        mutual: bool,
+        /// Звірено.
+        verified: bool,
+        /// Мітка.
+        label: String,
+    },
+    /// Перечитати контакти.
+    LoadContacts,
+    /// Прочитати власний відбиток.
+    LoadMine,
+    /// Перечитати розмову.
+    LoadConversation(String),
+    /// Надіслати.
+    Send {
+        /// Кому, hex.
+        node: String,
+        /// Текст.
+        text: String,
+    },
+    /// Мітка контакта.
+    SetLabel {
+        /// Кому, hex.
+        node: String,
+        /// Мітка.
+        label: String,
+    },
+    /// Позначка «звірено».
+    Verify(String),
+    /// Пасивний режим.
+    SetPresence(bool),
+    /// Перечитати заповнення й налаштування.
+    LoadStatus,
+    /// Перечитати «вузли поруч».
+    LoadNearby,
+    /// Заблокувати профіль і закрити застосунок.
+    Exit,
+    /// Перевести фокус клавіатури в поле PIN (екран створення чи розблокування, відмова PIN).
+    Focus(PinField),
+}
+
+/// Екран створення профілю.
+#[derive(Debug)]
+pub struct Create {
+    /// PIN.
+    pub pin: Zeroizing<String>,
+    /// Повтор.
+    pub repeat: Zeroizing<String>,
+    /// Розмір.
+    pub size: ProfileSize,
+    /// Згода на запасний файл.
+    pub consent: bool,
+    /// Іде створення.
+    pub busy: bool,
+    /// Поступ запису: записано, усього.
+    pub progress: Option<(u64, u64)>,
+    /// Помилка.
+    pub error: Option<String>,
+}
+
+impl Default for Create {
+    fn default() -> Self {
+        Self {
+            pin: Zeroizing::default(),
+            repeat: Zeroizing::default(),
+            size: ProfileSize::G2,
+            consent: false,
+            busy: false,
+            progress: None,
+            error: None,
+        }
+    }
+}
+
+/// Екран розблокування.
+#[derive(Debug, Default)]
+pub struct Unlock {
+    /// PIN.
+    pub pin: Zeroizing<String>,
+    /// Іде відкриття.
+    pub busy: bool,
+    /// Помилка.
+    pub error: Option<String>,
+}
+
+/// Нова картка перед додаванням.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Preview {
+    /// Що прочитано з файлу.
+    pub card: dto::CardPreview,
+    /// Мітка.
+    pub label: String,
+    /// Звірено вголос.
+    pub verified: bool,
+    /// Обмін взаємний.
+    pub mutual: bool,
+}
+
+/// Головне вікно відкритого профілю.
+#[derive(Debug)]
+pub struct Main {
+    /// Контакти.
+    pub contacts: Vec<dto::Contact>,
+    /// Власний відбиток.
+    pub mine: Vec<String>,
+    /// Вибраний контакт, hex.
+    pub selected: Option<String>,
+    /// Права панель.
+    pub pane: Pane,
+    /// Розмова з вибраним.
+    pub history: Vec<dto::HistoryEntry>,
+    /// Текст, що набирається.
+    pub draft: String,
+    /// Надсилання триває.
+    pub sending: bool,
+    /// Строк дії власної картки.
+    pub card_days: u64,
+    /// Нова картка.
+    pub preview: Option<Preview>,
+    /// Редагована мітка вибраного контакта.
+    pub editing_label: Option<String>,
+    /// Заповнення й налаштування.
+    pub status: Option<dto::Status>,
+    /// «Вузли поруч».
+    pub nearby: dto::Nearby,
+    /// Вид додаткового PIN.
+    pub pin_kind: SlotKind,
+    /// Звичайний PIN для додавання.
+    pub normal_pin: Zeroizing<String>,
+    /// Новий PIN.
+    pub new_pin: Zeroizing<String>,
+    /// Повтор нового.
+    pub repeat_pin: Zeroizing<String>,
+    /// Додавання PIN триває.
+    pub adding_pin: bool,
+    /// Повідомлення про успіх.
+    pub notice: Option<String>,
+    /// Помилка.
+    pub error: Option<String>,
+}
+
+impl Default for Main {
+    fn default() -> Self {
+        Self {
+            contacts: Vec::new(),
+            mine: Vec::new(),
+            selected: None,
+            pane: Pane::Chat,
+            history: Vec::new(),
+            draft: String::new(),
+            sending: false,
+            card_days: 30,
+            preview: None,
+            editing_label: None,
+            status: None,
+            nearby: dto::Nearby::default(),
+            pin_kind: SlotKind::Duress,
+            normal_pin: Zeroizing::default(),
+            new_pin: Zeroizing::default(),
+            repeat_pin: Zeroizing::default(),
+            adding_pin: false,
+            notice: None,
+            error: None,
+        }
+    }
+}
+
+/// Увесь стан інтерфейсу.
+#[derive(Debug)]
+pub struct Ui {
+    now: Instant,
+    /// Тема.
+    pub theme: ThemeChoice,
+    /// Стан застосунку; `None` — ще читається.
+    pub info: Option<dto::State>,
+    /// Екран створення.
+    pub create: Create,
+    /// Екран розблокування.
+    pub unlock: Unlock,
+    /// Головне вікно.
+    pub main: Main,
+    /// Автоблокування, хвилин; 0 — вимкнено. Не зберігається: після блокування знову вимкнене.
+    pub autolock: u32,
+    last_activity: Instant,
+    /// Блокування вже запитано (автоблокування, зупинка вузла, вихід): не повторювати.
+    locking: bool,
+    /// Початок утримання: перший такт після натискання. Час натискання не береться з `now`: між тактами
+    /// він застарілий аж на секунду, і утримання вийшло б коротшим за 2 с.
+    hold: Option<Instant>,
+    /// Кнопку натиснуто, відлік почнеться з наступного такту.
+    hold_pending: bool,
+    hold_fired: bool,
+    unlocked_at: Option<Instant>,
+    /// Банер: заповнення або зупинка вузла.
+    pub banner: Option<String>,
+    /// Підказка «брандмауер блокує пошук».
+    pub firewall: bool,
+    /// Кроки підказки розгорнуто.
+    pub firewall_details: bool,
+    firewall_dismissed: bool,
+}
+
+impl Ui {
+    /// Початковий стан і перша дія: прочитати стан застосунку.
+    #[must_use]
+    pub fn new(now: Instant, theme: ThemeChoice) -> (Self, Vec<Effect>) {
+        let ui = Self {
+            now,
+            theme,
+            info: None,
+            create: Create::default(),
+            unlock: Unlock::default(),
+            main: Main::default(),
+            autolock: 0,
+            last_activity: now,
+            locking: false,
+            hold: None,
+            hold_pending: false,
+            hold_fired: false,
+            unlocked_at: None,
+            banner: None,
+            firewall: false,
+            firewall_details: false,
+            firewall_dismissed: false,
+        };
+        (ui, vec![Effect::LoadState])
+    }
+
+    /// Профіль відкрито.
+    #[must_use]
+    pub fn unlocked(&self) -> bool {
+        self.info
+            .as_ref()
+            .is_some_and(|info| info.phase == dto::Phase::Unlocked)
+    }
+
+    /// Найбільший текст, байтів.
+    #[must_use]
+    pub fn max_text_bytes(&self) -> usize {
+        self.info.as_ref().map_or(0, |info| info.max_text_bytes)
+    }
+
+    /// Текст можна надіслати: не порожній, у межі, вибрано контакт, надсилання не триває.
+    #[must_use]
+    pub fn can_send(&self) -> bool {
+        let draft = &self.main.draft;
+        self.main.selected.is_some()
+            && !self.main.sending
+            && !draft.trim().is_empty()
+            && draft.len() <= self.max_text_bytes()
+    }
+
+    /// Частка утримання кнопки знищення від 0 до 1.
+    #[must_use]
+    pub fn hold_progress(&self) -> f32 {
+        if self.hold_fired {
+            return 1.0;
+        }
+        self.hold.map_or(0.0, |started| {
+            (self.now.saturating_duration_since(started).as_secs_f32() / HOLD.as_secs_f32())
+                .min(1.0)
+        })
+    }
+
+    /// Як часто потрібен такт: часто, коли щось рухається на екрані.
+    #[must_use]
+    pub fn tick_every(&self) -> Duration {
+        if self.hold.is_some() || self.hold_pending || self.create.busy {
+            Duration::from_millis(50)
+        } else {
+            Duration::from_secs(1)
+        }
+    }
+
+    /// Вибраний контакт.
+    #[must_use]
+    pub fn selected_contact(&self) -> Option<&dto::Contact> {
+        let selected = self.main.selected.as_ref()?;
+        self.main.contacts.iter().find(|c| &c.node_id == selected)
+    }
+
+    /// Пасивний режим (з `status`); `None` — ще невідомо.
+    fn passive(&self) -> Option<bool> {
+        self.main.status.as_ref().map(|status| status.passive)
+    }
+
+    /// Обробляє повідомлення; повертає побічні дії.
+    pub fn update(&mut self, message: Message) -> Vec<Effect> {
+        match message {
+            Message::Tick(now) => self.tick(now),
+            Message::Activity(now) => {
+                self.now = now;
+                self.last_activity = now;
+                Vec::new()
+            }
+            Message::CloseRequested => vec![Effect::Exit],
+            Message::Core(event) => self.on_core(event),
+            Message::Discovery(heard) => {
+                self.on_discovery(heard);
+                Vec::new()
+            }
+            Message::CreateProgress(done, total) => {
+                if self.create.busy {
+                    self.create.progress = Some((done, total));
+                }
+                Vec::new()
+            }
+            Message::Pin(field, text) => {
+                let slot = match field {
+                    PinField::CreatePin => &mut self.create.pin,
+                    PinField::CreateRepeat => &mut self.create.repeat,
+                    PinField::Unlock => &mut self.unlock.pin,
+                    PinField::Normal => &mut self.main.normal_pin,
+                    PinField::New => &mut self.main.new_pin,
+                    PinField::Repeat => &mut self.main.repeat_pin,
+                };
+                // Попередній рядок занулюється, коли `Zeroizing` знищується.
+                *slot = Zeroizing::new(text);
+                Vec::new()
+            }
+            Message::CreateSize(size) => {
+                self.create.size = size;
+                Vec::new()
+            }
+            Message::CreateConsent(consent) => {
+                self.create.consent = consent;
+                Vec::new()
+            }
+            Message::SubmitCreate => self.submit_create(),
+            Message::SubmitUnlock => {
+                if self.unlock.busy {
+                    return Vec::new();
+                }
+                self.unlock.busy = true;
+                self.unlock.error = None;
+                vec![Effect::Unlock(take(&mut self.unlock.pin))]
+            }
+            Message::Opened(result) => {
+                self.create.busy = false;
+                self.unlock.busy = false;
+                match result {
+                    Ok(()) => vec![Effect::LoadState],
+                    Err(failure) => {
+                        let error = Some(failure.message);
+                        if self.info.as_ref().map(|info| info.phase) == Some(dto::Phase::NoProfile)
+                        {
+                            self.create.error = error;
+                            Vec::new()
+                        } else {
+                            self.unlock.error = error;
+                            vec![Effect::Focus(PinField::Unlock)]
+                        }
+                    }
+                }
+            }
+            Message::StateLoaded(info) => self.on_state(info),
+            Message::Select(node) => self.select(node),
+            Message::Open(pane) => {
+                self.main.pane = pane;
+                self.main.editing_label = None;
+                self.main.notice = None;
+                self.main.error = None;
+                if pane != Pane::Chat {
+                    self.main.selected = None;
+                }
+                match pane {
+                    Pane::Chat => Vec::new(),
+                    Pane::Card => vec![Effect::LoadMine],
+                    Pane::Settings => vec![Effect::LoadStatus],
+                    Pane::Nearby => vec![Effect::LoadNearby],
+                }
+            }
+            Message::Draft(text) => {
+                self.main.draft = text;
+                Vec::new()
+            }
+            Message::SendDraft => {
+                if !self.can_send() {
+                    return Vec::new();
+                }
+                let Some(node) = self.main.selected.clone() else {
+                    return Vec::new();
+                };
+                self.main.sending = true;
+                self.main.error = None;
+                vec![Effect::Send {
+                    node,
+                    text: self.main.draft.clone(),
+                }]
+            }
+            Message::Sent(node, result) => {
+                self.main.sending = false;
+                match result {
+                    Ok(_) => {
+                        self.main.draft.clear();
+                        if self.main.selected.as_ref() == Some(&node) {
+                            vec![Effect::LoadConversation(node)]
+                        } else {
+                            Vec::new()
+                        }
+                    }
+                    Err(failure) => self.fail(failure),
+                }
+            }
+            Message::Conversation(node, result) => match result {
+                Ok(history) => {
+                    if self.main.selected.as_ref() == Some(&node) {
+                        self.main.history = history;
+                    }
+                    Vec::new()
+                }
+                Err(failure) => self.fail(failure),
+            },
+            Message::CardDays(days) => {
+                self.main.card_days = days;
+                Vec::new()
+            }
+            Message::ExportCard => {
+                self.main.notice = None;
+                self.main.error = None;
+                vec![Effect::ExportCard(self.main.card_days)]
+            }
+            Message::CardSaved(days, result) => match result {
+                Ok(true) => {
+                    self.main.notice = Some(strings::card_saved(days));
+                    Vec::new()
+                }
+                Ok(false) => Vec::new(),
+                Err(failure) => self.fail(failure),
+            },
+            Message::ImportCard => {
+                self.main.notice = None;
+                self.main.error = None;
+                vec![Effect::PickCard]
+            }
+            Message::CardPicked(result) => match result {
+                Ok(Some(card)) => {
+                    self.main.preview = Some(Preview {
+                        card,
+                        label: String::new(),
+                        verified: false,
+                        mutual: false,
+                    });
+                    self.main.pane = Pane::Card;
+                    self.main.selected = None;
+                    Vec::new()
+                }
+                Ok(None) => Vec::new(),
+                Err(failure) => self.fail(failure),
+            },
+            Message::PreviewLabel(label) => {
+                if let Some(preview) = &mut self.main.preview {
+                    preview.label = label;
+                }
+                Vec::new()
+            }
+            Message::PreviewVerified(verified) => {
+                if let Some(preview) = &mut self.main.preview {
+                    preview.verified = verified;
+                }
+                Vec::new()
+            }
+            Message::PreviewMutual(mutual) => {
+                if let Some(preview) = &mut self.main.preview {
+                    preview.mutual = mutual;
+                }
+                Vec::new()
+            }
+            Message::ConfirmAdd => match &self.main.preview {
+                Some(preview) if !preview.card.expired => {
+                    self.main.error = None;
+                    vec![Effect::AddContact {
+                        token: preview.card.token,
+                        mutual: preview.mutual,
+                        verified: preview.verified,
+                        label: preview.label.clone(),
+                    }]
+                }
+                _ => Vec::new(),
+            },
+            Message::CancelAdd => {
+                self.main.preview = None;
+                Vec::new()
+            }
+            Message::ContactAdded(result) => match result {
+                Ok(node) => {
+                    self.main.preview = None;
+                    let mut effects = vec![Effect::LoadContacts];
+                    effects.extend(self.select(node));
+                    effects
+                }
+                Err(failure) => self.fail(failure),
+            },
+            Message::EditLabel => {
+                let label = self
+                    .selected_contact()
+                    .map(|contact| contact.label.clone().unwrap_or_default());
+                self.main.editing_label = label;
+                Vec::new()
+            }
+            Message::LabelInput(label) => {
+                if self.main.editing_label.is_some() {
+                    self.main.editing_label = Some(label);
+                }
+                Vec::new()
+            }
+            Message::SaveLabel => match (&self.main.selected, &self.main.editing_label) {
+                (Some(node), Some(label)) => vec![Effect::SetLabel {
+                    node: node.clone(),
+                    label: label.clone(),
+                }],
+                _ => Vec::new(),
+            },
+            Message::CancelLabel => {
+                self.main.editing_label = None;
+                Vec::new()
+            }
+            Message::MarkVerified => self
+                .main
+                .selected
+                .clone()
+                .map(Effect::Verify)
+                .into_iter()
+                .collect(),
+            Message::Updated(result) => match result {
+                Ok(()) => {
+                    self.main.editing_label = None;
+                    vec![Effect::LoadContacts, Effect::LoadStatus]
+                }
+                Err(failure) => self.fail(failure),
+            },
+            Message::SetPassive(passive) => {
+                self.main.error = None;
+                vec![Effect::SetPresence(passive)]
+            }
+            Message::LockNow => self.lock(),
+            Message::Locked(_) | Message::Nuked(Ok(())) => {
+                self.hold = None;
+                self.hold_pending = false;
+                self.hold_fired = false;
+                vec![Effect::LoadState]
+            }
+            Message::Nuked(Err(failure)) => {
+                self.hold = None;
+                self.hold_pending = false;
+                self.hold_fired = false;
+                let mut effects = self.fail(failure);
+                effects.push(Effect::LoadState);
+                effects
+            }
+            Message::Autolock(minutes) => {
+                self.autolock = minutes;
+                self.last_activity = self.now;
+                Vec::new()
+            }
+            Message::PinKind(kind) => {
+                self.main.pin_kind = kind;
+                Vec::new()
+            }
+            Message::SubmitAddPin => self.submit_add_pin(),
+            Message::PinAdded(kind, result) => {
+                self.main.adding_pin = false;
+                match result {
+                    Ok(()) => {
+                        self.main.notice = Some(
+                            if kind == SlotKind::Duress {
+                                strings::DURESS_ADDED
+                            } else {
+                                strings::NUKE_ADDED
+                            }
+                            .to_owned(),
+                        );
+                        Vec::new()
+                    }
+                    Err(failure) => self.fail(failure),
+                }
+            }
+            Message::HoldPress => {
+                if self.hold.is_none() && !self.hold_fired {
+                    self.hold_pending = true;
+                }
+                Vec::new()
+            }
+            Message::HoldRelease => {
+                if !self.hold_fired {
+                    self.hold = None;
+                    self.hold_pending = false;
+                }
+                Vec::new()
+            }
+            Message::Theme(theme) => {
+                self.theme = theme;
+                Vec::new()
+            }
+            Message::DismissBanner => {
+                self.banner = None;
+                Vec::new()
+            }
+            Message::ToggleFirewallDetails => {
+                self.firewall_details = !self.firewall_details;
+                Vec::new()
+            }
+            Message::DismissFirewall => {
+                self.firewall = false;
+                self.firewall_dismissed = true;
+                Vec::new()
+            }
+            Message::Contacts(result) => match result {
+                Ok(contacts) => {
+                    self.main.contacts = contacts;
+                    Vec::new()
+                }
+                Err(failure) => self.fail(failure),
+            },
+            Message::Mine(result) => match result {
+                Ok(mine) => {
+                    self.main.mine = mine;
+                    Vec::new()
+                }
+                Err(failure) => self.fail(failure),
+            },
+            Message::Status(result) => match result {
+                Ok(status) => {
+                    self.main.status = Some(status);
+                    if self.passive() == Some(true) {
+                        self.firewall = false;
+                    }
+                    Vec::new()
+                }
+                Err(failure) => self.fail(failure),
+            },
+            Message::Nearby(nearby) => {
+                self.main.nearby = nearby;
+                Vec::new()
+            }
+        }
+    }
+
+    fn fail(&mut self, failure: dto::Failure) -> Vec<Effect> {
+        // Відкритий профіль міг закритися (зупинка вузла): стан покаже правильний екран.
+        let state = failure.code == "state";
+        self.main.error = Some(failure.message);
+        if state {
+            vec![Effect::LoadState]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn lock(&mut self) -> Vec<Effect> {
+        if self.locking {
+            return Vec::new();
+        }
+        self.locking = true;
+        vec![Effect::Lock]
+    }
+
+    fn tick(&mut self, now: Instant) -> Vec<Effect> {
+        self.now = now;
+        let mut effects = Vec::new();
+        if self.hold_pending {
+            self.hold_pending = false;
+            self.hold = Some(now);
+        }
+        if self
+            .hold
+            .is_some_and(|started| now.saturating_duration_since(started) >= HOLD)
+            && !self.hold_fired
+        {
+            self.hold_fired = true;
+            effects.push(Effect::Nuke);
+        }
+        let idle = now.saturating_duration_since(self.last_activity);
+        if self.unlocked()
+            && self.autolock > 0
+            && idle >= Duration::from_secs(u64::from(self.autolock) * 60)
+        {
+            effects.extend(self.lock());
+        }
+        effects
+    }
+
+    fn on_discovery(&mut self, heard: Option<bool>) {
+        let waited = self
+            .unlocked_at
+            .is_some_and(|at| self.now.saturating_duration_since(at) >= DISCOVERY_GRACE);
+        self.firewall = heard == Some(false)
+            && waited
+            && self.passive() == Some(false)
+            && !self.firewall_dismissed;
+    }
+
+    fn on_core(&mut self, event: dto::Event) -> Vec<Effect> {
+        match event {
+            dto::Event::MessageReceived { from, .. } => {
+                let mut effects = vec![Effect::LoadContacts];
+                if self.main.selected.as_ref() == Some(&from) {
+                    effects.push(Effect::LoadConversation(from));
+                }
+                effects
+            }
+            dto::Event::StatusChanged { bundle_ids, status } => {
+                for entry in &mut self.main.history {
+                    if let dto::HistoryEntry::Sent {
+                        bundle_id,
+                        status: current,
+                        ..
+                    } = entry
+                        && bundle_ids.contains(bundle_id)
+                    {
+                        *current = format::later_status(*current, status);
+                    }
+                }
+                Vec::new()
+            }
+            dto::Event::NearbyChanged => vec![Effect::LoadNearby],
+            dto::Event::StorageWarning { percent } => {
+                self.banner = Some(strings::storage_warning(percent));
+                Vec::new()
+            }
+            dto::Event::Stopped { message } => {
+                self.banner = Some(message);
+                self.lock()
+            }
+        }
+    }
+
+    fn on_state(&mut self, info: dto::State) -> Vec<Effect> {
+        let was_unlocked = self.unlocked();
+        let unlocked = info.phase == dto::Phase::Unlocked;
+        let info_phase = info.phase;
+        self.info = Some(info);
+        self.locking = false;
+        if !unlocked {
+            self.main = Main::default();
+            self.autolock = 0;
+            self.unlocked_at = None;
+            self.firewall = false;
+            self.firewall_details = false;
+            self.firewall_dismissed = false;
+            self.hold = None;
+            self.hold_pending = false;
+            self.hold_fired = false;
+            return vec![Effect::Focus(if info_phase == dto::Phase::NoProfile {
+                PinField::CreatePin
+            } else {
+                PinField::Unlock
+            })];
+        }
+        if was_unlocked {
+            return Vec::new();
+        }
+        self.unlocked_at = Some(self.now);
+        self.last_activity = self.now;
+        vec![
+            Effect::LoadContacts,
+            Effect::LoadMine,
+            Effect::LoadStatus,
+            Effect::LoadNearby,
+        ]
+    }
+
+    fn select(&mut self, node: String) -> Vec<Effect> {
+        self.main.pane = Pane::Chat;
+        self.main.editing_label = None;
+        self.main.error = None;
+        self.main.notice = None;
+        if self.main.selected.as_ref() != Some(&node) {
+            self.main.history.clear();
+            self.main.draft.clear();
+        }
+        self.main.selected = Some(node.clone());
+        vec![Effect::LoadConversation(node)]
+    }
+
+    fn submit_create(&mut self) -> Vec<Effect> {
+        let Some(info) = &self.info else {
+            return Vec::new();
+        };
+        if self.create.busy {
+            return Vec::new();
+        }
+        let needs_file = info.keystore == dto::Keystore::Unavailable;
+        let min = info.min_pin_len;
+        let pin = take(&mut self.create.pin);
+        let repeat = take(&mut self.create.repeat);
+        self.create.error = None;
+        if pin != repeat {
+            self.create.error = Some(strings::PINS_DIFFER.to_owned());
+            return Vec::new();
+        }
+        if pin.0.len() < min {
+            self.create.error = Some(strings::short_pin(min));
+            return Vec::new();
+        }
+        if needs_file && !self.create.consent {
+            self.create.error = Some(strings::NEEDS_CONSENT.to_owned());
+            return Vec::new();
+        }
+        self.create.busy = true;
+        self.create.progress = None;
+        vec![Effect::Create {
+            pin,
+            size: self.create.size,
+            insecure: needs_file && self.create.consent,
+        }]
+    }
+
+    fn submit_add_pin(&mut self) -> Vec<Effect> {
+        if self.main.adding_pin {
+            return Vec::new();
+        }
+        let normal = take(&mut self.main.normal_pin);
+        let new = take(&mut self.main.new_pin);
+        let repeat = take(&mut self.main.repeat_pin);
+        self.main.error = None;
+        self.main.notice = None;
+        if new != repeat {
+            self.main.error = Some(strings::NEW_PINS_DIFFER.to_owned());
+            return Vec::new();
+        }
+        self.main.adding_pin = true;
+        vec![Effect::AddPin {
+            kind: self.main.pin_kind,
+            normal,
+            new,
+        }]
+    }
+}
+
+#[cfg(test)]
+#[path = "state_tests.rs"]
+mod tests;

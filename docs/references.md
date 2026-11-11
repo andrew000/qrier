@@ -130,3 +130,8 @@
 - **[Ref 80]** Tauri Contributors. *Windows Installer* і *AppImage.* Tauri 2 documentation. <https://v2.tauri.app/distribute/windows-installer/>, <https://v2.tauri.app/distribute/appimage/>
 - **[Ref 81]** Tauri Contributors. *Модуль `tauri::test`.* Документація крейта `tauri` 2.12.5. <https://docs.rs/tauri/2.12.5/tauri/test/index.html>
 - **[Ref 82]** Tauri Contributors. *Tests* і *WebDriver.* Tauri 2 documentation. <https://v2.tauri.app/develop/tests/>, <https://v2.tauri.app/develop/tests/webdriver/>
+- **[Ref 83]** Microsoft. *Data and privacy in WebView2.* Microsoft Edge WebView2 documentation. <https://learn.microsoft.com/microsoft-edge/webview2/concepts/data-privacy> (посилання власника, рішення 2026-11-11, ADR-0084)
+- **[Ref 84]** iced Contributors. *iced 0.14.0* (бібліотека інтерфейсу; `iced_renderer::fallback`, `iced_test`). <https://docs.rs/iced/0.14.0/iced/>, <https://github.com/iced-rs/iced>
+- **[Ref 85]** Andersson R. *Inter* — шрифт, версія 4.1; SIL Open Font License 1.1. <https://github.com/rsms/inter>
+- **[Ref 86]** rfd Contributors. *rfd — Rusty File Dialog* 0.18.0 (xdg-desktop-portal під Linux). <https://docs.rs/rfd/0.18.0/rfd/>
+- **[Ref 87]** Hinnant H. *chrono-Compatible Low-Level Date Algorithms* (`civil_from_days`). <https://howardhinnant.github.io/date_algorithms.html>

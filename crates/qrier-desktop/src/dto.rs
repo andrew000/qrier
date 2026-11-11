@@ -1,11 +1,9 @@
-//! Типи відповідей і подій для фронтенду. Жоден не містить ключового матеріалу: лише публічні `node_id` і
-//! `bundle_id` (hex), відбитки, тексти розмови й лічильники (`docs/plan-ui.md`, «Що ніколи не перетинає
-//! IPC»). Тест `dto_carry_no_secrets` перевіряє це на JSON після сценарію.
-
-use serde::Serialize;
+//! Типи, якими логіка команд ([`crate::app`]) відповідає інтерфейсу. Жоден не містить ключового матеріалу: лише
+//! публічні `node_id` і `bundle_id` (hex), відбитки, тексти розмови й лічильники. Інтерфейс і ядро — в одному
+//! процесі (ADR-0084), тож межі серіалізації тут немає.
 
 /// Стан застосунку для вибору екрана.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     /// Профілю немає: екран створення.
     NoProfile,
@@ -16,7 +14,7 @@ pub enum Phase {
 }
 
 /// Механізм сховища секретів, який буде або вже використано.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Keystore {
     /// Windows DPAPI.
     Dpapi,
@@ -28,9 +26,8 @@ pub enum Keystore {
     Unavailable,
 }
 
-/// Відповідь `profile_state`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+/// Стан застосунку для вибору екрана й межі вводу.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct State {
     /// Екран.
     pub phase: Phase,
@@ -47,10 +44,9 @@ pub struct State {
 }
 
 /// Попередній перегляд файлу картки перед додаванням.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CardPreview {
-    /// Під цим токеном картка лежить у Rust до `add_contact`: файл не перечитується.
+    /// Під цим токеном картка лежить у застосунку до `add_contact`: файл не перечитується.
     pub token: u64,
     /// `node_id`, hex.
     pub node_id: String,
@@ -65,8 +61,7 @@ pub struct CardPreview {
 }
 
 /// Контакт.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Contact {
     /// `node_id`, hex.
     pub node_id: String,
@@ -83,7 +78,7 @@ pub struct Contact {
 }
 
 /// Статус власного повідомлення (ADR-0079).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SentStatus {
     /// У черзі: жодної копії ще не передано.
     Queued,
@@ -96,12 +91,7 @@ pub enum SentStatus {
 }
 
 /// Запис розмови.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HistoryEntry {
     /// Отримане.
     Received {
@@ -137,8 +127,7 @@ pub enum HistoryEntry {
 }
 
 /// Відповідь `send`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sent {
     /// Лічильник розмови.
     pub lamport: u64,
@@ -147,8 +136,7 @@ pub struct Sent {
 }
 
 /// Відповідь `status`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
     /// Зайнято, байтів.
     pub used_bytes: u64,
@@ -165,8 +153,7 @@ pub struct Status {
 }
 
 /// Співрозмовник поруч, без ідентичності: `ephemeral_id` змінюється раз на 15 хв і нікого не називає.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Peer {
     /// Транспорт.
     pub transport_id: u16,
@@ -177,8 +164,7 @@ pub struct Peer {
 }
 
 /// Підсумок зустрічі.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Meeting {
     /// Коли закінчилася, секунди Unix.
     pub at: u64,
@@ -193,8 +179,7 @@ pub struct Meeting {
 }
 
 /// Відповідь `nearby`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Nearby {
     /// Знайдені співрозмовники.
     pub peers: Vec<Peer>,
@@ -206,13 +191,8 @@ pub struct Nearby {
     pub large_deferred: u32,
 }
 
-/// Подія для фронтенду: одна назва `core-event`, різновид — поле `kind`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
+/// Подія для інтерфейсу.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     /// Нове повідомлення від контакта.
     MessageReceived {
@@ -228,7 +208,7 @@ pub enum Event {
         /// Новий статус.
         status: SentStatus,
     },
-    /// Змінилася проєкція «вузлів поруч»: фронтенд перечитує `nearby`.
+    /// Змінилася проєкція «вузлів поруч»: інтерфейс перечитує знімок.
     NearbyChanged,
     /// Файл бази майже заповнено.
     StorageWarning {
@@ -242,8 +222,8 @@ pub enum Event {
     },
 }
 
-/// Поступ створення профілю: подія `create-progress`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+/// Поступ створення профілю.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Progress {
     /// Записано, байтів.
     pub done: u64,
@@ -251,8 +231,8 @@ pub struct Progress {
     pub total: u64,
 }
 
-/// Помилка команди для фронтенду: код для логіки й текст для людини.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+/// Помилка команди для інтерфейсу: код для логіки й текст для людини.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Failure {
     /// Код.
     pub code: &'static str,
