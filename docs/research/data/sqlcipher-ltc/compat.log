@@ -1,0 +1,107 @@
+--- OpenSSL створює A (500 bundle) і читає
+stored 500
+cipher_provider = openssl
+cipher_provider_version = OpenSSL 3.6.3 9 Jun 2026
+cipher_version = 4.14.0 community
+cipher_page_size = 4096
+cipher_hmac_algorithm = HMAC_SHA512
+cipher_kdf_algorithm = PBKDF2_HMAC_SHA512
+cipher_plaintext_header_size = 0
+page_size = 4096
+page_count = 355
+bundles 500 blake3 2923f0878efa24fe3dc650b6ca50a5a62aed7a1667808dc526db195b42bb173c
+integrity HMAC verification failed for page 356
+--- libtomcrypt читає A
+cipher_provider = libtomcrypt
+cipher_provider_version = 1.18.2
+cipher_version = 4.14.0 community
+cipher_page_size = 4096
+cipher_hmac_algorithm = HMAC_SHA512
+cipher_kdf_algorithm = PBKDF2_HMAC_SHA512
+cipher_plaintext_header_size = 0
+page_size = 4096
+page_count = 355
+bundles 500 blake3 2923f0878efa24fe3dc650b6ca50a5a62aed7a1667808dc526db195b42bb173c
+integrity HMAC verification failed for page 356
+--- libtomcrypt дописує в A 200 bundle
+stored 200
+--- OpenSSL читає A після запису libtomcrypt
+cipher_provider = openssl
+cipher_provider_version = OpenSSL 3.6.3 9 Jun 2026
+cipher_version = 4.14.0 community
+cipher_page_size = 4096
+cipher_hmac_algorithm = HMAC_SHA512
+cipher_kdf_algorithm = PBKDF2_HMAC_SHA512
+cipher_plaintext_header_size = 0
+page_size = 4096
+page_count = 479
+bundles 700 blake3 08bf5bd54b06178dc6bd5a225bc673ca90b5ab0f04369c0bf1bd1e1acad65fd2
+integrity HMAC verification failed for page 480
+--- libtomcrypt читає A
+cipher_provider = libtomcrypt
+cipher_provider_version = 1.18.2
+cipher_version = 4.14.0 community
+cipher_page_size = 4096
+cipher_hmac_algorithm = HMAC_SHA512
+cipher_kdf_algorithm = PBKDF2_HMAC_SHA512
+cipher_plaintext_header_size = 0
+page_size = 4096
+page_count = 479
+bundles 700 blake3 08bf5bd54b06178dc6bd5a225bc673ca90b5ab0f04369c0bf1bd1e1acad65fd2
+integrity HMAC verification failed for page 480
+--- libtomcrypt створює B (500 bundle), OpenSSL читає й дописує, libtomcrypt читає
+stored 500
+cipher_provider = libtomcrypt
+cipher_provider_version = 1.18.2
+cipher_version = 4.14.0 community
+cipher_page_size = 4096
+cipher_hmac_algorithm = HMAC_SHA512
+cipher_kdf_algorithm = PBKDF2_HMAC_SHA512
+cipher_plaintext_header_size = 0
+page_size = 4096
+page_count = 355
+bundles 500 blake3 2923f0878efa24fe3dc650b6ca50a5a62aed7a1667808dc526db195b42bb173c
+integrity HMAC verification failed for page 356
+cipher_provider = openssl
+cipher_provider_version = OpenSSL 3.6.3 9 Jun 2026
+cipher_version = 4.14.0 community
+cipher_page_size = 4096
+cipher_hmac_algorithm = HMAC_SHA512
+cipher_kdf_algorithm = PBKDF2_HMAC_SHA512
+cipher_plaintext_header_size = 0
+page_size = 4096
+page_count = 355
+bundles 500 blake3 2923f0878efa24fe3dc650b6ca50a5a62aed7a1667808dc526db195b42bb173c
+integrity HMAC verification failed for page 356
+stored 200
+cipher_provider = libtomcrypt
+cipher_provider_version = 1.18.2
+cipher_version = 4.14.0 community
+cipher_page_size = 4096
+cipher_hmac_algorithm = HMAC_SHA512
+cipher_kdf_algorithm = PBKDF2_HMAC_SHA512
+cipher_plaintext_header_size = 0
+page_size = 4096
+page_count = 479
+bundles 700 blake3 08bf5bd54b06178dc6bd5a225bc673ca90b5ab0f04369c0bf1bd1e1acad65fd2
+integrity HMAC verification failed for page 480
+cipher_provider = openssl
+cipher_provider_version = OpenSSL 3.6.3 9 Jun 2026
+cipher_version = 4.14.0 community
+cipher_page_size = 4096
+cipher_hmac_algorithm = HMAC_SHA512
+cipher_kdf_algorithm = PBKDF2_HMAC_SHA512
+cipher_plaintext_header_size = 0
+page_size = 4096
+page_count = 479
+bundles 700 blake3 08bf5bd54b06178dc6bd5a225bc673ca90b5ab0f04369c0bf1bd1e1acad65fd2
+integrity HMAC verification failed for page 480
+--- Підсумок: однакові вміст і PRAGMA (крім провайдера)
+збіг: a-ssl-1 = a-ltc-1
+збіг: a-ssl-2 = a-ltc-2
+збіг: b-ltc-1 = b-ssl-1
+збіг: b-ltc-2 = b-ssl-2
+bundles 500 blake3 2923f0878efa24fe3dc650b6ca50a5a62aed7a1667808dc526db195b42bb173c
+bundles 700 blake3 08bf5bd54b06178dc6bd5a225bc673ca90b5ab0f04369c0bf1bd1e1acad65fd2
+bundles 500 blake3 2923f0878efa24fe3dc650b6ca50a5a62aed7a1667808dc526db195b42bb173c
+bundles 700 blake3 08bf5bd54b06178dc6bd5a225bc673ca90b5ab0f04369c0bf1bd1e1acad65fd2

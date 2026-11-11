@@ -1,0 +1,8 @@
+src/
+out/
+target/
+*.log
+ltc/qrier-store/
+ltc/Cargo.lock
+openssl/Cargo.lock
+out-msvc/
