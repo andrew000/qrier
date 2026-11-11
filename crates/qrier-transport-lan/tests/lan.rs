@@ -430,3 +430,28 @@ fn default_rate_limit_is_twelve_a_minute() {
     assert_eq!(Limits::default().per_addr_per_minute, 12);
     assert_eq!(qrier_transport_lan::PER_ADDR_PER_MINUTE, 12);
 }
+
+/// Ознака «чули mDNS» для підказки про брандмауер (ADR-0084): до анонсу її немає, а власний анонс, який
+/// транспорт не повідомляє як співрозмовника, її ставить.
+#[tokio::test(flavor = "current_thread")]
+async fn own_announcement_alone_sets_the_heard_flag() {
+    let mut a = LanTransport::new(Presence::Announce, Limits::default()).unwrap();
+    let heard = a.heard();
+    assert!(
+        !heard.load(std::sync::atomic::Ordering::Relaxed),
+        "ще нічого не чули"
+    );
+    let own = [0xd1; 16];
+    a.set_identity(own).unwrap();
+    let found = timeout(WAIT, async {
+        while !heard.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Ok(Ok(TransportEvent::PeerSeen { ephemeral, .. })) =
+                timeout(Duration::from_millis(200), a.next_event()).await
+            {
+                assert_ne!(ephemeral, own, "власний анонс не повідомляється");
+            }
+        }
+    })
+    .await;
+    assert!(found.is_ok(), "власний анонс не почуто за {WAIT:?}");
+}
