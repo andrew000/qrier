@@ -122,6 +122,44 @@ services:
     networks: [lan, lan2]
     command: bash tests/lan/node.sh carol 333333
 
+  # Лише link-local адреси (рішення власника 2026-11-11, ADR-0083): мережа без роутера й DHCP. Пара з самими
+  # 169.254/16 у звичайній мережі й пара з самими fe80 у мережі з IPv6; адреси знімає tests/lan/linklocal.sh.
+  lan-a-ll4:
+    <<: *lan
+    environment:
+      LAN_LINK_LOCAL: v4
+
+  lan-b-ll4:
+    <<: *lan
+    environment:
+      LAN_LINK_LOCAL: v4
+    command: bash tests/lan/node.sh bob 222222
+
+  lan-a-ll6:
+    <<: *lan
+    environment:
+      LAN_LINK_LOCAL: v6
+    networks: [lan6]
+
+  lan-b-ll6:
+    <<: *lan
+    environment:
+      LAN_LINK_LOCAL: v6
+    networks: [lan6]
+    command: bash tests/lan/node.sh bob 222222
+
+  # Час доставки з типовим remeet (900 с): «доставлено» за 60 с в обидва боки й за одночасного надсилання.
+  lan-a-time:
+    <<: *lan
+    environment: &timing
+      LAN_SECONDS: "160"
+      LAN_REMEET: "900"
+
+  lan-b-time:
+    <<: *lan
+    environment: *timing
+    command: bash tests/lan/node.sh bob 222222
+
 networks:
   # Окрема bridge-мережа лише для двох вузлів. Не `internal: true`: у такій мережі Docker відкидає пакети з
   # адресою призначення поза підмережею, а з ними й multicast mDNS 224.0.0.251 між контейнерами (перевірено:
@@ -133,6 +171,13 @@ networks:
   # Друга мережа для сценарію кур'єра: bob тут, alice — ні.
   lan2:
     driver: bridge
+  # Мережа з IPv6 для пари з самими fe80 (адреси ULA й IPv4 знімає сам вузол).
+  lan6:
+    driver: bridge
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: fd51:7a1f:2b3c::/64
 
 volumes:
   cargo-registry:

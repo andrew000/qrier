@@ -281,6 +281,15 @@ lan-test:
     docker compose --profile lan run --rm lan-a bash tests/lan/prepare.sh
     docker compose --profile lan up lan-a-courier lan-b-courier lan-c-courier
     docker compose --profile lan run --rm lan-a bash tests/lan/verify-courier.sh
+    docker compose --profile lan run --rm lan-a bash tests/lan/prepare.sh
+    docker compose --profile lan up lan-a-ll4 lan-b-ll4
+    docker compose --profile lan run --rm lan-a bash tests/lan/verify.sh
+    docker compose --profile lan run --rm lan-a bash tests/lan/prepare.sh
+    docker compose --profile lan up lan-a-ll6 lan-b-ll6
+    docker compose --profile lan run --rm lan-a bash tests/lan/verify.sh
+    docker compose --profile lan run --rm -e LAN_SCENARIO=timing lan-a bash tests/lan/prepare.sh
+    docker compose --profile lan up lan-a-time lan-b-time
+    docker compose --profile lan run --rm lan-a bash tests/lan/verify-timing.sh
 
 # Windows-версія: лише на Windows-хості, не в контейнері (AGENTS.md §4; вимоги до хоста — docs/overview.md,
 # «Збірка під Windows»). LNK4099 від статичного OpenSSL приглушує .cargo/config.toml. Після збірки
