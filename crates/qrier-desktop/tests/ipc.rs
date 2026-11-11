@@ -67,7 +67,14 @@ fn invoke(window: &WebviewWindow<MockRuntime>, cmd: &str, args: &str) -> Result<
         cmd: cmd.into(),
         callback: CallbackFn(0),
         error: CallbackFn(1),
-        url: "tauri://localhost".parse().unwrap(),
+        // Власна адреса сторінки застосунку: під Windows (WebView2) — http://tauri.localhost.
+        url: if cfg!(windows) {
+            "http://tauri.localhost"
+        } else {
+            "tauri://localhost"
+        }
+        .parse()
+        .unwrap(),
         // Значення JSON без прямої залежності від `serde_json`: тип виводиться з `InvokeBody::Json`.
         body: InvokeBody::Json(
             InvokeResponseBody::Json(args.to_owned())

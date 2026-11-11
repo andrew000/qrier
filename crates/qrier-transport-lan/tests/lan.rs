@@ -316,3 +316,117 @@ async fn new_connections_from_one_address_are_rate_limited() {
     assert!(closed(&mut third).await);
     assert_eq!(a.open(), 0);
 }
+
+/// Чи є на машині IPv6 (хоча б `::1`). Без нього перевірка IPv6 неможлива: тест каже це вголос.
+fn ipv6_available() -> bool {
+    std::net::TcpListener::bind("[::1]:0").is_ok()
+}
+
+/// Обидві родини адрес доходять до того самого порту (ADR-0083). Відтворює падіння CI: mDNS дав лише
+/// адреси IPv6, а слухач був лише IPv4.
+#[tokio::test(flavor = "current_thread")]
+async fn both_address_families_reach_the_same_port() {
+    let mut a = LanTransport::new(Presence::Announce, unbounded()).unwrap();
+    let b = LanTransport::new(Presence::Passive, unbounded()).unwrap();
+    a.set_identity([0x1c; 16]).unwrap();
+    let port = a.local_port().unwrap();
+    let mut families = vec![std::net::SocketAddr::from(([127, 0, 0, 1], port))];
+    if ipv6_available() {
+        families.push(std::net::SocketAddr::from((
+            std::net::Ipv6Addr::LOCALHOST,
+            port,
+        )));
+    } else {
+        eprintln!("УВАГА: IPv6 на цій машині немає — перевірено лише IPv4");
+    }
+    for socket in families {
+        // Лише одна адреса в PeerAddr: з\'єднання мусить пройти саме нею.
+        let only = qrier_transport_lan::encode(&[socket]);
+        assert_eq!(decode(&only).unwrap(), vec![socket]);
+        let (dialed, accepted) = tokio::join!(b.connect(&only), incoming(&mut a));
+        assert!(dialed.is_ok(), "{socket}: {:?}", dialed.err());
+        accepted.handshake_signal().done();
+    }
+}
+
+/// Мертва перша адреса не з'їдає весь час: кожна дістає частку бюджету, і жива друга з'єднується
+/// в межах `connect_timeout`.
+#[tokio::test(flavor = "current_thread")]
+async fn a_dead_first_address_leaves_time_for_the_next() {
+    let limits = Limits {
+        connect_timeout: Duration::from_secs(2),
+        ..unbounded()
+    };
+    let mut a = LanTransport::new(Presence::Announce, limits).unwrap();
+    let b = LanTransport::new(Presence::Passive, limits).unwrap();
+    a.set_identity([0x1d; 16]).unwrap();
+    let port = a.local_port().unwrap();
+    // 192.0.2.1 — TEST-NET-1 (RFC 5737): відповіді не буде, а ранг IPv4 ставить її першою.
+    let dead = std::net::SocketAddr::from(([192, 0, 2, 1], port));
+    if ipv6_available() {
+        let live = std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, port));
+        let addr = qrier_transport_lan::encode(&[live, dead]);
+        assert_eq!(
+            decode(&addr).unwrap(),
+            vec![dead, live],
+            "IPv4 раніше за IPv6"
+        );
+        let started = std::time::Instant::now();
+        let (dialed, accepted) = tokio::join!(b.connect(&addr), incoming(&mut a));
+        assert!(dialed.is_ok(), "{:?}", dialed.err());
+        accepted.handshake_signal().done();
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+    } else {
+        eprintln!("УВАГА: IPv6 на цій машині немає — перевірено лише відмову мертвої адреси");
+    }
+
+    // Лише мертва адреса: відмова не пізніше за бюджет.
+    let started = std::time::Instant::now();
+    let refused = b.connect(&qrier_transport_lan::encode(&[dead])).await;
+    assert!(refused.is_err());
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+/// Анонс сусіда не несе петлевих адрес: `127.0.0.1` із чужого анонсу вела б до власної машини (ADR-0083).
+/// Що вхідний лінк від знайденого вузла несе його `ephemeral_id`, тут не перевіряється: у контейнері всі
+/// транспорти паралельних тестів мають ту саму IP, і впізнавання за адресою неоднозначне. Зведення адреси
+/// джерела до IPv4 перевіряє модульний тест `canonical`.
+#[tokio::test(flavor = "current_thread")]
+async fn announcements_carry_no_loopback_addresses() {
+    let (eph_a, eph_b) = ([0x9a; 16], [0x9b; 16]);
+    let mut a = LanTransport::new(Presence::Announce, unbounded()).unwrap();
+    let mut b = LanTransport::new(Presence::Announce, unbounded()).unwrap();
+    a.set_identity(eph_a).unwrap();
+    b.set_identity(eph_b).unwrap();
+    let to_a = seen(&mut b, eph_a).await;
+    assert!(
+        decode(&to_a)
+            .unwrap()
+            .iter()
+            .all(|socket| !socket.ip().is_loopback()),
+        "петлева адреса в анонсі: {:?}",
+        decode(&to_a)
+    );
+    let (dialed, accepted) = tokio::join!(b.connect(&to_a), incoming(&mut a));
+    assert_eq!(
+        dialed.unwrap().peer(),
+        Some(eph_a),
+        "вихідний несе мітку знайденого"
+    );
+    accepted.handshake_signal().done();
+}
+
+/// Типова межа частоти — 12 нових з'єднань з однієї адреси за хвилину (рішення власника 2026-11-11).
+#[test]
+fn default_rate_limit_is_twelve_a_minute() {
+    assert_eq!(Limits::default().per_addr_per_minute, 12);
+    assert_eq!(qrier_transport_lan::PER_ADDR_PER_MINUTE, 12);
+}

@@ -1,6 +1,6 @@
 # ADR-0069: LAN-транспорт — mDNS + TCP, а не QUIC
 
-**Статус:** рішення власника, 2026-11-10 ([plan-transport-lan.md](../plan-transport-lan.md#відповіді-власника-2026-11-10)).
+**Статус:** рішення власника, 2026-11-10 ([plan-transport-lan.md](../plan-transport-lan.md#відповіді-власника-2026-11-10)). Адреси, слухач обох родин і ліміт частоти 12 уточнено в [ADR-0083](ADR-0083-lan-link-local-and-prompt-delivery.md).
 
 ## Контекст
 

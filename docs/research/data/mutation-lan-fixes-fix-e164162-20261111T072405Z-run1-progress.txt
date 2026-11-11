@@ -1,0 +1,11 @@
+2026-11-11T07:24:05Z begin всього=2 commit=e164162b970a2f7b8926f73c4c966643fe45cc8f змінених=2 workers=2 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-lan-fixes-fix.txt
+2026-11-11T07:24:52Z control start qrier-transport-lan
+2026-11-11T07:24:53Z control qrier-transport-lan збірка=1s
+2026-11-11T07:25:02Z control qrier-transport-lan тестів=26 разом=10s найповільніший=6s own_announcement_and_other_versions_are_not_reported
+2026-11-11T07:25:41Z прогрів worker=0 0s
+2026-11-11T07:25:41Z start worker=0 lan/lib | петлеві адреси з анонсу
+2026-11-11T07:25:41Z прогрів worker=1 1s
+2026-11-11T07:25:41Z start worker=1 lan/lib | адреса джерела не зводиться до IPv4
+2026-11-11T07:25:51Z done=1/2 worker=0 caught 10s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | петлеві адреси з анонсу
+2026-11-11T07:25:52Z done=2/2 worker=1 caught 11s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | адреса джерела не зводиться до IPv4
+2026-11-11T07:25:52Z finished найбільше_в_пам'яті=МіБ

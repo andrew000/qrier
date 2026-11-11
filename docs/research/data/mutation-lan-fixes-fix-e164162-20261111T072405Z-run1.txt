@@ -1,0 +1,5 @@
+# мутаційна перевірка
+# commit=e164162b970a2f7b8926f73c4c966643fe45cc8f змінених файлів у crates=2 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+1073|lan/lib|caught|адреса джерела не зводиться до IPv4|1|mapped_ipv4_sources_are_the_same_address_as_ipv4
+1074|lan/lib|caught|петлеві адреси з анонсу|1|announcements_carry_no_loopback_addresses

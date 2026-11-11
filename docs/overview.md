@@ -268,7 +268,7 @@ docker compose run --rm dev bash tools/disk-guard.sh "перевірка"
 | `docker compose run --rm dev just doc` | документація, попередження є помилками | працює |
 | `docker compose run --rm dev just check` | усе перелічене вище; `clippy` двома проходами, плюс збірка fuzz-цілей | працює |
 | `docker compose run --rm ci just ci` | локальний прогін GitHub Actions через `act` | працює |
-| `just lan-test` | два контейнери без виходу назовні (маршрут за замовчуванням видалено, зовнішня адреса недосяжна): mDNS, зустріч TCP, повідомлення в обидва боки, ACK; потім те саме з пасивним вузлом; потім кур'єр: `alice` і `bob` у різних мережах Docker, `carol` в обох переносить повідомлення й ACK (запуск на хості) | працює |
+| `just lan-test` | два контейнери без виходу назовні (маршрут за замовчуванням видалено, зовнішня адреса недосяжна): mDNS, зустріч TCP, повідомлення в обидва боки, ACK; потім те саме з пасивним вузлом; потім кур'єр: `alice` і `bob` у різних мережах Docker, `carol` в обох переносить повідомлення й ACK; пари лише з 169.254/16 і лише з fe80::/10; час доставки з типовим remeet 900 с — «доставлено» не пізніше 60 с в обидва боки й за одночасного надсилання (ADR-0083; запуск на хості) | працює |
 | `docker compose run --rm dev just windows` | `cargo check` і `clippy` транспортних крейтів і `qrier-keystore` (DPAPI) під `x86_64-pc-windows-msvc` без лінкування; входить до `just check` | працює |
 | `just build-repro` | дві чисті збірки і порівняння sha256, результат у `dist/` | працює, запускається на хості |
 | `docker compose run --rm dev just ui-dist` | фронтенд десктопа: `npm ci --ignore-scripts` і `vite build` у `crates/qrier-desktop/ui/dist` | працює |

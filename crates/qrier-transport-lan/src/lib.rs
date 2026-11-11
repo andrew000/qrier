@@ -26,7 +26,7 @@ mod link;
 
 use core::future::Future;
 use std::collections::BTreeMap;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -36,7 +36,7 @@ use qrier_transport::{
 };
 use tokio::net::{TcpListener, TcpStream};
 
-pub use addr::{MAX_ADDRS, decode, encode};
+pub use addr::{MAX_ADDRS, decode, encode, ordered, rank, usable, usable_socket};
 use admit::{Admission, AdmitLimits};
 pub use admit::{MAX_TRACKED_ADDRS, RATE_WINDOW};
 pub use announce::{
@@ -51,14 +51,16 @@ pub const TRANSPORT_ID: u16 = 1;
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Скільки вхідних з'єднань може одночасно чекати рукостискання.
 pub const PENDING_LIMIT: usize = 4;
-/// Скільки чекати на з'єднання з однією адресою.
+/// Скільки чекати на з'єднання з вузлом: усі його адреси по черзі ділять цей час (ADR-0083).
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Скільки вхідних лінків відкрито разом, зокрема після рукостискання.
 pub const OPEN_LIMIT: usize = 8;
 /// Скільки вхідних лінків відкрито з однієї IP-адреси.
 pub const PER_ADDR_OPEN: usize = 1;
-/// Скільки нових з'єднань з однієї IP-адреси за [`RATE_WINDOW`], разом із відхиленими.
-pub const PER_ADDR_PER_MINUTE: usize = 6;
+/// Скільки нових з'єднань з однієї IP-адреси за [`RATE_WINDOW`], разом із відхиленими. 12, а не 6: вузол
+/// із новим власним повідомленням чи ACK кличе сам і не частіше ніж раз на 10 с (ADR-0083), тож чесні
+/// повторні зустрічі з обох боків дають до 12 з'єднань за хвилину (рішення власника 2026-11-11).
+pub const PER_ADDR_PER_MINUTE: usize = 12;
 
 /// Межі транспорту.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,7 +69,7 @@ pub struct Limits {
     pub pending: usize,
     /// Скільки чекати кінця рукостискання.
     pub handshake_timeout: Duration,
-    /// Скільки чекати на з'єднання з однією адресою.
+    /// Скільки чекати на з'єднання з вузлом, усі адреси разом.
     pub connect_timeout: Duration,
     /// Скільки вхідних лінків відкрито разом.
     pub open: usize,
@@ -94,7 +96,8 @@ impl Default for Limits {
 pub struct LanTransport {
     daemon: ServiceDaemon,
     browse: mdns_sd::Receiver<ServiceEvent>,
-    listener: Option<TcpListener>,
+    /// Слухачі на одному порту: IPv6 (за потреби подвійного стеку) і IPv4.
+    listeners: Vec<TcpListener>,
     ephemeral: Option<Ephemeral>,
     presence: Presence,
     registered: Option<String>,
@@ -118,7 +121,7 @@ impl LanTransport {
         Ok(Self {
             daemon,
             browse,
-            listener: None,
+            listeners: Vec::new(),
             ephemeral: None,
             presence,
             registered: None,
@@ -132,8 +135,8 @@ impl LanTransport {
     /// Порт прослуховування, якщо вузол анонсується.
     #[must_use]
     pub fn local_port(&self) -> Option<u16> {
-        self.listener
-            .as_ref()
+        self.listeners
+            .first()
             .and_then(|listener| listener.local_addr().ok())
             .map(|addr| addr.port())
     }
@@ -156,7 +159,7 @@ impl LanTransport {
             // Відмова тут лише залишить запис до кінця його TTL у кеші сусідів.
             let _ = self.daemon.unregister(&full);
         }
-        self.listener = None;
+        self.listeners.clear();
     }
 
     /// Новий порт і новий анонс для поточного `ephemeral_id`.
@@ -168,11 +171,16 @@ impl LanTransport {
         if self.presence == Presence::Passive {
             return Ok(());
         }
-        let std_listener =
-            std::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)))?;
-        std_listener.set_nonblocking(true)?;
-        let listener = TcpListener::from_std(std_listener)?;
-        let port = listener.local_addr()?.port();
+        let mut listeners = Vec::new();
+        for listener in bind_listeners()? {
+            listener.set_nonblocking(true)?;
+            listeners.push(TcpListener::from_std(listener)?);
+        }
+        let port = listeners
+            .first()
+            .ok_or(TransportError::Closed)?
+            .local_addr()?
+            .port();
         let info = ServiceInfo::new(
             SERVICE_TYPE,
             &instance_name(&ephemeral),
@@ -185,7 +193,7 @@ impl LanTransport {
         .enable_addr_auto();
         self.daemon.register(info).map_err(discovery)?;
         self.registered = Some(full_name(&ephemeral));
-        self.listener = Some(listener);
+        self.listeners = listeners;
         Ok(())
     }
 
@@ -210,23 +218,21 @@ impl LanTransport {
         {
             return None;
         }
-        let ips: Vec<IpAddr> = service
-            .get_addresses()
-            .iter()
-            .map(mdns_sd::ScopedIp::to_ip_addr)
-            .filter(|ip| addr::usable(*ip))
-            .collect();
-        let sockets: Vec<SocketAddr> = service
-            .get_addresses()
-            .iter()
-            .filter(|ip| addr::usable(ip.to_ip_addr()))
-            .map(|ip| socket_of(ip, service.get_port()))
-            .collect();
+        // Петлеві адреси з чужого анонсу ведуть на власну машину, а не до співрозмовника: з'єднання з
+        // `127.0.0.1:порт` потрапило б до чужого локального процесу (ADR-0083).
+        let sockets = ordered(
+            &service
+                .get_addresses()
+                .iter()
+                .filter(|ip| !ip.is_loopback())
+                .map(|ip| socket_of(ip, service.get_port()))
+                .collect::<Vec<_>>(),
+        );
         if sockets.is_empty() {
             return None;
         }
-        for ip in ips {
-            self.known.insert(ip, ephemeral);
+        for socket in &sockets {
+            self.known.insert(socket.ip().to_canonical(), ephemeral);
         }
         Some(TransportEvent::PeerSeen {
             addr: encode(&sockets),
@@ -237,6 +243,7 @@ impl LanTransport {
     /// Вхідне з'єднання: допуск за адресою й загальною кількістю, місце незавершеного або відмова.
     /// Відмова закриває сокет одразу, до читання байтів: знищення потоку закриває сокет.
     fn on_accept(&self, stream: TcpStream, from: SocketAddr) -> Option<TransportEvent> {
+        let from = canonical(from);
         let admit = AdmitLimits {
             open: self.limits.open,
             per_addr_open: self.limits.per_addr_open,
@@ -262,6 +269,18 @@ impl Drop for LanTransport {
     }
 }
 
+/// Слухач подвійного стеку бачить IPv4 як `::ffff:a.b.c.d`: для допуску й упізнавання — та сама адреса
+/// IPv4, що й у знайдених (ADR-0083).
+fn canonical(addr: SocketAddr) -> SocketAddr {
+    match addr {
+        SocketAddr::V6(v6) => v6
+            .ip()
+            .to_ipv4_mapped()
+            .map_or(addr, |v4| SocketAddr::from((v4, v6.port()))),
+        SocketAddr::V4(_) => addr,
+    }
+}
+
 fn socket_of(ip: &mdns_sd::ScopedIp, port: u16) -> SocketAddr {
     match ip {
         mdns_sd::ScopedIp::V6(v6) => SocketAddr::V6(std::net::SocketAddrV6::new(
@@ -272,6 +291,63 @@ fn socket_of(ip: &mdns_sd::ScopedIp, port: u16) -> SocketAddr {
         )),
         other => SocketAddr::new(other.to_ip_addr(), port),
     }
+}
+
+/// Слухачі на одному випадковому порту для обох родин адрес (ADR-0083): IPv6 `[::]` і IPv4 `0.0.0.0`.
+/// - Якщо IPv4 на тому самому порту зайнято, а самоз'єднання з `127.0.0.1` приймає наш слухач IPv6, —
+///   це подвійний стек (Linux типово): одного слухача досить.
+/// - Якщо порт зайняв хтось інший, — новий порт.
+/// - Без IPv6 на машині — лише IPv4.
+fn bind_listeners() -> std::io::Result<Vec<std::net::TcpListener>> {
+    for _ in 0..8 {
+        let Ok(v6) = std::net::TcpListener::bind((Ipv6Addr::UNSPECIFIED, 0)) else {
+            return Ok(vec![std::net::TcpListener::bind((
+                Ipv4Addr::UNSPECIFIED,
+                0,
+            ))?]);
+        };
+        let port = v6.local_addr()?.port();
+        match std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)) {
+            Ok(v4) => return Ok(vec![v6, v4]),
+            Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
+                if dual_stack(&v6, port)? {
+                    return Ok(vec![v6]);
+                }
+            }
+            // IPv4 на машині немає: слухає лише IPv6.
+            Err(_) => return Ok(vec![v6]),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AddrInUse,
+        "немає вільного порту для обох родин адрес",
+    ))
+}
+
+/// Чи приймає слухач IPv6 з'єднання IPv4 на своєму порту: самоз'єднання з `127.0.0.1` має прийти саме до
+/// нього, а не до чужого процесу, що тримає той самий порт IPv4.
+fn dual_stack(v6: &std::net::TcpListener, port: u16) -> std::io::Result<bool> {
+    let probe = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let Ok(_stream) = std::net::TcpStream::connect_timeout(&probe, Duration::from_millis(500))
+    else {
+        return Ok(false);
+    };
+    v6.set_nonblocking(true)?;
+    let started = std::time::Instant::now();
+    let accepted = loop {
+        match v6.accept() {
+            Ok(_) => break true,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                if started.elapsed() > Duration::from_millis(500) {
+                    break false;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => break false,
+        }
+    };
+    v6.set_nonblocking(false)?;
+    Ok(accepted)
 }
 
 /// Що дочекалося `next_event`.
@@ -305,14 +381,17 @@ impl Transport for LanTransport {
     async fn next_event(&mut self) -> Result<TransportEvent, TransportError> {
         loop {
             let got = {
-                let listener = self.listener.as_ref();
+                let listeners = &self.listeners;
                 let browse = &self.browse;
-                let accepted = async {
-                    match listener {
-                        Some(listener) => listener.accept().await,
-                        None => core::future::pending().await,
+                // Перший готовий із будь-якого слухача; без слухачів (пасивний режим) — ніколи.
+                let accepted = core::future::poll_fn(|cx| {
+                    for listener in listeners {
+                        if let core::task::Poll::Ready(result) = listener.poll_accept(cx) {
+                            return core::task::Poll::Ready(result);
+                        }
                     }
-                };
+                    core::task::Poll::Pending
+                });
                 tokio::select! {
                     biased;
                     accepted = accepted => Got::Accepted(accepted),
@@ -339,17 +418,39 @@ impl Transport for LanTransport {
     ) -> impl Future<Output = Result<Box<dyn LinkIo>, TransportError>> + Send {
         let sockets = decode(addr);
         let known = self.known.clone();
-        let wait = self.limits.connect_timeout;
+        let budget = self.limits.connect_timeout;
         async move {
-            for socket in sockets? {
-                if let Ok(Ok(stream)) = tokio::time::timeout(wait, TcpStream::connect(socket)).await
+            let sockets = sockets?;
+            let deadline = tokio::time::Instant::now() + budget;
+            for (index, socket) in sockets.iter().copied().enumerate() {
+                // Адреси по черзі, а не разом: зайве з'єднання забирало б в адресата місце в ліміті частоти.
+                // Кожна дістає рівну частку решти часу, тож мертва перша адреса не з'їдає весь бюджет.
+                let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+                let share = left / u32::try_from(sockets.len() - index).unwrap_or(u32::MAX);
+                if let Ok(Ok(stream)) =
+                    tokio::time::timeout(share, TcpStream::connect(socket)).await
                 {
                     let _ = stream.set_nodelay(true);
-                    let peer = known.get(&socket.ip()).copied();
+                    let peer = known.get(&socket.ip().to_canonical()).copied();
                     return Ok(Box::new(TcpLink::dialed(stream, peer)) as Box<dyn LinkIo>);
                 }
             }
             Err(TransportError::Unreachable)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mapped_ipv4_sources_are_the_same_address_as_ipv4() {
+        let mapped: SocketAddr = "[::ffff:192.168.1.7]:4000".parse().unwrap();
+        assert_eq!(canonical(mapped), "192.168.1.7:4000".parse().unwrap());
+        for same in ["192.168.1.7:4000", "[fe80::1%2]:4000", "[2001:db8::1]:4000"] {
+            let addr: SocketAddr = same.parse().unwrap();
+            assert_eq!(canonical(addr), addr, "{same}");
         }
     }
 }

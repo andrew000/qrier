@@ -26,6 +26,7 @@ use tokio::sync::mpsc;
 struct DuplexLink {
     stream: DuplexStream,
     role: Role,
+    peer: Option<Ephemeral>,
 }
 
 impl LinkIo for DuplexLink {
@@ -39,7 +40,7 @@ impl LinkIo for DuplexLink {
     }
 
     fn peer(&self) -> Option<Ephemeral> {
-        None
+        self.peer
     }
 
     fn handshake_signal(&self) -> HandshakeSignal {
@@ -110,6 +111,7 @@ impl Transport for PairTransport {
         Ok(TransportEvent::Incoming(Box::new(DuplexLink {
             stream,
             role: Role::Listener,
+            peer: None,
         })))
     }
 
@@ -122,6 +124,7 @@ impl Transport for PairTransport {
         Ok(Box::new(DuplexLink {
             stream: near,
             role: Role::Dialer,
+            peer: None,
         }))
     }
 }
@@ -150,7 +153,8 @@ fn config(presence: Presence, remeet: Duration, min_remeet: Duration) -> RunConf
     RunConfig {
         presence,
         remeet,
-        min_remeet,
+        min_remeet_high: min_remeet,
+        min_remeet_low: min_remeet,
         run_for: None,
         started_unix: NOW,
     }
@@ -573,4 +577,348 @@ async fn the_storage_warning_comes_before_the_file_is_full() {
     let (node, result) = core.stop().await;
     result.unwrap();
     node.unwrap().into_store().close(NOW).unwrap();
+}
+
+/// Двоє анонсованих сусідів, що бачать одне одного: кожен знає `ephemeral_id` іншого, вхідний лінк має
+/// `peer`, як у LAN-транспорті для знайденої адреси. Хто кличе за правилом, вирішує `dials_first`.
+struct Neighbours {
+    ids: std::sync::Mutex<[Option<Ephemeral>; 2]>,
+    /// Узведений бар'єр: перший виклик чекає на другий, тож обидва вузли кличуть одне одного одночасно.
+    armed: std::sync::atomic::AtomicBool,
+    barrier: tokio::sync::Barrier,
+}
+
+struct NeighbourTransport {
+    side: usize,
+    shared: Arc<Neighbours>,
+    announced: bool,
+    /// Вхідний лінк без `peer`: адресу не впізнано, обмін лінками неможливий.
+    hide_peer: bool,
+    incoming: mpsc::UnboundedReceiver<DuplexStream>,
+    outgoing: mpsc::UnboundedSender<DuplexStream>,
+    dials: Arc<AtomicUsize>,
+}
+
+impl NeighbourTransport {
+    fn other(&self) -> Option<Ephemeral> {
+        self.shared.ids.lock().unwrap()[1 - self.side]
+    }
+}
+
+impl Transport for NeighbourTransport {
+    fn transport_id(&self) -> u16 {
+        7
+    }
+
+    fn set_identity(&mut self, ephemeral: Ephemeral) -> Result<(), TransportError> {
+        self.shared.ids.lock().unwrap()[self.side] = Some(ephemeral);
+        Ok(())
+    }
+
+    fn set_presence(&mut self, _presence: Presence) -> Result<(), TransportError> {
+        Ok(())
+    }
+
+    async fn next_event(&mut self) -> Result<TransportEvent, TransportError> {
+        loop {
+            if !self.announced
+                && let Some(ephemeral) = self.other()
+            {
+                self.announced = true;
+                return Ok(TransportEvent::PeerSeen {
+                    addr: PeerAddr::new(7, vec![1]),
+                    ephemeral,
+                });
+            }
+            tokio::select! {
+                stream = self.incoming.recv() => {
+                    let Some(stream) = stream else {
+                        return core::future::pending().await;
+                    };
+                    return Ok(TransportEvent::Incoming(Box::new(DuplexLink {
+                        stream,
+                        role: Role::Listener,
+                        peer: if self.hide_peer { None } else { self.other() },
+                    })));
+                }
+                () = tokio::time::sleep(Duration::from_millis(50)) => {}
+            }
+        }
+    }
+
+    async fn connect(&self, _addr: &PeerAddr) -> Result<Box<dyn LinkIo>, TransportError> {
+        self.dials.fetch_add(1, Ordering::SeqCst);
+        let (near, far) = tokio::io::duplex(64 * 1024);
+        // Лінк іде співрозмовнику лише після бар'єра: інакше той прийняв би його, а не покликав сам.
+        if self.shared.armed.load(Ordering::SeqCst) {
+            let _ = tokio::time::timeout(Duration::from_secs(5), self.shared.barrier.wait()).await;
+            self.shared.armed.store(false, Ordering::SeqCst);
+        }
+        self.outgoing
+            .send(far)
+            .map_err(|_| TransportError::Closed)?;
+        Ok(Box::new(DuplexLink {
+            stream: near,
+            role: Role::Dialer,
+            peer: self.other(),
+        }))
+    }
+}
+
+fn neighbours(hide_peer: bool) -> (NeighbourTransport, NeighbourTransport, Arc<Neighbours>) {
+    let shared = Arc::new(Neighbours {
+        ids: std::sync::Mutex::new([None, None]),
+        armed: std::sync::atomic::AtomicBool::new(false),
+        barrier: tokio::sync::Barrier::new(2),
+    });
+    let (to_b, from_a) = mpsc::unbounded_channel();
+    let (to_a, from_b) = mpsc::unbounded_channel();
+    let side = |side, incoming, outgoing| NeighbourTransport {
+        side,
+        shared: Arc::clone(&shared),
+        announced: false,
+        hide_peer,
+        incoming,
+        outgoing,
+        dials: Arc::new(AtomicUsize::new(0)),
+    };
+    (
+        side(0, from_b, to_b),
+        side(1, from_a, to_a),
+        Arc::clone(&shared),
+    )
+}
+
+/// Подія за `timeout`, рахуючи час від `started`.
+async fn within(
+    events: &mut mpsc::UnboundedReceiver<CoreEvent>,
+    limit: Duration,
+    wanted: impl Fn(&CoreEvent) -> bool,
+    seen: &mut Vec<CoreEvent>,
+) -> bool {
+    tokio::time::timeout(limit, async {
+        while let Some(event) = events.recv().await {
+            let hit = wanted(&event);
+            seen.push(event);
+            if hit {
+                return true;
+            }
+        }
+        false
+    })
+    .await
+    .unwrap_or(false)
+}
+
+fn no_violations(seen: &[CoreEvent]) -> bool {
+    !seen.iter().any(|event| {
+        matches!(
+            event,
+            CoreEvent::MeetingFinished {
+                outcome: Some(
+                    qrier_sync::Outcome::Malformed
+                        | qrier_sync::Outcome::Violations
+                        | qrier_sync::Outcome::PeerAborted(_)
+                ),
+                ..
+            }
+        )
+    })
+}
+
+/// ADR-0083: вузол, якому за правилом кликати не належить, з новим власним повідомленням кличе сам, а
+/// адресат із новим ACK — теж. `remeet` 900 с: без цього правила повідомлення й ACK чекали б 15 хв. Перша
+/// пара — повідомлення від того, хто слухає; друга — одночасні повідомлення обох (виклик назустріч).
+#[tokio::test(flavor = "current_thread")]
+async fn new_outgoing_calls_at_once_and_simultaneous_calls_settle() {
+    let (mut alice, mut bob) = (party("urgent alice"), party("urgent bob"));
+    let (card_a, card_b) = (alice.card(), bob.card());
+    let (alice_id, bob_id) = (alice.id(), bob.id());
+    let (node_a, rng_a, _temp_a) = split(alice);
+    let (node_b, rng_b, _temp_b) = split(bob);
+    let (transport_a, transport_b, shared) = neighbours(false);
+    let run = config(
+        Presence::Announce,
+        Duration::from_secs(900),
+        Duration::from_secs(2),
+    );
+    let (core_a, mut events_a) = Core::spawn(node_a, vec![Box::new(transport_a)], run, rng_a);
+    let (core_b, mut events_b) = Core::spawn(node_b, vec![Box::new(transport_b)], run, rng_b);
+    core_a.add_contact(card_b, true).await.unwrap();
+    core_b.add_contact(card_a, true).await.unwrap();
+    let (mut seen_a, mut seen_b) = (Vec::new(), Vec::new());
+    // Перша зустріч — за правилом, щойно сусіди побачили одне одного.
+    assert!(
+        within(
+            &mut events_a,
+            Duration::from_secs(30),
+            |e| matches!(e, CoreEvent::MeetingFinished { .. }),
+            &mut seen_a
+        )
+        .await
+    );
+    let ids = *shared.ids.lock().unwrap();
+    // Той, хто за правилом не кличе: більший `ephemeral_id`.
+    let a_listens = ids[0] > ids[1];
+    let (listener, listener_events, listener_seen, to, from) = if a_listens {
+        (&core_a, &mut events_a, &mut seen_a, bob_id, alice_id)
+    } else {
+        (&core_b, &mut events_b, &mut seen_b, alice_id, bob_id)
+    };
+    let sent = listener
+        .send(to, b"from the listening side".to_vec())
+        .await
+        .unwrap();
+    let started = tokio::time::Instant::now();
+    assert!(
+        within(
+            listener_events,
+            Duration::from_secs(20),
+            |e| *e
+                == CoreEvent::Delivered {
+                    bundle_id: sent.bundle_id
+                },
+            listener_seen
+        )
+        .await,
+        "ACK не повернувся за 20 с: правило «нове вихідне кличе саме» не діє"
+    );
+    assert!(started.elapsed() < Duration::from_secs(20));
+    let _ = from;
+
+    // Обидва надсилають одночасно: виклики назустріч розходяться, обидва повідомлення доставлено.
+    let crossing = tokio::time::Instant::now();
+    shared.armed.store(true, Ordering::SeqCst);
+    let (one, two) = tokio::join!(
+        core_a.send(bob_id, b"simultaneous a".to_vec()),
+        core_b.send(alice_id, b"simultaneous b".to_vec())
+    );
+    let (one, two) = (one.unwrap(), two.unwrap());
+    let (got_a, got_b) = tokio::join!(
+        within(
+            &mut events_a,
+            Duration::from_secs(40),
+            |e| *e
+                == CoreEvent::Delivered {
+                    bundle_id: one.bundle_id
+                },
+            &mut seen_a
+        ),
+        within(
+            &mut events_b,
+            Duration::from_secs(40),
+            |e| *e
+                == CoreEvent::Delivered {
+                    bundle_id: two.bundle_id
+                },
+            &mut seen_b
+        )
+    );
+    assert!(
+        got_a && got_b,
+        "одночасні повідомлення не доставлено: {got_a} {got_b}"
+    );
+    // Власний лінк обірвано одразу, а не через тайм-аут рукостискання (10 с).
+    assert!(
+        crossing.elapsed() < Duration::from_secs(9),
+        "одночасний виклик розв'язано лише за {:?}",
+        crossing.elapsed()
+    );
+    assert!(
+        no_violations(&seen_a) && no_violations(&seen_b),
+        "{seen_a:?} {seen_b:?}"
+    );
+    // Виклики справді зустрілися: щонайменше одна зустріч скінчилася не обміном.
+    assert!(
+        seen_a.iter().chain(&seen_b).any(|e| matches!(
+            e,
+            CoreEvent::MeetingFinished { outcome: Some(o), .. } if *o != qrier_sync::Outcome::Completed
+        )),
+        "зіткнення не було: {seen_a:?} {seen_b:?}"
+    );
+
+    for core in [core_a, core_b] {
+        let (node, result) = core.stop().await;
+        result.unwrap();
+        node.unwrap().into_store().close(NOW).unwrap();
+    }
+}
+
+/// Одночасні виклики, коли вхідний лінк не впізнано (`peer` невідомий) і обмін лінками неможливий: обидві
+/// зустрічі не відбуваються, і вузол, що кликав усупереч правилу, поступається. Наступний виклик — лише за
+/// правилом, тож вони не зіштовхуються по колу, і обидва повідомлення доходять (ADR-0083).
+#[tokio::test(flavor = "current_thread")]
+async fn simultaneous_calls_without_a_known_peer_do_not_loop() {
+    let (mut alice, mut bob) = (party("blind alice"), party("blind bob"));
+    let (card_a, card_b) = (alice.card(), bob.card());
+    let (alice_id, bob_id) = (alice.id(), bob.id());
+    let (node_a, rng_a, _temp_a) = split(alice);
+    let (node_b, rng_b, _temp_b) = split(bob);
+    let (transport_a, transport_b, shared) = neighbours(true);
+    let run = config(
+        Presence::Announce,
+        Duration::from_secs(900),
+        Duration::from_secs(2),
+    );
+    let (core_a, mut events_a) = Core::spawn(node_a, vec![Box::new(transport_a)], run, rng_a);
+    let (core_b, mut events_b) = Core::spawn(node_b, vec![Box::new(transport_b)], run, rng_b);
+    core_a.add_contact(card_b, true).await.unwrap();
+    core_b.add_contact(card_a, true).await.unwrap();
+    let (mut seen_a, mut seen_b) = (Vec::new(), Vec::new());
+    assert!(
+        within(
+            &mut events_a,
+            Duration::from_secs(30),
+            |e| matches!(e, CoreEvent::MeetingFinished { .. }),
+            &mut seen_a
+        )
+        .await
+    );
+    shared.armed.store(true, Ordering::SeqCst);
+    let (one, two) = tokio::join!(
+        core_a.send(bob_id, b"blind a".to_vec()),
+        core_b.send(alice_id, b"blind b".to_vec())
+    );
+    let (one, two) = (one.unwrap(), two.unwrap());
+    let (got_a, got_b) = tokio::join!(
+        within(
+            &mut events_a,
+            Duration::from_secs(60),
+            |e| *e
+                == CoreEvent::Delivered {
+                    bundle_id: one.bundle_id
+                },
+            &mut seen_a
+        ),
+        within(
+            &mut events_b,
+            Duration::from_secs(60),
+            |e| *e
+                == CoreEvent::Delivered {
+                    bundle_id: two.bundle_id
+                },
+            &mut seen_b
+        )
+    );
+    assert!(
+        got_a && got_b,
+        "без впізнаного лінка повідомлення не доставлено: {got_a} {got_b}"
+    );
+    assert!(
+        no_violations(&seen_a) && no_violations(&seen_b),
+        "{seen_a:?} {seen_b:?}"
+    );
+    // Виклики справді зустрілися: щонайменше одна зустріч скінчилася не обміном.
+    assert!(
+        seen_a.iter().chain(&seen_b).any(|e| matches!(
+            e,
+            CoreEvent::MeetingFinished { outcome: Some(o), .. } if *o != qrier_sync::Outcome::Completed
+        )),
+        "зіткнення не було: {seen_a:?} {seen_b:?}"
+    );
+    for core in [core_a, core_b] {
+        let (node, result) = core.stop().await;
+        result.unwrap();
+        node.unwrap().into_store().close(NOW).unwrap();
+    }
 }

@@ -23,6 +23,20 @@ fn main() {
         "status",
         "nearby",
     ]);
-    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
-        .expect("tauri-build");
+    let mut attributes = tauri_build::Attributes::new().app_manifest(manifest);
+    let windows_msvc = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+    if windows_msvc {
+        // tauri-build вбудовує маніфест (Common Controls v6) лише в бінарник застосунку, тож тестові бінарники
+        // не завантажувалися (`STATUS_ENTRYPOINT_NOT_FOUND`). Той самий маніфест вбудовує лінкер у всі цілі,
+        // зокрема в тести; власний маніфест tauri-build вимкнено, щоб не було двох.
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("windows-app-manifest.xml");
+        println!("cargo:rerun-if-changed={}", path.display());
+        println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", path.display());
+        attributes = attributes
+            .windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest());
+    }
+    tauri_build::try_build(attributes).expect("tauri-build");
 }
