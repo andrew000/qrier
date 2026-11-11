@@ -24,6 +24,7 @@ pub mod message;
 pub mod node;
 pub mod pipe;
 pub mod profile;
+pub mod rng;
 pub mod run;
 
 #[cfg(test)]
@@ -32,3 +33,17 @@ mod test_rng;
 
 pub use error::NodeError;
 pub use node::{Meeting, MeetingConfig, MeetingReport, Node, NodeParams, Received};
+
+// Типи, які бачить інтерфейс: десктоп залежить у робочому просторі лише від qrier-core і транспорту
+// (відповідь власника 2 до docs/plan-ui.md, вимога Я1).
+pub use qrier_crypto::{NodeId, PreKeyBundle, SlotKind, SlotParams};
+pub use qrier_store::{
+    ContactMarks, LABEL_MAX_CHARS, ProfileSize, Sent, StoreError, Usage, normalize_label,
+};
+pub use qrier_transport::{DynTransport, Presence};
+pub use zeroize::Zeroizing;
+
+/// Сховище секретів профілю: keystore ОС або явний запасний файл (ADR-0072).
+pub mod keystore {
+    pub use qrier_keystore::{FileStore, KeystoreError, Kind, SecretStore, insecure_file, system};
+}

@@ -9,9 +9,9 @@ use common::{
 use qrier_bundle::{Bundle, unpad};
 use qrier_crypto::{CryptoError, IdentityKeys, NodeId, PreKeyKind, PreKeyPool, Session};
 use qrier_store::{
-    ACK_RETENTION_SECONDS, Accepted, ContactMarks, Delivered, InboxItem, Incoming, Limits,
-    MAX_LAMPORT, OUTBOX_PERCENT, OUTBOX_ROW_BYTES, PROPHET_GAMMA_PER_HOUR, ProfileDir, Store,
-    StoreError,
+    ACK_RETENTION_SECONDS, Accepted, ContactMarks, Delivered, InboxItem, Incoming, LABEL_MAX_CHARS,
+    Limits, MAX_LAMPORT, OUTBOX_PERCENT, OUTBOX_ROW_BYTES, PROPHET_GAMMA_PER_HOUR, ProfileDir,
+    Store, StoreError, Usage,
 };
 
 const FILE_LEN: u64 = 4 * 1024 * 1024;
@@ -626,6 +626,11 @@ fn delivery_moves_the_body_to_inbox_and_keeps_only_the_commit() {
     assert_eq!(&entry.body[..], b"text");
     assert_eq!(entry.sent_at, NOW + 1);
     assert_eq!(entry.received_at, NOW);
+    assert_eq!(
+        w.store.inbox_entry(entry.mid).unwrap().as_ref(),
+        Some(entry)
+    );
+    assert_eq!(w.store.inbox_entry(entry.mid + 1000).unwrap(), None);
 
     // Bundle не повертається, а зобов'язання відхиляє інші варіанти.
     let again = w
@@ -1317,4 +1322,133 @@ fn contact_marks_default_to_false_and_are_replaced_whole() {
     };
     w.store.set_contact_marks(&peer, verified).unwrap();
     assert_eq!(w.store.contact_marks(&peer).unwrap(), verified);
+}
+
+#[test]
+fn contact_label_is_trimmed_replaced_removed_and_checked() {
+    let mut w = world("labels");
+    let peer = node_keys(b"labels peer").me.node_id();
+    let other = node_keys(b"labels other").me.node_id();
+    assert_eq!(w.store.contact_label(&peer).unwrap(), None);
+    w.store.set_contact_label(&peer, "  Оля  ").unwrap();
+    assert_eq!(
+        w.store.contact_label(&peer).unwrap().as_deref(),
+        Some("Оля")
+    );
+    w.store.set_contact_label(&other, "Друг").unwrap();
+    w.store.set_contact_label(&peer, "Оля з роботи").unwrap();
+    assert_eq!(
+        w.store.contact_label(&peer).unwrap().as_deref(),
+        Some("Оля з роботи")
+    );
+    assert_eq!(
+        w.store.contact_label(&other).unwrap().as_deref(),
+        Some("Друг")
+    );
+    let longest = "я".repeat(LABEL_MAX_CHARS);
+    w.store.set_contact_label(&peer, &longest).unwrap();
+    assert_eq!(w.store.contact_label(&peer).unwrap(), Some(longest.clone()));
+    for bad in [
+        format!("{longest}я"),
+        "рядок\nдругий".to_owned(),
+        "a\u{202e}b".to_owned(),
+        "a\u{2067}b".to_owned(),
+        "a\u{200f}b".to_owned(),
+    ] {
+        assert!(
+            matches!(
+                w.store.set_contact_label(&peer, &bad),
+                Err(StoreError::InvalidArgument("label"))
+            ),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(w.store.contact_label(&peer).unwrap(), Some(longest));
+    w.store.set_contact_label(&peer, "   ").unwrap();
+    assert_eq!(
+        w.store.contact_label(&peer).unwrap(),
+        None,
+        "порожня знімає"
+    );
+    assert_eq!(
+        w.store.contact_label(&other).unwrap().as_deref(),
+        Some("Друг")
+    );
+}
+
+#[test]
+fn passive_mode_is_off_by_default_and_survives_reopening() {
+    let mut w = world("passive");
+    assert!(!w.store.passive().unwrap());
+    w.store.set_passive(true).unwrap();
+    assert!(w.store.passive().unwrap());
+    w.store.close(NOW).unwrap();
+    let mut store = w
+        .dir
+        .open_store_raw(&KEY_A, Limits::default(), NOW)
+        .unwrap();
+    assert!(store.passive().unwrap(), "переживає перевідкриття");
+    store.set_passive(false).unwrap();
+    assert!(!store.passive().unwrap());
+}
+
+#[test]
+fn usage_counts_pages_up_to_the_file_limit() {
+    let (mut w, sid, _peer, mut rng) = history_world("usage");
+    let before = w.store.usage().unwrap();
+    assert!(before.capacity_bytes > 0 && before.capacity_bytes <= FILE_LEN);
+    assert!(before.used_bytes > 0 && before.used_bytes < before.capacity_bytes);
+    assert_eq!(
+        before.percent(),
+        u8::try_from(before.used_bytes * 100 / before.capacity_bytes).unwrap()
+    );
+    let big = vec![b'x'; 200_000];
+    send_text(&mut w, sid, &big, true, &mut rng);
+    let after = w.store.usage().unwrap();
+    assert_eq!(after.capacity_bytes, before.capacity_bytes);
+    assert!(
+        after.used_bytes >= before.used_bytes + 150_000,
+        "{after:?} після {before:?}"
+    );
+    assert_eq!(
+        Usage {
+            used_bytes: 5,
+            capacity_bytes: 0
+        }
+        .percent(),
+        100
+    );
+    assert_eq!(
+        Usage {
+            used_bytes: 999,
+            capacity_bytes: 1000
+        }
+        .percent(),
+        99
+    );
+    assert_eq!(
+        Usage {
+            used_bytes: 2000,
+            capacity_bytes: 1000
+        }
+        .percent(),
+        100,
+        "не більше 100, навіть коли 200 вміщується в u8"
+    );
+}
+
+#[test]
+fn undelivered_own_keeps_only_recorded_messages_without_ack() {
+    let (mut w, sid, _peer, mut rng) = history_world("in flight");
+    let plain = send_text(&mut w, sid, b"not kept", false, &mut rng);
+    let first = send_text(&mut w, sid, b"one", true, &mut rng);
+    let second = send_text(&mut w, sid, b"two", true, &mut rng);
+    w.store.mark_delivered(&[second], NOW).unwrap();
+    assert_eq!(
+        w.store
+            .undelivered_own(&[plain, second, [7; 32], first])
+            .unwrap(),
+        vec![first]
+    );
+    assert!(w.store.undelivered_own(&[]).unwrap().is_empty());
 }

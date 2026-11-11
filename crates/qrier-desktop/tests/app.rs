@@ -1,0 +1,384 @@
+//! Логіка команд десктопа без WebView: стани, PIN, картки, мітки, статуси, режим присутності
+//! (`docs/plan-ui.md`, «Тести»). Профілі малі (`Size::Test`), Argon2 — найменший дозволений, транспортів
+//! немає: доставку через кур'єра перевіряють тести `qrier-core`.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use qrier_core::profile::Size;
+use qrier_core::run::MAX_TEXT_BYTES;
+use qrier_core::{ProfileSize, SlotKind, SlotParams, Zeroizing};
+use qrier_desktop::app::{App, Config, Failure};
+use qrier_desktop::dto;
+
+const FILE_LEN: u64 = 4 * 1024 * 1024;
+
+/// Тимчасовий каталог, що видаляється разом зі значенням.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(label: &str) -> Self {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "qrier-desktop-{label}-{}-{unique}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Harness {
+    app: App,
+    events: Arc<Mutex<Vec<dto::Event>>>,
+    temp: TempDir,
+}
+
+fn config(dir: &Path) -> Config {
+    Config {
+        dir: dir.to_path_buf(),
+        size_override: Some(Size::Test(FILE_LEN)),
+        // Найменша пам'ять Argon2id, яку приймає qrier-crypto поза тестами (16 МіБ), одна ітерація.
+        slot_params: SlotParams {
+            mem_kib: 16 * 1024,
+            iterations: 1,
+            parallelism: 1,
+        },
+        transports: Arc::new(|_| Ok(Vec::new())),
+    }
+}
+
+fn harness(label: &str) -> Harness {
+    let temp = TempDir::new(label);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&events);
+    let app = App::new(
+        config(temp.path()),
+        Arc::new(move |event| sink.lock().unwrap().push(event)),
+    );
+    Harness { app, events, temp }
+}
+
+fn pin(text: &str) -> Zeroizing<String> {
+    Zeroizing::new(text.to_owned())
+}
+
+fn run<T>(future: impl core::future::Future<Output = T>) -> T {
+    tauri::async_runtime::block_on(future)
+}
+
+/// Профіль із запасним файлом секретів: у контейнері немає ні DPAPI, ні служби Secret Service.
+fn created(label: &str) -> Harness {
+    let h = harness(label);
+    run(h
+        .app
+        .create(pin("111111"), ProfileSize::M256, true, |_, _| {}))
+    .unwrap();
+    h
+}
+
+#[test]
+fn lifecycle_goes_from_creation_to_lock_unlock_and_wipe() {
+    let h = harness("lifecycle");
+    let state = run(h.app.state());
+    assert_eq!(state.phase, dto::Phase::NoProfile);
+    assert_eq!(state.min_pin_len, 6);
+    assert_eq!(state.max_text_bytes, MAX_TEXT_BYTES);
+    // Без keystore ОС і без згоди на файл створення відмовляє, а не переходить на файл мовчки.
+    if state.keystore == dto::Keystore::Unavailable {
+        assert!(matches!(
+            run(h
+                .app
+                .create(pin("111111"), ProfileSize::M256, false, |_, _| {})),
+            Err(Failure::Keystore(_))
+        ));
+        assert!(state.keystore_note.is_some());
+    }
+    assert_eq!(
+        run(h.app.create(pin("123"), ProfileSize::M256, true, |_, _| {})),
+        Err(Failure::ShortPin)
+    );
+
+    let progress = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&progress);
+    run(h.app.create(
+        pin("111111"),
+        ProfileSize::M256,
+        true,
+        move |done, total| {
+            seen.lock().unwrap().push((done, total));
+        },
+    ))
+    .unwrap();
+    assert_eq!(
+        progress.lock().unwrap().last(),
+        Some(&(2 * FILE_LEN, 2 * FILE_LEN)),
+        "поступ доходить до 2·S"
+    );
+    let state = run(h.app.state());
+    assert_eq!(state.phase, dto::Phase::Unlocked);
+    assert_eq!(state.keystore, dto::Keystore::InsecureFile);
+    assert_eq!(
+        run(h
+            .app
+            .create(pin("222222"), ProfileSize::M256, true, |_, _| {})),
+        Err(Failure::State),
+        "другого профілю немає"
+    );
+
+    run(h.app.lock()).unwrap();
+    assert_eq!(run(h.app.state()).phase, dto::Phase::Locked);
+    assert_eq!(run(h.app.contacts()), Err(Failure::State), "заблоковано");
+    assert_eq!(run(h.app.unlock(pin("222222"))), Err(Failure::WrongPin));
+    assert_eq!(run(h.app.unlock(pin("12"))), Err(Failure::ShortPin));
+    run(h.app.unlock(pin("111111"))).unwrap();
+
+    // Новий екземпляр (перезапуск) бачить профіль і починає з розблокування.
+    run(h.app.lock()).unwrap();
+    let again = App::new(config(h.temp.path()), Arc::new(|_| {}));
+    assert_eq!(run(again.state()).phase, dto::Phase::Locked);
+    run(again.unlock(pin("111111"))).unwrap();
+    run(again.nuke()).unwrap();
+    assert_eq!(run(again.state()).phase, dto::Phase::NoProfile);
+    assert!(!h.temp.path().join("secrets.insecure").exists());
+    // Після знищення — екран створення (відповідь власника 5): каталог знову придатний.
+    run(again.create(pin("333333"), ProfileSize::M256, true, |_, _| {})).unwrap();
+    run(again.lock()).unwrap();
+    assert_eq!(run(again.unlock(pin("111111"))), Err(Failure::WrongPin));
+    run(again.unlock(pin("333333"))).unwrap();
+    run(again.lock()).unwrap();
+}
+
+/// Відповідь власника 6: «додати PIN» у decoy відповідає так само, як неправильний PIN, — той самий текст
+/// для фронтенду й затримка одного порядку.
+#[test]
+fn adding_a_pin_from_the_decoy_is_indistinguishable_from_a_wrong_pin() {
+    let h = created("decoy");
+    run(h
+        .app
+        .add_pin(SlotKind::Duress, pin("111111"), pin("999999")))
+    .unwrap();
+    assert_eq!(
+        run(h.app.add_pin(SlotKind::Duress, pin("111111"), pin("12"))),
+        Err(Failure::ShortPin)
+    );
+    assert_eq!(
+        run(h
+            .app
+            .add_pin(SlotKind::Normal, pin("111111"), pin("555555"))),
+        Err(Failure::State)
+    );
+
+    let mut wrong = Vec::new();
+    for _ in 0..3 {
+        let started = Instant::now();
+        let failure = run(h.app.add_pin(SlotKind::Nuke, pin("888888"), pin("555555"))).unwrap_err();
+        wrong.push((started.elapsed(), failure.to_dto()));
+    }
+    run(h.app.lock()).unwrap();
+    run(h.app.unlock(pin("999999"))).unwrap();
+    assert_eq!(
+        run(h.app.state()).phase,
+        dto::Phase::Unlocked,
+        "decoy відкрито"
+    );
+    let mut decoy = Vec::new();
+    for _ in 0..3 {
+        let started = Instant::now();
+        // У decoy користувач вводить свій (decoy) PIN — і чує те саме, що на неправильний.
+        let failure = run(h.app.add_pin(SlotKind::Nuke, pin("999999"), pin("555555"))).unwrap_err();
+        decoy.push((started.elapsed(), failure.to_dto()));
+    }
+    for ((_, a), (_, b)) in wrong.iter().zip(&decoy) {
+        assert_eq!(a, b);
+        assert_eq!(a.code, "wrongPin");
+        assert_eq!(a.message, "PIN не підходить");
+    }
+    let min = |samples: &[(Duration, dto::Failure)]| samples.iter().map(|s| s.0).min().unwrap();
+    let ratio = min(&decoy).as_secs_f64() / min(&wrong).as_secs_f64();
+    assert!(
+        (1.0 / 3.0..=3.0).contains(&ratio),
+        "decoy {:?}, неправильний PIN {:?}",
+        min(&decoy),
+        min(&wrong)
+    );
+    // Відмова розблокування — той самий текст.
+    run(h.app.lock()).unwrap();
+    assert_eq!(
+        run(h.app.unlock(pin("777777"))).unwrap_err().to_dto(),
+        wrong[0].1
+    );
+}
+
+#[test]
+fn cards_are_exported_previewed_and_added_by_token() {
+    let (alice, bob) = (created("card alice"), created("card bob"));
+    assert_eq!(run(bob.app.export_card(10)), Err(Failure::Days));
+    let bytes = run(bob.app.export_card(30)).unwrap();
+    let preview = run(alice.app.inspect_card(&bytes)).unwrap();
+    assert_eq!(preview.fingerprint, run(bob.app.my_fingerprint()).unwrap());
+    assert_eq!(preview.fingerprint.len(), 6);
+    assert!(!preview.expired && !preview.known);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    assert!(preview.expires_at > now + 29 * 86_400 && preview.expires_at <= now + 30 * 86_400 + 60);
+    assert!(matches!(
+        run(alice.app.inspect_card(&bytes[..bytes.len() - 1])),
+        Err(Failure::BadCard(_))
+    ));
+    assert_eq!(
+        run(alice
+            .app
+            .add_contact(preview.token, true, true, "a\nb".to_owned())),
+        Err(Failure::Label),
+        "мітка перевіряється до додавання"
+    );
+
+    let id = run(alice
+        .app
+        .add_contact(preview.token, true, true, " Боб ".to_owned()))
+    .unwrap();
+    assert_eq!(id, preview.node_id);
+    assert_eq!(
+        run(alice
+            .app
+            .add_contact(preview.token, true, true, String::new())),
+        Err(Failure::NoCard),
+        "токен одноразовий"
+    );
+    let contacts = run(alice.app.contacts()).unwrap();
+    assert_eq!(contacts.len(), 1);
+    let bob_contact = &contacts[0];
+    assert_eq!(bob_contact.label.as_deref(), Some("Боб"));
+    assert!(bob_contact.verified && bob_contact.mutual && !bob_contact.heard);
+    assert_eq!(bob_contact.fingerprint, preview.fingerprint);
+    assert!(run(alice.app.inspect_card(&bytes)).unwrap().known);
+
+    // Мітку можна змінити й зняти.
+    run(alice.app.set_label(&id, "Боб з роботи".to_owned())).unwrap();
+    assert_eq!(
+        run(alice.app.contacts()).unwrap()[0].label.as_deref(),
+        Some("Боб з роботи")
+    );
+    run(alice.app.set_label(&id, String::new())).unwrap();
+    assert_eq!(run(alice.app.contacts()).unwrap()[0].label, None);
+    assert!(run(alice.app.set_label("00", String::new())).is_err());
+
+    // Без позначки звірення її можна поставити окремо.
+    let preview = run(bob
+        .app
+        .inspect_card(&run(alice.app.export_card(7)).unwrap()))
+    .unwrap();
+    run(bob
+        .app
+        .add_contact(preview.token, false, false, String::new()))
+    .unwrap();
+    assert!(!run(bob.app.contacts()).unwrap()[0].verified);
+    run(bob.app.verify(&preview.node_id)).unwrap();
+    assert!(run(bob.app.contacts()).unwrap()[0].verified);
+    for h in [alice, bob] {
+        run(h.app.lock()).unwrap();
+    }
+}
+
+#[test]
+fn sending_checks_the_length_and_shows_the_message_queued() {
+    let (alice, bob) = (created("send alice"), created("send bob"));
+    let preview = run(alice
+        .app
+        .inspect_card(&run(bob.app.export_card(30)).unwrap()))
+    .unwrap();
+    let to = run(alice
+        .app
+        .add_contact(preview.token, false, false, String::new()))
+    .unwrap();
+    assert_eq!(
+        run(alice.app.send(&to, "   ".to_owned())),
+        Err(Failure::TextLength)
+    );
+    assert_eq!(
+        run(alice.app.send(&to, "x".repeat(MAX_TEXT_BYTES + 1))),
+        Err(Failure::TextLength)
+    );
+    let longest = run(alice.app.send(&to, "ї".repeat(MAX_TEXT_BYTES / 2))).unwrap();
+    let sent = run(alice.app.send(&to, "привіт \u{202e}".to_owned())).unwrap();
+    assert!(sent.lamport > longest.lamport);
+    let history = run(alice.app.conversation(&to)).unwrap();
+    assert_eq!(history.len(), 2);
+    assert!(matches!(
+        &history[1],
+        dto::HistoryEntry::Sent { text, status: dto::SentStatus::Queued, bundle_id, .. }
+            if text == "привіт \u{202e}" && *bundle_id == sent.bundle_id
+    ));
+    for h in [alice, bob] {
+        run(h.app.lock()).unwrap();
+    }
+}
+
+#[test]
+fn passive_mode_and_labels_survive_locking() {
+    let (alice, bob) = (created("keep alice"), created("keep bob"));
+    let status = run(alice.app.status()).unwrap();
+    assert!(!status.passive);
+    assert_eq!(status.profile_bytes, FILE_LEN);
+    assert_eq!(status.keystore, dto::Keystore::InsecureFile);
+    assert!(status.used_bytes > 0 && status.percent < 100);
+    let preview = run(alice
+        .app
+        .inspect_card(&run(bob.app.export_card(30)).unwrap()))
+    .unwrap();
+    run(alice
+        .app
+        .add_contact(preview.token, false, false, "Боб".to_owned()))
+    .unwrap();
+    run(alice.app.set_presence(true)).unwrap();
+    assert!(run(alice.app.status()).unwrap().passive);
+    run(alice.app.lock()).unwrap();
+    assert_eq!(run(alice.app.status()), Err(Failure::State));
+    run(alice.app.unlock(pin("111111"))).unwrap();
+    assert!(run(alice.app.status()).unwrap().passive, "режим у профілі");
+    assert_eq!(
+        run(alice.app.contacts()).unwrap()[0].label.as_deref(),
+        Some("Боб")
+    );
+    assert_eq!(alice.app.nearby(), dto::Nearby::default());
+    assert!(
+        alice.events.lock().unwrap().is_empty(),
+        "без транспортів подій немає"
+    );
+    for h in [alice, bob] {
+        run(h.app.lock()).unwrap();
+    }
+}
+
+/// Секрети, що лишилися від невдалого створення, не блокують нового профілю, а знищення без профілю
+/// лишає екран створення.
+#[test]
+fn leftover_secrets_do_not_block_creation() {
+    let h = harness("leftover");
+    std::fs::write(h.temp.path().join("secrets.insecure"), [7u8; 64]).unwrap();
+    assert_eq!(run(h.app.nuke()), Err(Failure::State));
+    assert_eq!(run(h.app.state()).phase, dto::Phase::NoProfile);
+    run(h
+        .app
+        .create(pin("111111"), ProfileSize::M256, true, |_, _| {}))
+    .unwrap();
+    run(h.app.lock()).unwrap();
+    run(h.app.unlock(pin("111111"))).unwrap();
+    run(h.app.lock()).unwrap();
+}

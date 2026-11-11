@@ -486,6 +486,7 @@ dependencies = [
  "cfg-if",
  "libc",
  "r-efi 6.0.0",
+ "rand_core",
 ]
 
 [[package]]
@@ -804,6 +805,7 @@ dependencies = [
 name = "qrier-core"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.4.3",
  "qrier-bundle",
  "qrier-crypto",
  "qrier-keystore",

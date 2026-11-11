@@ -26,7 +26,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use qrier_crypto::{NodeId, PreKeyBundle, SenderForm};
-use qrier_store::{ContactMarks, InboxItem, PeerLabel, Sent};
+use qrier_store::{ContactMarks, InboxItem, OutboxEntry, PeerLabel, Sent, Usage};
 use qrier_sync::Outcome;
 use qrier_transport::{
     DynTransport, Ephemeral, Framing, LinkInfo, LinkIo, PeerAddr, Presence, TransportError,
@@ -40,6 +40,9 @@ use crate::error::NodeError;
 use crate::node::{MeetingReport, Node};
 use crate::pipe::{PipeConfig, run_meeting_watched};
 
+/// Роль у зустрічі з [`CoreEvent::MeetingFinished`]: інтерфейс бачить її без залежності від `qrier-sync`.
+pub use qrier_sync::Role as SyncRole;
+
 /// Типовий проміжок між зустрічами з тим самим співрозмовником.
 pub const REMEET: Duration = Duration::from_secs(900);
 /// Найменший проміжок, коли зустріч прискорює нове власне повідомлення.
@@ -48,6 +51,12 @@ pub const MIN_REMEET: Duration = Duration::from_secs(30);
 const IDLE_WAIT: Duration = Duration::from_secs(1);
 /// Скільки останніх записів розмови віддає [`Command::Conversation`] за замовчуванням.
 pub const CONVERSATION_LIMIT: u32 = 1_000;
+/// Найбільший текст повідомлення, байтів UTF-8, який приймає інтерфейс. Перше повідомлення з повною
+/// ідентичністю такої довжини вміщується в клас 16 KiB (перевіряє тест; межа на 2026-11-10 — 10 611 байтів);
+/// 64 KiB чекали б кращого лінка (вимоги 17, 22 `docs/plan-core.md`).
+pub const MAX_TEXT_BYTES: usize = 10 * 1024;
+/// З якого заповнення файлу бази цикл надсилає [`CoreEvent::StorageWarning`] (вимога Я9 `docs/plan-ui.md`).
+pub const STORAGE_WARNING_PERCENT: u8 = 90;
 
 /// Помилка циклу.
 #[derive(Debug)]
@@ -120,6 +129,8 @@ pub enum HistoryItem {
         bundle_id: [u8; 32],
         /// Коли прийшов ACK; `None` — ще в дорозі.
         delivered_at: Option<u64>,
+        /// Статус для інтерфейсу.
+        state: SentState,
     },
     /// Значення від `first` до `last` ще не отримано: «очікуємо» (вимога 13).
     Waiting {
@@ -139,6 +150,19 @@ impl HistoryItem {
     }
 }
 
+/// Статус власного повідомлення (ADR-0079).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SentState {
+    /// Жодної копії ще не передано: усі L копій у цього вузла.
+    Queued,
+    /// Щонайменше одну копію прийняв інший вузол (кур'єр чи адресат), ACK ще немає.
+    WithCouriers,
+    /// Прийшов ACK.
+    Delivered,
+    /// TTL минув без ACK: bundle видалено.
+    Expired,
+}
+
 /// Контакт для інтерфейсу.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContactInfo {
@@ -146,6 +170,8 @@ pub struct ContactInfo {
     pub node_id: NodeId,
     /// Позначки.
     pub marks: ContactMarks,
+    /// Локальна мітка, яку дав користувач.
+    pub label: Option<String>,
 }
 
 /// Команда від інтерфейсу завданню вузла. Відповідь іде каналом `reply`.
@@ -195,8 +221,27 @@ pub enum Command {
         /// Відповідь.
         reply: oneshot::Sender<Result<Vec<HistoryItem>, NodeError>>,
     },
-    /// Анонс або пасивний режим на всіх транспортах.
-    SetPresence(Presence),
+    /// Анонс або пасивний режим на всіх транспортах; режим зберігається в профілі (відповідь власника 7).
+    SetPresence {
+        /// Режим.
+        presence: Presence,
+        /// Відповідь.
+        reply: oneshot::Sender<Result<(), NodeError>>,
+    },
+    /// Поставити або зняти (порожній рядок) локальну мітку контакта.
+    SetLabel {
+        /// Контакт.
+        node: NodeId,
+        /// Мітка.
+        label: String,
+        /// Відповідь.
+        reply: oneshot::Sender<Result<(), NodeError>>,
+    },
+    /// Стан вузла для налаштувань.
+    Status {
+        /// Відповідь.
+        reply: oneshot::Sender<Result<Status, NodeError>>,
+    },
     /// Зупинити цикл.
     Stop,
 }
@@ -237,6 +282,25 @@ pub enum CoreEvent {
     MessageReceived {
         /// Від кого.
         from: NodeId,
+        /// Значення лічильника розмови; 0, якщо запис уже забрано.
+        lamport: u64,
+        /// Час надсилання з тексту (за годинником відправника); 0, якщо запис уже забрано.
+        sent_at: u64,
+    },
+    /// Копії власних повідомлень прийняли інші вузли: статус «у кур'єрів» (ADR-0079).
+    HandedOver {
+        /// `bundle_id`.
+        bundle_ids: Vec<[u8; 32]>,
+    },
+    /// TTL власних повідомлень минув без ACK: статус «строк минув».
+    Expired {
+        /// `bundle_id`.
+        bundle_ids: Vec<[u8; 32]>,
+    },
+    /// Файл бази заповнено щонайменше на [`STORAGE_WARNING_PERCENT`]: надсилання скоро зупиниться.
+    StorageWarning {
+        /// Заповнення, відсотки.
+        percent: u8,
     },
     /// Власне повідомлення доставлено (вимога 20).
     Delivered {
@@ -255,6 +319,17 @@ pub enum CoreEvent {
         /// Скільки.
         count: u32,
     },
+}
+
+/// Стан вузла для налаштувань (вимога Я9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Status {
+    /// Заповнення файлу бази.
+    pub usage: Usage,
+    /// Довжина файлу профілю `S`, байтів.
+    pub profile_bytes: u64,
+    /// Поточний режим присутності.
+    pub presence: Presence,
 }
 
 /// Клас лінка й роль `qrier-sync` для лінка транспорту. Лінк без потоку цикл `pipe` не веде: `None`.
@@ -425,15 +500,24 @@ where
                 };
                 match command {
                     Command::Stop => return Ok(()),
-                    Command::SetPresence(next) => {
+                    Command::SetPresence { presence: next, reply } => {
                         presence = next;
                         for transport in transports.iter_mut() {
                             transport.set_presence(next)?;
                         }
+                        let saved = node
+                            .store_mut()
+                            .set_passive(next == Presence::Passive)
+                            .map_err(NodeError::from);
+                        let _ = reply.send(saved);
+                    }
+                    Command::Status { reply } => {
+                        let _ = reply.send(status(node, presence));
                     }
                     Command::Send { .. } => {
                         if handle(node, command, now(Instant::now()), rng) {
                             peers.hurry(config.remeet, config.min_remeet);
+                            warn_if_full(node, events);
                         }
                     }
                     other => {
@@ -489,11 +573,23 @@ fn handle<R: CryptoRng + ?Sized>(node: &mut Node, command: Command, now: u64, rn
             let _ = reply.send(contacts(node));
             false
         }
-        Command::Conversation { with, reply } => {
-            let _ = reply.send(conversation(node, &with));
+        Command::SetLabel {
+            node: id,
+            label,
+            reply,
+        } => {
+            let result = node
+                .store_mut()
+                .set_contact_label(&id, &label)
+                .map_err(NodeError::from);
+            let _ = reply.send(result);
             false
         }
-        Command::SetPresence(_) | Command::Stop => false,
+        Command::Conversation { with, reply } => {
+            let _ = reply.send(conversation(node, &with, now));
+            false
+        }
+        Command::SetPresence { .. } | Command::Status { .. } | Command::Stop => false,
     }
 }
 
@@ -515,12 +611,13 @@ fn contacts(node: &Node) -> Result<Vec<ContactInfo>, NodeError> {
         out.push(ContactInfo {
             node_id,
             marks: node.store().contact_marks(&node_id)?,
+            label: node.store().contact_label(&node_id)?,
         });
     }
     Ok(out)
 }
 
-fn conversation(node: &Node, with: &NodeId) -> Result<Vec<HistoryItem>, NodeError> {
+fn conversation(node: &Node, with: &NodeId, now: u64) -> Result<Vec<HistoryItem>, NodeError> {
     let mut items = Vec::new();
     for item in node.store().conversation(with, CONVERSATION_LIMIT)? {
         items.push(match item {
@@ -533,16 +630,55 @@ fn conversation(node: &Node, with: &NodeId) -> Result<Vec<HistoryItem>, NodeErro
         });
     }
     for entry in node.store().outbox(with, CONVERSATION_LIMIT)? {
+        let state = sent_state(node, &entry, now)?;
         items.push(HistoryItem::Sent {
             lamport: entry.lamport,
             sent_at: entry.sent_at,
             text: entry.body.to_vec(),
             bundle_id: entry.bundle_id,
             delivered_at: entry.delivered_at,
+            state,
         });
     }
     items.sort_by_key(HistoryItem::lamport);
     Ok(items)
+}
+
+/// Статус власного повідомлення за ACK і числом копій у сховищі (ADR-0079): власний bundle стартує з L
+/// копіями й лишається з однією до ACK або кінця TTL, тож менше за L — копію вже прийняв інший вузол, а
+/// відсутній рядок без ACK — TTL минув. TTL рахується й від часу надсилання: очищення йде лише після
+/// зустрічей, а вузол без зустрічей інакше показував би прострочене як «у черзі».
+fn sent_state(node: &Node, entry: &OutboxEntry, now: u64) -> Result<SentState, NodeError> {
+    if entry.delivered_at.is_some() {
+        return Ok(SentState::Delivered);
+    }
+    let ttl = u64::from(node.params().direct_ttl);
+    if now >= entry.sent_at.saturating_add(ttl) {
+        return Ok(SentState::Expired);
+    }
+    Ok(match node.store().copies_left(&entry.bundle_id)? {
+        None => SentState::Expired,
+        Some(copies) if copies < node.params().direct_copies => SentState::WithCouriers,
+        Some(_) => SentState::Queued,
+    })
+}
+
+fn status(node: &Node, presence: Presence) -> Result<Status, NodeError> {
+    Ok(Status {
+        usage: node.store().usage()?,
+        profile_bytes: node.store().file_len(),
+        presence,
+    })
+}
+
+/// Попередження про заповнення: після зустрічі й після власного надсилання.
+fn warn_if_full(node: &Node, events: &mpsc::UnboundedSender<CoreEvent>) {
+    if let Ok(usage) = node.store().usage() {
+        let percent = usage.percent();
+        if percent >= STORAGE_WARNING_PERCENT {
+            let _ = events.send(CoreEvent::StorageWarning { percent });
+        }
+    }
 }
 
 /// Одна зустріч на лінку. Співрозмовник без відомого `ephemeral_id` (вхідний від пасивного вузла)
@@ -599,7 +735,15 @@ fn after_meeting(
             marks.heard = true;
             node.store_mut().set_contact_marks(&from, marks)?;
         }
-        let _ = events.send(CoreEvent::MessageReceived { from });
+        let (lamport, sent_at) = node
+            .store()
+            .inbox_entry(received.delivery.mid)?
+            .map_or((0, 0), |entry| (entry.lamport, entry.sent_at));
+        let _ = events.send(CoreEvent::MessageReceived {
+            from,
+            lamport,
+            sent_at,
+        });
     }
     node.store_mut().mark_delivered(&report.own_acked, now)?;
     for bundle_id in &report.own_acked {
@@ -607,11 +751,27 @@ fn after_meeting(
             bundle_id: *bundle_id,
         });
     }
+    // Доставлене за цю зустріч «у кур'єрів» уже не показується.
+    let handed: Vec<[u8; 32]> = report
+        .own_handed
+        .iter()
+        .filter(|id| !report.own_acked.contains(id))
+        .copied()
+        .collect();
+    if !handed.is_empty() {
+        let _ = events.send(CoreEvent::HandedOver { bundle_ids: handed });
+    }
+    if !report.own_expired.is_empty() {
+        let _ = events.send(CoreEvent::Expired {
+            bundle_ids: report.own_expired.clone(),
+        });
+    }
     if report.large_deferred > 0 {
         let _ = events.send(CoreEvent::LargeDeferred {
             count: report.large_deferred,
         });
     }
+    warn_if_full(node, events);
     Ok(())
 }
 

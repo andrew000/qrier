@@ -1,0 +1,6 @@
+# мутаційна перевірка
+# commit=873b109c34763b74aa505c6bf6ecfec072e36dff змінених файлів у crates=5 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+1073|store/settings|caught|відсоток понад 100|1|usage_counts_pages_up_to_the_file_limit
+1078|store/store|caught|відсутній другий файл не пропускається|1|closing_after_a_duress_pin_added_meanwhile_freezes_the_renamed_file
+1090|core/api|caught|блокування не закриває сховище|1|closing_the_core_locks_the_profile_and_it_reopens_by_pin

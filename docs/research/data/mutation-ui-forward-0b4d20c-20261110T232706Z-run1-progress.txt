@@ -1,0 +1,17 @@
+2026-11-10T23:27:06Z begin всього=5 commit=0b4d20c08009cdd1f2391ac8ef377838fdd584ce змінених=7 workers=2 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-ui-forward.txt
+2026-11-10T23:27:54Z control start qrier-desktop
+2026-11-10T23:28:03Z control qrier-desktop збірка=9s
+2026-11-10T23:28:03Z control qrier-desktop тестів=15 разом=9s найповільніший=0s unknown_commands_and_plugin_commands_without_permission_are_refused
+2026-11-10T23:28:44Z прогрів worker=0 3s
+2026-11-10T23:28:44Z start worker=0 desktop/app | подія строк минув не пересилається
+2026-11-10T23:28:46Z done=1/5 worker=0 caught 2s (збірка 2s, найдовший тест 0s app::tests::core_events_become_frontend_events) desktop/app | подія строк минув не пересилається
+2026-11-10T23:28:46Z start worker=0 desktop/app | залишок секретів не прибирається
+2026-11-10T23:28:51Z done=2/5 worker=0 caught 4s (збірка 4s, найдовший тест 0s leftover_secrets_do_not_block_creation) desktop/app | залишок секретів не прибирається
+2026-11-10T23:28:52Z прогрів worker=1 11s
+2026-11-10T23:28:52Z start worker=1 desktop/app | подія у кур.єрів як доставлено
+2026-11-10T23:28:54Z done=3/5 worker=1 caught 2s (збірка 1s, найдовший тест 1s lifecycle_goes_from_creation_to_lock_unlock_and_wipe) desktop/app | подія у кур.єрів як доставлено
+2026-11-10T23:28:54Z start worker=1 desktop/app | подія фронтенду без лічильника
+2026-11-10T23:28:56Z done=4/5 worker=1 caught 2s (збірка 2s, найдовший тест 0s app::tests::core_events_become_frontend_events) desktop/app | подія фронтенду без лічильника
+2026-11-10T23:28:56Z start worker=1 desktop/app | знищення без профілю блокує
+2026-11-10T23:28:59Z done=5/5 worker=1 caught 3s (збірка 3s, найдовший тест 0s leftover_secrets_do_not_block_creation) desktop/app | знищення без профілю блокує
+2026-11-10T23:28:59Z finished найбільше_в_пам'яті=17МіБ

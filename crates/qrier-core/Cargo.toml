@@ -15,6 +15,9 @@ system-keystore = ["qrier-keystore/secret-service"]
 test-support = ["qrier-store/test-support"]
 
 [dependencies]
+# Системна випадковість для застосунків над ядром (CLI, десктоп): та сама версія, що в qrier-cli, щоб
+# десктоп не залежав від неї напряму (межа «UI бачить лише qrier-core», відповідь власника 2).
+getrandom = { version = "=0.4.3", features = ["sys_rng"] }
 qrier-bundle = { path = "../qrier-bundle" }
 qrier-crypto = { path = "../qrier-crypto" }
 qrier-keystore = { path = "../qrier-keystore", default-features = false }

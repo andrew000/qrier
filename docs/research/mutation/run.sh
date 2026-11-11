@@ -121,7 +121,7 @@ mut() {
     if [ -n "${MUTATION_ONLY:-}" ] && ! [[ "$module|$name" =~ $MUTATION_ONLY ]]; then
         return 0
     fi
-    # Модулі `bundle/x`, `store/x`, `sync/x`, `router/x`, `cli/x`, `core/x`, `transport/x` і `lan/x` належать крейтам qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-cli, qrier-core, qrier-transport і qrier-transport-lan, решта qrier-crypto.
+    # Модулі `bundle/x`, `store/x`, `sync/x`, `router/x`, `cli/x`, `core/x`, `transport/x`, `lan/x` і `desktop/x` належать крейтам qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-cli, qrier-core, qrier-transport, qrier-transport-lan і qrier-desktop, решта qrier-crypto.
     local crate=qrier-crypto stem="$module"
     case "$module" in
         bundle/*)
@@ -159,6 +159,10 @@ mut() {
         lan/*)
             crate=qrier-transport-lan
             stem="${module#lan/}"
+            ;;
+        desktop/*)
+            crate=qrier-desktop
+            stem="${module#desktop/}"
             ;;
     esac
     if [ "$PLAN" -eq 1 ]; then
@@ -1387,6 +1391,59 @@ mutations() {
     mut lan/lib "власний анонс повідомляється" 's/if Some\(ephemeral\) == self\.ephemeral\n\s+\|\| /if /'
     mut lan/lib "інша версія повідомляється" 's/\n\s+\|\| !version_matches\(service\.get_property_val_str\(VERSION_KEY\)\)//'
     mut lan/lib "ротація лишає старий порт" 's/        self\.withdraw\(\);\n        let Some\(ephemeral\) = self\.ephemeral else \{/        let Some(ephemeral) = self.ephemeral else {/'
+
+    # Гілка ui (docs/plan-ui.md): мітки, налаштування, заповнення, поступ, стан власних повідомлень.
+    mut store/settings "мітка без обрізання" 's/let label = label\.trim\(\);/let label = label;/'
+    mut store/settings "довга мітка приймається" 's/if label\.chars\(\)\.count\(\) > LABEL_MAX_CHARS \|\| /if /'
+    mut store/settings "керування напрямком у мітці" 's/\|\| matches!\(c, /|| false \&\& matches!(c, /'
+    mut store/settings "порожня мітка не знімає" 's/"DELETE FROM contact_labels WHERE node_id = \?1"/"DELETE FROM contact_labels WHERE node_id = ?1 AND 0"/'
+    mut store/settings "мітка не перезаписується" 's/ON CONFLICT \(node_id\) DO UPDATE SET label = excluded\.label/ON CONFLICT (node_id) DO NOTHING/'
+    mut store/settings "пасивний режим не перезаписується" 's/ON CONFLICT \(id\) DO UPDATE SET passive = excluded\.passive/ON CONFLICT (id) DO NOTHING/'
+    mut store/settings "пасивний за замовчуванням" 's/            == Some\(1\)\)/            != Some(0))/'
+    mut store/settings "відсоток понад 100" 's/u8::try_from\(percent\.min\(100\)\)\.unwrap_or\(100\)/u8::try_from(percent).unwrap_or(100)/'
+    mut store/settings "недоставлені разом із доставленими" 's/WHERE bundle_id = \?1 AND delivered_at IS NULL/WHERE bundle_id = ?1/'
+    mut store/inbox "запис за іншим номером" 's/FROM inbox WHERE mid = \?1",/FROM inbox WHERE mid != ?1",/'
+    mut store/profile "поступ не повідомляється" 's/        written\(count\);\n//'
+    mut store/profile "профіль за каталогом" 's/        path\.join\(SLOTS_NAME\)\.is_file\(\)\n    \}/        path.is_dir()\n    }/'
+    mut store/store "відсутній другий файл не пропускається" 's/        && other\.exists\(\)\n/        \&\& true\n/'
+
+    mut core/run "у кур.єрів за будь-якої кількості" 's/Some\(copies\) if copies < node\.params\(\)\.direct_copies => SentState::WithCouriers,/Some(copies) if copies < 1 => SentState::WithCouriers,/'
+    mut core/run "TTL лише за очищенням" 's/    if now >= entry\.sent_at\.saturating_add\(ttl\) \{/    if false {/'
+    mut core/run "доставлене не позначається в статусі" 's/    if entry\.delivered_at\.is_some\(\) \{/    if false {/'
+    mut core/run "немає попередження про заповнення" 's/        if percent >= STORAGE_WARNING_PERCENT \{/        if false {/'
+    mut core/run "режим присутності не зберігається" 's/\.set_passive\(next == Presence::Passive\)/.set_passive(false)/'
+    mut core/run "контакти без мітки" 's/            label: node\.store\(\)\.contact_label\(&node_id\)\?,/            label: None,/'
+    mut core/run "немає події у кур.єрів" 's/    if !handed\.is_empty\(\) \{/    if false {/'
+    mut core/run "подія без лічильника" 's/\.map_or\(\(0, 0\), \|entry\| \(entry\.lamport, entry\.sent_at\)\)/.map_or((0, 0), |_| (0, 0))/'
+    mut core/run "стан без розміру профілю" 's/        profile_bytes: node\.store\(\)\.file_len\(\),/        profile_bytes: 0,/'
+    mut core/node "передача власних не лічиться" 's/                            meeting\.report\.own_handed\.push\(id\);/                            let _ = id;/'
+    mut core/node "збережений режим ігнорується" 's/Ok\(if self\.store\.passive\(\)\? \{/Ok(if false {/'
+    mut core/api "блокування не закриває сховище" 's/        node\.into_store\(\)\.close\(now\)\.map_err\(ApiError::Store\)\?;/        drop(node);/'
+    mut core/api "знищення не стирає" 's/        wipe\(path, secrets, rng\)\.map_err\(ApiError::Profile\)/        let _ = (path, secrets, rng);\n        Ok(())/'
+    mut core/profile "поступ не передається" 's/    let dir = create_dir\(path, size, &slots, session\.profile_key\(\), rng, progress\)\?;/    let _ = \&progress;\n    let dir = create_dir(path, size, \&slots, session.profile_key(), rng, \&mut |_, _| {})?;/'
+    mut core/profile "профіль є завжди" 's/    ProfileDir::is_created\(path\)\n/    { let _ = path; true }\n/'
+
+    # Команди десктопа: стан, PIN, картки, текст, проєкція «вузлів поруч», навігація.
+    mut desktop/app "decoy відповідає інакше" 's/                _ => Failure::WrongPin,/                other => Failure::Other(other.to_string()),/'
+    mut desktop/app "строк картки будь-який" 's/        if !CARD_DAYS\.contains\(&days\) \{/        if false {/'
+    mut desktop/app "текст без межі" 's/text\.trim\(\)\.is_empty\(\) \|\| text\.len\(\) > MAX_TEXT_BYTES/text.trim().is_empty()/'
+    mut desktop/app "порожній текст надсилається" 's/text\.trim\(\)\.is_empty\(\) \|\| text\.len\(\) > MAX_TEXT_BYTES/text.len() > MAX_TEXT_BYTES/'
+    mut desktop/app "мітка не перевіряється до додавання" 's/        qrier_core::normalize_label\(&label\)\.map_err\(\|_\| Failure::Label\)\?;\n//'
+    mut desktop/app "картка без позначки звірення" 's/        if verified \{/        if false {/'
+    mut desktop/app "запасний файл не розпізнається" 's/    if config\.insecure_secrets\(\)\.exists\(\) \{\n        return Ok/    if false {\n        return Ok/'
+    mut desktop/nearby "межа нещодавніх не діє" 's/        if self\.recent\.len\(\) > RECENT \{/        if false {/'
+    mut desktop/nearby "роль переставлено" 's/initiator: \*role == qrier_core::run::SyncRole::Initiator,/initiator: *role != qrier_core::run::SyncRole::Initiator,/'
+    mut desktop/nearby "збої з.єднання не лічаться" 's/self\.connect_failures = self\.connect_failures\.saturating_add\(1\);/let _ = self.connect_failures;/'
+    mut desktop/nearby "зниклий не переходить до нещодавніх" 's/                    self\.remember\(meeting\);\n                \}\n                true/                    let _ = meeting;\n                }\n                true/'
+    mut desktop/lib "навігація на будь-який хост tauri" 's/"tauri" => url\.host_str\(\) == Some\("localhost"\),/"tauri" => true,/'
+    mut desktop/lib "навігація на будь-який http" 's/"http" \| "https" => url\.host_str\(\) == Some\("tauri\.localhost"\),/"http" | "https" => true,/'
+    mut desktop/lib "файл картки без межі" 's/    if bytes\.len\(\) > card::MAX_CARD_LEN \{/    if false {/'
+    mut desktop/lib "розмір не з переліку" 's/        256 => ProfileSize::M256,/        256 | 300 => ProfileSize::M256,/'
+    mut desktop/app "подія у кур.єрів як доставлено" 's/            bundle_ids: ids\(bundle_ids\),\n            status: dto::SentStatus::WithCouriers,/            bundle_ids: ids(bundle_ids),\n            status: dto::SentStatus::Delivered,/'
+    mut desktop/app "подія строк минув не пересилається" 's/        CoreEvent::Expired \{ bundle_ids \} => sink\(dto::Event::StatusChanged \{/        CoreEvent::Expired { bundle_ids } if false => sink(dto::Event::StatusChanged {/'
+    mut desktop/app "подія фронтенду без лічильника" 's/            lamport: \*lamport,\n        \}\),/            lamport: 0,\n        }),/'
+    mut desktop/app "залишок секретів не прибирається" 's/            let _ = keystore::insecure_file\(&config\.insecure_secrets\(\)\)\.destroy\(\);\n//'
+    mut desktop/app "знищення без профілю блокує" 's/        let Phase::Unlocked\(session\) = core::mem::replace\(&mut \*phase, Phase::Locked\) else \{\n            \*phase = self\.idle\(\);\n            return Err\(Failure::State\);\n        \};\n        session\.forward\.abort\(\);\n        match session\.core\.close\(now\(\)\)\.await \{\n            Ok\(\(\)\) \| Err\(ApiError::Run\(_\)\) => \{\}/        let Phase::Unlocked(session) = core::mem::replace(\&mut *phase, Phase::Locked) else {\n            *phase = Phase::Locked;\n            return Err(Failure::State);\n        };\n        session.forward.abort();\n        match session.core.close(now()).await {\n            Ok(()) | Err(ApiError::Run(_)) => {}/'
 }
 
 # Окрема копія коду і окремий target на кожен робочий процес. Час файлів крейтів оновлюється: tar
@@ -1397,7 +1454,7 @@ prepare_tree() {
     WORK="/tmp/mutation-$WORKER"
     rm -rf "$WORK"
     mkdir -p "$WORK/tree"
-    (cd "$ROOT" && tar --exclude=./target --exclude=./.git --exclude=./fuzz --exclude=./dist -cf - .) | (cd "$WORK/tree" && tar xf -)
+    (cd "$ROOT" && tar --exclude=./target --exclude=./.git --exclude=./fuzz --exclude=./dist --exclude=./crates/qrier-desktop/ui/node_modules -cf - .) | (cd "$WORK/tree" && tar xf -)
     cd "$WORK/tree" || exit 1
     find crates -type f -exec touch {} +
     export CARGO_TARGET_DIR="$TARGET_ROOT/$WORKER"

@@ -53,6 +53,7 @@ mod prophet;
 mod relay;
 mod schema;
 mod session;
+mod settings;
 mod store;
 mod sweep;
 
@@ -74,6 +75,7 @@ pub use relay::{RelayEntry, RelayMeta, StoreSummary, TagEntry};
 #[cfg(feature = "test-support")]
 pub use schema::{MIGRATIONS, Migration};
 pub use session::{Delivered, Delivery, Outgoing, OwnAck, Sent, SessionTags};
+pub use settings::{LABEL_MAX_CHARS, Usage, normalize_label};
 #[cfg(feature = "test-support")]
 pub use store::{BundleRow, GapRow, InboxRow, PeerRow, SecretSnapshot, Snapshot};
 pub use store::{Limits, SEEN_RETENTION_SECONDS, Store, TOMBSTONE_PERCENT, TOMBSTONE_ROW_BYTES};

@@ -58,11 +58,7 @@ pub const INSECURE_WARNING: &str = "УВАГА: секрети профілю у
      хто скопіює цей файл разом із профілем, перебирає PIN офлайн";
 
 /// Доказ роботи потрібен лише каналам, а на етапі 1 їх немає (ADR-0011): значення не діють.
-const POW: PowParams = PowParams {
-    mem_kib: 8,
-    iterations: 1,
-    difficulty_bits: 4,
-};
+const POW: PowParams = qrier_core::node::APP_POW;
 const SECONDS_PER_DAY: u64 = 86_400;
 
 /// Помилка команди.
@@ -840,13 +836,21 @@ fn describe(event: &CoreEvent) -> String {
             "meeting {} {role:?} outcome {outcome:?} received {received} acked {acked}",
             hex(peer)
         ),
-        CoreEvent::MessageReceived { from } => format!("received {}", hex(from.as_bytes())),
+        CoreEvent::MessageReceived { from, .. } => format!("received {}", hex(from.as_bytes())),
         CoreEvent::Delivered { bundle_id } => format!("delivered {}", hex(bundle_id)),
         CoreEvent::ConnectFailed { ephemeral, .. } => {
             format!("connect {} failed", hex(ephemeral))
         }
         CoreEvent::LargeDeferred { count } => format!("large deferred {count}"),
+        CoreEvent::HandedOver { bundle_ids } => ids_line("handed", bundle_ids),
+        CoreEvent::Expired { bundle_ids } => ids_line("expired", bundle_ids),
+        CoreEvent::StorageWarning { percent } => format!("storage {percent}%"),
     }
+}
+
+fn ids_line(word: &str, ids: &[[u8; 32]]) -> String {
+    let ids: Vec<String> = ids.iter().map(|id| hex(id)).collect();
+    format!("{word} {}", ids.join(" "))
 }
 
 /// Два профілі в одному процесі, з'єднані `tokio::io::duplex`: доставка без радіо.

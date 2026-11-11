@@ -1,0 +1,24 @@
+# мутаційна перевірка
+# зібрано за правилом повтору (гілка ui): mutation-ui-f5b8040-20261110T222527Z-run1.txt; повтор трьох доповнених — mutation-ui-fix-873b109-20261110T225551Z-run1.txt; мутацію 1101 «запасний файл лишається після знищення» вилучено зі списку як еквівалентну (docs/research/mutation-testing.md); п'ять мутацій подій і стану — mutation-ui-forward-0b4d20c-20261110T232706Z-run1.txt (індекси за списком після вилучення 1101)
+# commit=f5b8040eb6ae82dbe2a949d66f6e1a47f30d45f4 змінених файлів у crates=0 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+1094|desktop/app|caught|decoy відповідає інакше|1|adding_a_pin_from_the_decoy_is_indistinguishable_from_a_wrong_pin
+1095|desktop/app|caught|строк картки будь-який|1|cards_are_exported_previewed_and_added_by_token
+1096|desktop/app|caught|текст без межі|1|sending_checks_the_length_and_shows_the_message_queued
+1097|desktop/app|caught|порожній текст надсилається|1|sending_checks_the_length_and_shows_the_message_queued
+1098|desktop/app|caught|мітка не перевіряється до додавання|1|cards_are_exported_previewed_and_added_by_token
+1099|desktop/app|caught|картка без позначки звірення|1|cards_are_exported_previewed_and_added_by_token
+1100|desktop/app|caught|запасний файл не розпізнається|6|adding_a_pin_from_the_decoy_is_indistinguishable_from_a_wrong_pin cards_are_exported_previewed_and_added_by_token lifecycle_goes_from_creation_to_lock_unlock_and_wipe passive_mode_and_labels_survive_locking responses_carry_no_secrets_and_no_pin sending_checks_the_length_and_shows_the_message_queued
+1102|desktop/nearby|caught|межа нещодавніх не діє|1|recent_meetings_are_bounded
+1103|desktop/nearby|caught|роль переставлено|1|peers_meetings_and_failures_are_projected
+1104|desktop/nearby|caught|збої з.єднання не лічаться|1|peers_meetings_and_failures_are_projected
+1105|desktop/nearby|caught|зниклий не переходить до нещодавніх|1|peers_meetings_and_failures_are_projected
+1106|desktop/lib|caught|навігація на будь-який хост tauri|1|only_the_app_origin_is_navigable
+1107|desktop/lib|caught|навігація на будь-який http|1|only_the_app_origin_is_navigable
+1108|desktop/lib|caught|файл картки без межі|1|a_card_file_larger_than_the_format_is_refused_unread
+1109|desktop/lib|caught|розмір не з переліку|1|profile_sizes_are_the_five_of_adr_0025
+1109|desktop/app|caught|подія у кур.єрів як доставлено|1|core_events_become_frontend_events
+1110|desktop/app|caught|подія строк минув не пересилається|1|core_events_become_frontend_events
+1111|desktop/app|caught|подія фронтенду без лічильника|1|core_events_become_frontend_events
+1112|desktop/app|caught|залишок секретів не прибирається|1|leftover_secrets_do_not_block_creation
+1113|desktop/app|caught|знищення без профілю блокує|1|leftover_secrets_do_not_block_creation

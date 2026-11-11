@@ -111,12 +111,21 @@ fn create_dir<R: CryptoRng + ?Sized>(
     slots: &SlotFile,
     key: &ProfileKey,
     rng: &mut R,
+    progress: &mut dyn FnMut(u64, u64),
 ) -> Result<ProfileDir, CoreError> {
     match size {
-        Size::Standard(size) => Ok(ProfileDir::create(path, key, size, slots, rng)?),
+        Size::Standard(size) => Ok(ProfileDir::create_with_progress(
+            path, key, size, slots, rng, progress,
+        )?),
         #[cfg(feature = "test-support")]
         Size::Test(file_len) => {
-            let dir = ProfileDir::create_raw(path, key.as_bytes(), file_len, rng)?;
+            let dir = ProfileDir::create_raw_with_progress(
+                path,
+                key.as_bytes(),
+                file_len,
+                rng,
+                progress,
+            )?;
             dir.write_slots(slots, rng)?;
             Ok(dir)
         }
@@ -139,17 +148,45 @@ pub fn create<R: CryptoRng + ?Sized>(
     now: u64,
     rng: &mut R,
 ) -> Result<NodeId, CoreError> {
+    create_with_progress(path, secrets, size, params, pin, now, rng, &mut |_, _| {})
+}
+
+/// Те саме, що [`create`], із поступом запису файлів: `progress(записано, усього)` після кожної порції
+/// (вимога Я2 `docs/plan-ui.md`: на десктопі 2·`S` = 4 ГіБ пишуться хвилини). Argon2 іде раніше за запис
+/// і поступу не має.
+///
+/// # Помилки
+///
+/// Як [`create`].
+#[allow(clippy::too_many_arguments)] // Ті самі аргументи, що в `create`, і поступ.
+pub fn create_with_progress<R: CryptoRng + ?Sized>(
+    path: &Path,
+    secrets: &dyn SecretStore,
+    size: Size,
+    params: SlotParams,
+    pin: &[u8],
+    now: u64,
+    rng: &mut R,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<NodeId, CoreError> {
     check_pin(pin)?;
     let mut pepper = Zeroizing::new([0u8; 32]);
     rng.fill_bytes(&mut *pepper);
     let (slots, session) = SlotFile::create(pin, &pepper, params, rng)?;
-    let dir = create_dir(path, size, &slots, session.profile_key(), rng)?;
+    let dir = create_dir(path, size, &slots, session.profile_key(), rng, progress)?;
     let mut store = dir.open_store(session.profile_key(), Limits::default(), now)?;
     let first_contact = provision(&mut store, rng)?;
     let node_id = store.identity()?.ok_or(NodeError::NoIdentity)?.node_id();
     store.close(now)?;
     secrets.save(&Secrets::new(&pepper, first_contact.as_bytes()))?;
     Ok(node_id)
+}
+
+/// Чи є за шляхом завершений профіль (без PIN і без читання вмісту): інтерфейс обирає між екранами
+/// створення й розблокування.
+#[must_use]
+pub fn exists(path: &Path) -> bool {
+    ProfileDir::is_created(path)
 }
 
 /// Відкритий профіль.

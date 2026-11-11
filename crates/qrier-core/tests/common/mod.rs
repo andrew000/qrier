@@ -21,7 +21,7 @@ pub const POW: PowParams = PowParams {
 
 pub const HOUR: u64 = 3_600;
 pub const DAY: u64 = 86_400;
-const FILE_LEN: u64 = 4 * 1024 * 1024;
+pub const FILE_LEN: u64 = 4 * 1024 * 1024;
 pub const ROOM: usize = 16 * 1024;
 
 /// Лінк зустрічей у тестах: потік, як у pipe.

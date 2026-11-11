@@ -116,3 +116,17 @@
 - **[Ref 71]** ISO/IEC 18004:2015. *Information technology — Automatic identification and data capture techniques — QR Code bar code symbology specification.* Місткість символу версії 40 з рівнем корекції L — 2 953 байти в режимі байтів.
 - **[Ref 72]** freedesktop.org. *Secret Service API Draft*, версія 0.2. <https://specifications.freedesktop.org/secret-service-spec/latest/> Інтерфейси `org.freedesktop.Secret.Service`, `Collection`, `Item`, `Prompt`; алгоритм сеансу `plain`; запит розблокування і сигнал `Completed`.
 - **[Ref 73]** M. Palatinus, P. Rusnak, A. Voisine, S. Bowe. *BIP 39: Mnemonic code for generating deterministic keys.* Bitcoin Improvement Proposals, 2013. <https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki> Англійський список із 2 048 слів, 11 бітів на слово.
+
+## Десктоп-застосунок (Tauri 2)
+
+Твердження про поведінку перевірено з `tauri` 2.12.5, `tauri-build` 2.7.4 і `tauri-plugin-dialog` 2.8.4 (гілка `ui`, ADR-0080–ADR-0082); сторінки прочитано 2026-11-10.
+
+- **[Ref 74]** Tauri Contributors. *Content Security Policy (CSP).* Tauri 2 documentation. <https://v2.tauri.app/security/csp/>
+- **[Ref 75]** Tauri Contributors. *Capabilities.* Tauri 2 documentation. <https://v2.tauri.app/security/capabilities/>
+- **[Ref 76]** Tauri Contributors. *`WebviewWindowBuilder`* (`incognito`, `on_navigation`, `on_new_window`, `devtools`, `data_directory`). Документація крейта `tauri` 2.12.5. <https://docs.rs/tauri/2.12.5/tauri/webview/struct.WebviewWindowBuilder.html>
+- **[Ref 77]** Tauri Contributors. *Dialog plugin.* Tauri 2 documentation. <https://v2.tauri.app/plugin/dialog/>
+- **[Ref 78]** Tauri Contributors. *Isolation Pattern.* Tauri 2 documentation. <https://v2.tauri.app/concept/inter-process-communication/isolation/>
+- **[Ref 79]** Tauri Contributors. *Prerequisites.* Tauri 2 documentation. <https://v2.tauri.app/start/prerequisites/>
+- **[Ref 80]** Tauri Contributors. *Windows Installer* і *AppImage.* Tauri 2 documentation. <https://v2.tauri.app/distribute/windows-installer/>, <https://v2.tauri.app/distribute/appimage/>
+- **[Ref 81]** Tauri Contributors. *Модуль `tauri::test`.* Документація крейта `tauri` 2.12.5. <https://docs.rs/tauri/2.12.5/tauri/test/index.html>
+- **[Ref 82]** Tauri Contributors. *Tests* і *WebDriver.* Tauri 2 documentation. <https://v2.tauri.app/develop/tests/>, <https://v2.tauri.app/develop/tests/webdriver/>

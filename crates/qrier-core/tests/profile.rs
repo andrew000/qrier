@@ -156,3 +156,134 @@ fn card_file_round_trips_a_real_card() {
     assert!(card::decode(&damaged).is_err());
     opened.node.into_store().close(NOW).unwrap();
 }
+
+fn running(opened: Opened, rng: TestRng) -> qrier_core::api::Core {
+    let config = qrier_core::run::RunConfig {
+        presence: qrier_core::Presence::Passive,
+        remeet: std::time::Duration::from_secs(900),
+        min_remeet: std::time::Duration::from_secs(30),
+        run_for: None,
+        started_unix: NOW,
+    };
+    qrier_core::api::Core::spawn(opened.node, Vec::new(), config, rng).0
+}
+
+/// Поступ створення доходить до 2·`S` (вимога Я2).
+#[test]
+fn creation_reports_progress_up_to_both_files() {
+    let mut s = Setup::new("core progress");
+    let (path, secrets) = (s.profile(), s.secrets());
+    let mut last = (0, 0);
+    let mut calls = 0;
+    profile::create_with_progress(
+        &path,
+        &secrets,
+        Size::Test(FILE_LEN),
+        FAST,
+        b"111111",
+        NOW,
+        &mut s.rng,
+        &mut |done, total| {
+            assert!(done > last.0, "лише росте");
+            last = (done, total);
+            calls += 1;
+        },
+    )
+    .unwrap();
+    assert!(calls > 2);
+    assert_eq!(last, (2 * FILE_LEN, 2 * FILE_LEN));
+    assert!(s.open("111111").is_ok());
+}
+
+/// Блокування закриває сховище: профіль знову відкривається лише за PIN, і з тим самим вузлом (Я3).
+#[tokio::test(flavor = "current_thread")]
+async fn closing_the_core_locks_the_profile_and_it_reopens_by_pin() {
+    let mut s = Setup::new("core lock");
+    assert!(!profile::exists(&s.profile()));
+    let id = s.create("111111");
+    assert!(profile::exists(&s.profile()));
+    let opened = s.open("111111").unwrap();
+    let core = running(opened, TestRng::new(b"lock run"));
+    // Запис під час роботи: без штатного закриття файл бази дістав би поточний час.
+    core.set_presence(qrier_core::Presence::Announce)
+        .await
+        .unwrap();
+    core.close(NOW + 5).await.unwrap();
+    // Закрите сховище: журналу немає, а всі файли мають той самий заморожений час (ADR-0077).
+    let mut times = Vec::new();
+    for entry in std::fs::read_dir(s.profile()).unwrap() {
+        let path = entry.unwrap().path();
+        assert!(!path.to_string_lossy().ends_with("-wal"), "журнал лишився");
+        times.push(std::fs::metadata(&path).unwrap().modified().unwrap());
+    }
+    assert_eq!(times.len(), 3);
+    assert!(times.windows(2).all(|pair| pair[0] == pair[1]), "{times:?}");
+    assert!(matches!(s.open("222222"), Err(CoreError::WrongPin)));
+    assert_eq!(s.node_id("111111"), id);
+}
+
+/// PIN примусу додається, поки вузол працює над тим самим профілем (Я5): сховище тримає лише свій файл,
+/// а `add_pin` пише файл слотів і другий файл.
+#[tokio::test(flavor = "current_thread")]
+async fn a_pin_is_added_while_the_node_runs() {
+    let mut s = Setup::new("core add while running");
+    let real = s.create("111111");
+    let opened = s.open("111111").unwrap();
+    let core = running(opened, TestRng::new(b"add run"));
+    s.add_pin("111111", SlotKind::Duress, "999999").unwrap();
+    core.close(NOW + 5).await.unwrap();
+    assert_ne!(s.node_id("999999"), real, "decoy відкривається");
+    assert_eq!(s.node_id("111111"), real);
+}
+
+/// Знищення з налаштувань (Я4): після нього немає ні секретів, ні профілю; будь-який PIN — `WrongPin`.
+#[tokio::test(flavor = "current_thread")]
+async fn wiping_through_the_core_leaves_nothing_to_open() {
+    let mut s = Setup::new("core wipe running");
+    s.create("111111");
+    let opened = s.open("111111").unwrap();
+    let core = running(opened, TestRng::new(b"wipe run"));
+    let (path, secrets) = (s.profile(), s.secrets());
+    core.wipe(&path, &secrets, NOW + 5, &mut s.rng)
+        .await
+        .unwrap();
+    assert!(matches!(
+        secrets.load(),
+        Err(qrier_keystore::KeystoreError::Missing)
+    ));
+    assert!(matches!(s.open("111111"), Err(CoreError::WrongPin)));
+    // Каталог знову придатний для нового профілю: екран створення (відповідь власника 5).
+    s.create("222222");
+    assert!(s.open("222222").is_ok());
+}
+
+/// Відповідь власника 6: у decoy «додати PIN» відповідає так само, як неправильний PIN справжнього
+/// профілю, — та сама помилка й затримка одного порядку (обидва шляхи проходять Argon2 над слотами).
+#[test]
+fn adding_a_pin_from_the_decoy_looks_like_a_wrong_pin() {
+    let mut s = Setup::new("core decoy add");
+    s.create("111111");
+    s.add_pin("111111", SlotKind::Duress, "999999").unwrap();
+    let mut decoy = Vec::new();
+    let mut wrong = Vec::new();
+    for _ in 0..3 {
+        let started = std::time::Instant::now();
+        let from_decoy = s.add_pin("999999", SlotKind::Duress, "555555");
+        decoy.push(started.elapsed());
+        let started = std::time::Instant::now();
+        let from_wrong = s.add_pin("888888", SlotKind::Duress, "555555");
+        wrong.push(started.elapsed());
+        assert!(matches!(from_decoy, Err(CoreError::WrongPin)));
+        assert!(matches!(from_wrong, Err(CoreError::WrongPin)));
+        assert_eq!(
+            from_decoy.unwrap_err().to_string(),
+            from_wrong.unwrap_err().to_string()
+        );
+    }
+    let (decoy, wrong) = (decoy.iter().min().unwrap(), wrong.iter().min().unwrap());
+    let ratio = decoy.as_secs_f64() / wrong.as_secs_f64();
+    assert!(
+        (1.0 / 3.0..=3.0).contains(&ratio),
+        "decoy {decoy:?}, неправильний PIN {wrong:?}"
+    );
+}

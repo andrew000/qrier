@@ -229,6 +229,29 @@ impl Store {
         Ok(out)
     }
 
+    /// Один незабраний запис за номером; `None`, якщо його вже забрано або немає.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`], [`StoreError::Corrupt`].
+    pub fn inbox_entry(&self, mid: i64) -> Result<Option<InboxEntry>, StoreError> {
+        let mut statement = self.conn.prepare(
+            "SELECT mid, peer, lamport, sent_at, received_at, body FROM inbox WHERE mid = ?1",
+        )?;
+        let mut rows = statement.query([mid])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        Ok(Some(entry_of(
+            row.get(0)?,
+            node_of(row.get(1)?)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+            row.get(5)?,
+        )?))
+    }
+
     /// Розмова в порядку показу: незабрані повідомлення за `lamport` і часом, а між ними дірки.
     /// Значення забраних повідомлень лишаються відомими й дірок не дають.
     ///
