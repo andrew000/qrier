@@ -395,24 +395,31 @@ async fn a_dead_first_address_leaves_time_for_the_next() {
     );
 }
 
-/// Вхідний лінк від знайденого вузла несе його `ephemeral_id`: слухач подвійного стеку бачить IPv4 як
-/// `::ffff:a.b.c.d`, і без зведення до IPv4 адресу не впізнано б (цикл вузла тоді не розв'язав би
-/// одночасний виклик, ADR-0083).
+/// Анонс сусіда не несе петлевих адрес: `127.0.0.1` із чужого анонсу вела б до власної машини (ADR-0083).
+/// Що вхідний лінк від знайденого вузла несе його `ephemeral_id`, тут не перевіряється: у контейнері всі
+/// транспорти паралельних тестів мають ту саму IP, і впізнавання за адресою неоднозначне. Зведення адреси
+/// джерела до IPv4 перевіряє модульний тест `canonical`.
 #[tokio::test(flavor = "current_thread")]
-async fn incoming_link_from_a_seen_node_carries_its_ephemeral() {
-    let (eph_a, eph_b) = ([0x2a; 16], [0x2b; 16]);
+async fn announcements_carry_no_loopback_addresses() {
+    let (eph_a, eph_b) = ([0x9a; 16], [0x9b; 16]);
     let mut a = LanTransport::new(Presence::Announce, unbounded()).unwrap();
     let mut b = LanTransport::new(Presence::Announce, unbounded()).unwrap();
     a.set_identity(eph_a).unwrap();
     b.set_identity(eph_b).unwrap();
     let to_a = seen(&mut b, eph_a).await;
-    let _ = seen(&mut a, eph_b).await;
+    assert!(
+        decode(&to_a)
+            .unwrap()
+            .iter()
+            .all(|socket| !socket.ip().is_loopback()),
+        "петлева адреса в анонсі: {:?}",
+        decode(&to_a)
+    );
     let (dialed, accepted) = tokio::join!(b.connect(&to_a), incoming(&mut a));
-    assert_eq!(dialed.unwrap().peer(), Some(eph_a));
     assert_eq!(
-        accepted.peer(),
-        Some(eph_b),
-        "вхідний від знайденого не впізнано"
+        dialed.unwrap().peer(),
+        Some(eph_a),
+        "вихідний несе мітку знайденого"
     );
     accepted.handshake_signal().done();
 }

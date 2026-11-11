@@ -218,10 +218,13 @@ impl LanTransport {
         {
             return None;
         }
+        // Петлеві адреси з чужого анонсу ведуть на власну машину, а не до співрозмовника: з'єднання з
+        // `127.0.0.1:порт` потрапило б до чужого локального процесу (ADR-0083).
         let sockets = ordered(
             &service
                 .get_addresses()
                 .iter()
+                .filter(|ip| !ip.is_loopback())
                 .map(|ip| socket_of(ip, service.get_port()))
                 .collect::<Vec<_>>(),
         );
@@ -240,8 +243,7 @@ impl LanTransport {
     /// Вхідне з'єднання: допуск за адресою й загальною кількістю, місце незавершеного або відмова.
     /// Відмова закриває сокет одразу, до читання байтів: знищення потоку закриває сокет.
     fn on_accept(&self, stream: TcpStream, from: SocketAddr) -> Option<TransportEvent> {
-        // Слухач подвійного стеку бачить IPv4 як `::ffff:a.b.c.d`: та сама адреса для допуску й упізнавання.
-        let from = SocketAddr::new(from.ip().to_canonical(), from.port());
+        let from = canonical(from);
         let admit = AdmitLimits {
             open: self.limits.open,
             per_addr_open: self.limits.per_addr_open,
@@ -264,6 +266,18 @@ impl Drop for LanTransport {
     fn drop(&mut self) {
         self.withdraw();
         let _ = self.daemon.shutdown();
+    }
+}
+
+/// Слухач подвійного стеку бачить IPv4 як `::ffff:a.b.c.d`: для допуску й упізнавання — та сама адреса
+/// IPv4, що й у знайдених (ADR-0083).
+fn canonical(addr: SocketAddr) -> SocketAddr {
+    match addr {
+        SocketAddr::V6(v6) => v6
+            .ip()
+            .to_ipv4_mapped()
+            .map_or(addr, |v4| SocketAddr::from((v4, v6.port()))),
+        SocketAddr::V4(_) => addr,
     }
 }
 
@@ -422,6 +436,21 @@ impl Transport for LanTransport {
                 }
             }
             Err(TransportError::Unreachable)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mapped_ipv4_sources_are_the_same_address_as_ipv4() {
+        let mapped: SocketAddr = "[::ffff:192.168.1.7]:4000".parse().unwrap();
+        assert_eq!(canonical(mapped), "192.168.1.7:4000".parse().unwrap());
+        for same in ["192.168.1.7:4000", "[fe80::1%2]:4000", "[2001:db8::1]:4000"] {
+            let addr: SocketAddr = same.parse().unwrap();
+            assert_eq!(canonical(addr), addr, "{same}");
         }
     }
 }

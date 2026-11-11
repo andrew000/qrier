@@ -1,0 +1,356 @@
+2026-11-11T06:39:06Z begin всього=171 commit=e164162b970a2f7b8926f73c4c966643fe45cc8f змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-lan-fixes.txt
+2026-11-11T06:39:50Z control start qrier-core
+2026-11-11T06:39:52Z control qrier-core збірка=2s
+2026-11-11T06:40:11Z control qrier-core тестів=78 разом=21s найповільніший=14s simultaneous_calls_without_a_known_peer_do_not_loop
+2026-11-11T06:40:11Z control start qrier-transport-lan
+2026-11-11T06:40:17Z control qrier-transport-lan збірка=6s
+2026-11-11T06:40:27Z control qrier-transport-lan тестів=25 разом=16s найповільніший=6s own_announcement_and_other_versions_are_not_reported
+2026-11-11T06:41:23Z прогрів worker=0 6s
+2026-11-11T06:41:23Z start worker=0 core/node | L ACK не з параметра
+2026-11-11T06:41:45Z прогрів worker=1 34s
+2026-11-11T06:41:45Z start worker=1 core/node | TTL ACK не з параметра
+2026-11-11T06:41:47Z прогрів worker=3 36s
+2026-11-11T06:41:47Z start worker=3 core/node | γ обміну типове
+2026-11-11T06:41:52Z прогрів worker=2 36s
+2026-11-11T06:41:52Z start worker=2 core/node | γ зустрічі типове
+2026-11-11T06:41:56Z done=1/171 worker=0 caught 33s (збірка 3s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | L ACK не з параметра
+2026-11-11T06:41:56Z start worker=0 core/node | тег першого контакту завжди
+2026-11-11T06:42:10Z done=2/171 worker=1 caught 25s (збірка 3s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | TTL ACK не з параметра
+2026-11-11T06:42:10Z start worker=1 core/node | тег сесії завжди
+2026-11-11T06:42:11Z done=3/171 worker=3 caught 24s (збірка 2s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | γ обміну типове
+2026-11-11T06:42:11Z start worker=3 core/node | пріоритет заголовка найнижчий
+2026-11-11T06:42:14Z done=4/171 worker=2 caught 22s (збірка 2s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | γ зустрічі типове
+2026-11-11T06:42:14Z start worker=2 core/node | без підказки
+2026-11-11T06:42:31Z done=5/171 worker=3 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | пріоритет заголовка найнижчий
+2026-11-11T06:42:31Z start worker=3 core/node | lamport з тексту ігнорується
+2026-11-11T06:42:35Z done=6/171 worker=2 caught 21s (збірка 1s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | без підказки
+2026-11-11T06:42:35Z start worker=2 core/node | ACK у напрямку себе
+2026-11-11T06:42:44Z прогрів worker=5 93s
+2026-11-11T06:42:45Z start worker=5 core/node | TTL власних не з параметра
+2026-11-11T06:42:45Z прогрів worker=4 93s
+2026-11-11T06:42:45Z start worker=4 core/node | L власних не з параметра
+2026-11-11T06:42:46Z done=7/171 worker=0 caught 50s (збірка 2s, найдовший тест 44s new_outgoing_calls_at_once_and_simultaneous_calls_settle) core/node | тег першого контакту завжди
+2026-11-11T06:42:46Z start worker=0 core/node | підказки не оновлюються щодня
+2026-11-11T06:42:52Z done=8/171 worker=3 caught 21s (збірка 1s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | lamport з тексту ігнорується
+2026-11-11T06:42:52Z start worker=3 core/node | тег за часом зустрічі
+2026-11-11T06:42:56Z done=9/171 worker=2 caught 21s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | ACK у напрямку себе
+2026-11-11T06:42:56Z start worker=2 core/node | тег першого контакту навпаки
+2026-11-11T06:43:05Z done=10/171 worker=5 caught 20s (збірка 0s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | TTL власних не з параметра
+2026-11-11T06:43:05Z start worker=5 core/node | старіша сесія
+2026-11-11T06:43:05Z done=11/171 worker=4 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | L власних не з параметра
+2026-11-11T06:43:05Z start worker=4 core/node | сесія без відповіді обирається
+2026-11-11T06:43:06Z done=12/171 worker=0 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | підказки не оновлюються щодня
+2026-11-11T06:43:06Z start worker=0 core/node | невідомий текст валить зустріч
+2026-11-11T06:43:12Z done=13/171 worker=3 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | тег за часом зустрічі
+2026-11-11T06:43:12Z start worker=3 core/node | бан не перевіряється
+2026-11-11T06:43:25Z done=14/171 worker=5 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | старіша сесія
+2026-11-11T06:43:25Z start worker=5 core/node | прострочена картка дає ключ
+2026-11-11T06:43:25Z done=15/171 worker=4 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | сесія без відповіді обирається
+2026-11-11T06:43:25Z start worker=4 core/node | лише найбільший клас
+2026-11-11T06:43:32Z done=16/171 worker=3 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | бан не перевіряється
+2026-11-11T06:43:32Z start worker=3 core/node | залишок очищення чекає проміжку
+2026-11-11T06:43:33Z done=17/171 worker=0 caught 27s (збірка 1s, найдовший тест 23s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | невідомий текст валить зустріч
+2026-11-11T06:43:33Z start worker=0 core/node | доставлене не в звіті
+2026-11-11T06:43:42Z done=18/171 worker=1 caught 92s (збірка 1s, найдовший тест 61s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | тег сесії завжди
+2026-11-11T06:43:42Z start worker=1 core/node | add_contact не скидає підказки
+2026-11-11T06:43:51Z done=19/171 worker=5 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | прострочена картка дає ключ
+2026-11-11T06:43:51Z start worker=5 core/node | форма тексту не перевіряється
+2026-11-11T06:43:52Z done=20/171 worker=4 caught 27s (збірка 1s, найдовший тест 23s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | лише найбільший клас
+2026-11-11T06:43:52Z start worker=4 core/node | sent_at з тексту ігнорується
+2026-11-11T06:43:58Z done=21/171 worker=3 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | залишок очищення чекає проміжку
+2026-11-11T06:43:58Z start worker=3 core/node | доказ ACK-bundle не в звіті
+2026-11-11T06:44:08Z done=22/171 worker=1 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | add_contact не скидає підказки
+2026-11-11T06:44:08Z start worker=1 core/node | тег сесії навпаки
+2026-11-11T06:44:12Z done=23/171 worker=5 caught 21s (збірка 1s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | форма тексту не перевіряється
+2026-11-11T06:44:12Z start worker=5 core/node | мітка без ротації
+2026-11-11T06:44:18Z done=24/171 worker=3 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | доказ ACK-bundle не в звіті
+2026-11-11T06:44:18Z start worker=3 core/node | співрозмовник не в звіті
+2026-11-11T06:44:26Z done=25/171 worker=4 caught 34s (збірка 1s, найдовший тест 30s a_message_sent_through_core_is_delivered_and_acknowledged) core/node | sent_at з тексту ігнорується
+2026-11-11T06:44:26Z start worker=4 core/node | мітка з ключа лінка
+2026-11-11T06:44:27Z done=26/171 worker=2 caught 91s (збірка 1s, найдовший тест 60s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | тег першого контакту навпаки
+2026-11-11T06:44:27Z start worker=2 core/node | бан миттєвий
+2026-11-11T06:44:38Z done=27/171 worker=5 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | мітка без ротації
+2026-11-11T06:44:38Z start worker=5 core/node | зустріч не завершується
+2026-11-11T06:44:38Z done=28/171 worker=3 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | співрозмовник не в звіті
+2026-11-11T06:44:38Z start worker=3 core/node | транзитивне від одиниці
+2026-11-11T06:44:47Z done=29/171 worker=2 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | бан миттєвий
+2026-11-11T06:44:47Z start worker=2 core/node | ротація без нового ключа
+2026-11-11T06:44:52Z done=30/171 worker=4 caught 26s (збірка 0s, найдовший тест 23s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | мітка з ключа лінка
+2026-11-11T06:44:52Z start worker=4 core/node | зустрічі одночасно
+2026-11-11T06:44:56Z done=31/171 worker=1 caught 48s (збірка 1s, найдовший тест 44s new_outgoing_calls_at_once_and_simultaneous_calls_settle) core/node | тег сесії навпаки
+2026-11-11T06:44:56Z start worker=1 core/node | межа бану нестрога
+2026-11-11T06:44:59Z done=32/171 worker=3 caught 21s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | транзитивне від одиниці
+2026-11-11T06:44:59Z start worker=3 core/message | заголовок 8 байтів
+2026-11-11T06:45:04Z done=33/171 worker=0 caught 91s (збірка 1s, найдовший тест 60s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | доставлене не в звіті
+2026-11-11T06:45:04Z start worker=0 core/node | зустріч не позначається
+2026-11-11T06:45:07Z done=34/171 worker=2 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | ротація без нового ключа
+2026-11-11T06:45:07Z start worker=2 core/node | ACK адресата як повідомлення
+2026-11-11T06:45:09Z done=35/171 worker=5 caught 31s (збірка 1s, найдовший тест 30s a_courier_with_two_transports_carries_a_message_and_its_ack) core/node | зустріч не завершується
+2026-11-11T06:45:09Z start worker=5 core/node | очищення наприкінці зустрічі пропущено
+2026-11-11T06:45:16Z done=36/171 worker=1 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | межа бану нестрога
+2026-11-11T06:45:16Z start worker=1 core/node | межа ротації строга
+2026-11-11T06:45:18Z done=37/171 worker=4 caught 26s (збірка 0s, найдовший тест 23s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | зустрічі одночасно
+2026-11-11T06:45:18Z start worker=4 core/node | очищення під час зустрічі
+2026-11-11T06:45:27Z done=38/171 worker=2 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | ACK адресата як повідомлення
+2026-11-11T06:45:27Z start worker=2 core/node | кінець сесії не в звіті
+2026-11-11T06:45:29Z done=39/171 worker=5 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | очищення наприкінці зустрічі пропущено
+2026-11-11T06:45:29Z start worker=5 core/node | стратегія вузла не діє
+2026-11-11T06:45:30Z done=40/171 worker=0 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | зустріч не позначається
+2026-11-11T06:45:30Z start worker=0 core/node | байти зустрічі не в звіті
+2026-11-11T06:45:32Z done=41/171 worker=3 caught 33s (збірка 0s, найдовший тест 30s a_message_sent_through_core_is_delivered_and_acknowledged) core/message | заголовок 8 байтів
+2026-11-11T06:45:32Z start worker=3 core/pipe | без ходу часу
+2026-11-11T06:45:36Z done=42/171 worker=1 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | межа ротації строга
+2026-11-11T06:45:36Z start worker=1 core/node | доказ ACK не в звіті
+2026-11-11T06:45:38Z done=43/171 worker=4 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | очищення під час зустрічі
+2026-11-11T06:45:38Z start worker=4 core/node | видалене ACK-bundle не в звіті
+2026-11-11T06:45:48Z done=44/171 worker=2 caught 21s (збірка 1s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | кінець сесії не в звіті
+2026-11-11T06:45:48Z start worker=2 core/node | транзитивне не пишеться
+2026-11-11T06:45:50Z done=45/171 worker=5 caught 21s (збірка 1s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | стратегія вузла не діє
+2026-11-11T06:45:50Z start worker=5 core/node | оцінка за зустріччю не пишеться
+2026-11-11T06:45:56Z done=46/171 worker=0 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | байти зустрічі не в звіті
+2026-11-11T06:45:56Z start worker=0 core/node | типова стратегія вузла інша
+2026-11-11T06:46:04Z done=47/171 worker=4 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | видалене ACK-bundle не в звіті
+2026-11-11T06:46:04Z start worker=4 core/node | межа оновлення за зустріччю строга
+2026-11-11T06:46:09Z done=48/171 worker=2 caught 21s (збірка 1s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | транзитивне не пишеться
+2026-11-11T06:46:09Z start worker=2 core/message | lamport у BE
+2026-11-11T06:46:10Z done=49/171 worker=5 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | оцінка за зустріччю не пишеться
+2026-11-11T06:46:10Z start worker=5 core/node | власні оцінки не оновлюються
+2026-11-11T06:46:17Z done=50/171 worker=0 caught 21s (збірка 1s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | типова стратегія вузла інша
+2026-11-11T06:46:17Z start worker=0 core/node | час зустрічі не запам'ятовується
+2026-11-11T06:46:24Z done=51/171 worker=4 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | межа оновлення за зустріччю строга
+2026-11-11T06:46:24Z start worker=4 core/node | оцінки співрозмовника не діють
+2026-11-11T06:46:36Z done=52/171 worker=5 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | власні оцінки не оновлюються
+2026-11-11T06:46:36Z start worker=5 core/message | вид не перевіряється
+2026-11-11T06:46:43Z done=53/171 worker=0 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | час зустрічі не запам'ятовується
+2026-11-11T06:46:43Z start worker=0 core/node | підказки порожні
+2026-11-11T06:46:44Z done=54/171 worker=4 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | оцінки співрозмовника не діють
+2026-11-11T06:46:44Z start worker=4 core/message | версія не перевіряється
+2026-11-11T06:46:56Z done=55/171 worker=5 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/message | вид не перевіряється
+2026-11-11T06:46:56Z start worker=5 core/pipe | лінк зник без сесії
+2026-11-11T06:47:03Z done=56/171 worker=0 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | підказки порожні
+2026-11-11T06:47:03Z start worker=0 core/message | версія не пишеться
+2026-11-11T06:47:04Z done=57/171 worker=4 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/message | версія не перевіряється
+2026-11-11T06:47:04Z start worker=4 core/pipe | закрита сесія чекає потоку без кінця
+2026-11-11T06:47:09Z done=58/171 worker=1 caught 93s (збірка 1s, найдовший тест 61s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | доказ ACK не в звіті
+2026-11-11T06:47:09Z start worker=1 core/node | великі не лічаться
+2026-11-11T06:47:21Z done=59/171 worker=5 caught 25s (збірка 1s, найдовший тест 18s new_outgoing_calls_at_once_and_simultaneous_calls_settle) core/pipe | лінк зник без сесії
+2026-11-11T06:47:21Z start worker=5 core/card | версія файла не пишеться
+2026-11-11T06:47:29Z done=60/171 worker=1 caught 20s (збірка 0s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | великі не лічаться
+2026-11-11T06:47:29Z start worker=1 core/node | статистика контакта не діє
+2026-11-11T06:47:40Z done=61/171 worker=2 caught 91s (збірка 0s, найдовший тест 60s simultaneous_calls_without_a_known_peer_do_not_loop) core/message | lamport у BE
+2026-11-11T06:47:40Z start worker=2 core/pipe | помилка запису ігнорується
+2026-11-11T06:47:47Z done=62/171 worker=5 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/card | версія файла не пишеться
+2026-11-11T06:47:47Z start worker=5 core/fingerprint | будь-який відбиток збігається
+2026-11-11T06:47:49Z done=63/171 worker=1 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | статистика контакта не діє
+2026-11-11T06:47:49Z start worker=1 core/message | поля тексту переставлено
+2026-11-11T06:48:13Z done=64/171 worker=5 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/fingerprint | будь-який відбиток збігається
+2026-11-11T06:48:13Z start worker=5 core/profile | PIN додає не лише Normal
+2026-11-11T06:48:23Z done=65/171 worker=1 caught 34s (збірка 1s, найдовший тест 30s a_message_sent_through_core_is_delivered_and_acknowledged) core/message | поля тексту переставлено
+2026-11-11T06:48:23Z start worker=1 core/pipe | кінець потоку не втрата
+2026-11-11T06:48:29Z done=66/171 worker=2 caught 49s (збірка 1s, найдовший тест 31s link_cut_at_any_point_is_a_lost_link_and_the_next_meeting_finishes) core/pipe | помилка запису ігнорується
+2026-11-11T06:48:29Z start worker=2 core/card | версія файла не перевіряється
+2026-11-11T06:48:35Z done=67/171 worker=0 caught 92s (збірка 1s, найдовший тест 60s simultaneous_calls_without_a_known_peer_do_not_loop) core/message | версія не пишеться
+2026-11-11T06:48:35Z start worker=0 core/pipe | недописаний запис
+2026-11-11T06:48:38Z done=68/171 worker=3 caught 186s (збірка 1s, найдовший тест 120s silent_peer_times_out) core/pipe | без ходу часу
+2026-11-11T06:48:38Z start worker=3 core/card | зайві байти приймаються
+2026-11-11T06:48:39Z done=69/171 worker=5 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/profile | PIN додає не лише Normal
+2026-11-11T06:48:39Z start worker=5 core/run | позначка heard не ставиться
+2026-11-11T06:48:49Z done=70/171 worker=2 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/card | версія файла не перевіряється
+2026-11-11T06:48:49Z start worker=2 core/fingerprint | скорочення з трьох літер
+2026-11-11T06:48:58Z done=71/171 worker=3 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/card | зайві байти приймаються
+2026-11-11T06:48:58Z start worker=3 core/fingerprint | регістр важить
+2026-11-11T06:49:05Z done=72/171 worker=5 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | позначка heard не ставиться
+2026-11-11T06:49:05Z start worker=5 core/run | ролі переставлено
+2026-11-11T06:49:09Z done=73/171 worker=2 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/fingerprint | скорочення з трьох літер
+2026-11-11T06:49:09Z start worker=2 core/profile | decoy без ідентичності
+2026-11-11T06:49:14Z done=74/171 worker=0 caught 39s (збірка 1s, найдовший тест 21s link_cut_at_any_point_is_a_lost_link_and_the_next_meeting_finishes) core/pipe | недописаний запис
+2026-11-11T06:49:14Z start worker=0 core/fingerprint | біти з молодшого кінця
+2026-11-11T06:49:18Z done=75/171 worker=3 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/fingerprint | регістр важить
+2026-11-11T06:49:18Z start worker=3 core/profile | nuke не знищує секрети
+2026-11-11T06:49:22Z done=76/171 worker=1 caught 59s (збірка 1s, найдовший тест 41s link_cut_at_any_point_is_a_lost_link_and_the_next_meeting_finishes) core/pipe | кінець потоку не втрата
+2026-11-11T06:49:22Z start worker=1 core/card | магія не перевіряється
+2026-11-11T06:49:23Z done=77/171 worker=4 caught 139s (збірка 1s, найдовший тест 120s peer_that_stops_reading_does_not_hang_the_node) core/pipe | закрита сесія чекає потоку без кінця
+2026-11-11T06:49:23Z start worker=4 core/card | межа довжини не діє
+2026-11-11T06:49:29Z done=78/171 worker=2 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/profile | decoy без ідентичності
+2026-11-11T06:49:29Z start worker=2 core/run | форма завжди повна
+2026-11-11T06:49:35Z done=79/171 worker=0 caught 21s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/fingerprint | біти з молодшого кінця
+2026-11-11T06:49:35Z start worker=0 core/api | власний відбиток чужого вузла
+2026-11-11T06:49:39Z done=80/171 worker=3 caught 21s (збірка 1s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/profile | nuke не знищує секрети
+2026-11-11T06:49:39Z start worker=3 core/run | форма завжди коротка
+2026-11-11T06:49:42Z done=81/171 worker=1 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/card | магія не перевіряється
+2026-11-11T06:49:42Z start worker=1 core/fingerprint | маска 10 бітів
+2026-11-11T06:49:50Z done=82/171 worker=4 caught 27s (збірка 1s, найдовший тест 23s simultaneous_calls_without_a_known_peer_do_not_loop) core/card | межа довжини не діє
+2026-11-11T06:49:50Z start worker=4 core/fingerprint | кількість слів не перевіряється
+2026-11-11T06:49:55Z done=83/171 worker=0 caught 20s (збірка 0s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/api | власний відбиток чужого вузла
+2026-11-11T06:49:55Z start worker=0 core/profile | wipe лишає секрети
+2026-11-11T06:49:55Z done=84/171 worker=2 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | форма завжди повна
+2026-11-11T06:49:55Z start worker=2 core/run | кличе раніше за проміжок
+2026-11-11T06:49:59Z done=85/171 worker=3 caught 20s (збірка 0s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | форма завжди коротка
+2026-11-11T06:49:59Z start worker=3 core/run | кличе всіх знайдених
+2026-11-11T06:50:08Z done=86/171 worker=1 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/fingerprint | маска 10 бітів
+2026-11-11T06:50:08Z start worker=1 core/profile | короткий PIN приймається
+2026-11-11T06:50:09Z done=87/171 worker=2 caught 14s (збірка 1s, найдовший тест 11s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | кличе раніше за проміжок
+2026-11-11T06:50:09Z start worker=2 core/pipe | transport_id не доходить до Noise
+2026-11-11T06:50:10Z done=88/171 worker=4 caught 20s (збірка 0s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/fingerprint | кількість слів не перевіряється
+2026-11-11T06:50:10Z start worker=4 core/profile | duress без підготовки файла
+2026-11-11T06:50:15Z done=89/171 worker=0 caught 20s (збірка 0s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/profile | wipe лишає секрети
+2026-11-11T06:50:15Z start worker=0 core/run | позначка mutual не ставиться
+2026-11-11T06:50:30Z done=90/171 worker=2 caught 21s (збірка 1s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/pipe | transport_id не доходить до Noise
+2026-11-11T06:50:30Z start worker=2 lan/announce | довжина імені не перевіряється
+2026-11-11T06:50:30Z done=91/171 worker=4 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/profile | duress без підготовки файла
+2026-11-11T06:50:30Z start worker=4 core/run | доставка не позначається
+2026-11-11T06:50:34Z done=92/171 worker=1 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/profile | короткий PIN приймається
+2026-11-11T06:50:34Z start worker=1 core/run | раніше при повідомленні не діє
+2026-11-11T06:50:35Z done=93/171 worker=0 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | позначка mutual не ставиться
+2026-11-11T06:50:35Z start worker=0 core/pipe | сигнал рукостискання не подається
+2026-11-11T06:50:40Z done=94/171 worker=2 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/announce | довжина імені не перевіряється
+2026-11-11T06:50:40Z start worker=2 lan/addr | межа адрес не перевіряється
+2026-11-11T06:50:50Z done=95/171 worker=2 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | межа адрес не перевіряється
+2026-11-11T06:50:50Z start worker=2 lan/link | сторож не закриває сокет
+2026-11-11T06:50:55Z done=96/171 worker=0 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/pipe | сигнал рукостискання не подається
+2026-11-11T06:50:55Z start worker=0 lan/addr | IPv6 першим
+2026-11-11T06:50:56Z done=97/171 worker=4 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | доставка не позначається
+2026-11-11T06:50:56Z start worker=4 core/run | кадровий лінк веде потоковий цикл
+2026-11-11T06:50:57Z done=98/171 worker=5 caught 112s (збірка 1s, найдовший тест 71s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | ролі переставлено
+2026-11-11T06:50:57Z start worker=5 lan/announce | ім.я хоста без .local
+2026-11-11T06:50:57Z done=99/171 worker=5 caught 0s (збірка 0s, найдовший тест 0s unfinished_handshake_is_cut_after_the_timeout_even_unread) lan/announce | ім.я хоста без .local
+2026-11-11T06:50:57Z start worker=5 lan/addr | scope_id IPv6 губиться
+2026-11-11T06:51:03Z done=100/171 worker=3 caught 64s (збірка 1s, найдовший тест 60s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | кличе всіх знайдених
+2026-11-11T06:51:03Z start worker=3 lan/announce | великі літери в імені
+2026-11-11T06:51:15Z done=101/171 worker=2 caught 25s (збірка 0s, найдовший тест 20s unfinished_handshake_is_cut_after_the_timeout_even_unread) lan/link | сторож не закриває сокет
+2026-11-11T06:51:15Z start worker=2 lan/admit | вікно не забуває
+2026-11-11T06:51:17Z done=102/171 worker=0 caught 22s (збірка 1s, найдовший тест 21s incoming_link_from_a_seen_node_carries_its_ephemeral) lan/addr | IPv6 першим
+2026-11-11T06:51:17Z start worker=0 lan/link | ліміт нестрогий
+2026-11-11T06:51:20Z done=103/171 worker=5 caught 23s (збірка 1s, найдовший тест 21s incoming_link_from_a_seen_node_carries_its_ephemeral) lan/addr | scope_id IPv6 губиться
+2026-11-11T06:51:20Z start worker=5 lan/admit | частота без межі
+2026-11-11T06:51:23Z done=104/171 worker=4 caught 27s (збірка 1s, найдовший тест 23s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | кадровий лінк веде потоковий цикл
+2026-11-11T06:51:23Z start worker=4 lan/announce | версія будь-яка
+2026-11-11T06:51:25Z done=105/171 worker=3 caught 22s (збірка 0s, найдовший тест 21s incoming_link_from_a_seen_node_carries_its_ephemeral) lan/announce | великі літери в імені
+2026-11-11T06:51:25Z start worker=3 lan/addr | адреса чужого транспорту
+2026-11-11T06:51:26Z done=106/171 worker=2 caught 11s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/admit | вікно не забуває
+2026-11-11T06:51:26Z start worker=2 lan/lib | межа адреси не передається
+2026-11-11T06:51:29Z done=107/171 worker=5 caught 9s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/admit | частота без межі
+2026-11-11T06:51:29Z start worker=5 lan/admit | місце адреси не звільняється
+2026-11-11T06:51:33Z done=108/171 worker=4 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/announce | версія будь-яка
+2026-11-11T06:51:33Z start worker=4 lan/addr | групова адреса придатна
+2026-11-11T06:51:34Z done=109/171 worker=3 caught 9s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | адреса чужого транспорту
+2026-11-11T06:51:34Z start worker=3 lan/link | сигнал не звільняє місце
+2026-11-11T06:51:37Z done=110/171 worker=2 caught 11s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | межа адреси не передається
+2026-11-11T06:51:37Z start worker=2 lan/lib | інша версія повідомляється
+2026-11-11T06:51:39Z done=111/171 worker=0 caught 22s (збірка 1s, найдовший тест 21s incoming_link_from_a_seen_node_carries_its_ephemeral) lan/link | ліміт нестрогий
+2026-11-11T06:51:39Z start worker=0 lan/admit | частота нестрога
+2026-11-11T06:51:43Z done=112/171 worker=4 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | групова адреса придатна
+2026-11-11T06:51:43Z start worker=4 lan/link | вихідний лінк — слухач
+2026-11-11T06:51:44Z done=113/171 worker=3 caught 10s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/link | сигнал не звільняє місце
+2026-11-11T06:51:44Z start worker=3 lan/admit | кілька лінків з адреси
+2026-11-11T06:51:47Z done=114/171 worker=2 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | інша версія повідомляється
+2026-11-11T06:51:47Z start worker=2 lan/addr | межа без черги рангів
+2026-11-11T06:51:52Z done=115/171 worker=4 caught 9s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/link | вихідний лінк — слухач
+2026-11-11T06:51:52Z start worker=4 lan/admit | загальний ліміт не діє
+2026-11-11T06:51:53Z done=116/171 worker=3 caught 9s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/admit | кілька лінків з адреси
+2026-11-11T06:51:53Z start worker=3 lan/lib | загальна межа не передається
+2026-11-11T06:51:55Z done=117/171 worker=5 caught 26s (збірка 1s, найдовший тест 21s second_link_from_the_same_address_waits_until_the_first_ends) lan/admit | місце адреси не звільняється
+2026-11-11T06:51:55Z start worker=5 lan/lib | пасивний слухає
+2026-11-11T06:51:57Z done=118/171 worker=2 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | межа без черги рангів
+2026-11-11T06:51:57Z start worker=2 core/run | поспіх не кличе всупереч правилу
+2026-11-11T06:51:59Z done=119/171 worker=1 caught 85s (збірка 1s, найдовший тест 60s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | раніше при повідомленні не діє
+2026-11-11T06:51:59Z start worker=1 core/run | співрозмовник лише за ephemeral_id
+2026-11-11T06:52:02Z done=120/171 worker=4 caught 10s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/admit | загальний ліміт не діє
+2026-11-11T06:52:02Z start worker=4 lan/lib | частота не передається
+2026-11-11T06:52:03Z done=121/171 worker=0 caught 24s (збірка 1s, найдовший тест 20s new_connections_from_one_address_are_rate_limited) lan/admit | частота нестрога
+2026-11-11T06:52:03Z start worker=0 lan/admit | загальне місце не звільняється
+2026-11-11T06:52:04Z done=122/171 worker=5 caught 9s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | пасивний слухає
+2026-11-11T06:52:04Z start worker=5 lan/addr | link-local IPv6 раніше
+2026-11-11T06:52:12Z done=123/171 worker=4 caught 10s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | частота не передається
+2026-11-11T06:52:12Z start worker=4 lan/addr | link-local IPv4 раніше за глобальні IPv6
+2026-11-11T06:52:14Z done=124/171 worker=5 caught 10s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | link-local IPv6 раніше
+2026-11-11T06:52:14Z start worker=5 lan/lib | адреса джерела не зводиться до IPv4
+2026-11-11T06:52:15Z done=125/171 worker=3 caught 22s (збірка 0s, найдовший тест 21s incoming_link_from_a_seen_node_carries_its_ephemeral) lan/lib | загальна межа не передається
+2026-11-11T06:52:15Z start worker=3 lan/lib | ротація лишає старий порт
+2026-11-11T06:52:21Z done=126/171 worker=2 caught 24s (збірка 1s, найдовший тест 20s new_outgoing_calls_at_once_and_simultaneous_calls_settle) core/run | поспіх не кличе всупереч правилу
+2026-11-11T06:52:21Z start worker=2 core/run | поспішний чекає повний проміжок
+2026-11-11T06:52:22Z done=127/171 worker=4 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | link-local IPv4 раніше за глобальні IPv6
+2026-11-11T06:52:22Z start worker=4 lan/lib | подвійний стек — лише IPv4
+2026-11-11T06:52:25Z done=128/171 worker=0 caught 22s (збірка 0s, найдовший тест 21s incoming_link_from_a_seen_node_carries_its_ephemeral) lan/admit | загальне місце не звільняється
+2026-11-11T06:52:25Z start worker=0 lan/lib | ліміт незавершених не діє
+2026-11-11T06:52:33Z done=129/171 worker=1 caught 34s (збірка 1s, найдовший тест 30s a_courier_with_two_transports_carries_a_message_and_its_ack) core/run | співрозмовник лише за ephemeral_id
+2026-11-11T06:52:33Z start worker=1 core/pipe | сигнал до кінця рукостискання
+2026-11-11T06:52:38Z done=130/171 worker=5 caught 24s (збірка 1s, найдовший тест 21s neighbour_sees_the_old_identity_go_and_the_new_one_come) lan/lib | адреса джерела не зводиться до IPv4
+2026-11-11T06:52:38Z start worker=5 core/run | завершена зустріч не знімає поспіху
+2026-11-11T06:52:39Z done=131/171 worker=3 caught 24s (збірка 1s, найдовший тест 21s neighbour_sees_the_old_identity_go_and_the_new_one_come) lan/lib | ротація лишає старий порт
+2026-11-11T06:52:39Z start worker=3 lan/addr | повтори не відкидаються
+2026-11-11T06:52:44Z done=132/171 worker=0 caught 19s (збірка 1s, найдовший тест 17s neighbour_sees_the_old_identity_go_and_the_new_one_come) lan/lib | ліміт незавершених не діє
+2026-11-11T06:52:44Z start worker=0 lan/addr | link-local за ширшою маскою
+2026-11-11T06:52:49Z done=133/171 worker=3 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | повтори не відкидаються
+2026-11-11T06:52:49Z start worker=3 core/run | поступка не діє
+2026-11-11T06:52:50Z done=134/171 worker=4 caught 28s (збірка 0s, найдовший тест 20s both_address_families_reach_the_same_port) lan/lib | подвійний стек — лише IPv4
+2026-11-11T06:52:50Z start worker=4 core/run | поспіх не позначає знайдених
+2026-11-11T06:52:55Z done=135/171 worker=0 caught 11s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | link-local за ширшою маскою
+2026-11-11T06:52:55Z start worker=0 lan/lib | мертва адреса бере весь бюджет
+2026-11-11T06:52:58Z done=136/171 worker=5 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | завершена зустріч не знімає поспіху
+2026-11-11T06:52:58Z start worker=5 core/run | невдалий виклик не поступається
+2026-11-11T06:52:59Z done=137/171 worker=1 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/pipe | сигнал до кінця рукостискання
+2026-11-11T06:52:59Z start worker=1 lan/announce | тип служби _udp
+2026-11-11T06:53:04Z done=138/171 worker=0 caught 9s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | мертва адреса бере весь бюджет
+2026-11-11T06:53:04Z start worker=0 core/run | зниклий лишається в поспіху
+2026-11-11T06:53:09Z done=139/171 worker=1 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/announce | тип служби _udp
+2026-11-11T06:53:09Z start worker=1 lan/addr | нульовий порт приймається
+2026-11-11T06:53:19Z done=140/171 worker=1 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | нульовий порт приймається
+2026-11-11T06:53:19Z start worker=1 lan/link | звільнення двічі
+2026-11-11T06:53:24Z done=141/171 worker=0 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | зниклий лишається в поспіху
+2026-11-11T06:53:24Z start worker=0 core/run | власний лінк не обривається
+2026-11-11T06:53:29Z done=142/171 worker=1 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/link | звільнення двічі
+2026-11-11T06:53:29Z start worker=1 lan/admit | відхилені не лічаться
+2026-11-11T06:53:35Z done=143/171 worker=3 caught 46s (збірка 1s, найдовший тест 42s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | поступка не діє
+2026-11-11T06:53:35Z start worker=3 core/run | новий ACK не поспішає
+2026-11-11T06:53:39Z done=144/171 worker=1 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/admit | відхилені не лічаться
+2026-11-11T06:53:39Z start worker=1 lan/admit | адреси без межі
+2026-11-11T06:53:45Z done=145/171 worker=2 caught 84s (збірка 1s, найдовший тест 60s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | поспішний чекає повний проміжок
+2026-11-11T06:53:45Z start worker=2 core/run | контакти без мітки
+2026-11-11T06:53:49Z done=146/171 worker=1 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/admit | адреси без межі
+2026-11-11T06:53:49Z start worker=1 lan/lib | власний анонс повідомляється
+2026-11-11T06:53:49Z done=147/171 worker=0 caught 25s (збірка 1s, найдовший тест 18s new_outgoing_calls_at_once_and_simultaneous_calls_settle) core/run | власний лінк не обривається
+2026-11-11T06:53:49Z start worker=0 core/run | немає попередження про заповнення
+2026-11-11T06:53:59Z done=148/171 worker=1 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | власний анонс повідомляється
+2026-11-11T06:53:59Z start worker=1 lan/addr | link-local без scope пробується
+2026-11-11T06:53:59Z done=149/171 worker=3 caught 24s (збірка 1s, найдовший тест 20s new_outgoing_calls_at_once_and_simultaneous_calls_settle) core/run | новий ACK не поспішає
+2026-11-11T06:53:59Z start worker=3 core/run | у кур.єрів за будь-якої кількості
+2026-11-11T06:54:02Z done=150/171 worker=5 caught 64s (збірка 1s, найдовший тест 60s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | невдалий виклик не поступається
+2026-11-11T06:54:02Z start worker=5 core/run | доставлене не позначається в статусі
+2026-11-11T06:54:09Z done=151/171 worker=0 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | немає попередження про заповнення
+2026-11-11T06:54:09Z start worker=0 core/node | передача власних не лічиться
+2026-11-11T06:54:09Z done=152/171 worker=1 caught 10s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | link-local без scope пробується
+2026-11-11T06:54:09Z start worker=1 lan/lib | ліміт частоти 6
+2026-11-11T06:54:11Z done=153/171 worker=2 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | контакти без мітки
+2026-11-11T06:54:11Z start worker=2 core/api | блокування не закриває сховище
+2026-11-11T06:54:15Z done=154/171 worker=4 caught 85s (збірка 2s, найдовший тест 60s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | поспіх не позначає знайдених
+2026-11-11T06:54:15Z start worker=4 core/run | будь-який підсумок — завершена зустріч
+2026-11-11T06:54:19Z done=155/171 worker=1 caught 10s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | ліміт частоти 6
+2026-11-11T06:54:19Z start worker=1 core/run | Low як High
+2026-11-11T06:54:20Z done=156/171 worker=3 caught 21s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | у кур.єрів за будь-якої кількості
+2026-11-11T06:54:20Z start worker=3 core/run | немає події у кур.єрів
+2026-11-11T06:54:23Z done=157/171 worker=5 caught 21s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | доставлене не позначається в статусі
+2026-11-11T06:54:23Z start worker=5 core/run | стан без розміру профілю
+2026-11-11T06:54:31Z done=158/171 worker=2 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/api | блокування не закриває сховище
+2026-11-11T06:54:46Z done=159/171 worker=1 caught 27s (збірка 2s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | Low як High
+2026-11-11T06:54:46Z start worker=1 core/pipe | обрив ззовні не діє
+2026-11-11T06:54:47Z done=160/171 worker=0 caught 38s (збірка 1s, найдовший тест 30s a_courier_with_two_transports_carries_a_message_and_its_ack) core/node | передача власних не лічиться
+2026-11-11T06:54:49Z done=161/171 worker=5 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | стан без розміру профілю
+2026-11-11T06:54:49Z start worker=5 core/profile | профіль є завжди
+2026-11-11T06:54:54Z done=162/171 worker=3 caught 34s (збірка 1s, найдовший тест 30s a_courier_with_two_transports_carries_a_message_and_its_ack) core/run | немає події у кур.єрів
+2026-11-11T06:54:54Z start worker=3 core/api | знищення не стирає
+2026-11-11T06:55:15Z done=163/171 worker=1 caught 29s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/pipe | обрив ззовні не діє
+2026-11-11T06:55:15Z start worker=1 core/run | режим присутності не зберігається
+2026-11-11T06:55:15Z done=164/171 worker=5 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/profile | профіль є завжди
+2026-11-11T06:55:20Z done=165/171 worker=4 caught 65s (збірка 2s, найдовший тест 60s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | будь-який підсумок — завершена зустріч
+2026-11-11T06:55:20Z start worker=4 core/run | TTL лише за очищенням
+2026-11-11T06:55:20Z done=166/171 worker=3 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/api | знищення не стирає
+2026-11-11T06:55:35Z done=167/171 worker=1 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | режим присутності не зберігається
+2026-11-11T06:55:35Z start worker=1 core/node | збережений режим ігнорується
+2026-11-11T06:55:40Z done=168/171 worker=4 caught 20s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | TTL лише за очищенням
+2026-11-11T06:55:40Z start worker=4 core/run | подія без лічильника
+2026-11-11T06:56:01Z done=169/171 worker=1 caught 26s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | збережений режим ігнорується
+2026-11-11T06:56:14Z done=170/171 worker=4 caught 34s (збірка 1s, найдовший тест 30s a_message_sent_through_core_is_delivered_and_acknowledged) core/run | подія без лічильника
+2026-11-11T06:56:14Z start worker=4 core/profile | поступ не передається
+2026-11-11T06:56:40Z done=171/171 worker=4 caught 26s (збірка 0s, найдовший тест 23s simultaneous_calls_without_a_known_peer_do_not_loop) core/profile | поступ не передається
+2026-11-11T06:56:40Z finished найбільше_в_пам'яті=248МіБ
