@@ -226,6 +226,7 @@ fn screens() -> Vec<(&'static str, Ui, f32)> {
     settings.update(Message::PinKind(SlotKind::Duress));
     settings.update(Message::Tick(t0 + Duration::from_secs(1)));
     settings.update(Message::HoldPress);
+    settings.update(Message::Tick(t0 + Duration::from_secs(1)));
     settings.update(Message::Tick(t0 + Duration::from_millis(1800)));
     shots.push(("8-settings", settings, 1640.0));
 

@@ -293,6 +293,8 @@ pub enum Effect {
     LoadNearby,
     /// Заблокувати профіль і закрити застосунок.
     Exit,
+    /// Перевести фокус клавіатури в поле PIN (екран створення чи розблокування, відмова PIN).
+    Focus(PinField),
 }
 
 /// Екран створення профілю.
@@ -440,7 +442,11 @@ pub struct Ui {
     last_activity: Instant,
     /// Блокування вже запитано (автоблокування, зупинка вузла, вихід): не повторювати.
     locking: bool,
+    /// Початок утримання: перший такт після натискання. Час натискання не береться з `now`: між тактами
+    /// він застарілий аж на секунду, і утримання вийшло б коротшим за 2 с.
     hold: Option<Instant>,
+    /// Кнопку натиснуто, відлік почнеться з наступного такту.
+    hold_pending: bool,
     hold_fired: bool,
     unlocked_at: Option<Instant>,
     /// Банер: заповнення або зупинка вузла.
@@ -465,6 +471,7 @@ impl Ui {
             last_activity: now,
             locking: false,
             hold: None,
+            hold_pending: false,
             hold_fired: false,
             unlocked_at: None,
             banner: None,
@@ -513,7 +520,7 @@ impl Ui {
     /// Як часто потрібен такт: часто, коли щось рухається на екрані.
     #[must_use]
     pub fn tick_every(&self) -> Duration {
-        if self.hold.is_some() || self.create.busy {
+        if self.hold.is_some() || self.hold_pending || self.create.busy {
             Duration::from_millis(50)
         } else {
             Duration::from_secs(1)
@@ -593,10 +600,11 @@ impl Ui {
                         if self.info.as_ref().map(|info| info.phase) == Some(dto::Phase::NoProfile)
                         {
                             self.create.error = error;
+                            Vec::new()
                         } else {
                             self.unlock.error = error;
+                            vec![Effect::Focus(PinField::Unlock)]
                         }
-                        Vec::new()
                     }
                 }
             }
@@ -783,11 +791,13 @@ impl Ui {
             Message::LockNow => self.lock(),
             Message::Locked(_) | Message::Nuked(Ok(())) => {
                 self.hold = None;
+                self.hold_pending = false;
                 self.hold_fired = false;
                 vec![Effect::LoadState]
             }
             Message::Nuked(Err(failure)) => {
                 self.hold = None;
+                self.hold_pending = false;
                 self.hold_fired = false;
                 let mut effects = self.fail(failure);
                 effects.push(Effect::LoadState);
@@ -822,13 +832,14 @@ impl Ui {
             }
             Message::HoldPress => {
                 if self.hold.is_none() && !self.hold_fired {
-                    self.hold = Some(self.now);
+                    self.hold_pending = true;
                 }
                 Vec::new()
             }
             Message::HoldRelease => {
                 if !self.hold_fired {
                     self.hold = None;
+                    self.hold_pending = false;
                 }
                 Vec::new()
             }
@@ -898,6 +909,10 @@ impl Ui {
     fn tick(&mut self, now: Instant) -> Vec<Effect> {
         self.now = now;
         let mut effects = Vec::new();
+        if self.hold_pending {
+            self.hold_pending = false;
+            self.hold = Some(now);
+        }
         if self
             .hold
             .is_some_and(|started| now.saturating_duration_since(started) >= HOLD)
@@ -964,6 +979,7 @@ impl Ui {
     fn on_state(&mut self, info: dto::State) -> Vec<Effect> {
         let was_unlocked = self.unlocked();
         let unlocked = info.phase == dto::Phase::Unlocked;
+        let info_phase = info.phase;
         self.info = Some(info);
         self.locking = false;
         if !unlocked {
@@ -973,8 +989,13 @@ impl Ui {
             self.firewall = false;
             self.firewall_dismissed = false;
             self.hold = None;
+            self.hold_pending = false;
             self.hold_fired = false;
-            return Vec::new();
+            return vec![Effect::Focus(if info_phase == dto::Phase::NoProfile {
+                PinField::CreatePin
+            } else {
+                PinField::Unlock
+            })];
         }
         if was_unlocked {
             return Vec::new();

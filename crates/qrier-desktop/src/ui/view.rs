@@ -129,8 +129,24 @@ fn warning<'a>(content: impl Into<El<'a>>, c: Colors) -> El<'a> {
         .into()
 }
 
+/// Ідентифікатор поля PIN: за ним адаптер переводить фокус клавіатури.
+#[must_use]
+pub const fn field_id(field: PinField) -> &'static str {
+    match field {
+        PinField::CreatePin => "pin-create",
+        PinField::CreateRepeat => "pin-create-repeat",
+        PinField::Unlock => "pin-unlock",
+        PinField::Normal => "pin-normal",
+        PinField::New => "pin-new",
+        PinField::Repeat => "pin-repeat",
+    }
+}
+
 fn pin_input<'a>(placeholder: &str, value: &str, field: PinField, busy: bool) -> El<'a> {
-    let input = text_input(placeholder, value).secure(true).padding(10);
+    let input = text_input(placeholder, value)
+        .id(field_id(field))
+        .secure(true)
+        .padding(10);
     if busy {
         input.into()
     } else {
@@ -281,7 +297,10 @@ fn unlock(ui: &Ui, c: Colors) -> El<'_> {
         return Space::new().into();
     };
     let form = &ui.unlock;
-    let mut input = text_input("", &form.pin).secure(true).padding(10);
+    let mut input = text_input("", &form.pin)
+        .id(field_id(PinField::Unlock))
+        .secure(true)
+        .padding(10);
     if !form.busy {
         input = input
             .on_input(|pin| Message::Pin(PinField::Unlock, pin))

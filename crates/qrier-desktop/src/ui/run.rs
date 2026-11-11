@@ -186,6 +186,7 @@ impl Shell {
                 Task::perform(async move { reply(app.status().await) }, Message::Status)
             }
             Effect::LoadNearby => Task::done(Message::Nearby(app.nearby())),
+            Effect::Focus(field) => iced::widget::operation::focus(view::field_id(field)),
             // Сховище закривається штатно: журнал застосовано, час файлів заморожено (ADR-0077).
             Effect::Exit => Task::perform(
                 async move {

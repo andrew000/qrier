@@ -87,14 +87,22 @@ fn start_reads_the_state_and_screens_follow_the_phase() {
     let (mut ui, effects) = Ui::new(Instant::now(), ThemeChoice::Dark);
     assert_eq!(effects, vec![Effect::LoadState]);
     assert!(!ui.unlocked() && ui.info.is_none());
-    assert!(
+    assert_eq!(
         ui.update(Message::StateLoaded(info(
             dto::Phase::Locked,
             dto::Keystore::Dpapi
-        )))
-        .is_empty()
+        ))),
+        vec![Effect::Focus(PinField::Unlock)],
+        "фокус у полі PIN"
     );
     assert!(!ui.unlocked());
+    assert_eq!(
+        ui.update(Message::StateLoaded(info(
+            dto::Phase::NoProfile,
+            dto::Keystore::Dpapi
+        ))),
+        vec![Effect::Focus(PinField::CreatePin)]
+    );
     assert_eq!(ui.update(Message::CloseRequested), vec![Effect::Exit]);
     assert_eq!(ui.theme, ThemeChoice::Dark);
     ui.update(Message::Theme(ThemeChoice::Light));
@@ -197,10 +205,14 @@ fn unlocking_sends_the_pin_once_and_shows_the_refusal() {
     );
     assert!(ui.unlock.pin.is_empty() && ui.unlock.busy);
     assert!(ui.update(Message::SubmitUnlock).is_empty(), "не двічі");
-    ui.update(Message::Opened(Err(failure(
-        "wrongPin",
-        strings::WRONG_PIN,
-    ))));
+    assert_eq!(
+        ui.update(Message::Opened(Err(failure(
+            "wrongPin",
+            strings::WRONG_PIN
+        )))),
+        vec![Effect::Focus(PinField::Unlock)],
+        "після відмови фокус знову в полі"
+    );
     assert!(!ui.unlock.busy);
     assert_eq!(ui.unlock.error.as_deref(), Some(strings::WRONG_PIN));
     assert_eq!(ui.create.error, None);
@@ -298,8 +310,20 @@ fn nuke_needs_two_seconds_of_holding_and_fires_once() {
     let at = |millis: u64| t0 + Duration::from_millis(millis);
     ui.update(Message::Tick(at(1000)));
     ui.update(Message::HoldPress);
-    assert_eq!(ui.tick_every(), Duration::from_millis(50));
-    assert!(ui.update(Message::Tick(at(2900))).is_empty());
+    assert_eq!(
+        ui.tick_every(),
+        Duration::from_millis(50),
+        "натиснуто — частий такт"
+    );
+    assert!(
+        ui.hold_progress().abs() < f32::EPSILON,
+        "відлік ще не почався"
+    );
+    assert!(
+        ui.update(Message::Tick(at(1050))).is_empty(),
+        "перший такт починає відлік"
+    );
+    assert!(ui.update(Message::Tick(at(2950))).is_empty());
     assert!((ui.hold_progress() - 0.95).abs() < 0.01);
     ui.update(Message::HoldRelease);
     assert!(
@@ -310,17 +334,23 @@ fn nuke_needs_two_seconds_of_holding_and_fires_once() {
     assert_eq!(ui.tick_every(), Duration::from_secs(1));
 
     ui.update(Message::HoldPress);
+    ui.update(Message::HoldRelease);
+    assert!(
+        ui.update(Message::Tick(at(5100))).is_empty() && ui.hold_progress().abs() < f32::EPSILON,
+        "відпущено до першого такту — відліку немає"
+    );
+    ui.update(Message::HoldPress);
     ui.update(Message::Tick(at(5500)));
     ui.update(Message::HoldPress);
     assert!(
-        ui.update(Message::Tick(at(6999))).is_empty(),
+        ui.update(Message::Tick(at(7499))).is_empty(),
         "повторне натискання не скидає початку"
     );
-    assert_eq!(ui.update(Message::Tick(at(7000))), vec![Effect::Nuke]);
+    assert_eq!(ui.update(Message::Tick(at(7500))), vec![Effect::Nuke]);
     assert!((ui.hold_progress() - 1.0).abs() < f32::EPSILON);
     ui.update(Message::HoldRelease);
     ui.update(Message::HoldPress);
-    assert!(ui.update(Message::Tick(at(9000))).is_empty(), "лише раз");
+    assert!(ui.update(Message::Tick(at(9600))).is_empty(), "лише раз");
     assert_eq!(ui.update(Message::Nuked(Ok(()))), vec![Effect::LoadState]);
     assert!(ui.hold_progress().abs() < f32::EPSILON);
     assert_eq!(
@@ -735,4 +765,22 @@ fn pins_never_show_in_debug_output() {
     assert!(!format!("{effect:?}").contains("тайна"));
     assert_eq!(size_mib(ProfileSize::G4), 4096);
     assert_eq!(SIZES.map(size_mib), [256, 512, 1024, 2048, 4096]);
+}
+
+/// Такт іде раз на секунду, тож `now` у момент натискання може бути застарілим майже на секунду. Відлік 2 с
+/// починається з першого такту після натискання, а не з цього застарілого часу.
+#[test]
+fn a_stale_clock_does_not_shorten_the_hold() {
+    let (mut ui, t0) = unlocked();
+    let at = |millis: u64| t0 + Duration::from_millis(millis);
+    ui.update(Message::Tick(at(0)));
+    // Натиснуто приблизно о 850 мс, такту з того часу ще не було.
+    ui.update(Message::HoldPress);
+    assert!(ui.update(Message::Tick(at(900))).is_empty());
+    assert!(
+        ui.update(Message::Tick(at(2000))).is_empty(),
+        "1,1 с утримання"
+    );
+    assert!(ui.update(Message::Tick(at(2899))).is_empty());
+    assert_eq!(ui.update(Message::Tick(at(2900))), vec![Effect::Nuke]);
 }
