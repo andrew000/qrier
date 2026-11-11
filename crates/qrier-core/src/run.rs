@@ -390,37 +390,39 @@ impl Peers {
     }
 
     /// Кого кликати зараз.
-    fn due(&self, own: &Ephemeral, presence: Presence, remeet: Duration) -> Vec<(Key, PeerAddr)> {
+    /// Поспішного кличемо через `min_remeet` його класу після попередньої спроби — і повторюємо, доки зустріч
+    /// не завершиться; інших — через `remeet`.
+    fn due(&self, own: &Ephemeral, presence: Presence, wait: Intervals) -> Vec<(Key, PeerAddr)> {
         self.seen
             .iter()
             .filter(|(key, _)| {
                 Self::by_rule(own, key, presence)
                     || (self.urgent.contains(*key) && !self.yielded.contains(*key))
             })
-            .filter(|(key, _)| self.met.get(*key).is_none_or(|at| at.elapsed() >= remeet))
+            .filter(|(key, _)| {
+                let wait = if self.urgent.contains(*key) {
+                    self.min_for(key.0, wait)
+                } else {
+                    wait.remeet
+                };
+                self.met.get(*key).is_none_or(|at| at.elapsed() >= wait)
+            })
             .map(|(key, addr)| (*key, addr.clone()))
             .collect()
     }
 
-    /// Нове власне вихідне (повідомлення або ACK): кожного знайденого вузол кличе сам, і наступна зустріч
-    /// з ним — не пізніше ніж через `min_remeet` його класу після попередньої, а не через `remeet`.
-    fn hurry(&mut self, remeet: Duration, min_high: Duration, min_low: Duration) {
-        self.urgent.extend(self.seen.keys().copied());
-        for (key, at) in &mut self.met {
-            let min = if self.low.contains(&key.0) {
-                min_low
-            } else {
-                min_high
-            };
-            let Some(shift) = remeet.checked_sub(min) else {
-                continue;
-            };
-            if at.elapsed() < remeet
-                && let Some(earlier) = at.checked_sub(shift)
-            {
-                *at = earlier;
-            }
+    /// Найменший проміжок для транспорту: `Low` чи `High`.
+    fn min_for(&self, index: usize, wait: Intervals) -> Duration {
+        if self.low.contains(&index) {
+            wait.min_low
+        } else {
+            wait.min_high
         }
+    }
+
+    /// Нове власне вихідне (повідомлення або ACK): кожного знайденого вузол кличе сам ([`Self::due`]).
+    fn hurry(&mut self) {
+        self.urgent.extend(self.seen.keys().copied());
     }
 
     /// Підсумок зустрічі з `key`: завершена знімає й поспіх, і поступку.
@@ -436,6 +438,24 @@ impl Peers {
         self.urgent.remove(key);
         self.yielded.remove(key);
         self.seen.remove(key).is_some()
+    }
+}
+
+/// Проміжки між зустрічами з одним співрозмовником.
+#[derive(Clone, Copy, Debug)]
+struct Intervals {
+    remeet: Duration,
+    min_high: Duration,
+    min_low: Duration,
+}
+
+impl Intervals {
+    const fn of(config: &RunConfig) -> Self {
+        Self {
+            remeet: config.remeet,
+            min_high: config.min_remeet_high,
+            min_low: config.min_remeet_low,
+        }
     }
 }
 
@@ -516,7 +536,7 @@ where
                 transport.set_identity(own)?;
             }
         }
-        for (key, addr) in peers.due(&own, presence, config.remeet) {
+        for (key, addr) in peers.due(&own, presence, Intervals::of(&config)) {
             let (index, peer) = key;
             peers.met.insert(key, Instant::now());
             let transport_id = transports[index].transport_id();
@@ -558,15 +578,15 @@ where
             } else {
                 meet(node, link, Some(peer), now(Instant::now()), events, rng).await?
             };
-            after(&mut peers, Some(key), met, &config);
+            after(&mut peers, Some(key), met);
         }
         let ready = backlog.pop_front();
         tokio::select! {
             (index, event) = async { ready.expect("перевірено умовою") }, if ready.is_some() => {
-                on_event(node, transports, &mut peers, index, event?, events, &config, now(Instant::now()), rng).await?;
+                on_event(node, transports, &mut peers, index, event?, events, now(Instant::now()), rng).await?;
             }
             (index, event) = next_event_any(transports), if ready.is_none() => {
-                on_event(node, transports, &mut peers, index, event?, events, &config, now(Instant::now()), rng).await?;
+                on_event(node, transports, &mut peers, index, event?, events, now(Instant::now()), rng).await?;
             }
             command = commands.recv(), if commands_open => {
                 let Some(command) = command else {
@@ -594,7 +614,7 @@ where
                     }
                     Command::Send { .. } => {
                         if handle(node, command, now(Instant::now()), rng) {
-                            peers.hurry(config.remeet, config.min_remeet_high, config.min_remeet_low);
+                            peers.hurry();
                             warn_if_full(node, events);
                         }
                     }
@@ -761,7 +781,7 @@ fn warn_if_full(node: &Node, events: &mpsc::UnboundedSender<CoreEvent>) {
 
 /// Після зустрічі з `key` (якщо співрозмовник відомий): завершена знімає поспіх і поступку; зустріч, що
 /// принесла повідомлення, створила ACK — нове власне вихідне, тож поспіх до всіх знайдених.
-fn after(peers: &mut Peers, key: Option<Key>, met: Met, config: &RunConfig) {
+fn after(peers: &mut Peers, key: Option<Key>, met: Met) {
     if let Some(key) = key {
         if met.low {
             peers.low.insert(key.0);
@@ -769,7 +789,7 @@ fn after(peers: &mut Peers, key: Option<Key>, met: Met, config: &RunConfig) {
         peers.finished(key, met.completed);
     }
     if met.received {
-        peers.hurry(config.remeet, config.min_remeet_high, config.min_remeet_low);
+        peers.hurry();
     }
 }
 
@@ -782,7 +802,6 @@ async fn on_event<R: CryptoRng + ?Sized>(
     index: usize,
     event: TransportEvent,
     events: &mpsc::UnboundedSender<CoreEvent>,
-    config: &RunConfig,
     now: u64,
     rng: &mut R,
 ) -> Result<(), RunError> {
@@ -811,7 +830,7 @@ async fn on_event<R: CryptoRng + ?Sized>(
                 peers.met.insert(key, Instant::now());
             }
             let met = meet(node, link, peer, now, events, rng).await?;
-            after(peers, key, met, config);
+            after(peers, key, met);
         }
     }
     Ok(())
@@ -989,62 +1008,78 @@ mod tests {
         PeerAddr::new(1, vec![byte])
     }
 
+    const WAIT: Intervals = Intervals {
+        remeet: REMEET,
+        min_high: MIN_REMEET_HIGH,
+        min_low: MIN_REMEET_LOW,
+    };
+
+    /// Час «колись раніше» для `met`: стільки тому почато попередню зустріч.
+    fn ago(seconds: u64) -> Instant {
+        Instant::now()
+            .checked_sub(Duration::from_secs(seconds))
+            .unwrap()
+    }
+
     #[test]
     fn due_peers_follow_the_dial_rule_and_the_remeet_interval() {
         let own = [0x50; 16];
         let mut peers = Peers::default();
         peers.seen.insert((0, [0x60; 16]), addr(1));
         peers.seen.insert((0, [0x40; 16]), addr(2));
-        let due = peers.due(&own, Presence::Announce, REMEET);
+        let due = peers.due(&own, Presence::Announce, WAIT);
         assert_eq!(
             due,
             vec![((0, [0x60; 16]), addr(1))],
             "кличе лише більший `ephemeral_id`"
         );
         assert_eq!(
-            peers.due(&own, Presence::Passive, REMEET).len(),
+            peers.due(&own, Presence::Passive, WAIT).len(),
             2,
             "пасивний кличе всіх"
         );
         peers.met.insert((0, [0x60; 16]), Instant::now());
         assert!(
-            peers.due(&own, Presence::Announce, REMEET).is_empty(),
+            peers.due(&own, Presence::Announce, WAIT).is_empty(),
             "щойно зустрілися"
         );
+        peers.met.insert((0, [0x60; 16]), ago(REMEET.as_secs()));
         assert_eq!(
-            peers.due(&own, Presence::Announce, Duration::ZERO).len(),
+            peers.due(&own, Presence::Announce, WAIT).len(),
             1,
             "минув проміжок"
         );
     }
 
+    /// Нове власне вихідне: наступна зустріч — через `min_remeet` після попередньої, а не через `remeet`; і
+    /// повторюється так само, доки зустріч не завершиться обміном (ADR-0083).
     #[test]
-    fn a_new_message_brings_the_next_meeting_to_the_short_interval() {
+    fn an_urgent_peer_is_due_after_the_short_interval_until_a_meeting_completes() {
+        let own = [0x50; 16];
+        let above = (0, [0x60; 16]);
         let mut peers = Peers::default();
-        let key = (0, [0x60; 16]);
-        peers.seen.insert(key, addr(1));
-        let met = Instant::now();
-        peers.met.insert(key, met);
-        peers.hurry(REMEET, MIN_REMEET_HIGH, MIN_REMEET_LOW);
-        let shifted = peers.met[&key];
-        assert_eq!(met.duration_since(shifted), REMEET - MIN_REMEET_HIGH);
-        // Наступна зустріч — через `min_remeet` після попередньої, а не одразу.
+        peers.seen.insert(above, addr(1));
+        peers.met.insert(above, ago(MIN_REMEET_HIGH.as_secs() - 2));
+        assert!(peers.due(&own, Presence::Announce, WAIT).is_empty());
+        peers.hurry();
         assert!(
-            peers
-                .due(&[0x50; 16], Presence::Announce, REMEET)
-                .is_empty()
+            peers.due(&own, Presence::Announce, WAIT).is_empty(),
+            "ще не минув короткий проміжок"
         );
-        let mut long_ago = Peers::default();
-        long_ago.met.insert(key, met);
-        long_ago.hurry(REMEET, REMEET, REMEET);
-        assert_eq!(
-            long_ago.met[&key], met,
-            "без різниці проміжків нічого не змінюється"
+        peers.met.insert(above, ago(MIN_REMEET_HIGH.as_secs()));
+        assert_eq!(peers.due(&own, Presence::Announce, WAIT).len(), 1);
+        // Невдала спроба: відлік наново, але знову короткий, а не `remeet`.
+        peers.met.insert(above, ago(MIN_REMEET_HIGH.as_secs()));
+        peers.finished(above, false);
+        assert_eq!(peers.due(&own, Presence::Announce, WAIT).len(), 1);
+        peers.finished(above, true);
+        assert!(
+            peers.due(&own, Presence::Announce, WAIT).is_empty(),
+            "після обміну — знову `remeet`"
         );
     }
 
-    /// Нове власне вихідне: вузол кличе й того, кого за правилом кликати не мав; поступка й завершена
-    /// зустріч це знімають (ADR-0083).
+    /// Поспішного вузол кличе й усупереч правилу; поступка й завершена зустріч це знімають (ADR-0083).
     #[test]
     fn an_urgent_peer_is_called_against_the_rule_until_a_meeting_completes() {
         let own = [0x50; 16];
@@ -1053,50 +1088,52 @@ mod tests {
         peers.seen.insert(below, addr(1));
         assert!(!Peers::by_rule(&own, &below, Presence::Announce));
         assert!(
-            peers.due(&own, Presence::Announce, REMEET).is_empty(),
+            peers.due(&own, Presence::Announce, WAIT).is_empty(),
             "за правилом кличе він"
         );
-        peers.hurry(REMEET, MIN_REMEET_HIGH, MIN_REMEET_LOW);
+        peers.hurry();
         assert_eq!(
-            peers.due(&own, Presence::Announce, REMEET).len(),
+            peers.due(&own, Presence::Announce, WAIT).len(),
             1,
             "поспіх кличе сам"
         );
         peers.finished(below, false);
         assert_eq!(
-            peers.due(&own, Presence::Announce, REMEET).len(),
+            peers.due(&own, Presence::Announce, WAIT).len(),
             1,
             "незавершена не знімає"
         );
         peers.yielded.insert(below);
         assert!(
-            peers.due(&own, Presence::Announce, REMEET).is_empty(),
+            peers.due(&own, Presence::Announce, WAIT).is_empty(),
             "поступка"
         );
         peers.finished(below, true);
         assert!(peers.urgent.is_empty() && peers.yielded.is_empty());
-        assert!(peers.due(&own, Presence::Announce, REMEET).is_empty());
-        peers.hurry(REMEET, MIN_REMEET_HIGH, MIN_REMEET_LOW);
+        assert!(peers.due(&own, Presence::Announce, WAIT).is_empty());
+        peers.hurry();
         assert!(peers.gone(&below));
         assert!(peers.urgent.is_empty(), "зниклий не лишається в поспіху");
     }
 
     #[test]
     fn the_short_interval_follows_the_link_class() {
+        let own = [0x50; 16];
         let (high, low) = ((0, [0x60; 16]), (1, [0x61; 16]));
         let mut peers = Peers::default();
-        let met = Instant::now();
         for key in [high, low] {
             peers.seen.insert(key, addr(1));
-            peers.met.insert(key, met);
+            peers.met.insert(key, ago(MIN_REMEET_HIGH.as_secs()));
         }
         peers.low.insert(1);
-        peers.hurry(REMEET, MIN_REMEET_HIGH, MIN_REMEET_LOW);
+        peers.hurry();
         assert_eq!(
-            met.duration_since(peers.met[&high]),
-            REMEET - MIN_REMEET_HIGH
+            peers.due(&own, Presence::Announce, WAIT),
+            vec![(high, addr(1))],
+            "`Low` чекає 30 с, а не 10"
         );
-        assert_eq!(met.duration_since(peers.met[&low]), REMEET - MIN_REMEET_LOW);
+        assert_eq!(peers.min_for(0, WAIT), MIN_REMEET_HIGH);
+        assert_eq!(peers.min_for(1, WAIT), MIN_REMEET_LOW);
     }
 
     #[test]

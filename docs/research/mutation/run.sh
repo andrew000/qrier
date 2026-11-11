@@ -1334,7 +1334,7 @@ mutations() {
     mut core/profile "wipe лишає секрети" 's/    secrets\.destroy\(\)\?;\n    let dir = ProfileDir::open\(path, rng\)\?;/    let dir = ProfileDir::open(path, rng)?;/'
 
     # qrier-core: цикл і API (рішення власника 2026-11-10).
-    mut core/run "раніше при повідомленні не діє" 's/                            peers\.hurry\(config\.remeet, config\.min_remeet_high, config\.min_remeet_low\);\n                            warn_if_full/                            let _ = \&peers;\n                            warn_if_full/'
+    mut core/run "раніше при повідомленні не діє" 's/                            peers\.hurry\(\);\n                            warn_if_full/                            let _ = \&peers;\n                            warn_if_full/'
     mut core/run "форма завжди повна" 's/Ok\(if marks\.mutual \|\| marks\.heard \{/Ok(if false {/'
     mut core/run "форма завжди коротка" 's/Ok\(if marks\.mutual \|\| marks\.heard \{/Ok(if true {/'
     mut core/run "доставка не позначається" 's/    node\.store_mut\(\)\.mark_delivered\(&report\.own_acked, now\)\?;\n//'
@@ -1343,7 +1343,7 @@ mutations() {
     mut core/run "співрозмовник лише за ephemeral_id" 's/if peers\.seen\.insert\(\(index, ephemeral\), addr\)\.is_none\(\)/if peers.seen.insert((0, ephemeral), addr).is_none()/'
 
     # qrier-cli: цикл LAN і сигнал рукостискання (ADR-0069).
-    mut core/run "кличе раніше за проміжок" 's/at\.elapsed\(\) >= remeet/at.elapsed() >= Duration::ZERO/'
+    mut core/run "кличе раніше за проміжок" 's/at\.elapsed\(\) >= wait/at.elapsed() >= Duration::ZERO/'
     mut core/run "кличе всіх знайдених" 's/                Self::by_rule\(own, key, presence\)\n/                true\n/'
     mut core/run "кадровий лінк веде потоковий цикл" 's/if info\.framing != Framing::Stream \{\n        return None;\n    \}//'
     mut core/run "ролі переставлено" 's/qrier_transport::Role::Dialer => qrier_sync::Role::Initiator,/qrier_transport::Role::Dialer => qrier_sync::Role::Responder,/'
@@ -1407,7 +1407,8 @@ mutations() {
     mut core/run "поспіх не позначає знайдених" 's/        self\.urgent\.extend\(self\.seen\.keys\(\)\.copied\(\)\);\n//'
     mut core/run "завершена зустріч не знімає поспіху" 's/        if completed \{\n            self\.urgent\.remove\(&key\);/        if false {\n            self.urgent.remove(\&key);/'
     mut core/run "зниклий лишається в поспіху" 's/    fn gone\(&mut self, key: &Key\) -> bool \{\n        self\.urgent\.remove\(key\);/    fn gone(\&mut self, key: \&Key) -> bool {/'
-    mut core/run "Low як High" 's/            let min = if self\.low\.contains\(&key\.0\) \{/            let min = if false {/'
+    mut core/run "Low як High" 's/        if self\.low\.contains\(&index\) \{/        if false {/'
+    mut core/run "поспішний чекає повний проміжок" 's/                let wait = if self\.urgent\.contains\(\*key\) \{/                let wait = if false {/'
     mut core/run "новий ACK не поспішає" 's/    if met\.received \{\n        peers\.hurry/    if false {\n        peers.hurry/'
     mut core/run "будь-який підсумок — завершена зустріч" 's/        completed: report\.outcome == Some\(Outcome::Completed\),/        completed: report.outcome.is_some(),/'
     mut core/run "невдалий виклик не поступається" 's/                        if !met\.completed \{\n                            peers\.yielded\.insert\(key\);\n                        \}/                        let _ = \&met;/'
