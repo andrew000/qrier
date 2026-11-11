@@ -173,13 +173,14 @@ REQUEST, схвалені наперед: `iced` (фічі `tokio`, `wgpu`, `tin
 
 | Перевірка | Результат |
 | --- | --- |
-| `just check` (новий образ) | зелений на `7c322d9`, 73 набори тестів |
-| `just ci` (act) | на `a845819` зелений **з першого прогону**, 73 набори тестів |
-| `just build-repro` | на `a845819`: дві чисті збірки **ідентичні**, 17 артефактів; `qrier-desktop` (Linux) SHA-256 `a864764e9f75df2ee7923f7408c08b00ba6dd021c6f505533a99ae80abda98f0`, `qrier-cli` — `6b624dad5020634dbc31bcb33642221925e9fe37e2cbefda2afeac34bd9fa12b` |
+| `just check` (новий образ) | зелений на `7c322d9` і після виправлення утримання на `45ad563`, 73 набори тестів |
+| `just ci` (act) | зелений **з першого прогону** на `a845819` і на остаточному `822fb68`, 73 набори тестів |
+| `just build-repro` | на `822fb68`: дві чисті збірки **ідентичні**, 17 артефактів; `qrier-desktop` (Linux) SHA-256 `f37a8738971267f4e339e981927d5d72f117464a181c246aa5d392371d1c7d0c`, `qrier-cli` — `6b624dad5020634dbc31bcb33642221925e9fe37e2cbefda2afeac34bd9fa12b`. Те саме на `a845819` — ідентичні |
 | Мутації `desktop/*` і нова `lan/lib` (раз на гілку) | на `7c322d9`: 49 мутацій, **виявлено всі** (`desktop` 48, ознака `heard` у `qrier-transport-lan` 1). Після виправлення утримання — повтор `desktop/*` на `594f37d`: 50 мутацій, 4 хв 4 с, **виявлено всі**, таймаутів немає ([mutation-testing.md](research/mutation-testing.md#гілка-ui-iced-етап-1)) |
 | `cargo deny` | зелений; вразливостей немає (див. «Залежності») |
+| `just s1-check` | на `822fb68` S1 побайтово як базова (`run-e65cdbb`, медіана 92,8 %) |
 | Тести `qrier-desktop` на Windows-хості | усі зелені (25 модульних, 6 `app`, `shots`, doctest): тестові бінарники вантажаться без маніфесту comctl |
-| `just build-windows` | на `a845819` зелений; версії інструментів збігаються з `overview.md`. `qrier-desktop.exe` SHA-256 `1cf7dc4433ebf60030c883d6e968e6fae2777163bc69048c842d6e28bd0b8aec`, `qrier-cli.exe` — `aea49d4a6a712cd6e3f61c9e74c7425344aba5fe39557986f271bd575bab8edf`. Release запускається й закривається з кодом 0 (типовий рендерер і `tiny-skia`) |
+| `just build-windows` | на `822fb68` зелений; версії інструментів збігаються з `overview.md`. `qrier-desktop.exe` SHA-256 `14d7d431e92652b5b052fd0205759fd9c4481f0684da5d847f6c66d008f80563`, `qrier-cli.exe` — `aea49d4a6a712cd6e3f61c9e74c7425344aba5fe39557986f271bd575bab8edf`. Release закривається хрестиком із кодом 0 (типовий рендерер і `tiny-skia`) |
 | Запуск `qrier-desktop.exe` на Windows-хості (`QRIER_DESKTOP_EXIT_AFTER=6`) | debug і release: типовий рендерер — код 0; `ICED_BACKEND=tiny-skia` — 0; `ICED_BACKEND=wgpu` — 0 |
 | Запасний програмний рендерер | `WGPU_BACKEND=metal` (у Windows такого адаптера немає): лише `wgpu` — код 1 «graphics context could not be created»; типовий запуск сам перейшов на `tiny-skia` — код 0. Неіснуючий `ICED_BACKEND` — код 1, тобто змінна справді вибирає рендерер |
 | Файли застосунку на диску | release до створення профілю не створив жодного файлу в каталозі даних |
