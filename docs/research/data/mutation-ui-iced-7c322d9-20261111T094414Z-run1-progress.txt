@@ -1,0 +1,112 @@
+2026-11-11T09:44:14Z begin всього=49 commit=7c322d9222dedfe5dd9e237ebfaa1e1f84d16ad1 змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-all.txt
+2026-11-11T09:44:51Z control start qrier-desktop
+2026-11-11T09:45:32Z control qrier-desktop збірка=41s
+2026-11-11T09:45:33Z control qrier-desktop тестів=33 разом=42s найповільніший=1s sending_checks_the_length_and_shows_the_message_queued
+2026-11-11T09:45:33Z control start qrier-transport-lan
+2026-11-11T09:45:34Z control qrier-transport-lan збірка=1s
+2026-11-11T09:45:44Z control qrier-transport-lan тестів=27 разом=11s найповільніший=6s own_announcement_and_other_versions_are_not_reported
+2026-11-11T09:46:51Z прогрів worker=0 15s
+2026-11-11T09:46:51Z start worker=0 desktop/app | картка без позначки звірення
+2026-11-11T09:47:16Z done=1/49 worker=0 caught 25s (збірка 18s, найдовший тест 4s every_screen_renders_in_both_themes) desktop/app | картка без позначки звірення
+2026-11-11T09:47:16Z start worker=0 desktop/app | файл картки без межі
+2026-11-11T09:47:40Z done=2/49 worker=0 caught 24s (збірка 18s, найдовший тест 3s every_screen_renders_in_both_themes) desktop/app | файл картки без межі
+2026-11-11T09:47:40Z start worker=0 desktop/ui/state | розблокування двічі
+2026-11-11T09:47:58Z done=3/49 worker=0 caught 18s (збірка 11s, найдовший тест 3s every_screen_renders_in_both_themes) desktop/ui/state | розблокування двічі
+2026-11-11T09:47:58Z start worker=0 desktop/ui/state | знищення двічі
+2026-11-11T09:48:15Z done=4/49 worker=0 caught 17s (збірка 10s, найдовший тест 3s every_screen_renders_in_both_themes) desktop/ui/state | знищення двічі
+2026-11-11T09:48:15Z start worker=0 desktop/ui/state | порожній текст надсилається з інтерфейсу
+2026-11-11T09:48:32Z done=5/49 worker=0 caught 17s (збірка 10s, найдовший тест 3s every_screen_renders_in_both_themes) desktop/ui/state | порожній текст надсилається з інтерфейсу
+2026-11-11T09:48:32Z start worker=0 desktop/ui/state | блокування лишає вікно
+2026-11-11T09:48:45Z done=6/49 worker=0 caught 13s (збірка 9s, найдовший тест 1s ui::state::tests::firewall_hint_needs_silence_after_the_grace_period_and_announce_mode) desktop/ui/state | блокування лишає вікно
+2026-11-11T09:48:45Z start worker=0 desktop/ui/format | ініціали малими
+2026-11-11T09:48:53Z done=7/49 worker=0 caught 8s (збірка 6s, найдовший тест 1s passive_mode_and_labels_survive_locking) desktop/ui/format | ініціали малими
+2026-11-11T09:48:53Z start worker=0 desktop/app | знищення без профілю блокує
+2026-11-11T09:49:03Z done=8/49 worker=0 caught 10s (збірка 6s, найдовший тест 2s every_screen_renders_in_both_themes) desktop/app | знищення без профілю блокує
+2026-11-11T09:49:41Z прогрів worker=3 191s
+2026-11-11T09:49:41Z start worker=3 desktop/app | текст без межі
+2026-11-11T09:49:42Z прогрів worker=4 193s
+2026-11-11T09:49:42Z start worker=4 desktop/app | порожній текст надсилається
+2026-11-11T09:49:43Z прогрів worker=2 194s
+2026-11-11T09:49:43Z start worker=2 desktop/app | строк картки будь-який
+2026-11-11T09:49:44Z прогрів worker=1 195s
+2026-11-11T09:49:44Z start worker=1 desktop/app | decoy відповідає інакше
+2026-11-11T09:49:45Z прогрів worker=5 196s
+2026-11-11T09:49:45Z start worker=5 desktop/app | мітка не перевіряється до додавання
+2026-11-11T09:49:47Z done=9/49 worker=3 caught 5s (збірка 4s, найдовший тест 1s leftover_secrets_do_not_block_creation) desktop/app | текст без межі
+2026-11-11T09:49:47Z start worker=3 desktop/nearby | роль переставлено
+2026-11-11T09:49:48Z done=10/49 worker=4 caught 6s (збірка 4s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/app | порожній текст надсилається
+2026-11-11T09:49:48Z start worker=4 desktop/nearby | збої з.єднання не лічаться
+2026-11-11T09:49:50Z done=11/49 worker=1 caught 6s (збірка 5s, найдовший тест 1s passive_mode_and_labels_survive_locking) desktop/app | decoy відповідає інакше
+2026-11-11T09:49:50Z start worker=1 desktop/app | запасний файл не розпізнається
+2026-11-11T09:49:50Z done=12/49 worker=2 caught 7s (збірка 6s, найдовший тест 1s passive_mode_and_labels_survive_locking) desktop/app | строк картки будь-який
+2026-11-11T09:49:50Z start worker=2 desktop/nearby | межа нещодавніх не діє
+2026-11-11T09:49:51Z done=13/49 worker=5 caught 6s (збірка 5s, найдовший тест 1s sending_checks_the_length_and_shows_the_message_queued) desktop/app | мітка не перевіряється до додавання
+2026-11-11T09:49:51Z start worker=5 desktop/nearby | зниклий не переходить до нещодавніх
+2026-11-11T09:49:52Z done=14/49 worker=3 caught 5s (збірка 4s, найдовший тест 1s leftover_secrets_do_not_block_creation) desktop/nearby | роль переставлено
+2026-11-11T09:49:52Z start worker=3 desktop/ui/state | короткий PIN приймається
+2026-11-11T09:49:56Z done=15/49 worker=4 caught 8s (збірка 6s, найдовший тест 1s ui::state::tests::labels_and_verification_apply_to_the_selected_contact) desktop/nearby | збої з.єднання не лічаться
+2026-11-11T09:49:56Z start worker=4 desktop/ui/state | згода на файл не потрібна
+2026-11-11T09:49:57Z done=16/49 worker=1 caught 7s (збірка 6s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/app | запасний файл не розпізнається
+2026-11-11T09:49:57Z start worker=1 desktop/app | ознака mDNS не читається
+2026-11-11T09:49:58Z done=17/49 worker=5 caught 7s (збірка 5s, найдовший тест 1s ui::state::tests::sending_respects_selection_bytes_and_progress) desktop/nearby | зниклий не переходить до нещодавніх
+2026-11-11T09:49:58Z start worker=5 desktop/ui/state | запасний файл без потреби
+2026-11-11T09:50:02Z done=18/49 worker=3 caught 10s (збірка 8s, найдовший тест 1s sending_checks_the_length_and_shows_the_message_queued) desktop/ui/state | короткий PIN приймається
+2026-11-11T09:50:02Z start worker=3 desktop/ui/state | дія не скидає відлік
+2026-11-11T09:50:04Z done=19/49 worker=2 caught 14s (збірка 13s, найдовший тест 1s passive_mode_and_labels_survive_locking) desktop/nearby | межа нещодавніх не діє
+2026-11-11T09:50:04Z start worker=2 desktop/ui/state | PIN-и не порівнюються
+2026-11-11T09:50:07Z done=20/49 worker=4 caught 11s (збірка 9s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/ui/state | згода на файл не потрібна
+2026-11-11T09:50:07Z start worker=4 desktop/ui/state | блокування повторюється
+2026-11-11T09:50:07Z done=21/49 worker=1 caught 10s (збірка 9s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/app | ознака mDNS не читається
+2026-11-11T09:50:07Z start worker=1 desktop/ui/state | простій у секундах
+2026-11-11T09:50:08Z done=22/49 worker=5 caught 10s (збірка 8s, найдовший тест 1s ui::state::tests::core_events_update_statuses_reload_and_warn) desktop/ui/state | запасний файл без потреби
+2026-11-11T09:50:08Z start worker=5 desktop/ui/state | утримання коротше
+2026-11-11T09:50:09Z done=23/49 worker=2 caught 5s (збірка 4s, найдовший тест 1s sending_checks_the_length_and_shows_the_message_queued) desktop/ui/state | PIN-и не порівнюються
+2026-11-11T09:50:09Z start worker=2 desktop/ui/state | вимкнене автоблокування діє
+2026-11-11T09:50:09Z done=24/49 worker=3 caught 7s (збірка 6s, найдовший тест 1s passive_mode_and_labels_survive_locking) desktop/ui/state | дія не скидає відлік
+2026-11-11T09:50:09Z start worker=3 desktop/ui/state | підказка в пасивному режимі
+2026-11-11T09:50:12Z done=25/49 worker=1 caught 5s (збірка 4s, найдовший тест 1s passive_mode_and_labels_survive_locking) desktop/ui/state | простій у секундах
+2026-11-11T09:50:12Z start worker=1 desktop/ui/state | відпускання не скидає
+2026-11-11T09:50:18Z done=26/49 worker=4 caught 11s (збірка 10s, найдовший тест 1s sending_checks_the_length_and_shows_the_message_queued) desktop/ui/state | блокування повторюється
+2026-11-11T09:50:18Z start worker=4 desktop/ui/state | закрита підказка вертається
+2026-11-11T09:50:23Z done=27/49 worker=5 caught 15s (збірка 14s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/ui/state | утримання коротше
+2026-11-11T09:50:23Z start worker=5 desktop/ui/state | межа байтів не діє
+2026-11-11T09:50:23Z done=28/49 worker=3 caught 14s (збірка 13s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/ui/state | підказка в пасивному режимі
+2026-11-11T09:50:23Z start worker=3 desktop/ui/state | прострочену картку додано
+2026-11-11T09:50:24Z done=29/49 worker=2 caught 15s (збірка 13s, найдовший тест 1s sending_checks_the_length_and_shows_the_message_queued) desktop/ui/state | вимкнене автоблокування діє
+2026-11-11T09:50:24Z start worker=2 desktop/ui/state | підказка без очікування
+2026-11-11T09:50:25Z done=30/49 worker=4 caught 7s (збірка 5s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/ui/state | закрита підказка вертається
+2026-11-11T09:50:25Z start worker=4 desktop/ui/state | зупинка вузла не блокує
+2026-11-11T09:50:25Z done=31/49 worker=1 caught 13s (збірка 12s, найдовший тест 1s sending_checks_the_length_and_shows_the_message_queued) desktop/ui/state | відпускання не скидає
+2026-11-11T09:50:25Z start worker=1 desktop/ui/state | статус повертається назад
+2026-11-11T09:50:28Z done=32/49 worker=2 caught 4s (збірка 2s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/ui/state | підказка без очікування
+2026-11-11T09:50:28Z start worker=2 desktop/ui/state | чужа розмова на екрані
+2026-11-11T09:50:28Z done=33/49 worker=3 caught 5s (збірка 4s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/ui/state | прострочену картку додано
+2026-11-11T09:50:28Z start worker=3 desktop/ui/format | статуси навпаки
+2026-11-11T09:50:29Z done=34/49 worker=5 caught 6s (збірка 5s, найдовший тест 1s cards_are_exported_previewed_and_added_by_token) desktop/ui/state | межа байтів не діє
+2026-11-11T09:50:29Z start worker=5 desktop/ui/state | відкриття двічі читає все
+2026-11-11T09:50:33Z done=35/49 worker=4 caught 8s (збірка 7s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/ui/state | зупинка вузла не блокує
+2026-11-11T09:50:33Z start worker=4 desktop/ui/format | строк минув вище за доставлено
+2026-11-11T09:50:34Z done=36/49 worker=1 caught 9s (збірка 7s, найдовший тест 1s lifecycle_goes_from_creation_to_lock_unlock_and_wipe) desktop/ui/state | статус повертається назад
+2026-11-11T09:50:34Z start worker=1 desktop/ui/state | новий PIN без повтору
+2026-11-11T09:50:40Z done=37/49 worker=2 caught 12s (збірка 11s, найдовший тест 1s sending_checks_the_length_and_shows_the_message_queued) desktop/ui/state | чужа розмова на екрані
+2026-11-11T09:50:40Z start worker=2 desktop/ui/state | помилка стану не перечитує стан
+2026-11-11T09:50:40Z done=38/49 worker=3 caught 12s (збірка 11s, найдовший тест 1s sending_checks_the_length_and_shows_the_message_queued) desktop/ui/format | статуси навпаки
+2026-11-11T09:50:40Z start worker=3 desktop/app | подія строк минув не пересилається
+2026-11-11T09:50:40Z done=39/49 worker=5 caught 11s (збірка 10s, найдовший тест 1s sending_checks_the_length_and_shows_the_message_queued) desktop/ui/state | відкриття двічі читає все
+2026-11-11T09:50:40Z start worker=5 desktop/ui/format | рік без поправки на січень і лютий
+2026-11-11T09:50:41Z done=40/49 worker=4 caught 8s (збірка 6s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/ui/format | строк минув вище за доставлено
+2026-11-11T09:50:41Z start worker=4 desktop/app | подія інтерфейсу без лічильника
+2026-11-11T09:50:42Z done=41/49 worker=1 caught 8s (збірка 6s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/ui/state | новий PIN без повтору
+2026-11-11T09:50:42Z start worker=1 desktop/ui/format | назва без мітки
+2026-11-11T09:50:44Z done=42/49 worker=3 caught 4s (збірка 3s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/app | подія строк минув не пересилається
+2026-11-11T09:50:47Z done=43/49 worker=2 caught 7s (збірка 6s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/ui/state | помилка стану не перечитує стан
+2026-11-11T09:50:47Z start worker=2 desktop/app | подія у кур.єрів як доставлено
+2026-11-11T09:50:51Z done=44/49 worker=5 caught 11s (збірка 8s, найдовший тест 1s lifecycle_goes_from_creation_to_lock_unlock_and_wipe) desktop/ui/format | рік без поправки на січень і лютий
+2026-11-11T09:50:51Z start worker=5 desktop/app | залишок секретів не прибирається
+2026-11-11T09:50:53Z done=45/49 worker=4 caught 12s (збірка 11s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/app | подія інтерфейсу без лічильника
+2026-11-11T09:50:56Z done=46/49 worker=1 caught 14s (збірка 13s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/ui/format | назва без мітки
+2026-11-11T09:50:56Z start worker=1 lan/lib | власний анонс не ставить ознаку
+2026-11-11T09:50:56Z done=47/49 worker=2 caught 9s (збірка 8s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/app | подія у кур.єрів як доставлено
+2026-11-11T09:50:58Z done=48/49 worker=5 caught 7s (збірка 6s, найдовший тест 1s passive_mode_and_labels_survive_locking) desktop/app | залишок секретів не прибирається
+2026-11-11T09:51:20Z done=49/49 worker=1 caught 24s (збірка 0s, найдовший тест 20s own_announcement_alone_sets_the_heard_flag) lan/lib | власний анонс не ставить ознаку
+2026-11-11T09:51:20Z finished найбільше_в_пам'яті=41МіБ

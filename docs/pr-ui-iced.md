@@ -160,10 +160,10 @@ REQUEST, схвалені наперед: `iced` (фічі `tokio`, `wgpu`, `tin
 
 | Перевірка | Результат |
 | --- | --- |
-| `just check` (новий образ) | ОЧІКУЄ |
+| `just check` (новий образ) | зелений на `7c322d9`, 73 набори тестів |
 | `just ci` (act) | ОЧІКУЄ |
 | `just build-repro` | ОЧІКУЄ |
-| Мутації `desktop/*` і нова `lan/lib` (раз на гілку) | ОЧІКУЄ |
+| Мутації `desktop/*` і нова `lan/lib` (раз на гілку) | на `7c322d9`: 49 мутацій, 6 процесів, 7 хв 6 с, **виявлено всі**, таймаутів немає. `qrier-desktop` 48, нова ознака `heard` у `qrier-transport-lan` 1 ([mutation-testing.md](research/mutation-testing.md#гілка-ui-iced-етап-1)) |
 | `cargo deny` | зелений; вразливостей немає (див. «Залежності») |
 | Тести `qrier-desktop` на Windows-хості | усі зелені (25 модульних, 6 `app`, `shots`, doctest): тестові бінарники вантажаться без маніфесту comctl |
 | `just build-windows` | зелений; версії інструментів збігаються з `overview.md`. SHA-256 — у підсумку нижче |
