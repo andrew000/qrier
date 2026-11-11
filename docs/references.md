@@ -142,3 +142,4 @@
 - **[Ref 92]** rusqlite Contributors. *`libsqlite3-sys` 0.40.0 / `rusqlite` 0.42.0* (2026-11-11): `bundled-sqlcipher` → `sqlcipher-src =420.0.0`. <https://crates.io/crates/libsqlite3-sys/0.40.0>
 - **[Ref 93]** Bernstein D. J. *Cache-timing attacks on AES.* 2005. <https://cr.yp.to/antiforgery/cachetiming-20050414.pdf>
 - **[Ref 94]** Osvik D. A., Shamir A., Tromer E. *Cache Attacks and Countermeasures: the Case of AES.* CT-RSA 2006, LNCS 3860, pp. 1–20. <https://doi.org/10.1007/11605805_1>
+- **[Ref 95]** OpenSSL Project. *EVP_RAND(7) — the random bit generator* та *RAND(7).* OpenSSL 3.6 manual pages. <https://docs.openssl.org/3.6/man7/EVP_RAND/>, <https://docs.openssl.org/3.6/man7/RAND/>
