@@ -1,6 +1,6 @@
 [package]
 name = "qrier-desktop"
-description = "Десктоп-застосунок Qrier: Tauri 2 + Svelte над qrier-core"
+description = "Десктоп-застосунок Qrier: нативний інтерфейс на iced над qrier-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,17 +10,17 @@ publish.workspace = true
 [dependencies]
 qrier-core = { path = "../qrier-core" }
 qrier-transport-lan = { path = "../qrier-transport-lan" }
-serde = { version = "=1.0.229", default-features = false, features = ["derive", "std"] }
-# Без devtools, dynamic-acl, compression і dbus; custom-protocol — бо бінарник збирається звичайним
-# cargo build без tauri-cli і має брати вбудований ui/dist, а не devUrl.
-tauri = { version = "=2.12.5", default-features = false, features = ["wry", "custom-protocol", "common-controls-v6", "x11"] }
-# Діалоги лише з Rust; під Linux — бекенд GTK3 (без xdg-portal: той тягне ще один клієнт D-Bus).
-tauri-plugin-dialog = { version = "=2.8.4", default-features = false, features = ["gtk3"] }
-
-[build-dependencies]
-tauri-build = { version = "=2.7.4", default-features = false, features = ["config-json"] }
+# Без WebView і JavaScript (ADR-0084). Рендерер wgpu із програмним запасним tiny-skia: без придатної
+# відеокарти застосунок однаково запускається. Виконавець — tokio, той самий, що в ядрі. Вікно: X11 і
+# Wayland під Linux.
+iced = { version = "=0.14.0", default-features = false, features = ["wgpu", "tiny-skia", "tokio", "x11", "wayland"] }
+# Нативний діалог файлів: під Windows — системний, під Linux — xdg-desktop-portal поверх D-Bus, без GTK.
+rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal"] }
+# Уже в дереві через qrier-core; тут — блокувальні виклики Argon2 і запис профілю поза потоком інтерфейсу.
+tokio = { version = "=1.54.1", default-features = false, features = ["rt", "rt-multi-thread", "sync"] }
 
 [dev-dependencies]
 # Малі профілі (`Size::Test`) для тестів логіки команд.
 qrier-core = { path = "../qrier-core", features = ["test-support"] }
-tauri = { version = "=2.12.5", default-features = false, features = ["test", "wry", "custom-protocol"] }
+# Безвіконний рендер екранів програмним рендерером: тести вигляду й знімки `just ui-shots`.
+iced_test = { version = "=0.14.0", default-features = false }
