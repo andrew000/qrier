@@ -137,7 +137,23 @@
 
 ## Перевірки
 
-_(заповнюється наприкінці гілки)_
+| Перевірка | Результат |
+| --- | --- |
+| `just check` | зелений на кожному коміті гілки, останній — `aa36037`, 75 наборів тестів (73 + два нові файли `requests.rs`) |
+| `just ci` (act) | зелений **з першого прогону** на `aa36037`, 75 наборів тестів |
+| Мутації зміненого коду (раз на гілку) | 109 мутацій на `aad374b`: нові `store/requests`, `store/session`, `core/node`, `core/run`, `desktop/strings` і всі `desktop/*`. 106 виявлено, 3 вижили через прогалини тестів; тести доповнено, повтор — виявлено всі. Чинні: `qrier-store` 230, `qrier-core` 133, `qrier-desktop` 73, усі `caught`, таймаутів немає ([mutation-testing.md](research/mutation-testing.md#гілка-ui-requests-етап-1)) |
+| S1 (`just s1-check`) | **побайтово як базова** (`run-e65cdbb`, медіана 92,8 %) на `d939094` (сховище й ядро) і на остаточному `aa36037` (після перенесення перевірки надсилання в `Node::send_recorded`). Запити не змінюють маршрутизації: у симуляторі всі відправники — контакти отримувачів |
+| `just build-repro` | на `aa36037`: дві чисті збірки **ідентичні**, 17 артефактів; `qrier-desktop` (Linux) SHA-256 `946d11f038749745b90071e4eaefef5575b6d5a22180c315ba30e538df69cd95`, `qrier-cli` — `d84326b296bcd24d4f416d3ada676c7da1b62fcefec6ce7ac0860018395e3c5e`. Те саме на `fa59e50` — ідентичні |
+| `just build-windows` | зелений на `aa36037`: `qrier-desktop.exe` SHA-256 `611f4b1430ec5bae39ae424d61f6179dce9156e0d03693b39c69f33425f58945`, `qrier-cli.exe` — `653dd1412790c53b06ffb6a0cdd1fc80aa8f0195615c31e89722e68ca020176c`; попередження про MSVC 18.12.0 (див. «Для власника») |
+| Тести на Windows-хості | `qrier-desktop` — усі (32 модульні, 7 `app`, `shots`, doctest); нові `qrier-core/tests/requests.rs` і `qrier-store/tests/requests.rs` — усі |
+| Запуск `qrier-desktop.exe` (`QRIER_DESKTOP_EXIT_AFTER=6`) | release на `fa59e50` і на `aa36037`: типовий рендерер — код 0, `ICED_BACKEND=tiny-skia` — 0; до створення профілю жодного файлу в каталозі даних |
+| Знімки (`just ui-shots`) | нові 10–12; 11 і 12 перегенеровано після скорочення пояснення до одного рядка |
+
+## Для власника
+
+- **`research-sqlcipher` злито в `master`** за вашою відповіддю: `just ci` зелений, `--no-ff`, «merge research-sqlcipher: ADR-0024 revision, libtomcrypt spike», `a422cd5`, push. `ui-requests` — від нього.
+- **MSVC на хості оновився:** `build-windows` попереджає «Visual Studio (MSVC) 18.12.0, а в `docs/overview.md` записано 18.11.3». Збірка пройшла; `overview.md` не змінено, бо це ваша опорна версія для відтворюваності.
+- **Результати приймання** (`acceptance-stage1-results.md`, заповнені зі слів власника) закомічено на цій гілці разом зі знахідкою №10; додано рядок кроку 10.
 
 ## Що лишилось
 
