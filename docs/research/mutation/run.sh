@@ -1374,7 +1374,7 @@ mutations() {
     mut core/run "позначка mutual не ставиться" 's/                    marks\.mutual = true;\n                    node\.store_mut\(\)\.set_contact_marks\(&id, marks\)\?;/                    let _ = marks;/'
     mut core/run "співрозмовник лише за ephemeral_id" 's/if peers\.seen\.insert\(\(index, ephemeral\), addr\)\.is_none\(\)/if peers.seen.insert((0, ephemeral), addr).is_none()/'
     # qrier-core: запити від незнайомих (ADR-0085).
-    mut core/run "запиту можна надіслати" 's/    if node\.store\(\)\.is_request\(to\)\? \{\n        return Err\(NodeError::PendingRequest\);/    if false {\n        return Err(NodeError::PendingRequest);/'
+    mut core/node "запиту можна надіслати" 's/        if self\.store\.is_request\(peer\)\? \{\n            return Err\(NodeError::PendingRequest\);/        if false {\n            return Err(NodeError::PendingRequest);/'
     mut core/run "будь-хто відкривається як запит" 's/    if node\.store\(\)\.is_request\(with\)\? \{\n        Ok\(\(\)\)/    if true {\n        Ok(())/'
     mut core/run "контакти без прийнятих запитів" 's/    ids\.extend\(node\.store\(\)\.accepted\(\)\?\);\n//'
     mut core/run "відбиток запиту не того вузла" 's/fingerprint: Fingerprint::of\(&request\.node_id\),/fingerprint: Fingerprint::of(\&NodeId::from_bytes([0; 32])),/'

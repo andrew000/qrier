@@ -675,8 +675,8 @@ where
 fn handle<R: CryptoRng + ?Sized>(node: &mut Node, command: Command, now: u64, rng: &mut R) -> bool {
     match command {
         Command::Send { to, text, reply } => {
-            let result = refuse_request(node, &to)
-                .and_then(|()| choose_form(node, &to))
+            // Запиту надіслати не можна: це перевіряє `Node::send_recorded` (ADR-0085).
+            let result = choose_form(node, &to)
                 .and_then(|form| node.send_recorded(&to, &text, form, now, rng));
             let sent = result.is_ok();
             let _ = reply.send(result);
@@ -754,14 +754,6 @@ fn handle<R: CryptoRng + ?Sized>(node: &mut Node, command: Command, now: u64, rn
         }
         Command::SetPresence { .. } | Command::Status { .. } | Command::Stop => false,
     }
-}
-
-/// Надсилати відкритому запиту не можна, доки його не прийнято (ADR-0085).
-fn refuse_request(node: &Node, to: &NodeId) -> Result<(), NodeError> {
-    if node.store().is_request(to)? {
-        return Err(NodeError::PendingRequest);
-    }
-    Ok(())
 }
 
 /// `with` має бути відкритим запитом.

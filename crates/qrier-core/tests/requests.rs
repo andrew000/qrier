@@ -75,6 +75,25 @@ fn node_id_only_from_an_unknown_sender_is_not_stored_and_waits_for_the_card() {
     assert_eq!(b.bodies(), [b"short form".as_slice()]);
 }
 
+/// Запиту не надсилає ні вікно, ні `qrier-cli`: обидва йдуть через `Node::send_recorded`.
+#[test]
+fn a_pending_request_cannot_be_answered_through_the_node() {
+    let (mut a, mut b) = (party("guard a"), party("guard b"));
+    one_way(&mut a, &mut b);
+    a.send(&b.id(), b"hi", NOW);
+    meet(&mut a, &mut b, NOW);
+    let to = a.id();
+    let refused = b
+        .node
+        .send_recorded(&to, b"answer", SenderForm::NodeIdOnly, NOW + 1, &mut b.rng);
+    assert!(matches!(refused, Err(NodeError::PendingRequest)));
+    assert!(b.node.store().outbox(&to, 10).unwrap().is_empty());
+    b.node.store_mut().accept_request(&to, NOW + 2).unwrap();
+    b.node
+        .send_recorded(&to, b"answer", SenderForm::NodeIdOnly, NOW + 3, &mut b.rng)
+        .unwrap();
+}
+
 #[test]
 fn a_declined_sender_is_not_stored_and_not_acknowledged() {
     let (mut a, mut b) = (party("declined a"), party("declined b"));
@@ -359,4 +378,45 @@ fn refusal_is_a_store_error_kept_as_foreign() {
     // Тип помилки, яку вузол перетворює на «не моє»: нічого не збережено, зустріч триває.
     let error = StoreError::Refused(qrier_store::Refusal::Declined);
     assert!(error.to_string().contains("відхилено"));
+}
+
+/// **Відоме обмеження, на рішення власника (ADR-0085, п. 6).** Бюджет перших повідомлень за зустріч
+/// (`INITIATIONS` = 8, ADR-0007, ADR-0076) спільний для відмовлених і для контактів. Відмовлені bundle лишаються
+/// в кур'єра до кінця TTL і щоразу йдуть першими, тож перше повідомлення контакта через того самого кур'єра
+/// не доходить. Пряма зустріч і повідомлення наявних сесій від цього не залежать. Тест фіксує нинішню
+/// поведінку: виправлення, якщо його оберуть, змінить і його.
+#[test]
+fn refused_first_messages_take_the_initiation_budget_from_contacts() {
+    let (mut a, mut b, mut c, mut k) = (
+        party("budget stranger"),
+        party("budget receiver"),
+        party("budget contact"),
+        party("budget courier"),
+    );
+    befriend(&mut b, &mut c);
+    one_way(&mut a, &mut b);
+    a.send(&b.id(), b"first", NOW);
+    meet(&mut a, &mut b, NOW);
+    b.node.store_mut().decline_request(&a.id(), NOW).unwrap();
+    let spam: Vec<[u8; 32]> = (0..9)
+        .map(|index| a.send(&b.id(), format!("spam {index}").as_bytes(), NOW + 60))
+        .collect();
+    meet(&mut a, &mut k, NOW + 120);
+    assert!(spam.iter().all(|id| k.holds(id)), "кур'єр несе всі 9");
+    let from_c = c.send(&b.id(), b"from a contact", NOW + 180);
+    meet(&mut c, &mut k, NOW + 180);
+    assert!(k.holds(&from_c));
+    for round in 0..3 {
+        let (_, report_b) = meet(&mut k, &mut b, NOW + 240 + round * 60);
+        assert_eq!(report_b.outcome, Some(Outcome::Completed));
+        assert!(
+            report_b.received.is_empty(),
+            "раунд {round}: бюджет забрали відмовлені"
+        );
+    }
+    let (_, report_b) = meet(&mut c, &mut b, NOW + 600);
+    assert!(
+        report_b.received.iter().any(|r| r.bundle_id == from_c),
+        "пряма зустріч доставляє"
+    );
 }

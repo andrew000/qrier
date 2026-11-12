@@ -381,11 +381,12 @@ impl Node {
     }
 
     /// Те саме, що [`Self::send`], і в тій самій транзакції записує текст в історію власних повідомлень
-    /// (ADR-0071): так її показує інтерфейс. Симулятор історії не пише.
+    /// (ADR-0071): так її показує інтерфейс. Симулятор історії не пише. Неприйнятому запиту від незнайомого
+    /// надіслати не можна (ADR-0085): цим шляхом надсилають і вікно, і `qrier-cli`.
     ///
     /// # Помилки
     ///
-    /// Як [`Self::send`].
+    /// Як [`Self::send`]; [`NodeError::PendingRequest`], якщо `peer` — неприйнятий запит.
     pub fn send_recorded<R: CryptoRng + ?Sized>(
         &mut self,
         peer: &NodeId,
@@ -394,6 +395,9 @@ impl Node {
         now: u64,
         rng: &mut R,
     ) -> Result<Sent, NodeError> {
+        if self.store.is_request(peer)? {
+            return Err(NodeError::PendingRequest);
+        }
         self.send_in(peer, body, form, true, now, rng)
     }
 
