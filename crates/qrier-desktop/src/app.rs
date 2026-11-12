@@ -186,6 +186,40 @@ fn words(fingerprint: &Fingerprint) -> Vec<String> {
         .collect()
 }
 
+/// Записи розмови для інтерфейсу; недопустимі послідовності UTF-8 замінюються.
+fn history_of(items: Vec<HistoryItem>) -> Vec<dto::HistoryEntry> {
+    items
+        .into_iter()
+        .map(|item| match item {
+            HistoryItem::Received {
+                lamport,
+                sent_at,
+                text,
+            } => dto::HistoryEntry::Received {
+                lamport,
+                sent_at,
+                text: String::from_utf8_lossy(&text).into_owned(),
+            },
+            HistoryItem::Sent {
+                lamport,
+                sent_at,
+                text,
+                bundle_id,
+                delivered_at,
+                state,
+            } => dto::HistoryEntry::Sent {
+                lamport,
+                sent_at,
+                text: String::from_utf8_lossy(&text).into_owned(),
+                bundle_id: hex(&bundle_id),
+                status: status_of(state),
+                delivered_at,
+            },
+            HistoryItem::Waiting { first, last } => dto::HistoryEntry::Waiting { first, last },
+        })
+        .collect()
+}
+
 fn status_of(state: SentState) -> dto::SentStatus {
     match state {
         SentState::Queued => dto::SentStatus::Queued,
@@ -696,38 +730,66 @@ impl App {
         let node = node_of(node)?;
         let phase = self.phase.lock().await;
         let core = unlocked(&phase)?;
+        Ok(history_of(core.conversation(node).await?))
+    }
+
+    /// Запити від незнайомих, спершу новіші (ADR-0085).
+    ///
+    /// # Помилки
+    ///
+    /// [`Failure::State`].
+    pub async fn requests(&self) -> Result<Vec<dto::Request>, Failure> {
+        let phase = self.phase.lock().await;
+        let core = unlocked(&phase)?;
         Ok(core
-            .conversation(node)
+            .requests()
             .await?
             .into_iter()
-            .map(|item| match item {
-                HistoryItem::Received {
-                    lamport,
-                    sent_at,
-                    text,
-                } => dto::HistoryEntry::Received {
-                    lamport,
-                    sent_at,
-                    text: String::from_utf8_lossy(&text).into_owned(),
-                },
-                HistoryItem::Sent {
-                    lamport,
-                    sent_at,
-                    text,
-                    bundle_id,
-                    delivered_at,
-                    state,
-                } => dto::HistoryEntry::Sent {
-                    lamport,
-                    sent_at,
-                    text: String::from_utf8_lossy(&text).into_owned(),
-                    bundle_id: hex(&bundle_id),
-                    status: status_of(state),
-                    delivered_at,
-                },
-                HistoryItem::Waiting { first, last } => dto::HistoryEntry::Waiting { first, last },
+            .map(|request| dto::Request {
+                node_id: hex(request.node_id.as_bytes()),
+                fingerprint: words(&request.fingerprint),
+                messages: request.messages,
+                first_at: request.first_at,
+                last_at: request.last_at,
             })
             .collect())
+    }
+
+    /// Повідомлення запиту.
+    ///
+    /// # Помилки
+    ///
+    /// [`Failure::State`], помилки ядра (зокрема «такого запиту немає»).
+    pub async fn request_conversation(
+        &self,
+        node: &str,
+    ) -> Result<Vec<dto::HistoryEntry>, Failure> {
+        let node = node_of(node)?;
+        let phase = self.phase.lock().await;
+        let core = unlocked(&phase)?;
+        Ok(history_of(core.request_conversation(node).await?))
+    }
+
+    /// Приймає запит: відправник стає контактом без картки.
+    ///
+    /// # Помилки
+    ///
+    /// [`Failure::State`], помилки ядра.
+    pub async fn accept_request(&self, node: &str) -> Result<(), Failure> {
+        let node = node_of(node)?;
+        let phase = self.phase.lock().await;
+        Ok(unlocked(&phase)?.accept_request(node).await?)
+    }
+
+    /// Відхиляє запит: повідомлення й сесія видаляються, наступні від цього вузла не приймаються.
+    ///
+    /// # Помилки
+    ///
+    /// [`Failure::State`], помилки ядра.
+    pub async fn decline_request(&self, node: &str) -> Result<(), Failure> {
+        let node = node_of(node)?;
+        let phase = self.phase.lock().await;
+        Ok(unlocked(&phase)?.decline_request(node).await?)
     }
 
     /// Надсилає текст.

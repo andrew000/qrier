@@ -231,7 +231,14 @@ fn decline_removes_the_messages_and_the_session_and_refuses_later_ones() {
     let mut w = world("decline");
     let mut alice = stranger("alice", &w);
     send(&mut w, &mut alice, b"one", NOW).unwrap();
-    send(&mut w, &mut alice, b"two", NOW).unwrap();
+    // Пропущене значення лічильника дає дірку: відхилення має прибрати й її.
+    alice.lamport += 1;
+    send(&mut w, &mut alice, b"three", NOW).unwrap();
+    assert_eq!(
+        messages(&w.store, &alice.node()),
+        3,
+        "два повідомлення й дірка"
+    );
     w.store
         .set_contact_marks(
             &alice.node(),
@@ -265,7 +272,7 @@ fn decline_removes_the_messages_and_the_session_and_refuses_later_ones() {
 
     // Наступне повідомлення тієї самої сесії: сесії вже немає, а пул пам'ятає `init_id`.
     let before = state(&w);
-    let error = send(&mut w, &mut alice, b"three", NOW + 61).unwrap_err();
+    let error = send(&mut w, &mut alice, b"four", NOW + 61).unwrap_err();
     assert!(matches!(
         error,
         StoreError::Crypto(CryptoError::AlreadyResponded)

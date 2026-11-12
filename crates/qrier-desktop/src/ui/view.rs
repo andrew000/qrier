@@ -1,5 +1,6 @@
-//! `view`: що бачить користувач для кожного стану (ADR-0084). Дві панелі: ліворуч контакти й рядок «вузли
-//! поруч», праворуч розмова бульбашками або налаштування, картка, вузли поруч. Логіки тут немає: лише
+//! `view`: що бачить користувач для кожного стану (ADR-0084). Дві панелі: ліворуч запити від незнайомих
+//! (ADR-0085), контакти й рядок «вузли поруч», праворуч розмова бульбашками, запит або налаштування, картка,
+//! вузли поруч. Логіки тут немає: лише
 //! відображення [`Ui`] і повідомлення [`Message`] для `update`.
 
 use core::fmt;
@@ -353,19 +354,27 @@ fn sidebar(ui: &Ui, c: Colors) -> El<'_> {
     ]
     .align_y(Alignment::Center)
     .padding([10, 14]);
-    let list: El<'_> = if ui.main.contacts.is_empty() {
-        container(muted(strings::NO_CONTACTS, c)).padding(16).into()
+    let mut items = column![];
+    // Розділ «Запити» — лише якщо запити є (ADR-0085).
+    if !ui.main.requests.is_empty() {
+        items = items.push(section(strings::REQUESTS, Some(ui.main.requests.len()), c));
+        for request in &ui.main.requests {
+            let selected = ui.main.pane == Pane::Request
+                && ui.main.selected.as_ref() == Some(&request.node_id);
+            items = items.push(request_row(request, selected, c));
+        }
+        items = items.push(section(strings::CONTACTS, None, c));
+    }
+    if ui.main.contacts.is_empty() {
+        items = items.push(container(muted(strings::NO_CONTACTS, c)).padding(16));
     } else {
-        scrollable(column(ui.main.contacts.iter().map(|contact| {
-            contact_row(
-                contact,
-                ui.main.selected.as_ref() == Some(&contact.node_id),
-                c,
-            )
-        })))
-        .height(Length::Fill)
-        .into()
-    };
+        for contact in &ui.main.contacts {
+            let selected =
+                ui.main.pane == Pane::Chat && ui.main.selected.as_ref() == Some(&contact.node_id);
+            items = items.push(contact_row(contact, selected, c));
+        }
+    }
+    let list: El<'_> = scrollable(items).height(Length::Fill).into();
     let footer = column![
         button(text(strings::nearby_row(ui.main.nearby.peers.len())).size(14))
             .width(Length::Fill)
@@ -404,6 +413,54 @@ fn avatar<'a>(name: &str, node: &str, size: f32) -> El<'a> {
     )
     .center(size)
     .style(move |_| theme::avatar(color))
+    .into()
+}
+
+/// Заголовок розділу списку; лічильник — у кружку.
+fn section<'a>(name: &'a str, count: Option<usize>, c: Colors) -> El<'a> {
+    let mut line = row![text(name).size(13).font(INTER_SEMIBOLD).color(c.muted)]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    if let Some(count) = count {
+        line = line.push(
+            container(text(count.to_string()).size(12).color(c.on_accent))
+                .padding([1, 8])
+                .style(move |_| theme::pill(c.accent, c.on_accent)),
+        );
+    }
+    container(line).padding([8, 14]).into()
+}
+
+fn request_row<'a>(request: &'a dto::Request, selected: bool, c: Colors) -> El<'a> {
+    let name = format::fingerprint_name(&request.fingerprint);
+    let secondary = if selected {
+        iced::Color {
+            a: 0.8,
+            ..c.on_accent
+        }
+    } else {
+        c.muted
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let line = strings::request_row(request.messages, &format::short_time(request.last_at, now));
+    button(
+        row![
+            avatar(&name, &request.node_id, 42.0),
+            column![
+                text(name).font(INTER_SEMIBOLD).size(15),
+                text(line).size(13).color(secondary)
+            ]
+            .spacing(2)
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center),
+    )
+    .padding([8, 12])
+    .width(Length::Fill)
+    .style(theme::contact_row(c, selected))
+    .on_press(Message::SelectRequest(request.node_id.clone()))
     .into()
 }
 
@@ -507,6 +564,12 @@ fn right(ui: &Ui, c: Colors) -> El<'_> {
     let body: El<'_> = match ui.main.pane {
         Pane::Chat => match ui.selected_contact() {
             Some(contact) => chat(ui, contact, c),
+            None => container(muted(strings::PICK_CONTACT, c).size(15))
+                .center(Length::Fill)
+                .into(),
+        },
+        Pane::Request => match ui.selected_request() {
+            Some(request) => request_pane(ui, request, c),
             None => container(muted(strings::PICK_CONTACT, c).size(15))
                 .center(Length::Fill)
                 .into(),
@@ -647,6 +710,93 @@ fn chat<'a>(ui: &'a Ui, contact: &'a dto::Contact, c: Colors) -> El<'a> {
     .width(Length::Fill)
     .style(move |_| theme::fill(c.sidebar));
     column![header, messages, composer].into()
+}
+
+/// Запит від незнайомого (ADR-0085): відбиток, текст, пояснення, «Прийняти» і «Відхилити». Поля вводу немає:
+/// відповісти можна лише після прийняття.
+fn request_pane<'a>(ui: &'a Ui, request: &'a dto::Request, c: Colors) -> El<'a> {
+    let name = format::fingerprint_name(&request.fingerprint);
+    let header = container(
+        column![
+            row![
+                avatar(&name, &request.node_id, 38.0),
+                column![
+                    text(strings::REQUEST_TITLE).font(INTER_SEMIBOLD).size(16),
+                    muted(strings::messages_count(request.messages), c)
+                ]
+                .spacing(2)
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
+            muted(strings::REQUEST_FINGERPRINT, c).size(13),
+            fingerprint(&request.fingerprint),
+            text(strings::REQUEST_EXPLAIN).size(14)
+        ]
+        .spacing(8),
+    )
+    .padding([12, 16])
+    .width(Length::Fill)
+    .style(move |_| theme::fill(c.sidebar));
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let messages: El<'_> = if ui.main.history.is_empty() {
+        container(muted(strings::NO_MESSAGES, c))
+            .center(Length::Fill)
+            .into()
+    } else {
+        scrollable(
+            column(ui.main.history.iter().map(|entry| bubble(entry, now, c)))
+                .spacing(6)
+                .padding([12, 18]),
+        )
+        .anchor_bottom()
+        .height(Length::Fill)
+        .width(Length::Fill)
+        .into()
+    };
+    let busy = ui.main.deciding;
+    let actions: El<'_> = if ui.main.declining {
+        warning(
+            column![
+                text(strings::DECLINE_CONFIRM).size(14),
+                row![
+                    hfill(),
+                    button(text(strings::CANCEL).size(14))
+                        .style(theme::flat(c))
+                        .on_press_maybe((!busy).then_some(Message::CancelDecline)),
+                    button(text(strings::DECLINE_FOREVER).size(14))
+                        .padding([8, 14])
+                        .style(theme::danger(c))
+                        .on_press_maybe((!busy).then_some(Message::ConfirmDecline))
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+            ]
+            .spacing(8),
+            c,
+        )
+    } else {
+        row![
+            hfill(),
+            button(text(strings::DECLINE).size(14))
+                .padding([8, 14])
+                .style(theme::danger(c))
+                .on_press_maybe((!busy).then_some(Message::DeclineRequest)),
+            button(text(strings::ACCEPT).size(14))
+                .padding([8, 14])
+                .style(theme::primary(c))
+                .on_press_maybe((!busy).then_some(Message::AcceptRequest))
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .into()
+    };
+    let footer = container(column![actions, error_line(ui.main.error.as_ref(), c)].spacing(4))
+        .padding([10, 14])
+        .width(Length::Fill)
+        .style(move |_| theme::fill(c.sidebar));
+    column![header, messages, footer].into()
 }
 
 fn bubble<'a>(entry: &'a dto::HistoryEntry, now: u64, c: Colors) -> El<'a> {
