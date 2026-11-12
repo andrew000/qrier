@@ -16,11 +16,11 @@
 | `node` | `Node`, `Meeting`, `NodeParams`, `MeetingReport`, `provision`; перенесено з `qrier-cli` без зміни поведінки. Нове: `Node::send_recorded` пише текст в історію в тій самій транзакції, що й надсилання (ADR-0071) |
 | `message` | `Message` v1: `версія ‖ вид ‖ lamport ‖ sent_at ‖ тіло` (ADR-0070) |
 | `pipe` | `run_meeting`, `run_meeting_watched`, `PipeConfig` |
-| `run` | `serve` — цикл над `DynTransport` і каналом команд; `Command`, `CoreEvent`, `HistoryItem`, `SentState` (у черзі, у кур'єрів, доставлено, строк минув — ADR-0079), `ContactInfo` (з міткою), `Status`, `RunConfig`, `REMEET`, `MIN_REMEET`, `MAX_TEXT_BYTES`, `STORAGE_WARNING_PERCENT`, `link_caps`, `SyncRole`. Події для UI: `HandedOver`, `Expired`, `StorageWarning`; `MessageReceived` несе `lamport` і `sent_at` |
-| `api` | `Core::spawn`, команди `send`, `add_contact`, `my_card`, `verify`, `contacts`, `conversation`, `set_presence` (зберігається в профілі), `set_label`, `status`, `stop`, `join`, `close` (блокування: сховище закривається з замороженим часом файлів), `wipe` (знищення: закриття, секрети, файли) — гілка `ui`, ADR-0078; `commands()` — канал для іншого потоку; без завдання вузла — `node_id`, `my_fingerprint`, `fingerprint(&NodeId)` (ADR-0075) |
+| `run` | `serve` — цикл над `DynTransport` і каналом команд; `Command`, `CoreEvent`, `HistoryItem`, `SentState` (у черзі, у кур'єрів, доставлено, строк минув — ADR-0079), `ContactInfo` (з міткою; контакти з карткою і прийняті запити), `RequestInfo` (запит від незнайомого: `node_id`, відбиток, кількість повідомлень, час першого й останнього — ADR-0085), `Status`, `RunConfig`, `REMEET`, `MIN_REMEET`, `MAX_TEXT_BYTES`, `STORAGE_WARNING_PERCENT`, `link_caps`, `SyncRole`. Події для UI: `HandedOver`, `Expired`, `StorageWarning`; `MessageReceived` несе `lamport` і `sent_at` |
+| `api` | `Core::spawn`, команди `send`, `add_contact`, `my_card`, `verify`, `contacts`, `conversation`, `set_presence` (зберігається в профілі), `set_label`, `status`, `stop`, `join`, `close` (блокування: сховище закривається з замороженим часом файлів), `wipe` (знищення: закриття, секрети, файли) — гілка `ui`, ADR-0078; запити від незнайомих `requests`, `request_conversation`, `accept_request`, `decline_request` — гілка `ui-requests`, ADR-0085; `commands()` — канал для іншого потоку; без завдання вузла — `node_id`, `my_fingerprint`, `fingerprint(&NodeId)` (ADR-0075) |
 | `profile` | `create`, `create_with_progress` (поступ запису 2·`S`), `exists`, `open` (normal, duress, nuke), `add_pin` (і поки вузол працює), `wipe`, `Size`, `CoreError`, `MIN_PIN_LEN` (ADR-0072) |
 | `rng` | `system_rng()` — генератор ОС для застосунків над ядром |
-| корінь крейта | перевідкриті для UI типи: `NodeId`, `PreKeyBundle`, `SlotKind`, `SlotParams`, `ProfileSize`, `ContactMarks`, `Usage`, `StoreError`, `normalize_label`, `LABEL_MAX_CHARS`, `Presence`, `DynTransport`, `Zeroizing`; модуль `keystore` (`system`, `insecure_file`, `Kind`); `node::APP_POW` — спільні для CLI й десктопа параметри |
+| корінь крейта | перевідкриті для UI типи: `NodeId`, `PreKeyBundle`, `SlotKind`, `SlotParams`, `ProfileSize`, `ContactMarks`, `Usage`, `StoreError`, `normalize_label`, `LABEL_MAX_CHARS`, межі запитів `REQUESTS_MAX`, `REQUEST_MESSAGES_MAX`, `REQUEST_BYTES_MAX`, `DECLINED_MAX`, `REQUEST_RESERVE_PERCENT` і `Refusal`, `Presence`, `DynTransport`, `Zeroizing`; модуль `keystore` (`system`, `insecure_file`, `Kind`); `node::APP_POW` — спільні для CLI й десктопа параметри |
 | `card` | файл `.qrier-card`: `encode`, `decode`, `CardFileError` (ADR-0073) |
 | `fingerprint` | відбиток `node_id` із шести слів BIP-39 [Ref 73]: `Fingerprint::of`, `parse` (регістр не важить, досить чотирьох літер), `matches`, `words`, `Display`; словник — `data/bip39-english.txt` (ADR-0075) |
 
@@ -44,10 +44,23 @@
 | `ConnectFailed` | з'єднання з одним співрозмовником не вдалося; цикл триває |
 | `LargeDeferred` | великий bundle чекає кращого лінка |
 
+## Запити від незнайомих
+
+Рішення власника 2026-11-12, [ADR-0085](../decisions/ADR-0085-requests-from-strangers.md); привід — знахідка №10 приймання.
+- **Запит** — відправник, від якого прийнято перше повідомлення форми `FullIdentity`, але якого немає в контактах. Повідомлення зберігається й підтверджується ACK, як і раніше: «доставлено» означає «дійшло до пристрою».
+- **`accept_request`** робить відправника контактом без картки з позначкою `heard`, без `verified` і без `mutual`; сесія й історія лишаються, відповідь іде наявною сесією. Без картки немає `route_hint`, оцінок PRoPHET і нової сесії; «звірено» ставиться звичайно, «взаємно» — додаванням картки.
+- **`decline_request`** видаляє повідомлення й сесію; наступні перші повідомлення відправника не зберігаються й не підтверджуються. Картка, додана вручну, знімає відхилення.
+- **`send` запиту** — `NodeError::PendingRequest`, доки його не прийнято.
+- **Межі** (пропозиція, ADR-0085): 32 відкриті запити, 20 повідомлень і 32 КіБ тексту на запит, 256 відхилених, останні 10 % бази — контактам. Понад межу нове відкидається без ACK. Відмова для вузла — «не моє» (`keep_foreign`): зустріч триває, решта bundle доставляються.
+- **Коротка форма від незнайомого** (`NodeIdOnly`, коли відправник поставив «взаємно», а отримувач картки не додав) не розшифровується (`UnknownSender`) і не зберігається; відправник бачить «у черзі» / «у кур'єрів», далі «строк минув»; якщо отримувач додасть картку до кінця TTL, доставка відбудеться.
+- **Профіль примусу** поводиться так само: та сама схема, той самий код і межі.
+
 ## Інваріанти
 
 - Текст в історії й надіслане з'являються однією транзакцією (`Store::send_recorded`).
 - Форма першого повідомлення: `NodeIdOnly` лише за позначки `mutual` або `heard`.
+- Повідомлення від незнайомого записується лише в межах запитів; відмова нічого не змінює у сховищі й не обриває зустрічі.
+- Надіслати можна лише контакту (з карткою або прийнятому запиту).
 - Будь-яка відмова відкриття профілю — `CoreError::WrongPin`; `Nuke` зовні виглядає як звичайне відкриття.
 - Секрети знищуються раніше за файли (`wipe`, `Nuke`).
 
@@ -57,6 +70,7 @@
 | --- | --- |
 | `tests/node.rs`, `tests/pipe.rs` | перенесено з `qrier-cli` без зміни перевірок |
 | `tests/api.rs` | два `Core`, з'єднані транспортом у пам'яті: доставка й ACK через команди й події, історія, позначки `heard`, `mutual`, `verified`; правило «раніше при новому повідомленні» (за `remeet` 900 с повідомлення доходить лише завдяки йому); форма першого повідомлення; кур'єр із двома транспортами, які повідомляють той самий `ephemeral_id`, переносить повідомлення й ACK |
+| `tests/requests.rs` | незнайомий: запит, ACK, перелік і читання, прийняття (контакт без картки, лише `heard`) і відповідь, відхилення, заборона надсилати запиту, відхилений не зберігається й не підтверджується, відмова в одній зустрічі зі звичайною доставкою, коротка форма від незнайомого чекає картки, однакова поведінка в decoy-профілі |
 | `tests/profile.rs` | створення й відкриття за PIN, короткий і чужий PIN; duress відкриває окремий decoy і не чіпає справжній; nuke стирає й відкриває новий; wipe знищує секрети першими; файл картки туди й назад |
 | `src/card.rs`, `src/message.rs`, `src/run.rs`, `src/fingerprint.rs` | формат, черговість, «раніше при новому повідомленні», `link_caps`; властивості словника BIP-39, розташування бітів відбитка, розбір і відмови |
 
