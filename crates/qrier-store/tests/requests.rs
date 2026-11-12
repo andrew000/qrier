@@ -326,6 +326,10 @@ fn the_card_of_an_accepted_request_replaces_the_cardless_entry() {
     let card = alice.card();
     w.store.add_contact(&card, NOW + 1).unwrap();
     assert!(w.store.accepted().unwrap().is_empty());
+    assert!(
+        w.store.snapshot().unwrap().accepted.is_empty(),
+        "рядок контакта без картки видалено"
+    );
     assert_eq!(w.store.contacts().unwrap().len(), 1);
     assert!(w.store.is_contact(&alice.node()).unwrap());
 }

@@ -1,5 +1,5 @@
 # мутаційна перевірка
-# гілка lan-fixes: mutation-lan-fixes-e164162-20261111T063906Z-run1.txt
+# гілка lan-fixes: mutation-lan-fixes-e164162-20261111T063906Z-run1.txt; запити від незнайомих (гілка ui-requests, ADR-0085): mutation-ui-requests-aad374b-20261112T090222Z-run1.txt, повтор доповненого — mutation-ui-requests-fix-aad374b-20261112T091708Z-run1.txt
 # commit=e164162b970a2f7b8926f73c4c966643fe45cc8f змінених файлів у crates=0 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
 # індекс|модуль|стан|мутація|кількість тестів|тести
 904|core/node|caught|L власних не з параметра|5|last_copy_goes_to_the_contact_that_knows_the_destination_better last_copy_stays_when_the_holder_knows_the_destination_better run_parameters_reach_the_bundles suspect_contact_does_not_get_the_last_copy without_the_rule_the_statistics_do_not_matter
@@ -130,3 +130,8 @@
 1113|core/api|caught|знищення не стирає|1|wiping_through_the_core_leaves_nothing_to_open
 1114|core/profile|caught|поступ не передається|1|creation_reports_progress_up_to_both_files
 1115|core/profile|caught|профіль є завжди|1|closing_the_core_locks_the_profile_and_it_reopens_by_pin
+1053|core/node|caught|запиту можна надіслати|2|a_pending_request_cannot_be_answered_through_the_node a_request_is_listed_read_accepted_and_then_answered
+1054|core/run|caught|будь-хто відкривається як запит|2|a_declined_request_disappears_with_its_messages a_request_is_listed_read_accepted_and_then_answered
+1055|core/run|caught|контакти без прийнятих запитів|1|a_request_is_listed_read_accepted_and_then_answered
+1056|core/run|caught|відбиток запиту не того вузла|1|a_request_is_listed_read_accepted_and_then_answered
+1057|core/node|caught|відмова запиту обриває зустріч|1|a_message_beyond_the_request_limit_is_refused_mid_meeting

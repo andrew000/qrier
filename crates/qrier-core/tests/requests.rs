@@ -124,6 +124,28 @@ fn a_declined_sender_is_not_stored_and_not_acknowledged() {
     assert_eq!(a.copies(&id), copies, "друге не підтверджено");
 }
 
+/// Повідомлення понад межу запиту (21-ше тієї самої сесії) відкидається посеред зустрічі, а зустріч триває
+/// й закінчується штатно: відмова сховища для вузла — «не моє», а не збій.
+#[test]
+fn a_message_beyond_the_request_limit_is_refused_mid_meeting() {
+    let (mut a, mut b) = (party("limit a"), party("limit b"));
+    one_way(&mut a, &mut b);
+    let count = usize::try_from(qrier_core::REQUEST_MESSAGES_MAX).unwrap() + 1;
+    let ids: Vec<[u8; 32]> = (0..count)
+        .map(|index| a.send(&b.id(), format!("m{index}").as_bytes(), NOW))
+        .collect();
+    let mut received = 0;
+    for round in 0..4 {
+        let (_, report_b) = meet(&mut a, &mut b, NOW + 60 * round);
+        assert_eq!(report_b.outcome, Some(Outcome::Completed), "раунд {round}");
+        assert_eq!(report_b.store_failures, 0, "раунд {round}");
+        received += report_b.received.len();
+    }
+    assert_eq!(received, count - 1);
+    assert_eq!(b.bodies().len(), count - 1);
+    assert!(!b.holds(&ids[count - 1]), "відкинуте не лежить і як чуже");
+}
+
 /// Відмова не зриває зустрічі: у тій самій зустрічі кур'єр приносить і відхилене, і звичайне
 /// повідомлення, і звичайне доставляється.
 #[test]

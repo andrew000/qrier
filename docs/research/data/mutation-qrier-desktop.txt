@@ -1,59 +1,77 @@
 # мутаційна перевірка
-# зібрано з прогону гілки ui-iced після виправлення утримання: mutation-ui-iced-fix-594f37d-20261111T102918Z-run1.txt (перший прогін — mutation-ui-iced-7c322d9-20261111T094414Z-run1.txt; ADR-0084); місцевий час і кроки підказки — mutation-ui-iced-time-e08ad99-20261111T120315Z-run1.txt
-# commit=594f37d1557eee96a41515c8d377df510baa5dea змінених файлів у crates=0 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
+# зібрано з прогону гілки ui-requests: mutation-ui-requests-aad374b-20261112T090222Z-run1.txt, повтор доповненої — mutation-ui-requests-fix-aad374b-20261112T091708Z-run1.txt (усі мутації desktop/*; попередній чинний — гілка ui-iced, ADR-0084)
+# commit=aad374bc22b2f419bff8589bc79d894495ad7a81 змінених файлів у crates=0 (повтор — з доповненими тестами) rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
 # індекс|модуль|стан|мутація|кількість тестів|тести
-1117|desktop/app|caught|decoy відповідає інакше|1|adding_a_pin_from_the_decoy_is_indistinguishable_from_a_wrong_pin
-1118|desktop/app|caught|строк картки будь-який|1|cards_are_exported_previewed_and_added_by_token
-1119|desktop/app|caught|текст без межі|1|sending_checks_the_length_and_shows_the_message_queued
-1120|desktop/app|caught|порожній текст надсилається|1|sending_checks_the_length_and_shows_the_message_queued
-1121|desktop/app|caught|мітка не перевіряється до додавання|1|cards_are_exported_previewed_and_added_by_token
-1122|desktop/app|caught|картка без позначки звірення|1|cards_are_exported_previewed_and_added_by_token
-1123|desktop/app|caught|запасний файл не розпізнається|7|adding_a_pin_from_the_decoy_is_indistinguishable_from_a_wrong_pin cards_are_exported_previewed_and_added_by_token discovery_reports_the_transport_flag leftover_secrets_do_not_block_creation lifecycle_goes_from_creation_to_lock_unlock_and_wipe passive_mode_and_labels_survive_locking sending_checks_the_length_and_shows_the_message_queued
-1124|desktop/nearby|caught|межа нещодавніх не діє|1|recent_meetings_are_bounded
-1125|desktop/nearby|caught|роль переставлено|1|peers_meetings_and_failures_are_projected
-1126|desktop/nearby|caught|збої з.єднання не лічаться|1|peers_meetings_and_failures_are_projected
-1127|desktop/nearby|caught|зниклий не переходить до нещодавніх|1|peers_meetings_and_failures_are_projected
-1128|desktop/app|caught|файл картки без межі|1|a_card_file_larger_than_the_format_is_refused_unread
-1129|desktop/app|caught|ознака mDNS не читається|1|discovery_reports_the_transport_flag
-1130|desktop/ui/state|caught|PIN-и не порівнюються|1|creation_checks_pins_length_and_consent_and_clears_the_fields
-1131|desktop/ui/state|caught|короткий PIN приймається|1|creation_checks_pins_length_and_consent_and_clears_the_fields
-1132|desktop/ui/state|caught|згода на файл не потрібна|1|creation_checks_pins_length_and_consent_and_clears_the_fields
-1133|desktop/ui/state|caught|запасний файл без потреби|1|with_an_os_keystore_the_file_is_never_chosen
-1134|desktop/ui/state|caught|розблокування двічі|1|unlocking_sends_the_pin_once_and_shows_the_refusal
-1135|desktop/ui/state|caught|простій у секундах|2|autolock_counts_from_the_moment_it_is_switched_on autolock_fires_after_idle_minutes_once
-1136|desktop/ui/state|caught|вимкнене автоблокування діє|2|autolock_counts_from_the_moment_it_is_switched_on autolock_fires_after_idle_minutes_once
-1137|desktop/ui/state|caught|дія не скидає відлік|1|autolock_fires_after_idle_minutes_once
-1138|desktop/ui/state|caught|блокування повторюється|2|autolock_fires_after_idle_minutes_once unlocking_loads_everything_once_and_locking_resets_the_main_window
-1139|desktop/ui/state|caught|утримання коротше|2|a_stale_clock_does_not_shorten_the_hold nuke_needs_two_seconds_of_holding_and_fires_once
-1140|desktop/ui/state|caught|знищення двічі|1|nuke_needs_two_seconds_of_holding_and_fires_once
-1141|desktop/ui/state|caught|відпускання не скидає|1|nuke_needs_two_seconds_of_holding_and_fires_once
-1142|desktop/ui/state|caught|фокус не в тому полі|1|start_reads_the_state_and_screens_follow_the_phase
-1143|desktop/ui/state|caught|відлік від застарілого часу|2|a_stale_clock_does_not_shorten_the_hold nuke_needs_two_seconds_of_holding_and_fires_once
-1144|desktop/ui/state|caught|підказка без очікування|1|firewall_hint_needs_silence_after_the_grace_period_and_announce_mode
-1145|desktop/ui/state|caught|підказка в пасивному режимі|1|firewall_hint_needs_silence_after_the_grace_period_and_announce_mode
-1146|desktop/ui/state|caught|закрита підказка вертається|1|firewall_hint_needs_silence_after_the_grace_period_and_announce_mode
-1147|desktop/ui/state|caught|межа байтів не діє|1|sending_respects_selection_bytes_and_progress
-1148|desktop/ui/state|caught|порожній текст надсилається з інтерфейсу|1|sending_respects_selection_bytes_and_progress
-1149|desktop/ui/state|caught|статус повертається назад|1|core_events_update_statuses_reload_and_warn
-1150|desktop/ui/state|caught|чужа розмова на екрані|1|sending_respects_selection_bytes_and_progress
-1151|desktop/ui/state|caught|прострочену картку додано|1|cards_go_through_preview_to_a_selected_contact
-1152|desktop/ui/state|caught|зупинка вузла не блокує|1|core_events_update_statuses_reload_and_warn
-1153|desktop/ui/state|caught|відкриття двічі читає все|1|unlocking_loads_everything_once_and_locking_resets_the_main_window
-1154|desktop/ui/state|caught|блокування лишає вікно|1|unlocking_loads_everything_once_and_locking_resets_the_main_window
-1155|desktop/ui/state|caught|новий PIN без повтору|1|extra_pin_checks_the_repeat_and_reports_by_kind
-1156|desktop/ui/state|caught|помилка стану не перечитує стан|1|panes_load_their_data_and_a_closed_node_rereads_the_state
-1162|desktop/app|caught|подія у кур.єрів як доставлено|1|core_events_become_frontend_events
-1163|desktop/app|caught|подія строк минув не пересилається|1|core_events_become_frontend_events
-1164|desktop/app|caught|подія інтерфейсу без лічильника|1|core_events_become_frontend_events
-1165|desktop/app|caught|залишок секретів не прибирається|1|leftover_secrets_do_not_block_creation
-1166|desktop/app|caught|знищення без профілю блокує|1|leftover_secrets_do_not_block_creation
-1157|desktop/ui/format|caught|статуси навпаки|2|core_events_update_statuses_reload_and_warn statuses_never_go_back
-1158|desktop/ui/format|caught|строк минув вище за доставлено|1|statuses_never_go_back
-1159|desktop/ui/format|caught|рік без поправки на січень і лютий|1|times_follow_the_local_offset
-1160|desktop/ui/format|caught|ініціали малими|1|names_fall_back_to_two_fingerprint_words
-1161|desktop/ui/format|caught|назва без мітки|1|names_fall_back_to_two_fingerprint_words
-1162|desktop/ui/format|caught|зсув поясу не враховується|1|times_follow_the_local_offset
-1163|desktop/ui/format|caught|секунди дня від.ємні до 1970|1|times_follow_the_local_offset
-1164|desktop/ui/format|caught|короткий час не для сьогодні|1|times_follow_the_local_offset
-1165|desktop/ui/state|caught|кроки підказки не розгортаються|1|firewall_details_expand_in_the_window_and_collapse_on_lock
-1166|desktop/ui/state|caught|кроки підказки лишаються після блокування|1|firewall_details_expand_in_the_window_and_collapse_on_lock
+1153|desktop/app|caught|decoy відповідає інакше|1|adding_a_pin_from_the_decoy_is_indistinguishable_from_a_wrong_pin
+1154|desktop/app|caught|строк картки будь-який|1|cards_are_exported_previewed_and_added_by_token
+1155|desktop/app|caught|текст без межі|1|sending_checks_the_length_and_shows_the_message_queued
+1156|desktop/app|caught|порожній текст надсилається|1|sending_checks_the_length_and_shows_the_message_queued
+1157|desktop/app|caught|мітка не перевіряється до додавання|1|cards_are_exported_previewed_and_added_by_token
+1158|desktop/app|caught|картка без позначки звірення|1|cards_are_exported_previewed_and_added_by_token
+1159|desktop/app|caught|запасний файл не розпізнається|7|adding_a_pin_from_the_decoy_is_indistinguishable_from_a_wrong_pin cards_are_exported_previewed_and_added_by_token discovery_reports_the_transport_flag leftover_secrets_do_not_block_creation lifecycle_goes_from_creation_to_lock_unlock_and_wipe passive_mode_and_labels_survive_locking sending_checks_the_length_and_shows_the_message_queued
+1160|desktop/nearby|caught|межа нещодавніх не діє|1|recent_meetings_are_bounded
+1161|desktop/nearby|caught|роль переставлено|1|peers_meetings_and_failures_are_projected
+1162|desktop/nearby|caught|збої з.єднання не лічаться|1|peers_meetings_and_failures_are_projected
+1163|desktop/nearby|caught|зниклий не переходить до нещодавніх|1|peers_meetings_and_failures_are_projected
+1164|desktop/app|caught|файл картки без межі|1|a_card_file_larger_than_the_format_is_refused_unread
+1165|desktop/app|caught|ознака mDNS не читається|1|discovery_reports_the_transport_flag
+1166|desktop/ui/state|caught|PIN-и не порівнюються|1|creation_checks_pins_length_and_consent_and_clears_the_fields
+1167|desktop/ui/state|caught|короткий PIN приймається|1|creation_checks_pins_length_and_consent_and_clears_the_fields
+1168|desktop/ui/state|caught|згода на файл не потрібна|1|creation_checks_pins_length_and_consent_and_clears_the_fields
+1169|desktop/ui/state|caught|запасний файл без потреби|1|with_an_os_keystore_the_file_is_never_chosen
+1170|desktop/ui/state|caught|розблокування двічі|1|unlocking_sends_the_pin_once_and_shows_the_refusal
+1171|desktop/ui/state|caught|простій у секундах|2|autolock_counts_from_the_moment_it_is_switched_on autolock_fires_after_idle_minutes_once
+1172|desktop/ui/state|caught|вимкнене автоблокування діє|2|autolock_counts_from_the_moment_it_is_switched_on autolock_fires_after_idle_minutes_once
+1173|desktop/ui/state|caught|дія не скидає відлік|1|autolock_fires_after_idle_minutes_once
+1174|desktop/ui/state|caught|блокування повторюється|3|adding_a_pin_from_the_decoy_is_indistinguishable_from_a_wrong_pin autolock_fires_after_idle_minutes_once unlocking_loads_everything_once_and_locking_resets_the_main_window
+1175|desktop/ui/state|caught|утримання коротше|2|a_stale_clock_does_not_shorten_the_hold nuke_needs_two_seconds_of_holding_and_fires_once
+1176|desktop/ui/state|caught|знищення двічі|1|nuke_needs_two_seconds_of_holding_and_fires_once
+1177|desktop/ui/state|caught|відпускання не скидає|1|nuke_needs_two_seconds_of_holding_and_fires_once
+1178|desktop/ui/state|caught|фокус не в тому полі|1|start_reads_the_state_and_screens_follow_the_phase
+1179|desktop/ui/state|caught|відлік від застарілого часу|2|a_stale_clock_does_not_shorten_the_hold nuke_needs_two_seconds_of_holding_and_fires_once
+1180|desktop/ui/state|caught|підказка без очікування|1|firewall_hint_needs_silence_after_the_grace_period_and_announce_mode
+1181|desktop/ui/state|caught|підказка в пасивному режимі|1|firewall_hint_needs_silence_after_the_grace_period_and_announce_mode
+1182|desktop/ui/state|caught|закрита підказка вертається|1|firewall_hint_needs_silence_after_the_grace_period_and_announce_mode
+1183|desktop/ui/state|caught|межа байтів не діє|1|sending_respects_selection_bytes_and_progress
+1184|desktop/ui/state|caught|порожній текст надсилається з інтерфейсу|1|sending_respects_selection_bytes_and_progress
+1185|desktop/ui/state|caught|статус повертається назад|1|core_events_update_statuses_reload_and_warn
+1186|desktop/ui/state|caught|чужа розмова на екрані|1|sending_respects_selection_bytes_and_progress
+1187|desktop/ui/state|caught|прострочену картку додано|1|cards_go_through_preview_to_a_selected_contact
+1188|desktop/ui/state|caught|зупинка вузла не блокує|1|core_events_update_statuses_reload_and_warn
+1189|desktop/ui/state|caught|відкриття двічі читає все|1|unlocking_loads_everything_once_and_locking_resets_the_main_window
+1190|desktop/ui/state|caught|блокування лишає вікно|1|unlocking_loads_everything_once_and_locking_resets_the_main_window
+1191|desktop/ui/state|caught|новий PIN без повтору|1|extra_pin_checks_the_repeat_and_reports_by_kind
+1192|desktop/ui/state|caught|помилка стану не перечитує стан|1|panes_load_their_data_and_a_closed_node_rereads_the_state
+1193|desktop/ui/format|caught|статуси навпаки|2|core_events_update_statuses_reload_and_warn statuses_never_go_back
+1194|desktop/ui/format|caught|строк минув вище за доставлено|1|statuses_never_go_back
+1195|desktop/ui/format|caught|рік без поправки на січень і лютий|1|times_follow_the_local_offset
+1196|desktop/ui/format|caught|ініціали малими|1|names_fall_back_to_two_fingerprint_words
+1197|desktop/ui/format|caught|назва без мітки|1|names_fall_back_to_two_fingerprint_words
+1198|desktop/ui/format|caught|зсув поясу не враховується|1|times_follow_the_local_offset
+1199|desktop/ui/format|caught|секунди дня від.ємні до 1970|1|times_follow_the_local_offset
+1200|desktop/ui/format|caught|короткий час не для сьогодні|1|times_follow_the_local_offset
+1201|desktop/ui/state|caught|кроки підказки не розгортаються|1|firewall_details_expand_in_the_window_and_collapse_on_lock
+1202|desktop/ui/state|caught|кроки підказки лишаються після блокування|1|firewall_details_expand_in_the_window_and_collapse_on_lock
+1203|desktop/ui/state|caught|запиту можна відповісти|1|a_request_opens_without_a_composer_and_accepting_opens_the_chat
+1204|desktop/ui/state|caught|запит видно поза своєю панеллю|1|a_request_opens_without_a_composer_and_accepting_opens_the_chat
+1205|desktop/ui/state|caught|прийняття двічі|1|a_request_opens_without_a_composer_and_accepting_opens_the_chat
+1206|desktop/ui/state|caught|відхилення без підтвердження|1|declining_asks_first_and_cancel_keeps_the_request
+1207|desktop/ui/state|caught|підтвердження не відкривається|2|declining_asks_first_and_cancel_keeps_the_request every_screen_renders_in_both_themes
+1208|desktop/ui/state|caught|скасування не закриває підтвердження|1|declining_asks_first_and_cancel_keeps_the_request
+1209|desktop/ui/state|caught|після прийняття не відкривається розмова|1|a_request_opens_without_a_composer_and_accepting_opens_the_chat
+1210|desktop/ui/state|caught|відхилений лишається відкритим|1|declining_asks_first_and_cancel_keeps_the_request
+1211|desktop/ui/state|caught|після відхилення список не перечитується|1|declining_asks_first_and_cancel_keeps_the_request
+1212|desktop/ui/state|caught|помилка лишає кнопки заблокованими|2|a_failed_decision_shows_the_error_and_unblocks_the_buttons declining_asks_first_and_cancel_keeps_the_request
+1213|desktop/ui/state|caught|зниклий запит лишається відкритим|1|a_request_that_disappears_closes_its_screen_and_a_card_reloads_requests
+1214|desktop/ui/state|caught|нове повідомлення не перечитує запитів|2|a_request_opens_without_a_composer_and_accepting_opens_the_chat core_events_update_statuses_reload_and_warn
+1215|desktop/ui/state|caught|повідомлення запиту читається як розмова|1|a_request_opens_without_a_composer_and_accepting_opens_the_chat
+1216|desktop/ui/state|caught|картка не перечитує запитів|2|a_request_that_disappears_closes_its_screen_and_a_card_reloads_requests cards_go_through_preview_to_a_selected_contact
+1217|desktop/ui/state|caught|запити не читаються після відкриття|17|a_failed_decision_shows_the_error_and_unblocks_the_buttons a_request_opens_without_a_composer_and_accepting_opens_the_chat a_request_that_disappears_closes_its_screen_and_a_card_reloads_requests a_stale_clock_does_not_shorten_the_hold autolock_counts_from_the_moment_it_is_switched_on autolock_fires_after_idle_minutes_once cards_go_through_preview_to_a_selected_contact core_events_update_statuses_reload_and_warn declining_asks_first_and_cancel_keeps_the_request extra_pin_checks_the_repeat_and_reports_by_kind firewall_details_expand_in_the_window_and_collapse_on_lock firewall_hint_needs_silence_after_the_grace_period_and_announce_mode labels_and_verification_apply_to_the_selected_contact nuke_needs_two_seconds_of_holding_and_fires_once panes_load_their_data_and_a_closed_node_rereads_the_state sending_respects_selection_bytes_and_progress unlocking_loads_everything_once_and_locking_resets_the_main_window
+1218|desktop/ui/state|caught|інша панель лишає підтвердження|1|a_request_that_disappears_closes_its_screen_and_a_card_reloads_requests
+1219|desktop/ui/state|caught|запит відкриває розмову|4|a_failed_decision_shows_the_error_and_unblocks_the_buttons a_request_opens_without_a_composer_and_accepting_opens_the_chat declining_asks_first_and_cancel_keeps_the_request every_screen_renders_in_both_themes
+1220|desktop/strings|caught|множина повідомлень без 11–14|1|message_counts_use_ukrainian_plurals
+1221|desktop/app|caught|подія у кур.єрів як доставлено|1|core_events_become_frontend_events
+1222|desktop/app|caught|подія строк минув не пересилається|1|core_events_become_frontend_events
+1223|desktop/app|caught|подія інтерфейсу без лічильника|1|core_events_become_frontend_events
+1224|desktop/app|caught|залишок секретів не прибирається|1|leftover_secrets_do_not_block_creation
+1225|desktop/app|caught|знищення без профілю блокує|1|leftover_secrets_do_not_block_creation

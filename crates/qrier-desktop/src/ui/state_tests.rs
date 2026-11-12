@@ -837,7 +837,8 @@ fn a_request_opens_without_a_composer_and_accepting_opens_the_chat() {
     assert_eq!(ui.main.pane, Pane::Request);
     assert_eq!(ui.selected_request().map(|r| r.messages), Some(2));
     assert!(ui.selected_contact().is_none());
-    ui.update(Message::Draft("відповідь".to_owned()));
+    // Коротка чернетка в межах байтів: перешкода лише в тому, що це запит.
+    ui.update(Message::Draft("ок".to_owned()));
     assert!(!ui.can_send(), "запиту відповісти не можна");
     assert!(ui.update(Message::SendDraft).is_empty());
 

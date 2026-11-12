@@ -1,0 +1,6 @@
+# мутаційна перевірка
+# commit=aad374bc22b2f419bff8589bc79d894495ad7a81 змінених файлів у crates=3 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+442|store/requests|caught|картка лишає контакт без картки|1|the_card_of_an_accepted_request_replaces_the_cardless_entry
+1057|core/node|caught|відмова запиту обриває зустріч|1|a_message_beyond_the_request_limit_is_refused_mid_meeting
+1203|desktop/ui/state|caught|запиту можна відповісти|1|a_request_opens_without_a_composer_and_accepting_opens_the_chat
