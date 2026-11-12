@@ -1,0 +1,4 @@
+# збірка з нуля, release, 16 ядер, commit 439b282
+openssl	cargo build -p qrier-store (OpenSSL + SQLCipher + Rust)	38 s
+libtomcrypt	build-lib.sh (libtomcrypt + SQLCipher)	28 s
+libtomcrypt	cargo build -p qrier-store (Rust)	5 s

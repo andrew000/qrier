@@ -1,0 +1,16 @@
+[package]
+name = "probe"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "probe"
+path = "../../probe.rs"
+
+[dependencies]
+blake3 = "=1.8.7"
+qrier-bundle = { path = "/workspace/crates/qrier-bundle" }
+qrier-crypto = { path = "/workspace/crates/qrier-crypto" }
+qrier-store = { path = "/workspace/crates/qrier-store", features = ["test-support"] }
+rand_core = "=0.10.1"

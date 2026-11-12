@@ -1,0 +1,19 @@
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test every_point_keeps_the_transaction_atomic ... FAILED
+test delivery_interrupted_before_commit_succeeds_on_retry ... FAILED
+test send_interrupted_after_commit_does_not_reuse_the_message_key ... FAILED
+test result: FAILED. 4 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.41s
+test crash_while_preparing_the_second_file_is_safe_and_repeatable ... FAILED
+test opening_one_profile_does_not_touch_the_crashed_file_of_the_other ... FAILED
+test result: FAILED. 21 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.18s
+test result: ok. 57 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 7.55s
+test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.56s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.78s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+test crash_during_migration_leaves_the_old_version ... FAILED
+test result: FAILED. 6 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.13s
+test model_covers_the_whole_way_from_acceptance_to_acknowledgement ... FAILED
+test store_follows_the_model ... FAILED
+test store_follows_the_model_with_tight_row_limits ... FAILED
+test result: FAILED. 3 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.29s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

@@ -135,3 +135,11 @@
 - **[Ref 85]** Andersson R. *Inter* — шрифт, версія 4.1; SIL Open Font License 1.1. <https://github.com/rsms/inter>
 - **[Ref 86]** rfd Contributors. *rfd — Rusty File Dialog* 0.18.0 (xdg-desktop-portal під Linux). <https://docs.rs/rfd/0.18.0/rfd/>
 - **[Ref 87]** Hinnant H. *chrono-Compatible Low-Level Date Algorithms* (`civil_from_days`). <https://howardhinnant.github.io/date_algorithms.html>
+- **[Ref 88]** Cappelletti L. *sqlcipher-src* — крейт з вихідниками SQLCipher і libtomcrypt для `libsqlite3-sys` ≥ 0.39: репозиторій, `upgrade.sh`, `tools/releases.sh`. <https://github.com/LucaCappelletti94/sqlcipher-src>, <https://crates.io/crates/sqlcipher-src> (стан на 2026-11-11)
+- **[Ref 89]** RustSec. *RUSTSEC-2026-0459: `libsqlite3-sys` via C SQLite CVE-2026-119375.* <https://rustsec.org/advisories/RUSTSEC-2026-0459.html> (текст — `rustsec/advisory-db`, `crates/libsqlite3-sys/RUSTSEC-2026-0459.md`)
+- **[Ref 90]** libtom. *LibTomCrypt* — репозиторій і випуски; останній випуск 1.18.2 від 2018-07-02, гілка `develop`. <https://github.com/libtom/libtomcrypt>
+- **[Ref 91]** NIST NVD. *CVE-2019-17362* (LibTomCrypt through 1.18.2, `der_decode_utf8_string`); перелік CVE за ключем «libtomcrypt» через NVD API 2.0. <https://nvd.nist.gov/vuln/detail/CVE-2019-17362>
+- **[Ref 92]** rusqlite Contributors. *`libsqlite3-sys` 0.40.0 / `rusqlite` 0.42.0* (2026-11-11): `bundled-sqlcipher` → `sqlcipher-src =420.0.0`. <https://crates.io/crates/libsqlite3-sys/0.40.0>
+- **[Ref 93]** Bernstein D. J. *Cache-timing attacks on AES.* 2005. <https://cr.yp.to/antiforgery/cachetiming-20050414.pdf>
+- **[Ref 94]** Osvik D. A., Shamir A., Tromer E. *Cache Attacks and Countermeasures: the Case of AES.* CT-RSA 2006, LNCS 3860, pp. 1–20. <https://doi.org/10.1007/11605805_1>
+- **[Ref 95]** OpenSSL Project. *EVP_RAND(7) — the random bit generator* та *RAND(7).* OpenSSL 3.6 manual pages. <https://docs.openssl.org/3.6/man7/EVP_RAND/>, <https://docs.openssl.org/3.6/man7/RAND/>
