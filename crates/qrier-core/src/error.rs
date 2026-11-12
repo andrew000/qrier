@@ -30,6 +30,10 @@ pub enum NodeError {
     Banned,
     /// Вузол уже веде зустріч: одна за раз.
     Busy,
+    /// Цей вузол — лише запит від незнайомого: надіслати йому можна після прийняття (ADR-0085).
+    PendingRequest,
+    /// Такого відкритого запиту немає.
+    NoRequest,
 }
 
 impl fmt::Display for NodeError {
@@ -45,6 +49,8 @@ impl fmt::Display for NodeError {
             Self::Malformed => f.write_str("текст повідомлення не має потрібної форми"),
             Self::Banned => f.write_str("співрозмовник заблокований"),
             Self::Busy => f.write_str("вузол уже веде зустріч"),
+            Self::PendingRequest => f.write_str("це запит від незнайомого: спершу прийміть його"),
+            Self::NoRequest => f.write_str("такого запиту немає"),
         }
     }
 }

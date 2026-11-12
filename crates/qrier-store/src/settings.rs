@@ -131,18 +131,7 @@ impl Store {
     ///
     /// [`StoreError::Sql`], [`StoreError::Corrupt`].
     pub fn usage(&self) -> Result<Usage, StoreError> {
-        let pragma = |name: &str| -> Result<u64, StoreError> {
-            let value: i64 = self
-                .conn
-                .query_row(&format!("PRAGMA {name}"), [], |row| row.get(0))?;
-            u64::try_from(value).map_err(|_| StoreError::Corrupt)
-        };
-        let page = crate::PAGE_LEN;
-        let pages = pragma("page_count")?.saturating_sub(pragma("freelist_count")?);
-        Ok(Usage {
-            used_bytes: pages.saturating_mul(page),
-            capacity_bytes: pragma("max_page_count")?.saturating_mul(page),
-        })
+        usage_in(&self.conn)
     }
 
     /// Які з `ids` — власні повідомлення з історії, ще без ACK. Невідомі й доставлені пропускаються.
@@ -162,4 +151,18 @@ impl Store {
         }
         Ok(out)
     }
+}
+
+/// Заповнення бази на з'єднанні, зокрема всередині транзакції.
+pub(crate) fn usage_in(conn: &rusqlite::Connection) -> Result<Usage, StoreError> {
+    let pragma = |name: &str| -> Result<u64, StoreError> {
+        let value: i64 = conn.query_row(&format!("PRAGMA {name}"), [], |row| row.get(0))?;
+        u64::try_from(value).map_err(|_| StoreError::Corrupt)
+    };
+    let page = crate::PAGE_LEN;
+    let pages = pragma("page_count")?.saturating_sub(pragma("freelist_count")?);
+    Ok(Usage {
+        used_bytes: pages.saturating_mul(page),
+        capacity_bytes: pragma("max_page_count")?.saturating_mul(page),
+    })
 }

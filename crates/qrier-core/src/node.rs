@@ -820,6 +820,8 @@ fn random_label<R: CryptoRng + ?Sized>(rng: &mut R) -> [u8; 16] {
 }
 
 /// Помилка, після якої bundle лишається чужим: це не збій цього вузла. Сховище нічого не змінило.
+/// Повідомлення незнайомого понад межі запитів чи від відхиленого відправника теж іде сюди: не
+/// зберігається, не потрапляє в `seen` і не дає ACK, а зустріч триває (ADR-0085).
 fn keep_foreign(result: Result<Delivery, NodeError>) -> Result<Option<Delivery>, NodeError> {
     match result {
         Ok(delivery) => Ok(Some(delivery)),
@@ -827,7 +829,10 @@ fn keep_foreign(result: Result<Delivery, NodeError>) -> Result<Option<Delivery>,
             NodeError::Bundle(_)
             | NodeError::Malformed
             | NodeError::Store(
-                StoreError::Crypto(_) | StoreError::Bundle(_) | StoreError::InvalidArgument(_),
+                StoreError::Crypto(_)
+                | StoreError::Bundle(_)
+                | StoreError::InvalidArgument(_)
+                | StoreError::Refused(_),
             ),
         ) => Ok(None),
         Err(error) => Err(error),

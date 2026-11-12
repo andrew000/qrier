@@ -37,6 +37,8 @@ pub enum StoreError {
     Crypto(CryptoError),
     /// Помилка формату bundle.
     Bundle(BundleError),
+    /// Повідомлення незнайомого не прийнято за правилами запитів (ADR-0085): нічого не змінено.
+    Refused(crate::Refusal),
 }
 
 impl fmt::Display for StoreError {
@@ -55,6 +57,7 @@ impl fmt::Display for StoreError {
             Self::Io(error) => write!(f, "{error}"),
             Self::Crypto(error) => write!(f, "{error}"),
             Self::Bundle(error) => write!(f, "{error}"),
+            Self::Refused(reason) => write!(f, "запит: {reason}"),
         }
     }
 }

@@ -1,0 +1,458 @@
+//! Запити від незнайомих (ADR-0085): межі, прийняття, відхилення, картка, місце для контактів.
+
+mod common;
+
+use common::{
+    KEY_A, Keys, NOW, Spec, TempDir, TestRng, Text, bundle, deliver_first_text, initiate,
+    node_keys, seal_text,
+};
+use qrier_bundle::{Bundle, SizeClass};
+use qrier_crypto::{CryptoError, IdentityKeys, NodeId, PreKeyBundle, PreKeyPool, Session, TagKey};
+use qrier_store::{
+    ContactMarks, DECLINED_MAX, Delivery, Limits, ProfileDir, REQUEST_BYTES_MAX,
+    REQUEST_MESSAGES_MAX, REQUEST_RESERVE_PERCENT, REQUESTS_MAX, Refusal, Request, Store,
+    StoreError,
+};
+
+const FILE_LEN: u64 = 4 * 1024 * 1024;
+
+struct World {
+    _temp: TempDir,
+    store: Store,
+    keys: Keys,
+}
+
+fn world(name: &str) -> World {
+    let temp = TempDir::new(name);
+    let path = temp.path().join("profile");
+    let mut rng = TestRng::new(name.as_bytes());
+    let dir = ProfileDir::create_raw(&path, &KEY_A, FILE_LEN, &mut rng).unwrap();
+    let mut store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
+    let keys = node_keys(b"bob");
+    store.set_identity(&keys.me).unwrap();
+    store.set_prekey_pool(&keys.pool).unwrap();
+    World {
+        _temp: temp,
+        store,
+        keys,
+    }
+}
+
+/// Незнайомий: має картку вузла, а вузол його картки не має.
+struct Stranger {
+    me: IdentityKeys,
+    session: Session,
+    rng: TestRng,
+    lamport: u64,
+}
+
+fn stranger(name: &str, w: &World) -> Stranger {
+    let mut rng = TestRng::new(name.as_bytes());
+    let me = IdentityKeys::generate(&mut rng);
+    let session = initiate(&me, &w.keys.last_resort_card, &mut rng);
+    Stranger {
+        me,
+        session,
+        rng,
+        lamport: 0,
+    }
+}
+
+impl Stranger {
+    fn node(&self) -> NodeId {
+        self.me.node_id()
+    }
+
+    /// Наступне повідомлення. Без відповіді всі вони — перші повідомлення з тим самим `init_id`.
+    fn write(&mut self, body: &[u8]) -> Bundle {
+        self.lamport += 1;
+        let text = Text {
+            lamport: self.lamport,
+            sent_at: NOW,
+            secret: 10_000 + self.lamport,
+            body,
+        };
+        seal_text(&mut self.session, text, NOW, &mut self.rng)
+    }
+
+    /// Та сама ідентичність починає нову сесію: новий `init_id`.
+    fn restart(&mut self, w: &World) {
+        self.session = initiate(&self.me, &w.keys.last_resort_card, &mut self.rng);
+        self.lamport = 0;
+    }
+
+    /// Картка цього вузла, як її передали б файлом.
+    fn card(&mut self) -> PreKeyBundle {
+        let pool = PreKeyPool::new(&mut self.rng);
+        let tag_key = TagKey::generate(&mut self.rng);
+        PreKeyBundle::create(
+            &self.me,
+            &pool.last_resort_public(),
+            &tag_key,
+            NOW + 365 * 86_400,
+            &mut self.rng,
+        )
+        .unwrap()
+    }
+}
+
+fn deliver(w: &mut World, bundle: &Bundle, now: u64) -> Result<Delivery, StoreError> {
+    deliver_first_text(&mut w.store, bundle, &w.keys.tag_key, now)
+}
+
+fn send(w: &mut World, from: &mut Stranger, body: &[u8], now: u64) -> Result<Delivery, StoreError> {
+    let message = from.write(body);
+    deliver(w, &message, now)
+}
+
+/// Стан бази й секретів: відмова не має змінити нічого.
+fn state(w: &World) -> (qrier_store::Snapshot, qrier_store::SecretSnapshot) {
+    (
+        w.store.snapshot().unwrap(),
+        w.store.secret_snapshot().unwrap(),
+    )
+}
+
+fn refused(result: Result<Delivery, StoreError>) -> Refusal {
+    match result {
+        Err(StoreError::Refused(reason)) => reason,
+        other => panic!("очікувалася відмова, а не {other:?}"),
+    }
+}
+
+fn messages(store: &Store, node: &NodeId) -> usize {
+    store.conversation(node, 1_000).unwrap().len()
+}
+
+#[test]
+fn a_stranger_becomes_a_request_with_counts_and_times() {
+    let mut w = world("request");
+    let mut alice = stranger("alice", &w);
+    for (index, body) in [&b"one"[..], b"two!", b"three"].into_iter().enumerate() {
+        send(&mut w, &mut alice, body, NOW + 10 * index as u64).unwrap();
+    }
+    assert_eq!(
+        w.store.requests().unwrap(),
+        [Request {
+            node_id: alice.node(),
+            messages: 3,
+            bytes: 12,
+            first_at: NOW,
+            last_at: NOW + 20,
+        }]
+    );
+    assert!(w.store.is_request(&alice.node()).unwrap());
+    assert!(!w.store.is_contact(&alice.node()).unwrap());
+    assert!(w.store.accepted().unwrap().is_empty());
+    assert!(!w.store.is_declined(&alice.node()).unwrap());
+}
+
+#[test]
+fn requests_are_ordered_by_the_latest_message() {
+    let mut w = world("order");
+    let (mut alice, mut carol) = (stranger("alice", &w), stranger("carol", &w));
+    send(&mut w, &mut alice, b"a", NOW).unwrap();
+    send(&mut w, &mut carol, b"c", NOW + 5).unwrap();
+    send(&mut w, &mut alice, b"a", NOW + 9).unwrap();
+    let order: Vec<NodeId> = w
+        .store
+        .requests()
+        .unwrap()
+        .into_iter()
+        .map(|r| r.node_id)
+        .collect();
+    assert_eq!(order, [alice.node(), carol.node()]);
+}
+
+#[test]
+fn accept_makes_a_contact_without_a_card_marked_heard_only() {
+    let mut w = world("accept");
+    let mut alice = stranger("alice", &w);
+    send(&mut w, &mut alice, b"hello", NOW).unwrap();
+    w.store
+        .set_contact_marks(
+            &alice.node(),
+            ContactMarks {
+                mutual: true,
+                verified: true,
+                heard: true,
+            },
+        )
+        .unwrap();
+    w.store.accept_request(&alice.node(), NOW + 1).unwrap();
+
+    assert!(w.store.requests().unwrap().is_empty());
+    assert!(!w.store.is_request(&alice.node()).unwrap());
+    assert!(w.store.is_contact(&alice.node()).unwrap());
+    assert_eq!(w.store.accepted().unwrap(), [alice.node()]);
+    assert!(w.store.contacts().unwrap().is_empty(), "картки немає");
+    assert_eq!(
+        w.store.contact_marks(&alice.node()).unwrap(),
+        ContactMarks {
+            mutual: false,
+            verified: false,
+            heard: true,
+        }
+    );
+    assert_eq!(messages(&w.store, &alice.node()), 1, "історія лишається");
+    assert_eq!(w.store.sessions_with(&alice.node()).unwrap().len(), 1);
+
+    // Контакт не має меж запиту.
+    for _ in 0..REQUEST_MESSAGES_MAX + 2 {
+        send(&mut w, &mut alice, b"more", NOW + 2).unwrap();
+    }
+    assert_eq!(
+        w.store
+            .accept_request(&alice.node(), NOW + 3)
+            .unwrap_err()
+            .to_string(),
+        StoreError::InvalidArgument("request").to_string()
+    );
+}
+
+#[test]
+fn accept_and_decline_need_an_open_request() {
+    let mut w = world("notRequest");
+    let nobody = NodeId::from_bytes([7; 32]);
+    let before = state(&w);
+    assert!(matches!(
+        w.store.accept_request(&nobody, NOW),
+        Err(StoreError::InvalidArgument("request"))
+    ));
+    assert!(matches!(
+        w.store.decline_request(&nobody, NOW),
+        Err(StoreError::InvalidArgument("request"))
+    ));
+    assert_eq!(state(&w), before);
+}
+
+#[test]
+fn decline_removes_the_messages_and_the_session_and_refuses_later_ones() {
+    let mut w = world("decline");
+    let mut alice = stranger("alice", &w);
+    send(&mut w, &mut alice, b"one", NOW).unwrap();
+    send(&mut w, &mut alice, b"two", NOW).unwrap();
+    w.store
+        .set_contact_marks(
+            &alice.node(),
+            ContactMarks {
+                heard: true,
+                ..ContactMarks::default()
+            },
+        )
+        .unwrap();
+    w.store.set_contact_label(&alice.node(), "хтось").unwrap();
+    w.store.decline_request(&alice.node(), NOW + 60).unwrap();
+
+    let node = alice.node();
+    assert!(w.store.requests().unwrap().is_empty());
+    assert_eq!(messages(&w.store, &node), 0);
+    assert!(w.store.sessions_with(&node).unwrap().is_empty());
+    assert_eq!(
+        w.store.contact_marks(&node).unwrap(),
+        ContactMarks::default()
+    );
+    assert_eq!(w.store.contact_label(&node).unwrap(), None);
+    assert!(w.store.is_declined(&node).unwrap());
+    assert_eq!(w.store.declined_at(&node).unwrap(), Some(NOW + 60));
+    let snapshot = w.store.snapshot().unwrap();
+    assert!(
+        snapshot
+            .clocks
+            .iter()
+            .all(|(peer, _)| peer != node.as_bytes())
+    );
+
+    // Наступне повідомлення тієї самої сесії: сесії вже немає, а пул пам'ятає `init_id`.
+    let before = state(&w);
+    let error = send(&mut w, &mut alice, b"three", NOW + 61).unwrap_err();
+    assert!(matches!(
+        error,
+        StoreError::Crypto(CryptoError::AlreadyResponded)
+    ));
+    assert_eq!(state(&w), before);
+
+    // Нова сесія тієї самої ідентичності: розшифровано, але не збережено, і pre-key не витрачено.
+    alice.restart(&w);
+    assert_eq!(
+        refused(send(&mut w, &mut alice, b"again", NOW + 62)),
+        Refusal::Declined
+    );
+    assert_eq!(state(&w), before);
+}
+
+#[test]
+fn adding_the_card_lifts_the_decline() {
+    let mut w = world("lift");
+    let mut alice = stranger("alice", &w);
+    send(&mut w, &mut alice, b"one", NOW).unwrap();
+    w.store.decline_request(&alice.node(), NOW).unwrap();
+    let card = alice.card();
+    w.store.add_contact(&card, NOW + 1).unwrap();
+    assert!(!w.store.is_declined(&alice.node()).unwrap());
+    alice.restart(&w);
+    send(&mut w, &mut alice, b"after the card", NOW + 2).unwrap();
+    assert_eq!(messages(&w.store, &alice.node()), 1);
+    assert!(w.store.requests().unwrap().is_empty(), "це контакт");
+}
+
+#[test]
+fn adding_the_card_of_a_request_keeps_its_history() {
+    let mut w = world("cardOfRequest");
+    let mut alice = stranger("alice", &w);
+    send(&mut w, &mut alice, b"one", NOW).unwrap();
+    send(&mut w, &mut alice, b"two", NOW).unwrap();
+    let card = alice.card();
+    w.store.add_contact(&card, NOW + 1).unwrap();
+    assert!(!w.store.is_request(&alice.node()).unwrap());
+    assert!(w.store.is_contact(&alice.node()).unwrap());
+    assert_eq!(messages(&w.store, &alice.node()), 2);
+    assert_eq!(w.store.sessions_with(&alice.node()).unwrap().len(), 1);
+}
+
+#[test]
+fn the_card_of_an_accepted_request_replaces_the_cardless_entry() {
+    let mut w = world("cardAfterAccept");
+    let mut alice = stranger("alice", &w);
+    send(&mut w, &mut alice, b"one", NOW).unwrap();
+    w.store.accept_request(&alice.node(), NOW).unwrap();
+    let card = alice.card();
+    w.store.add_contact(&card, NOW + 1).unwrap();
+    assert!(w.store.accepted().unwrap().is_empty());
+    assert_eq!(w.store.contacts().unwrap().len(), 1);
+    assert!(w.store.is_contact(&alice.node()).unwrap());
+}
+
+#[test]
+fn a_new_stranger_beyond_the_open_requests_is_refused() {
+    let mut w = world("manyRequests");
+    let mut strangers: Vec<Stranger> = (0..=REQUESTS_MAX)
+        .map(|index| stranger(&format!("stranger {index}"), &w))
+        .collect();
+    let (last, open) = strangers.split_last_mut().unwrap();
+    for one in open.iter_mut() {
+        send(&mut w, one, b"hi", NOW).unwrap();
+    }
+    assert_eq!(w.store.requests().unwrap().len() as u64, REQUESTS_MAX);
+    let before = state(&w);
+    assert_eq!(
+        refused(send(&mut w, last, b"hi", NOW)),
+        Refusal::TooManyRequests
+    );
+    assert_eq!(state(&w), before);
+
+    // Відкритий запит отримує й далі; після прийняття одного місце звільняється.
+    send(&mut w, &mut open[0], b"again", NOW).unwrap();
+    w.store.accept_request(&open[1].node(), NOW).unwrap();
+    last.restart(&w);
+    send(&mut w, last, b"hi", NOW).unwrap();
+    assert_eq!(w.store.requests().unwrap().len() as u64, REQUESTS_MAX);
+}
+
+#[test]
+fn messages_beyond_the_limit_of_a_request_are_refused() {
+    let mut w = world("manyMessages");
+    let mut alice = stranger("alice", &w);
+    for _ in 0..REQUEST_MESSAGES_MAX {
+        send(&mut w, &mut alice, b"x", NOW).unwrap();
+    }
+    let before = state(&w);
+    assert_eq!(
+        refused(send(&mut w, &mut alice, b"x", NOW)),
+        Refusal::TooManyMessages
+    );
+    assert_eq!(state(&w), before);
+}
+
+#[test]
+fn bytes_beyond_the_limit_of_a_request_are_refused() {
+    let mut w = world("manyBytes");
+    let mut alice = stranger("alice", &w);
+    let long = vec![b'a'; 10 * 1024];
+    for _ in 0..3 {
+        send(&mut w, &mut alice, &long, NOW).unwrap();
+    }
+    let left = REQUEST_BYTES_MAX - 3 * long.len() as u64;
+    let before = state(&w);
+    let over = vec![b'b'; usize::try_from(left).unwrap() + 1];
+    assert_eq!(
+        refused(send(&mut w, &mut alice, &over, NOW)),
+        Refusal::TooManyBytes
+    );
+    assert_eq!(state(&w), before);
+    // Рівно до межі ще можна; refused-повідомлення вже витратило свій lamport у відправника.
+    let exact = vec![b'c'; usize::try_from(left).unwrap()];
+    send(&mut w, &mut alice, &exact, NOW).unwrap();
+    assert_eq!(w.store.requests().unwrap()[0].bytes, REQUEST_BYTES_MAX);
+}
+
+#[test]
+fn the_declined_list_keeps_the_latest_declines() {
+    let mut w = world("declinedList");
+    let count = DECLINED_MAX + 1;
+    let mut nodes = Vec::new();
+    for index in 0..count {
+        let mut one = stranger(&format!("declined {index}"), &w);
+        send(&mut w, &mut one, b"spam", NOW + index).unwrap();
+        w.store.decline_request(&one.node(), NOW + index).unwrap();
+        nodes.push(one.node());
+    }
+    assert!(
+        !w.store.is_declined(&nodes[0]).unwrap(),
+        "найдавніше витіснено"
+    );
+    assert!(
+        nodes[1..]
+            .iter()
+            .all(|node| w.store.is_declined(node).unwrap())
+    );
+    assert_eq!(
+        w.store.snapshot().unwrap().declined.len() as u64,
+        DECLINED_MAX
+    );
+}
+
+#[test]
+fn requests_leave_the_last_part_of_the_file_to_contacts() {
+    let mut w = world("reserve");
+    let (mut alice, mut carol) = (stranger("alice", &w), stranger("carol", &w));
+    send(&mut w, &mut alice, b"request", NOW).unwrap();
+    send(&mut w, &mut carol, b"contact", NOW).unwrap();
+    w.store.accept_request(&carol.node(), NOW).unwrap();
+
+    // Власні bundle 64 KiB займають файл, доки до межі не лишиться менше за резерв.
+    let mut seed = 1;
+    while w.store.usage().unwrap().percent() < 100 - REQUEST_RESERVE_PERCENT {
+        let own = bundle(Spec {
+            class: SizeClass::K64,
+            ..Spec::new(seed, seed)
+        });
+        assert!(w.store.queue_own(&own, 1, NOW).unwrap());
+        seed += 1;
+    }
+    let before = state(&w);
+    assert_eq!(
+        refused(send(&mut w, &mut alice, b"more", NOW)),
+        Refusal::NoRoom
+    );
+    assert_eq!(state(&w), before);
+    send(&mut w, &mut carol, b"still fits", NOW).unwrap();
+    assert_eq!(messages(&w.store, &carol.node()), 2);
+}
+
+#[test]
+fn a_declined_stranger_never_reaches_the_inbox_while_contacts_do() {
+    // Відхилений відправник і ліміт запитів не зачіпають контактів: перевірка іде після «контакт?».
+    let mut w = world("contactsFirst");
+    let mut alice = stranger("alice", &w);
+    send(&mut w, &mut alice, b"one", NOW).unwrap();
+    w.store.accept_request(&alice.node(), NOW).unwrap();
+    let mut strangers: Vec<Stranger> = (0..REQUESTS_MAX)
+        .map(|index| stranger(&format!("filler {index}"), &w))
+        .collect();
+    for one in &mut strangers {
+        send(&mut w, one, b"hi", NOW).unwrap();
+    }
+    send(&mut w, &mut alice, b"contact still gets through", NOW).unwrap();
+    assert_eq!(messages(&w.store, &alice.node()), 2);
+}
