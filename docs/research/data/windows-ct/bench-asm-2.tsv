@@ -1,0 +1,57 @@
+# commit=a422cd5 tree=asm seed=1 peers=50 addressed_per_mille=10
+# bundles	measurement	median_us	p95_us	samples
+1000	create_files_with_random_tail	739268.2	739268.2	1
+1000	accept_batch64_per_bundle	490.5	490.5	1
+# n=1000 stored=1000 pages=1382 file_bytes=268435456
+1000	open	1520.4	1606.5	20
+1000	for_each_relay_cold	175.6	186.1	10
+1000	for_each_relay_warm	42.2	43.2	100
+1000	summary	6.9	7.1	100
+1000	bloom_build_from_stored_dest_tags	149.5	153.0	20
+1000	select_by_recipient_filter	151.5	157.9	100
+# n=1000 filter_bits_set_by_tags=8216 of 16384 matched=16 true_matches=16
+1000	fetch_matched_body	11.4	87.1	16
+1000	apply_ack	2433.2	3058.7	100
+1000	accept_under_quota_one	2828.0	4402.0	100
+1000	accept_under_quota_batch16	11918.4	18700.8	30
+1000	accept_under_quota_batch64	34134.6	42607.5	20
+1000	sweep_budget_1000	473.8	76200.4	5
+10000	create_files_with_random_tail	866353.0	866353.0	1
+10000	accept_batch64_per_bundle	656.9	656.9	1
+# n=10000 stored=10000 pages=12055 file_bytes=268435456
+10000	open	1515.0	1622.3	20
+10000	for_each_relay_cold	1516.0	1521.8	10
+10000	for_each_relay_warm	408.2	425.3	100
+10000	summary	7.1	7.2	100
+10000	bloom_build_from_stored_dest_tags	1445.1	1898.8	20
+10000	select_by_recipient_filter	1474.9	1511.8	100
+# n=10000 filter_bits_set_by_tags=8137 of 16384 matched=99 true_matches=92
+10000	fetch_matched_body	12.5	65.7	99
+10000	apply_ack	2498.7	3273.0	100
+10000	accept_under_quota_one	2928.5	5777.4	100
+10000	accept_under_quota_batch16	16241.5	44390.1	30
+10000	accept_under_quota_batch64	66628.8	118807.8	20
+10000	sweep_budget_1000	330076.2	335146.4	5
+50000	create_files_with_random_tail	3102200.3	3102200.3	1
+50000	accept_batch64_per_bundle	973.3	973.3	1
+# n=50000 stored=50000 pages=61064 file_bytes=536870912
+50000	open	1483.8	1563.8	20
+50000	for_each_relay_cold	7525.3	7697.6	10
+50000	for_each_relay_warm	6768.2	6923.9	100
+50000	summary	6.9	7.0	100
+50000	bloom_build_from_stored_dest_tags	7553.8	7648.7	20
+50000	select_by_recipient_filter	7589.5	7677.5	100
+# n=50000 filter_bits_set_by_tags=8155 of 16384 matched=522 true_matches=490
+50000	fetch_matched_body	11.4	60.3	522
+50000	apply_ack	2485.7	3032.3	100
+50000	accept_under_quota_one	2888.1	4613.9	100
+50000	accept_under_quota_batch16	19055.7	65103.5	30
+50000	accept_under_quota_batch64	131047.5	202641.1	20
+50000	sweep_budget_1000	546801.7	554318.2	5
+# bytes_per_row seen=96
+# bytes_per_row acked=98
+# bytes_per_row after_turn=1 any=102
+# bytes_per_row after_turn=2 any=102
+# bytes_per_row after_turn=3 any=103
+# bytes_per_row after_turn=4 any=103
+# bytes_per_row after_turn=5 any=103

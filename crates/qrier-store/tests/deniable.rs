@@ -295,7 +295,10 @@ fn opening_one_profile_does_not_touch_the_crashed_file_of_the_other() {
         .output()
         .unwrap()
         .status;
-    assert_eq!(status.code(), None, "мав упасти через abort");
+    assert!(
+        common::aborted(&status),
+        "мав упасти через abort, а не {status:?}"
+    );
 
     let active = dir.path_of(&KEY_A);
     let main_before = std::fs::read(&active).unwrap();
@@ -602,7 +605,10 @@ fn crash_while_preparing_the_second_file_is_safe_and_repeatable() {
             .output()
             .unwrap()
             .status;
-        assert_eq!(status.code(), None, "{point}: мав упасти");
+        assert!(
+            common::aborted(&status),
+            "{point}: мав упасти, а не {status:?}"
+        );
 
         assert_eq!(std::fs::read(&active).unwrap(), main_before, "{point}");
         let mut dir = ProfileDir::open(&path, &mut TestRng::new(b"after")).unwrap();

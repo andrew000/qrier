@@ -266,13 +266,13 @@ docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim 
 | Visual Studio 2026 або Build Tools із компонентами MSVC x64 (`VC.Tools.x86.x64`) і Windows 11 SDK | Visual Studio 2026, перевірено на 18.11.3 (набір інструментів 14.51.36231) і 18.12.0; Windows SDK 10.0.26100.0. Інша дрібна версія 18.x — лише примітка у звіті `build-windows`, не попередження |
 | Perl для `Configure` OpenSSL (`openssl-src`), у `PATH` | Strawberry Perl 5.42.3 (`C:\Strawberry\perl\bin`) |
 | `just` | 1.59.0 |
-| NASM | не потрібен: без нього збірка проходить |
+| **NASM** — обов'язковий: без нього OpenSSL збирається без асемблера, з табличним AES без constant-time (ADR-0086). Рецепт шукає його в `PATH`, а далі поряд зі Strawberry Perl (`c\bin\nasm.exe`) і додає в `PATH` лише на час збірки. Не знайдено — рецепт падає з поясненням | NASM 2.16.01 зі Strawberry Perl (`C:\Strawberry\c\bin\nasm.exe`), окремо не ставився |
 
 ```powershell
 just build-windows
 ```
 
-Рецепт збирає `qrier-cli` і `qrier-desktop` у release (`--locked`), а `tools/build-windows-report.ps1` друкує SHA-256 бінарника (`certutil`) і версії Visual Studio, Windows SDK, Perl і `rustc`. Якщо версія відрізняється від записаної в цій таблиці, друкується попередження «УВАГА», але збірка не зупиняється (рішення власника 2026-11-10). Значення в скрипті й у таблиці змінюються разом. Перша збірка триває близько 6 хв. Попередження лінкера LNK4099 (немає `ossl_static.pdb` для об'єктів статичного OpenSSL, близько 800 рядків) приглушує `.cargo/config.toml` лише для цілі `x86_64-pc-windows-msvc`. Якщо задати змінну `RUSTFLAGS`, вона замінює цей рядок, і попередження повертаються. Відтворюваність Windows-збірки не перевірялася: `just build-repro` охоплює лише Linux.
+Рецепт (`tools/build-windows.ps1`) знаходить NASM, збирає `qrier-cli` і `qrier-desktop` у release (`--locked`) і **перевіряє результат**: у `libcrypto.lib`, з якою зібрано бінарники, мають бути символи `aesni_*` і `vpaes_*`, а в `qrier-desktop.exe` — інструкція AESENC. Чого бракує, те робить рецепт червоним. OpenSSL, зібраний раніше без асемблера, рецепт перезбирає сам один раз: `openssl-src` не помічає появи NASM. Далі `tools/build-windows-report.ps1` друкує SHA-256 бінарника (`certutil`) і версії Visual Studio, Windows SDK, Perl і `rustc`. Якщо версія відрізняється від записаної в цій таблиці, друкується попередження «УВАГА», але збірка не зупиняється (рішення власника 2026-11-10). Значення в скрипті й у таблиці змінюються разом. Перша збірка триває близько 6 хв. Попередження лінкера LNK4099 (немає `ossl_static.pdb` для об'єктів статичного OpenSSL, близько 800 рядків) приглушує `.cargo/config.toml` лише для цілі `x86_64-pc-windows-msvc`. Якщо задати змінну `RUSTFLAGS`, вона замінює цей рядок, і попередження повертаються. Відтворюваність Windows-збірки не перевірялася: `just build-repro` охоплює лише Linux.
 
 ### Місце на диску
 
@@ -307,7 +307,8 @@ docker compose run --rm dev bash tools/disk-guard.sh "перевірка"
 | `docker compose run --rm dev just ui-shots` | знімки кожного екрана десктопа без вікна, програмним рендерером, в обох темах, у `docs/ui` (ADR-0084) | працює |
 | `docker compose run --rm dev just disk` | перевірка місця на диску даних Docker вручну | працює |
 | `docker compose run --rm dev just s1-check <прогін>` | S1 побайтово як базова таблиця етапу 1 | працює |
-| `just build-windows` | release-збірка `qrier-cli` і `qrier-desktop` під Windows (MSVC) і їхні SHA-256; лише на Windows-хості, див. «Збірка під Windows» | працює, запускається на Windows-хості |
+| `just build-windows` | release-збірка `qrier-cli` і `qrier-desktop` під Windows (MSVC) з асемблерним OpenSSL (NASM обов'язковий, перевірка `aesni_*`, `vpaes_*` і AESENC, ADR-0086) і їхні SHA-256; лише на Windows-хості, див. «Збірка під Windows» | працює, запускається на Windows-хості |
+| `just test-windows` | `cargo test` на Windows-хості для `qrier-store` (з `test-support`), `qrier-keystore`, `qrier-transport-lan`, `qrier-core`, `qrier-desktop`; перед злиттям змін у цих крейтах — зелений (`AGENTS.md` §7) | працює, лише на Windows-хості; тести LAN потребують дозволу брандмауера (розділ «Брандмауери»); рецепт попереджає, якщо фізичний адаптер у публічній мережі, і радить довірену |
 | `docker compose run --rm dev just fuzz <ціль> [секунд]` | фаззинг на окремому nightly-компіляторі, типово 1 година; цілі лежать у `fuzz/fuzz_targets` | працює |
 | `docker compose run --rm dev just mutation` | мутаційна перевірка всіх крейтів або частини через `MUTATION_ONLY`; стан у `dist/mutation-progress.txt`, файли кожного прогону лишаються в `docs/research/data`, [методика і результати](research/mutation-testing.md) | працює; весь список на всіх крейтах у цьому режимі не вимірювався |
 | `just mutation-clean` | видаляє том мутаційних збірок | працює, запускається на хості |

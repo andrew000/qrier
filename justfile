@@ -293,13 +293,24 @@ lan-test:
     docker compose --profile lan run --rm lan-a bash tests/lan/verify-timing.sh
 
 # Windows-версія: лише на Windows-хості, не в контейнері (AGENTS.md §4; вимоги до хоста — docs/overview.md,
-# «Збірка під Windows»). LNK4099 від статичного OpenSSL приглушує .cargo/config.toml. Після збірки
-# tools/build-windows-report.ps1 друкує SHA-256 і версії інструментів та попереджає, якщо вони
-# відрізняються від записаних в overview.md; збірку це не зупиняє (рішення власника 2026-11-10).
+# «Збірка під Windows»). LNK4099 від статичного OpenSSL приглушує .cargo/config.toml.
+# tools/build-windows.ps1 знаходить NASM (PATH або Strawberry Perl) і додає його в PATH лише на час рецепта:
+# без NASM — помилка, тихої збірки OpenSSL `no-asm` бути не може. Після збірки перевіряє, що в libcrypto є
+# aesni_* і vpaes_*, а в exe — AESENC (ADR-0086), і друкує SHA-256 та версії інструментів
+# (tools/build-windows-report.ps1; відмінність версій збірку не зупиняє, рішення власника 2026-11-10).
 [windows]
 build-windows:
-    cargo build --release --locked -p qrier-cli -p qrier-desktop
-    powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-windows-report.ps1
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-windows.ps1
+
+# Тести крейтів із платформним кодом на Windows-хості (AGENTS.md §5, §7; рішення власника 2026-11-13): сховище з
+# точками падіння, keystore (DPAPI), LAN-транспорт, ядро й десктоп. Перед злиттям змін у цих крейтах — зелений.
+# На початку — попередження, якщо фізичний адаптер у публічній мережі (tools/network-check.ps1): тести LAN тоді
+# можуть падати через брандмауер. Рецепт від цього не зупиняється.
+[windows]
+test-windows:
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/network-check.ps1
+    cargo test --locked -p qrier-store --features test-support
+    cargo test --locked -p qrier-keystore -p qrier-transport-lan -p qrier-core -p qrier-desktop
 
 # Linux-бінарники для приймання (docs/acceptance-stage1.md): release qrier-desktop і qrier-cli з контейнера в
 # dist/linux разом із SHA256SUMS. Бінарники прив'язані до glibc образу (bookworm, 2.36), але просять не новіше

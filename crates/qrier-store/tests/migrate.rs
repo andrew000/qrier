@@ -258,7 +258,10 @@ fn crash_during_migration_leaves_the_old_version() {
         .status()
         .unwrap();
     assert!(!status.success());
-    assert_eq!(status.code(), None, "процес мав упасти через abort");
+    assert!(
+        common::aborted(&status),
+        "процес мав упасти через abort, а не {status:?}"
+    );
 
     let store = Store::open_file_with(
         &path,
