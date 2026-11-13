@@ -304,8 +304,11 @@ build-windows:
 
 # Тести крейтів із платформним кодом на Windows-хості (AGENTS.md §5, §7; рішення власника 2026-11-13): сховище з
 # точками падіння, keystore (DPAPI), LAN-транспорт, ядро й десктоп. Перед злиттям змін у цих крейтах — зелений.
+# На початку — попередження, якщо фізичний адаптер у публічній мережі (tools/network-check.ps1): тести LAN тоді
+# можуть падати через брандмауер. Рецепт від цього не зупиняється.
 [windows]
 test-windows:
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/network-check.ps1
     cargo test --locked -p qrier-store --features test-support
     cargo test --locked -p qrier-keystore -p qrier-transport-lan -p qrier-core -p qrier-desktop
 
