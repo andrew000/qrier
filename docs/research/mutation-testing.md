@@ -562,6 +562,8 @@ docker compose run --rm -T -e MUTATION_ONLY='^store/' dev just mutation docs/res
 
 **Прогін** на `9e2452e`: нові мутації, переписані `core/run`, усі `store/requests`, `desktop/*` і `cli/app` — 130 мутацій ([результат](data/mutation-ui-requests-a2-9e2452e-20261113T072940Z-run1.txt)). Виявлено 128. Вижили дві, обидві в `Store::remember_refused`: її кличе лише `qrier-core`, а мутаційний прогін запускає тести мутованого крейта. Додано тест сховища `a_refused_first_message_leaves_only_its_id_in_seen`; повтор — **виявлено обидві** ([результат](data/mutation-ui-requests-a2-fix-9e2452e-20261113T074835Z-run1.txt)). Чинні: `qrier-store` 232, `qrier-core` 138, `qrier-desktop` 77, `qrier-cli` 15, усі `caught`.
 
+**Третя ітерація (перед злиттям).** `decline_request` видаляє ще оцінку PRoPHET, передачі, суми передач і власну історію відправника. Нові мутації — 4 (`store/requests`: відхилення лишає оцінку PRoPHET, передачі, суми передач, власну історію). Прогін усіх десяти мутацій відхилення на `0bc8dc4` — **виявлено всі** ([результат](data/mutation-ui-requests-a3-0bc8dc4-20261113T105140Z-run1.txt)). Чинний `qrier-store` — 236, усі `caught`.
+
 ### Гілка `ui` (етап 1)
 
 **Нові мутації — 44:**
