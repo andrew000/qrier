@@ -2,8 +2,10 @@
 
 Заповнено за протоколом [acceptance-stage1.md](acceptance-stage1.md) зі слів власника. Поля з позначкою «не записано» під час приймання не фіксувалися; кроки з позначкою «ще не виконано» лишаються за власником.
 
-**Дата:** 2026-11-12
+**Дата:** 2026-11-12; оновлено 2026-11-13 (кроки 6–10, зі слів власника)
 **Хто виконував:** власник, із третім ПК
+
+**Збірки.** Кроки 6, 8 і 9 проходилися на збірці **до** `26a2f5e` (точний коміт не записано). Крок 10 буде пройдено на збірці після гілки `requests-not-contacts`.
 
 ## 0. Підготовка
 
@@ -75,23 +77,53 @@
 
 ## 6. PIN примусу й decoy
 
-- Ще не виконано
+Збірка до `26a2f5e`.
+
+- Пройдено: **так**, 2026-11-12, Windows 11; зауважень немає
+- Точні тексти відмови з п. 3 і на неправильний PIN: не записано
+- Затримка обох: не записано
+- Знімок порожнього decoy-профілю: не записано
 
 ## 7. Блокування, режим, мітки, файли
 
-- Ще не виконано
+- Руками **не проходився**. Власник покладається на автоматичні перевірки нижче.
+
+Кожне очікування кроку 7 і тест, що його перевіряє. «Обидві ОС» означає два запуски: контейнер Linux (`just test`, частина `just check` і `just ci`) і Windows-хост (`just test-windows`, який запускає всі тести `qrier-store`, `qrier-core` і `qrier-desktop`).
+
+| Очікування кроку 7 | Тест (файл :: тест) | Де запускається |
+| --- | --- | --- |
+| п. 1: пасивний режим лишається увімкненим після блокування й розблокування | `crates/qrier-desktop/tests/app.rs` :: `passive_mode_and_labels_survive_locking` | обидві ОС |
+| п. 1: змінена мітка контакта лишається після блокування й розблокування | те саме (мітку змінює `set_label` перед блокуванням) | обидві ОС |
+| п. 1: «Сховище» — заповнення й механізм секретів (дані) | те саме (`status`: розмір профілю, зайняте, відсоток, механізм секретів — запасний файл); `crates/qrier-desktop/tests/app.rs` :: `after_locking_only_the_profile_and_secrets_stay_with_the_creation_time` (механізм секретів ОС: DPAPI на Windows-хості) | обидві ОС; DPAPI — лише Windows-хост; Secret Service — **лише вручну, не перевірено** |
+| п. 1: те саме у вікні (як панель «Сховище» це показує) | — | **лише вручну, не перевірено** |
+| п. 2: автоблокування типово вимкнене | `crates/qrier-desktop/src/ui/state_tests.rs` :: `autolock_fires_after_idle_minutes_once` (стан-машина з підставним часом) | обидві ОС |
+| п. 2: «5 хв» без дій блокує рівно через 300 с, дія скидає відлік, блокування не повторюється | те саме; `autolock_counts_from_the_moment_it_is_switched_on` | обидві ОС |
+| п. 2: після автоблокування — екран розблокування | ланцюжок у `crates/qrier-desktop/src/ui/state_tests.rs`: `Effect::Lock` → `Locked` → `LoadState` (`unlocking_loads_everything_once_and_locking_resets_the_main_window`), фаза `Locked` — екран розблокування з фокусом у полі PIN (`start_reads_the_state_and_screens_follow_the_phase`) | обидві ОС |
+| п. 2: таймер справжнього вікна (підписка `time::every` в iced) | — | **лише вручну, не перевірено** |
+| п. 3: закриття хрестиком спершу блокує профіль | `crates/qrier-desktop/src/ui/state_tests.rs` :: `start_reads_the_state_and_screens_follow_the_phase` (`CloseRequested` → `Effect::Exit`); виконання `Effect::Exit` (`App::lock`, потім вихід) — у `ui/run.rs`, без вікна не запускається | обидві ОС; виконання у вікні й «за секунду-дві» — **лише вручну, не перевірено** |
+| п. 3: у каталозі даних лише `profile` і файл секретів (`secrets` для DPAPI, `secrets.insecure` для запасного файла, нічого для Secret Service) | `crates/qrier-desktop/tests/app.rs` :: `after_locking_only_the_profile_and_secrets_stay_with_the_creation_time` | запасний файл — обидві ОС; DPAPI — Windows-хост; Secret Service — **лише вручну, не перевірено** (у контейнері його немає) |
+| п. 3: шлях каталогу даних (`%LOCALAPPDATA%\org.qrier.desktop`, `~/.local/share/org.qrier.desktop`) | — (`qrier_desktop::data_dir`, тесту немає; тести задають каталог у `Config`) | **лише вручну, не перевірено** |
+| п. 3: `~/.cache/org.qrier.desktop` не існує | — (код застосунку пише лише в каталог даних; що пишуть бібліотеки вікна й рендерера, без вікна не перевірити) | **лише вручну, не перевірено** |
+| п. 4: два `*.qdb` і `slots.bin`, файлу `-wal` немає | `crates/qrier-desktop/tests/app.rs` :: `after_locking_only_the_profile_and_secrets_stay_with_the_creation_time`; `crates/qrier-core/tests/profile.rs` :: `closing_the_core_locks_the_profile_and_it_reopens_by_pin`; `crates/qrier-store/tests/deniable.rs` :: `length_never_changes_and_the_other_file_is_not_touched` | обидві ОС |
+| п. 4: час усіх трьох файлів однаковий і дорівнює моменту створення, а не поточному (ADR-0077) | `crates/qrier-desktop/tests/app.rs` :: `after_locking_only_the_profile_and_secrets_stay_with_the_creation_time` (момент у межах створення; після зсуву часу ззовні розблокування із записом і блокування повертають момент створення); `crates/qrier-store/tests/deniable.rs` :: `files_keep_the_frozen_creation_time`; `crates/qrier-core/tests/profile.rs` :: `closing_the_core_locks_the_profile_and_it_reopens_by_pin` | обидві ОС |
 
 ## 8. Знищення
 
-- Ще не виконано
+Збірка до `26a2f5e`.
+
+- Пройдено: **так**; зауважень немає
+- Дата, машина, чи скинулася смуга в п. 1, вміст каталогу даних і вивід `secret-tool search` після п. 2: не записано
 
 ## 9. Рендерер і підказка про брандмауер
 
-- Ще не виконано
+Збірка до `26a2f5e`.
+
+- П. 1 (`ICED_BACKEND=tiny-skia`): застосунок запустився й працює. ОС і чи помітно повільніший: не записано
+- П. 2–3 (підказка про брандмауер): не перевірялися
 
 ## 10. Запит від незнайомого
 
-Крок додано на гілці `ui-requests` після знахідки №10.
+Крок додано на гілці `ui-requests` після знахідки №10. Буде пройдено на збірці після гілки `requests-not-contacts`.
 
 - Ще не виконано
 

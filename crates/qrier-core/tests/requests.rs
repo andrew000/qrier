@@ -5,15 +5,15 @@ mod common;
 
 use std::time::Duration;
 
-use common::{NOW, POW, Party, TempDir, TestRng, befriend, meet, party};
+use common::{HOUR, NOW, POW, Party, TempDir, TestRng, befriend, meet, party, party_with};
 use qrier_core::api::{ApiError, Core};
 use qrier_core::profile::{self, Size};
 use qrier_core::run::{HistoryItem, RunConfig};
-use qrier_core::{NodeError, NodeParams, Presence};
+use qrier_core::{MeetingReport, NodeError, NodeParams, Presence};
 use qrier_crypto::pin_slots::MIN_MEM_KIB;
-use qrier_crypto::{NodeId, SenderForm, SlotKind, SlotParams};
+use qrier_crypto::{Epoch, NodeId, SenderForm, SlotKind, SlotParams};
 use qrier_keystore::insecure_file;
-use qrier_store::{ContactMarks, StoreError};
+use qrier_store::{ContactMarks, ContactStats, StoreError};
 use qrier_sync::Outcome;
 
 /// Відправник має картку адресата, адресат його картки — ні.
@@ -329,10 +329,13 @@ fn observed(receiver: &mut Party, tag: &str) -> Vec<String> {
         "контакт {}",
         store.is_contact(&stranger.id()).unwrap()
     ));
+    // Відкритий запит не контакт у синхронізації (ADR-0085): друга зустріч без розкриття й обміну.
+    let (report_s, report_r) = meet(&mut stranger, receiver, NOW + 5);
+    seen.push(sync_view("до прийняття", &report_s, &report_r));
     receiver
         .node
         .store_mut()
-        .decline_request(&stranger.id(), NOW)
+        .decline_request(&stranger.id(), NOW + 6)
         .unwrap();
     stranger.send(&receiver.id(), b"again", NOW + 10);
     let (_, report) = meet(&mut stranger, receiver, NOW + 10);
@@ -346,11 +349,35 @@ fn observed(receiver: &mut Party, tag: &str) -> Vec<String> {
         "версія схеми {}",
         receiver.node.store().pragma_text("user_version").unwrap()
     ));
+    // Прийнятий запит розкривається з наступної зустрічі.
+    let mut accepted = party(&format!("duress accepted {tag}"));
+    one_way(&mut accepted, receiver);
+    accepted.send(&receiver.id(), b"hello", NOW + 20);
+    meet(&mut accepted, receiver, NOW + 20);
+    let (report_s, report_r) = meet(&mut accepted, receiver, NOW + 30);
+    seen.push(sync_view("до прийняття", &report_s, &report_r));
+    receiver
+        .node
+        .accept_request(&accepted.id(), NOW + 40)
+        .unwrap();
+    let (report_s, report_r) = meet(&mut accepted, receiver, NOW + 50);
+    seen.push(sync_view("після прийняття", &report_s, &report_r));
     seen
 }
 
+/// Розкриття й обмін `Contacts` на зустрічі незнайомого `s` з отримувачем `r`.
+fn sync_view(when: &str, s: &MeetingReport, r: &MeetingReport) -> String {
+    format!(
+        "{when}: розкрито {}/{}, Contacts {}",
+        s.peer.is_some(),
+        r.peer.is_some(),
+        s.stats.contacts > 0 && r.stats.contacts > 0
+    )
+}
+
 /// Профіль примусу поводиться із запитами так само, як справжній: та сама схема, ті самі межі, ті самі
-/// відповіді API. Розрізнити профілі за запитами нема за чим.
+/// відповіді API, той самий вплив на синхронізацію (відкритий запит не розкривається, прийнятий — з
+/// наступної зустрічі). Розрізнити профілі за запитами нема за чим.
 #[test]
 fn requests_behave_the_same_in_the_decoy_profile() {
     let temp = TempDir::new("duress requests");
@@ -399,7 +426,18 @@ fn requests_behave_the_same_in_the_decoy_profile() {
     assert_eq!(results[0], results[1]);
     assert_eq!(
         results[0][2],
+        "до прийняття: розкрито false/false, Contacts false"
+    );
+    assert_eq!(
+        results[0][3],
         "після відхилення отримано 0, запитів 0, відхилено true"
+    );
+    assert_eq!(
+        results[0][5..],
+        [
+            "до прийняття: розкрито false/false, Contacts false",
+            "після прийняття: розкрито true/true, Contacts true"
+        ]
     );
 }
 
@@ -464,41 +502,322 @@ fn refused_first_messages_are_remembered_and_free_the_budget_for_contacts() {
     assert!(b.bodies().is_empty() || b.bodies() == [b"from a contact".as_slice()]);
 }
 
-/// Неприйнятий запит уже бере участь у Reveal і PRoPHET (ADR-0085, «Що бачать інші»): перше повідомлення
-/// незнайомого створило в отримувача сесію, а розкриття йде за тегами сесій. Тест фіксує нинішню поведінку,
-/// не бажану: рішення — за власником.
+/// Чи дає сесія з `peer` теги синхронізації: фільтру `Hello` і розкриттю.
+fn in_sync(party: &Party, peer: &NodeId) -> bool {
+    party
+        .node
+        .store()
+        .sync_tag_keys(1_000)
+        .unwrap()
+        .iter()
+        .any(|tags| tags.peer == *peer)
+}
+
+/// Чи є сесія з `peer` взагалі: доставка бачить усі сесії.
+fn has_session(party: &Party, peer: &NodeId) -> bool {
+    !party.node.store().sessions_with(peer).unwrap().is_empty()
+}
+
+/// Відкритий запит не контакт у синхронізації (рішення власника 2026-11-13, ADR-0085): на двох прямих
+/// зустрічах до прийняття немає ні Reveal, ні `Contacts` і `Prophet`, ні оцінки PRoPHET, хоча сесія в
+/// отримувача є. Прийняття вмикає все з наступної зустрічі.
 #[test]
-fn an_unaccepted_request_is_revealed_on_a_direct_meeting() {
-    let (mut a, mut b) = (party("reveal a"), party("reveal b"));
+fn an_open_request_is_not_a_contact_in_sync_until_accepted() {
+    let (mut a, mut b) = (party("open a"), party("open b"));
     one_way(&mut a, &mut b);
     a.send(&b.id(), b"hi", NOW);
-    let (report_a, report_b) = meet(&mut a, &mut b, NOW);
-    assert!(
-        report_a.peer.is_none() && report_b.peer.is_none(),
-        "до першої доставки сесії в B немає"
-    );
+    meet(&mut a, &mut b, NOW);
     assert!(b.node.store().is_request(&a.id()).unwrap());
-    let (report_a, report_b) = meet(&mut a, &mut b, NOW + 4_000);
+    assert!(has_session(&b, &a.id()) && !in_sync(&b, &a.id()));
+    for at in [NOW + 4_000, NOW + 8_000] {
+        let (report_a, report_b) = meet(&mut a, &mut b, at);
+        for report in [&report_a, &report_b] {
+            assert_eq!(report.outcome, Some(Outcome::Completed));
+            assert_eq!(report.store_failures, 0);
+            assert!(report.peer.is_none(), "без Reveal");
+            assert_eq!(report.stats.contacts, 0, "без Contacts і Prophet");
+        }
+        assert!(b.estimate(&a.id(), at).is_none(), "без PRoPHET у B");
+        assert!(a.estimate(&b.id(), at).is_none(), "і в A");
+    }
+    b.node.accept_request(&a.id(), NOW + 9_000).unwrap();
+    assert!(in_sync(&b, &a.id()));
+    let at = NOW + 12_000;
+    let (report_a, report_b) = meet(&mut a, &mut b, at);
     assert_eq!(report_a.peer, Some(b.id()));
-    assert_eq!(report_b.peer, Some(a.id()), "B розкриває незнайомого");
-    let gamma = b.node.params().gamma;
-    assert!(
-        b.node
-            .store()
-            .prophet(&a.id(), gamma, NOW + 4_000)
-            .unwrap()
-            .is_some(),
-        "і веде для нього оцінку PRoPHET"
+    assert_eq!(report_b.peer, Some(a.id()));
+    assert!(report_a.stats.contacts > 0 && report_b.stats.contacts > 0);
+    assert!(b.estimate(&a.id(), at).is_some() && a.estimate(&b.id(), at).is_some());
+}
+
+/// Правило останньої копії (ADR-0049) і ACK-статистика (ADR-0058) для відкритого запиту. Вузол тримає
+/// останню копію чужого bundle до D, а незнайомий знає D краще. Контакту віддали б, як у
+/// `last_copy_goes_to_the_contact_that_knows_the_destination_better`. Незнайомому на двох зустрічах до
+/// прийняття — ні, і передач йому не записано; після прийняття копія переходить на наступній зустрічі.
+#[test]
+fn an_open_request_gets_no_last_copy_and_no_handoffs_until_accepted() {
+    let mut sender_params = NodeParams::new(POW);
+    sender_params.direct_copies = 2;
+    let mut sender = party_with("lc sender", sender_params);
+    let mut dest = party("lc dest");
+    let mut holder = party("lc holder");
+    let mut stranger = party("lc stranger");
+    befriend(&mut sender, &mut dest);
+    one_way(&mut stranger, &mut holder);
+    stranger.send(&holder.id(), b"hello", NOW);
+    meet(&mut stranger, &mut holder, NOW);
+    assert!(holder.node.store().is_request(&stranger.id()).unwrap());
+    // Обидва знають адресата, а не відправника: підказка веде до контакта.
+    let card_dest = dest.card();
+    holder.node.add_contact(&card_dest, NOW).unwrap();
+    stranger.node.add_contact(&card_dest, NOW).unwrap();
+    let (card_holder, card_stranger) = (holder.card(), stranger.card());
+    dest.node.add_contact(&card_holder, NOW).unwrap();
+    dest.node.add_contact(&card_stranger, NOW).unwrap();
+    let dest_id = dest.id();
+    holder.send(&dest_id, b"h", NOW);
+    stranger.send(&dest_id, b"s", NOW);
+    meet(&mut holder, &mut dest, NOW);
+    meet(&mut stranger, &mut dest, NOW);
+    holder.send(&dest_id, b"h2", NOW + 1);
+    dest.send(&stranger.id(), b"d", NOW + 1);
+    meet(&mut stranger, &mut dest, NOW + HOUR);
+    assert!(stranger.estimate(&dest_id, NOW + HOUR).unwrap() > 0.0);
+    let id = sender.send(&dest_id, b"for dest", NOW + HOUR);
+    meet(&mut sender, &mut holder, NOW + HOUR);
+    assert_eq!(holder.copies(&id), Some(1));
+
+    for at in [NOW + 2 * HOUR, NOW + 3 * HOUR] {
+        let (report, _) = meet(&mut holder, &mut stranger, at);
+        assert!(report.peer.is_none());
+        assert_eq!(holder.copies(&id), Some(1), "остання копія лишилася");
+        assert!(!stranger.holds(&id));
+        assert_eq!(
+            holder.node.store().contact_stats(&stranger.id()).unwrap(),
+            ContactStats::default(),
+            "передач незнайомому не записано"
+        );
+    }
+    holder
+        .node
+        .accept_request(&stranger.id(), NOW + 3 * HOUR + 1)
+        .unwrap();
+    let (report, _) = meet(&mut holder, &mut stranger, NOW + 4 * HOUR);
+    assert_eq!(report.peer, Some(stranger.id()));
+    assert!(!holder.holds(&id), "остання копія перейшла");
+    assert_eq!(stranger.copies(&id), Some(1));
+    let stats = holder.node.store().contact_stats(&stranger.id()).unwrap();
+    assert!(stats.handed >= 1, "передачу записано для статистики");
+}
+
+/// `dest_tag` bundle, що лежить у сховищі сторони.
+fn tag_of(party: &Party, id: &[u8; 32]) -> [u8; 16] {
+    *party
+        .node
+        .store()
+        .bundle(id)
+        .unwrap()
+        .unwrap()
+        .dest_tag()
+        .as_bytes()
+}
+
+/// Поки сесія незнайомого чекає на відповідь, його повідомлення мають тег першого контакту адресата, а не
+/// тег сесії (`seal` у `node.rs`). Тегів сесії відкритого запиту у фільтрі адресата немає, тож друге й
+/// третє повідомлення кур'єр доставляє саме за тегом першого контакту. Після прийняття й першої відповіді
+/// теги сесії з'являються у фільтрі з наступної зустрічі, і повідомлення з тегом сесії теж доходять через
+/// кур'єра.
+#[test]
+fn request_messages_travel_by_the_first_contact_tag_and_session_tags_follow_the_accept() {
+    let (mut a, mut b, mut k) = (
+        party("tags stranger"),
+        party("tags receiver"),
+        party("tags courier"),
     );
-    // Після відхилення сесії немає, тож і розкриття немає.
-    b.node.decline_request(&a.id(), NOW + 5_000).unwrap();
-    let (_, report_b) = meet(&mut a, &mut b, NOW + 9_000);
-    assert!(report_b.peer.is_none());
-    assert!(
-        b.node
-            .store()
-            .prophet(&a.id(), gamma, NOW + 9_000)
-            .unwrap()
-            .is_none()
+    let card_b = b.card();
+    a.node.add_contact(&card_b, NOW).unwrap();
+    let first_contact = card_b.verify(NOW).unwrap().first_contact_tag_key();
+    a.send(&b.id(), b"one", NOW);
+    meet(&mut a, &mut b, NOW);
+    assert!(b.node.store().is_request(&a.id()).unwrap());
+    assert!(has_session(&b, &a.id()), "сесія в B є");
+    assert!(!in_sync(&b, &a.id()), "але тегів у фільтрі B вона не дає");
+
+    let at = NOW + 60;
+    let ids = [a.send(&b.id(), b"two", at), a.send(&b.id(), b"three", at)];
+    let epoch = Epoch::from_unix(at);
+    for id in &ids {
+        assert_eq!(
+            tag_of(&a, id),
+            *first_contact.first_contact_tag(epoch).as_bytes()
+        );
+    }
+    meet(&mut a, &mut k, at);
+    assert!(ids.iter().all(|id| k.holds(id)), "кур'єр несе обидва");
+    let (report_k, report_b) = meet(&mut k, &mut b, at + 60);
+    assert!(report_k.peer.is_none() && report_b.peer.is_none());
+    let mut got: Vec<[u8; 32]> = report_b.received.iter().map(|r| r.bundle_id).collect();
+    got.sort_unstable();
+    let mut want = ids.to_vec();
+    want.sort_unstable();
+    assert_eq!(got, want);
+    assert_eq!(b.node.store().requests().unwrap()[0].messages, 3);
+    assert!(!in_sync(&b, &a.id()));
+
+    // Прийняття: з наступної зустрічі сесія дає теги фільтру B.
+    b.node.accept_request(&a.id(), at + 120).unwrap();
+    assert!(in_sync(&b, &a.id()));
+    b.send(&a.id(), b"answer", at + 180);
+    meet(&mut b, &mut k, at + 180);
+    meet(&mut k, &mut a, at + 240);
+    assert_eq!(a.bodies(), [b"answer".as_slice()]);
+
+    let later = at + 300;
+    let four = a.send(&b.id(), b"four", later);
+    let sessions = a.node.store().sessions_with(&b.id()).unwrap();
+    let (_, session) = sessions
+        .iter()
+        .find(|(_, session)| !session.awaiting_reply())
+        .unwrap();
+    let epoch = Epoch::from_unix(later);
+    assert_eq!(
+        tag_of(&a, &four),
+        *session.send_tag_key().dest_tag(epoch).as_bytes(),
+        "після відповіді — тег сесії"
     );
+    assert_ne!(
+        tag_of(&a, &four),
+        *first_contact.first_contact_tag(epoch).as_bytes()
+    );
+    meet(&mut a, &mut k, later);
+    assert!(k.holds(&four));
+    let (_, report_b) = meet(&mut k, &mut b, later + 60);
+    assert_eq!(report_b.received.len(), 1);
+    assert_eq!(report_b.received[0].bundle_id, four);
+    assert_eq!(b.bodies().last().unwrap(), b"four");
+}
+
+/// Відхилений: сесій немає, тож і тегів його сесій немає ніде — ні для доставки, ні для синхронізації.
+#[test]
+fn a_declined_request_leaves_no_session_tags() {
+    let (mut a, mut b) = (party("tags declined a"), party("tags declined b"));
+    one_way(&mut a, &mut b);
+    a.send(&b.id(), b"hi", NOW);
+    meet(&mut a, &mut b, NOW);
+    assert!(has_session(&b, &a.id()));
+    b.node.decline_request(&a.id(), NOW + 10).unwrap();
+    assert!(!has_session(&b, &a.id()));
+    assert!(
+        !b.node
+            .store()
+            .recv_tag_keys(1_000)
+            .unwrap()
+            .iter()
+            .any(|tags| tags.peer == a.id())
+    );
+    assert!(!in_sync(&b, &a.id()));
+}
+
+/// Що спостерігає незнайомий на зустрічах із вузлом (ADR-0085, таблиця «Що бачить незнайомий»). Лише те,
+/// що доходить до самого незнайомого: що надсилає вузол і що лишається в сховищі незнайомого.
+#[derive(Debug, PartialEq, Eq)]
+struct View {
+    /// Зустріч без нових повідомлень: розкриття, обмін `Contacts` і `Prophet`, байти `Hello`, `Reveal` і
+    /// службових кадрів вузла.
+    quiet: String,
+    /// Зустріч, на якій незнайомий пропонує нове повідомлення: розкриття, копії, службові кадри вузла
+    /// (квитанція чи відмова).
+    offered: String,
+    /// Наступна зустріч: незнайомий пропонує те саме повідомлення ще раз (ACK міг ще не дійти), а вузол
+    /// відповідає за своїм `seen`.
+    again: String,
+    /// Чи прийшов ACK нового повідомлення до кінця наступної зустрічі.
+    ack: bool,
+}
+
+fn stranger_view(case: &str) -> View {
+    let (mut s, mut r) = (
+        party(&format!("view stranger {case}")),
+        party(&format!("view receiver {case}")),
+    );
+    one_way(&mut s, &mut r);
+    if case != "unknown" {
+        s.send(&r.id(), b"hi", NOW);
+        meet(&mut s, &mut r, NOW);
+        meet(&mut s, &mut r, NOW + 60);
+    }
+    if case == "declined" {
+        r.node.decline_request(&s.id(), NOW + 100).unwrap();
+    }
+    assert!(
+        r.node.store().sync_tag_keys(1_000).unwrap().is_empty(),
+        "{case}: фільтр вузла будується без жодної сесії"
+    );
+    let (report_s, report_r) = meet(&mut s, &mut r, NOW + 4_000);
+    assert_eq!(report_s.outcome, Some(Outcome::Completed), "{case}");
+    assert_eq!(report_s.store_failures, 0, "{case}");
+    let quiet = format!(
+        "розкрито {}, Contacts {}/{}, Hello вузла {}, Reveal вузла {}, службові кадри вузла {}",
+        report_s.peer.is_some(),
+        report_s.stats.contacts,
+        report_r.stats.contacts,
+        report_r.stats.hello,
+        report_r.stats.reveal,
+        report_r.stats.other,
+    );
+    let id = s.send(&r.id(), b"next", NOW + 5_000);
+    let copies = s.copies(&id);
+    let (report_s, report_r) = meet(&mut s, &mut r, NOW + 5_000);
+    assert_eq!(report_s.outcome, Some(Outcome::Completed), "{case}");
+    assert_eq!(report_s.store_failures, 0, "{case}");
+    let offered = format!(
+        "розкрито {}, Contacts {}, копій {:?} → {:?}, службові кадри вузла {}",
+        report_s.peer.is_some(),
+        report_r.stats.contacts,
+        copies,
+        s.copies(&id),
+        report_r.stats.other,
+    );
+    let (report_s2, report_r2) = meet(&mut s, &mut r, NOW + 5_060);
+    assert!(report_s2.peer.is_none(), "{case}");
+    let again = format!(
+        "службові кадри вузла {}, передача {}, отримано вузлом {}",
+        report_r2.stats.other,
+        report_s2.stats.transfer,
+        report_r2.received.len()
+    );
+    let ack = [report_s.own_acked, report_s2.own_acked]
+        .concat()
+        .contains(&id);
+    View {
+        quiet,
+        offered,
+        again,
+        ack,
+    }
+}
+
+/// Незнайомий не відрізняє «запит ще не прийнято» від «вузол мене не знає» й «відхилено» ні за `Hello`, ні
+/// за `Reveal`, ні за обміном контактами, ні за відповіддю на передачу: фільтр вузла в усіх трьох випадках
+/// будується без жодної сесії, розкриття немає, а нерозшифроване чи відкинуте вузол теж квитує (ADR-0063).
+/// Єдина відмінність — ACK (рішення власника про ACK, ADR-0085): відкритий запит і вузол, що отримав перше
+/// повідомлення, підтверджують, відхилений — ні.
+#[test]
+fn the_stranger_cannot_tell_a_pending_request_from_an_unknown_or_declined_one() {
+    let pending = stranger_view("pending");
+    let unknown = stranger_view("unknown");
+    let declined = stranger_view("declined");
+    eprintln!("{pending:?}\n{unknown:?}\n{declined:?}");
+    assert_eq!(pending.quiet, unknown.quiet);
+    assert_eq!(pending.quiet, declined.quiet);
+    assert!(pending.quiet.starts_with("розкрито false, Contacts 0/0"));
+    assert_eq!(pending.offered, unknown.offered);
+    assert_eq!(pending.offered, declined.offered);
+    assert!(pending.offered.starts_with("розкрито false, Contacts 0"));
+    assert_eq!(pending.again, unknown.again);
+    assert_eq!(
+        pending.again, declined.again,
+        "id у seen в усіх трьох випадках"
+    );
+    assert!(pending.ack && unknown.ack && !declined.ack);
 }

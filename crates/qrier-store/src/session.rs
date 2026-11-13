@@ -284,23 +284,31 @@ impl Store {
     ///
     /// [`StoreError::Sql`], [`StoreError::Corrupt`].
     pub fn recv_tag_keys(&self, limit: u32) -> Result<Vec<SessionTags>, StoreError> {
-        let mut statement = self.conn.prepare(
+        tag_keys(
+            &self.conn,
             "SELECT state, updated_at FROM sessions ORDER BY updated_at DESC, sid DESC LIMIT ?1",
-        )?;
-        let mut rows = statement.query([limit])?;
-        let mut out = Vec::new();
-        while let Some(row) = rows.next()? {
-            let state = Zeroizing::new(row.get::<_, Vec<u8>>(0)?);
-            let session = Session::from_bytes(&state).map_err(|_| StoreError::Corrupt)?;
-            out.push(SessionTags {
-                peer: session.peer(),
-                send_tag_key: TagKey::from_bytes(session.send_tag_key().as_bytes()),
-                recv_tag_key: TagKey::from_bytes(session.recv_tag_key().as_bytes()),
-                updated_at: u64::try_from(row.get::<_, i64>(1)?)
-                    .map_err(|_| StoreError::Corrupt)?,
-            });
-        }
-        Ok(out)
+            limit,
+        )
+    }
+
+    /// Ключі тегів сесій для синхронізації: те саме, що [`Self::recv_tag_keys`], але лише сесії контактів —
+    /// з карткою або прийнятих запитів (рішення власника 2026-11-13, ADR-0085). Сесія відкритого запиту (і
+    /// будь-яка інша сесія з вузлом, що не є контактом) не дає тегів ні фільтру `Hello`, ні розкриттю, тож
+    /// незнайомий не стає контактом у зустрічі: ні `Contacts` і `Prophet`, ні останньої копії, ні
+    /// ACK-статистики. Межа `limit` рахує лише сесії, що лишилися.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`], [`StoreError::Corrupt`].
+    pub fn sync_tag_keys(&self, limit: u32) -> Result<Vec<SessionTags>, StoreError> {
+        tag_keys(
+            &self.conn,
+            "SELECT state, updated_at FROM sessions \
+             WHERE EXISTS (SELECT 1 FROM contacts WHERE contacts.node_id = sessions.peer) \
+             OR EXISTS (SELECT 1 FROM accepted WHERE accepted.node_id = sessions.peer) \
+             ORDER BY updated_at DESC, sid DESC LIMIT ?1",
+            limit,
+        )
     }
 
     /// Зберігає нову сесію ініціатора. Ключів повідомлень вона ще не використала, тому падіння між
@@ -645,4 +653,21 @@ pub(crate) fn idle_cutoff(now: i64) -> Result<i64, StoreError> {
         qrier_crypto::ratchet::SKIPPED_KEY_TTL_SECONDS,
         "ttl",
     )?))
+}
+
+fn tag_keys(conn: &Connection, sql: &str, limit: u32) -> Result<Vec<SessionTags>, StoreError> {
+    let mut statement = conn.prepare(sql)?;
+    let mut rows = statement.query([limit])?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        let state = Zeroizing::new(row.get::<_, Vec<u8>>(0)?);
+        let session = Session::from_bytes(&state).map_err(|_| StoreError::Corrupt)?;
+        out.push(SessionTags {
+            peer: session.peer(),
+            send_tag_key: TagKey::from_bytes(session.send_tag_key().as_bytes()),
+            recv_tag_key: TagKey::from_bytes(session.recv_tag_key().as_bytes()),
+            updated_at: u64::try_from(row.get::<_, i64>(1)?).map_err(|_| StoreError::Corrupt)?,
+        });
+    }
+    Ok(out)
 }

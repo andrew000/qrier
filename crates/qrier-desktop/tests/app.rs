@@ -346,10 +346,12 @@ fn passive_mode_and_labels_survive_locking() {
         .app
         .inspect_card(&run(bob.app.export_card(30)).unwrap()))
     .unwrap();
-    run(alice
+    let bob_id = run(alice
         .app
         .add_contact(preview.token, false, false, "Боб".to_owned()))
     .unwrap();
+    // Крок 7 протоколу приймання: мітку змінено, а не лише задано під час додавання.
+    run(alice.app.set_label(&bob_id, "Боб з роботи".to_owned())).unwrap();
     run(alice.app.set_presence(true)).unwrap();
     assert!(run(alice.app.status()).unwrap().passive);
     run(alice.app.lock()).unwrap();
@@ -358,7 +360,8 @@ fn passive_mode_and_labels_survive_locking() {
     assert!(run(alice.app.status()).unwrap().passive, "режим у профілі");
     assert_eq!(
         run(alice.app.contacts()).unwrap()[0].label.as_deref(),
-        Some("Боб")
+        Some("Боб з роботи"),
+        "нова мітка в профілі"
     );
     assert_eq!(alice.app.nearby(), dto::Nearby::default());
     assert!(
@@ -403,4 +406,131 @@ fn discovery_reports_the_transport_flag() {
     heard.store(true, Ordering::Relaxed);
     assert_eq!(app.discovery(), Some(true));
     run(app.lock()).unwrap();
+}
+
+/// Секунди Unix часу зміни й доступу файлу.
+fn file_times(path: &Path) -> (u64, u64) {
+    let metadata = std::fs::metadata(path).unwrap();
+    let at = |time: std::time::SystemTime| {
+        time.duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    };
+    (
+        at(metadata.modified().unwrap()),
+        at(metadata.accessed().unwrap()),
+    )
+}
+
+/// Імена в каталозі за абеткою.
+fn names(dir: &Path) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    out.sort();
+    out
+}
+
+/// Що лишається в каталозі даних після блокування (крок 7 протоколу приймання, п. 3–4). Закриття вікна
+/// спершу блокує профіль (`Effect::Exit` у `ui/run.rs`), тож стан файлів після [`App::lock`] — той самий,
+/// що після закриття:
+/// - у каталозі даних лише `profile` і файл секретів: `secrets.insecure` для запасного файла, `secrets` для
+///   DPAPI, нічого для Secret Service;
+/// - у `profile` два файли бази й `slots.bin`, журналу `-wal` немає;
+/// - час зміни й доступу всіх трьох однаковий і дорівнює моменту створення профілю (ADR-0077).
+///
+/// Далі час файлів зсувається на місяць уперед, ніби профілем користувалися пізніше й час змінила ОС.
+/// Розблокування із записом і повторне блокування повертають усім трьом момент створення: він записаний у
+/// профілі, а не береться з поточного часу. Запасний файл перевіряється всюди; keystore ОС — лише DPAPI
+/// на Windows-хості в `just test-windows`.
+#[test]
+fn after_locking_only_the_profile_and_secrets_stay_with_the_creation_time() {
+    for insecure in [true, false] {
+        let h = harness(if insecure { "frozen file" } else { "frozen os" });
+        let available = run(h.app.state()).keystore;
+        // Keystore ОС — лише DPAPI на Windows-хості: тест не чіпає служби Secret Service сеансу розробника.
+        if !insecure && (!cfg!(windows) || available == dto::Keystore::Unavailable) {
+            continue;
+        }
+        let now = || {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs()
+        };
+        let before = now();
+        run(h
+            .app
+            .create(pin("111111"), ProfileSize::M256, insecure, |_, _| {}))
+        .unwrap();
+        let after = now();
+        let keystore = run(h.app.status()).unwrap().keystore;
+        if insecure {
+            assert_eq!(keystore, dto::Keystore::InsecureFile);
+        } else {
+            assert_eq!(keystore, available, "механізм секретів ОС");
+        }
+        run(h.app.lock()).unwrap();
+
+        let mut expected = vec!["profile".to_owned()];
+        match keystore {
+            dto::Keystore::InsecureFile => expected.push("secrets.insecure".to_owned()),
+            dto::Keystore::Dpapi => expected.push("secrets".to_owned()),
+            dto::Keystore::SecretService => {}
+            dto::Keystore::Unavailable => unreachable!("профіль створено"),
+        }
+        assert_eq!(names(h.temp.path()), expected, "{keystore:?}");
+        let profile = h.temp.path().join("profile");
+        let files = names(&profile);
+        assert_eq!(files.len(), 3, "{files:?}");
+        assert_eq!(
+            files.iter().filter(|name| name.ends_with(".qdb")).count(),
+            2,
+            "{files:?}"
+        );
+        assert!(files.contains(&"slots.bin".to_owned()), "{files:?}");
+        assert!(!files.iter().any(|name| name.contains("-wal")), "{files:?}");
+        let created = file_times(&profile.join("slots.bin")).0;
+        assert!(
+            (before..=after).contains(&created),
+            "момент створення {created} поза [{before}, {after}]"
+        );
+        for name in &files {
+            assert_eq!(
+                file_times(&profile.join(name)),
+                (created, created),
+                "{name}"
+            );
+        }
+
+        // Час, змінений ззовні: розблокування, запис і блокування не видають моменту використання.
+        let later = std::time::UNIX_EPOCH + Duration::from_secs(created + 30 * 86_400);
+        for name in &files {
+            std::fs::File::options()
+                .write(true)
+                .open(profile.join(name))
+                .unwrap()
+                .set_times(
+                    std::fs::FileTimes::new()
+                        .set_modified(later)
+                        .set_accessed(later),
+                )
+                .unwrap();
+        }
+        run(h.app.unlock(pin("111111"))).unwrap();
+        run(h.app.set_presence(true)).unwrap();
+        run(h.app.lock()).unwrap();
+        assert_eq!(names(h.temp.path()), expected);
+        assert_eq!(names(&profile), files, "журналу немає й після запису");
+        for name in &files {
+            assert_eq!(
+                file_times(&profile.join(name)),
+                (created, created),
+                "{name}"
+            );
+        }
+        run(h.app.unlock(pin("111111"))).unwrap();
+        run(h.app.nuke()).unwrap();
+    }
 }

@@ -42,7 +42,7 @@ pub struct SessionKeys {
 /// Локальні дані зустрічі.
 #[derive(Debug)]
 pub struct Local {
-    /// Усі сесії, від останнього руху до найдавнішого.
+    /// Сесії контактів (з карткою або прийнятих запитів) від останнього руху до найдавнішого (ADR-0085).
     pub sessions: Vec<SessionKeys>,
     /// Контакти для обміну оцінками: спершу співрозмовники сесій від останнього руху.
     pub contacts: Vec<NodeId>,
@@ -420,7 +420,9 @@ fn scan_relay(
 }
 
 fn load_local(store: &Store, limit: u32, now: u64) -> Result<Local, StoreError> {
-    let tags = store.recv_tag_keys(limit)?;
+    // Лише сесії контактів дають теги фільтру й розкриттю (рішення власника 2026-11-13, ADR-0085):
+    // незнайомий, чий запит ще не прийнято, у зустрічі не контакт.
+    let tags = store.sync_tag_keys(limit)?;
     let mut known = BTreeSet::new();
     let mut contacts = Vec::new();
     let mut sessions = Vec::with_capacity(tags.len());

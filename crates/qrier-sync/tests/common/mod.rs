@@ -626,7 +626,8 @@ pub fn node_with(name: &'static str, limits: Limits) -> Node {
     }
 }
 
-/// Створює розмову між двома вузлами: у кожного є сесія іншого.
+/// Створює розмову між двома вузлами: у кожного є сесія іншого, і кожен — контакт іншого. У синхронізації
+/// беруть участь лише сесії контактів (ADR-0085), тож `a` має картку `b`, а `b` приймає запит `a`.
 pub fn link_nodes(a: &mut Node, b: &mut Node) {
     let mut rng = TestRng::new(b"link nodes");
     let mut session = initiate(&a.keys.me, &b.keys.last_resort_card, &mut rng);
@@ -638,7 +639,9 @@ pub fn link_nodes(a: &mut Node, b: &mut Node) {
     };
     let first = seal_text(&mut session, text, NOW, &mut rng);
     deliver_first_text(&mut b.store, &first, &b.keys.tag_key, NOW).unwrap();
+    b.store.accept_request(&a.keys.me.node_id(), NOW).unwrap();
     a.store.create_session(&session, NOW).unwrap();
+    a.store.add_contact(&b.keys.last_resort_card, NOW).unwrap();
 }
 
 /// Доставляє bundle із `Event::Mine`: спершу наявні сесії, далі перше повідомлення. Те, що
