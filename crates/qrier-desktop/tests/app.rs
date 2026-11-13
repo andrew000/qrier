@@ -346,10 +346,12 @@ fn passive_mode_and_labels_survive_locking() {
         .app
         .inspect_card(&run(bob.app.export_card(30)).unwrap()))
     .unwrap();
-    run(alice
+    let bob_id = run(alice
         .app
         .add_contact(preview.token, false, false, "Боб".to_owned()))
     .unwrap();
+    // Крок 7 протоколу приймання: мітку змінено, а не лише задано під час додавання.
+    run(alice.app.set_label(&bob_id, "Боб з роботи".to_owned())).unwrap();
     run(alice.app.set_presence(true)).unwrap();
     assert!(run(alice.app.status()).unwrap().passive);
     run(alice.app.lock()).unwrap();
@@ -358,7 +360,8 @@ fn passive_mode_and_labels_survive_locking() {
     assert!(run(alice.app.status()).unwrap().passive, "режим у профілі");
     assert_eq!(
         run(alice.app.contacts()).unwrap()[0].label.as_deref(),
-        Some("Боб")
+        Some("Боб з роботи"),
+        "нова мітка в профілі"
     );
     assert_eq!(alice.app.nearby(), dto::Nearby::default());
     assert!(
@@ -439,14 +442,15 @@ fn names(dir: &Path) -> Vec<String> {
 ///
 /// Далі час файлів зсувається на місяць уперед, ніби профілем користувалися пізніше й час змінила ОС.
 /// Розблокування із записом і повторне блокування повертають усім трьом момент створення: він записаний у
-/// профілі, а не береться з поточного часу. Запасний файл перевіряється всюди; keystore ОС — там, де він є (DPAPI на Windows-хості в
-/// `just test-windows`).
+/// профілі, а не береться з поточного часу. Запасний файл перевіряється всюди; keystore ОС — лише DPAPI
+/// на Windows-хості в `just test-windows`.
 #[test]
 fn after_locking_only_the_profile_and_secrets_stay_with_the_creation_time() {
     for insecure in [true, false] {
         let h = harness(if insecure { "frozen file" } else { "frozen os" });
         let available = run(h.app.state()).keystore;
-        if !insecure && available == dto::Keystore::Unavailable {
+        // Keystore ОС — лише DPAPI на Windows-хості: тест не чіпає служби Secret Service сеансу розробника.
+        if !insecure && (!cfg!(windows) || available == dto::Keystore::Unavailable) {
             continue;
         }
         let now = || {

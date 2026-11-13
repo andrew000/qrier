@@ -728,6 +728,9 @@ struct View {
     /// Зустріч, на якій незнайомий пропонує нове повідомлення: розкриття, копії, службові кадри вузла
     /// (квитанція чи відмова).
     offered: String,
+    /// Наступна зустріч: незнайомий пропонує те саме повідомлення ще раз (ACK міг ще не дійти), а вузол
+    /// відповідає за своїм `seen`.
+    again: String,
     /// Чи прийшов ACK нового повідомлення до кінця наступної зустрічі.
     ack: bool,
 }
@@ -775,14 +778,21 @@ fn stranger_view(case: &str) -> View {
         s.copies(&id),
         report_r.stats.other,
     );
-    let (report_s2, _) = meet(&mut s, &mut r, NOW + 5_060);
+    let (report_s2, report_r2) = meet(&mut s, &mut r, NOW + 5_060);
     assert!(report_s2.peer.is_none(), "{case}");
+    let again = format!(
+        "службові кадри вузла {}, передача {}, отримано вузлом {}",
+        report_r2.stats.other,
+        report_s2.stats.transfer,
+        report_r2.received.len()
+    );
     let ack = [report_s.own_acked, report_s2.own_acked]
         .concat()
         .contains(&id);
     View {
         quiet,
         offered,
+        again,
         ack,
     }
 }
@@ -804,5 +814,10 @@ fn the_stranger_cannot_tell_a_pending_request_from_an_unknown_or_declined_one() 
     assert_eq!(pending.offered, unknown.offered);
     assert_eq!(pending.offered, declined.offered);
     assert!(pending.offered.starts_with("розкрито false, Contacts 0"));
+    assert_eq!(pending.again, unknown.again);
+    assert_eq!(
+        pending.again, declined.again,
+        "id у seen в усіх трьох випадках"
+    );
     assert!(pending.ack && unknown.ack && !declined.ack);
 }

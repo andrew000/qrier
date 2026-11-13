@@ -5,7 +5,7 @@
 **Дата:** 2026-11-12; оновлено 2026-11-13 (кроки 6–10, зі слів власника)
 **Хто виконував:** власник, із третім ПК
 
-**Збірки.** Кроки 0–5 — коміт із розділу 0. Кроки 6, 8 і 9 проходилися на збірці **до** `26a2f5e` (точний коміт не записано). Крок 10 буде пройдено на збірці після гілки `requests-not-contacts`.
+**Збірки.** Кроки 6, 8 і 9 проходилися на збірці **до** `26a2f5e` (точний коміт не записано). Крок 10 буде пройдено на збірці після гілки `requests-not-contacts`.
 
 ## 0. Підготовка
 
@@ -93,12 +93,12 @@
 | Очікування кроку 7 | Тест (файл :: тест) | Де запускається |
 | --- | --- | --- |
 | п. 1: пасивний режим лишається увімкненим після блокування й розблокування | `crates/qrier-desktop/tests/app.rs` :: `passive_mode_and_labels_survive_locking` | обидві ОС |
-| п. 1: нова мітка контакта лишається після блокування й розблокування | те саме | обидві ОС |
-| п. 1: «Сховище» — заповнення й механізм секретів (дані) | те саме (`status`: розмір профілю, зайняте, відсоток, механізм секретів — запасний файл); `crates/qrier-desktop/tests/app.rs` :: `after_locking_only_the_profile_and_secrets_stay_with_the_creation_time` (механізм секретів ОС: DPAPI на Windows-хості) | обидві ОС; DPAPI — лише Windows-хост |
+| п. 1: змінена мітка контакта лишається після блокування й розблокування | те саме (мітку змінює `set_label` перед блокуванням) | обидві ОС |
+| п. 1: «Сховище» — заповнення й механізм секретів (дані) | те саме (`status`: розмір профілю, зайняте, відсоток, механізм секретів — запасний файл); `crates/qrier-desktop/tests/app.rs` :: `after_locking_only_the_profile_and_secrets_stay_with_the_creation_time` (механізм секретів ОС: DPAPI на Windows-хості) | обидві ОС; DPAPI — лише Windows-хост; Secret Service — **лише вручну, не перевірено** |
 | п. 1: те саме у вікні (як панель «Сховище» це показує) | — | **лише вручну, не перевірено** |
 | п. 2: автоблокування типово вимкнене | `crates/qrier-desktop/src/ui/state_tests.rs` :: `autolock_fires_after_idle_minutes_once` (стан-машина з підставним часом) | обидві ОС |
 | п. 2: «5 хв» без дій блокує рівно через 300 с, дія скидає відлік, блокування не повторюється | те саме; `autolock_counts_from_the_moment_it_is_switched_on` | обидві ОС |
-| п. 2: після автоблокування — екран розблокування | `crates/qrier-desktop/src/ui/state_tests.rs` :: `start_reads_the_state_and_screens_follow_the_phase`, `unlocking_loads_everything_once_and_locking_resets_the_main_window` | обидві ОС |
+| п. 2: після автоблокування — екран розблокування | ланцюжок у `crates/qrier-desktop/src/ui/state_tests.rs`: `Effect::Lock` → `Locked` → `LoadState` (`unlocking_loads_everything_once_and_locking_resets_the_main_window`), фаза `Locked` — екран розблокування з фокусом у полі PIN (`start_reads_the_state_and_screens_follow_the_phase`) | обидві ОС |
 | п. 2: таймер справжнього вікна (підписка `time::every` в iced) | — | **лише вручну, не перевірено** |
 | п. 3: закриття хрестиком спершу блокує профіль | `crates/qrier-desktop/src/ui/state_tests.rs` :: `start_reads_the_state_and_screens_follow_the_phase` (`CloseRequested` → `Effect::Exit`); виконання `Effect::Exit` (`App::lock`, потім вихід) — у `ui/run.rs`, без вікна не запускається | обидві ОС; виконання у вікні й «за секунду-дві» — **лише вручну, не перевірено** |
 | п. 3: у каталозі даних лише `profile` і файл секретів (`secrets` для DPAPI, `secrets.insecure` для запасного файла, нічого для Secret Service) | `crates/qrier-desktop/tests/app.rs` :: `after_locking_only_the_profile_and_secrets_stay_with_the_creation_time` | запасний файл — обидві ОС; DPAPI — Windows-хост; Secret Service — **лише вручну, не перевірено** (у контейнері його немає) |
