@@ -56,7 +56,6 @@ impl Drop for TempDir {
     }
 }
 
-/// Заповнює буфер відтворюваними байтами.
 /// Чи дочірній процес завершився через `std::process::abort` у точці падіння. На Unix це сигнал `SIGABRT`
 /// без коду виходу. На Windows `abort` іде через `__fastfail`, і процес завершується з кодом
 /// `STATUS_STACK_BUFFER_OVERRUN` (`0xC0000409`): коду виходу не бракує, тож перевірка `code() == None` там
@@ -75,6 +74,7 @@ pub fn aborted(status: &std::process::ExitStatus) -> bool {
     }
 }
 
+/// Заповнює буфер відтворюваними байтами.
 pub fn rand_fill(rng: &mut TestRng, out: &mut [u8]) {
     let Ok(()) = rand_core::TryRng::try_fill_bytes(rng, out);
 }
