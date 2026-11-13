@@ -463,3 +463,42 @@ fn refused_first_messages_are_remembered_and_free_the_budget_for_contacts() {
     );
     assert!(b.bodies().is_empty() || b.bodies() == [b"from a contact".as_slice()]);
 }
+
+/// Неприйнятий запит уже бере участь у Reveal і PRoPHET (ADR-0085, «Що бачать інші»): перше повідомлення
+/// незнайомого створило в отримувача сесію, а розкриття йде за тегами сесій. Тест фіксує нинішню поведінку,
+/// не бажану: рішення — за власником.
+#[test]
+fn an_unaccepted_request_is_revealed_on_a_direct_meeting() {
+    let (mut a, mut b) = (party("reveal a"), party("reveal b"));
+    one_way(&mut a, &mut b);
+    a.send(&b.id(), b"hi", NOW);
+    let (report_a, report_b) = meet(&mut a, &mut b, NOW);
+    assert!(
+        report_a.peer.is_none() && report_b.peer.is_none(),
+        "до першої доставки сесії в B немає"
+    );
+    assert!(b.node.store().is_request(&a.id()).unwrap());
+    let (report_a, report_b) = meet(&mut a, &mut b, NOW + 4_000);
+    assert_eq!(report_a.peer, Some(b.id()));
+    assert_eq!(report_b.peer, Some(a.id()), "B розкриває незнайомого");
+    let gamma = b.node.params().gamma;
+    assert!(
+        b.node
+            .store()
+            .prophet(&a.id(), gamma, NOW + 4_000)
+            .unwrap()
+            .is_some(),
+        "і веде для нього оцінку PRoPHET"
+    );
+    // Після відхилення сесії немає, тож і розкриття немає.
+    b.node.decline_request(&a.id(), NOW + 5_000).unwrap();
+    let (_, report_b) = meet(&mut a, &mut b, NOW + 9_000);
+    assert!(report_b.peer.is_none());
+    assert!(
+        b.node
+            .store()
+            .prophet(&a.id(), gamma, NOW + 9_000)
+            .unwrap()
+            .is_none()
+    );
+}

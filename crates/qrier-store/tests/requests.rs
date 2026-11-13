@@ -494,3 +494,52 @@ fn a_refused_first_message_leaves_only_its_id_in_seen() {
     assert!(w.store.inbox(10).unwrap().is_empty());
     assert_eq!(w.store.check_invariants().unwrap(), None);
 }
+
+/// Відхилення прибирає все, що вузол міг накопичити про незнайомого: оцінку PRoPHET і статистику передач
+/// (незнайомий із сесією розкривається на прямій зустрічі) і власну історію (профілі до v6).
+#[test]
+fn decline_removes_prophet_handoffs_stats_and_outbox_of_the_stranger() {
+    let mut w = world("declineAll");
+    let mut alice = stranger("alice", &w);
+    send(&mut w, &mut alice, b"hi", NOW).unwrap();
+    let node = alice.node();
+    w.store.set_prophet(&node, 0.5, NOW).unwrap();
+    let own = bundle(Spec::new(90, 90));
+    assert!(w.store.queue_own(&own, 4, NOW).unwrap());
+    w.store
+        .hand_over_batch(&[(*own.id(), 2)], &node, NOW)
+        .unwrap();
+    let sid = w.store.sessions_with(&node).unwrap()[0].0;
+    w.store
+        .send_recorded(sid, NOW, b"old", |session, lamport| {
+            let mut rng = TestRng::new(b"old outbox");
+            Ok::<_, StoreError>(common::own_outgoing(session, lamport, NOW, 91, &mut rng))
+        })
+        .unwrap();
+    let count = |w: &World, table: &str, column: &str| {
+        w.store
+            .query_text(&format!(
+                "SELECT cast(count(*) AS TEXT) FROM {table} WHERE {column} = x'{}'",
+                node.as_bytes()
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<String>()
+            ))
+            .unwrap()
+    };
+    assert_eq!(count(&w, "prophet", "contact_node_id"), "1");
+    assert_eq!(count(&w, "handoffs", "contact_node_id"), "1");
+    assert_eq!(count(&w, "contact_stats", "contact_node_id"), "1");
+    assert_eq!(count(&w, "outbox", "peer"), "1");
+
+    w.store.decline_request(&node, NOW + 1).unwrap();
+    for (table, column) in [
+        ("prophet", "contact_node_id"),
+        ("handoffs", "contact_node_id"),
+        ("contact_stats", "contact_node_id"),
+        ("outbox", "peer"),
+    ] {
+        assert_eq!(count(&w, table, column), "0", "{table}");
+    }
+    assert_eq!(w.store.check_invariants().unwrap(), None);
+}

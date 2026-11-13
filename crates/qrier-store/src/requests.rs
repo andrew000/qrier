@@ -283,8 +283,9 @@ impl Store {
         Ok(())
     }
 
-    /// Відхиляє запит однією транзакцією: видаляє повідомлення, дірки, лічильник розмови, сесії, позначки й
-    /// мітку відправника (`secure_delete` затирає сторінки) і додає його до списку відхилених. Понад
+    /// Відхиляє запит однією транзакцією: видаляє повідомлення, дірки, лічильник розмови, сесії, позначки,
+    /// мітку, оцінку PRoPHET, статистику передач і власну історію відправника (`secure_delete` затирає
+    /// сторінки) і додає його до списку відхилених. Понад
     /// [`DECLINED_MAX`] витісняється найдавніше відхилення.
     ///
     /// # Помилки
@@ -307,6 +308,15 @@ impl Store {
         tx.execute("DELETE FROM sessions WHERE peer = ?1", [key])?;
         tx.execute("DELETE FROM contact_marks WHERE node_id = ?1", [key])?;
         tx.execute("DELETE FROM contact_labels WHERE node_id = ?1", [key])?;
+        // Незнайомий із сесією розкривається на прямій зустрічі, тож міг отримати оцінку PRoPHET і статистику
+        // передач; власні повідомлення йому — лише в профілях до v6 (ADR-0085).
+        tx.execute("DELETE FROM prophet WHERE contact_node_id = ?1", [key])?;
+        tx.execute("DELETE FROM handoffs WHERE contact_node_id = ?1", [key])?;
+        tx.execute(
+            "DELETE FROM contact_stats WHERE contact_node_id = ?1",
+            [key],
+        )?;
+        tx.execute("DELETE FROM outbox WHERE peer = ?1", [key])?;
         tx.execute(
             "INSERT INTO declined (node_id, declined_at) VALUES (?1, ?2) \
              ON CONFLICT (node_id) DO UPDATE SET declined_at = excluded.declined_at",
