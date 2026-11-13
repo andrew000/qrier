@@ -177,6 +177,7 @@
 | `just build-windows` | зелений на `689a0cf`: `qrier-desktop.exe` SHA-256 `5d8d9332750ffc926de29ccb7b99ded16ee54ff32153b5205230e7722e158a52`, `qrier-cli.exe` — `5dc846f7ed19e9e599a3c06776dff03ba696911e893b9f5ed40c856f04540d95`; звіт: «версії збігаються з docs/overview.md» (MSVC 18.12.0) |
 | Тести на Windows-хості (`689a0cf`) | `qrier-core/tests/requests.rs` — 11; `qrier-desktop` — усі (33 модульні, 7 `app`, `shots`, doctest); `qrier-cli/tests/commands.rs` — усі 9 (у Linux їх 10: один тест — лише Linux) |
 | Запуск `qrier-desktop.exe` (`QRIER_DESKTOP_EXIT_AFTER=6`) | release на `689a0cf`: типовий рендерер і `ICED_BACKEND=tiny-skia` — код 0; до створення профілю жодного файлу в каталозі даних |
+| Перед злиттям (третя ітерація, `ed8cac8`) | `just check` зелений (75 наборів), `just ci` зелений; мутації відхилення — 10, виявлено всі. Команди `just test-windows` на хості в довіреній мережі: `qrier-core`, `qrier-desktop`, `qrier-keystore`, `qrier-transport-lan` (14 з 14) і нові `qrier-store/tests/requests.rs` (16) — зелені. Падають лише 9 відомих тестів аварійного відновлення `qrier-store`: їх виправлено на `windows-hardening`, і після злиття обох гілок `just test-windows` проганяється на `master` |
 | Знімки (`just ui-shots`) | 10–13 нові; решта змінилася лише підписом дати |
 
 ## Для власника
