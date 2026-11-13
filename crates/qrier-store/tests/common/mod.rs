@@ -31,6 +31,12 @@ impl TempDir {
     pub fn new(label: &str) -> Self {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
+        // Мітка буває назвою точки падіння (`duress:after_head`), а символи `<>:"/\|?*` Windows у
+        // назвах файлів не допускає: «The directory name is invalid» (os error 267).
+        let label: String = label
+            .chars()
+            .map(|c| if "<>:\"/\\|?*".contains(c) { '-' } else { c })
+            .collect();
         let path = std::env::temp_dir().join(format!(
             "qrier-store-{label}-{}-{unique}",
             std::process::id()
@@ -51,6 +57,24 @@ impl Drop for TempDir {
 }
 
 /// Заповнює буфер відтворюваними байтами.
+/// Чи дочірній процес завершився через `std::process::abort` у точці падіння. На Unix це сигнал `SIGABRT`
+/// без коду виходу. На Windows `abort` іде через `__fastfail`, і процес завершується з кодом
+/// `STATUS_STACK_BUFFER_OVERRUN` (`0xC0000409`): коду виходу не бракує, тож перевірка `code() == None` там
+/// хибна. Властивість та сама — процес обірвано в точці падіння, без розгортання стеку й без деструкторів.
+#[allow(dead_code)]
+pub fn aborted(status: &std::process::ExitStatus) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        status.signal() == Some(6)
+    }
+    #[cfg(windows)]
+    {
+        // Порівняння бітів коду NTSTATUS: `0xC0000409` як `i32`.
+        status.code() == Some(i32::from_ne_bytes(0xC000_0409_u32.to_ne_bytes()))
+    }
+}
+
 pub fn rand_fill(rng: &mut TestRng, out: &mut [u8]) {
     let Ok(()) = rand_core::TryRng::try_fill_bytes(rng, out);
 }

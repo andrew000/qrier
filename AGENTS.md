@@ -89,7 +89,8 @@ just mutation    # мутаційна перевірка за docs/research/muta
 just sim         # запуск симулятора з параметрами за замовчуванням
 just check       # fmt + clippy (два проходи) + test + deny + doc + fuzz-build
 just build-repro # відтворювана release-збірка (див. §6) + sha256 артефактів
-just build-windows # release-збірка qrier-cli на Windows-хості (виняток §4) + sha256
+just build-windows # release-збірка qrier-cli і qrier-desktop на Windows-хості (виняток §4): NASM обов'язковий, перевірка aesni_/vpaes_ і AESENC (ADR-0086) + sha256
+just test-windows  # cargo test на Windows-хості: qrier-store, qrier-keystore, qrier-transport-lan, qrier-core, qrier-desktop
 just ci          # act workflow_dispatch -j check --var ACT=true (локальний прогін GitHub Actions)
 ```
 
@@ -105,6 +106,7 @@ just ci          # act workflow_dispatch -j check --var ACT=true (локальн
 
 - Workflow `check.yml` (лише для `act`): job `check` = `just check` у пінованому контейнері. На GitHub не виконується (див. §8).
 - Основна гілка — `master`. Локально перед злиттям гілки в `master`: `just ci` (через `act`). Злиття тільки з зеленим `just ci`.
+- Перед злиттям змін у `qrier-store`, `qrier-keystore`, `qrier-transport-lan`, `qrier-core` або `qrier-desktop` — ще й зелений `just test-windows` на Windows-хості (рішення власника 2026-11-13): контейнер Windows-шляхів цих крейтів не перевіряє.
 - Образ runner'а для `act`: той самий Dockerfile, не `catthehacker/*`.
 
 ## 8. Процес роботи

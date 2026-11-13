@@ -320,7 +320,10 @@ fn every_point_keeps_the_transaction_atomic() {
         store.close(NOW).unwrap();
 
         let status = spawn_child(&path, operation, failpoint);
-        assert_eq!(status.code(), None, "{operation}/{failpoint}: мав упасти");
+        assert!(
+            common::aborted(&status),
+            "{operation}/{failpoint}: мав упасти, а не {status:?}"
+        );
 
         let (_, store) = open(&path);
         assert_eq!(
@@ -352,7 +355,7 @@ fn delivery_interrupted_before_commit_succeeds_on_retry() {
         prepare(&path);
         prepare_sessions(&path);
         let status = spawn_child(&path, operation, failpoint);
-        assert_eq!(status.code(), None);
+        assert!(common::aborted(&status), "{status:?}");
 
         let script = script();
         let (_, mut store) = open(&path);
@@ -375,7 +378,7 @@ fn send_interrupted_after_commit_does_not_reuse_the_message_key() {
     prepare(&path);
     prepare_sessions(&path);
     let status = spawn_child(&path, "send", "send:after_commit");
-    assert_eq!(status.code(), None);
+    assert!(common::aborted(&status), "{status:?}");
 
     let script = script();
     let (_, mut store) = open(&path);

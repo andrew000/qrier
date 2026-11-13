@@ -1154,7 +1154,7 @@ impl Run {
         let after = self.store().snapshot().unwrap();
         let secrets_after = self.store().secret_snapshot().unwrap();
 
-        let aborted = status.code().is_none();
+        let aborted = common::aborted(&status);
         if !aborted {
             assert!(status.success(), "дочірній процес завершився помилкою");
         }
