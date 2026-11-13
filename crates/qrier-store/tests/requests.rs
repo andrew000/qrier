@@ -467,3 +467,30 @@ fn a_declined_stranger_never_reaches_the_inbox_while_contacts_do() {
     send(&mut w, &mut alice, b"contact still gets through", NOW).unwrap();
     assert_eq!(messages(&w.store, &alice.node()), 2);
 }
+
+/// Відкинуте перше повідомлення (ADR-0085, п. 6): лише `bundle_id` у `seen`, тіло, якщо лежало як чуже, видалено.
+#[test]
+fn a_refused_first_message_leaves_only_its_id_in_seen() {
+    let mut w = world("refused");
+    let held = bundle(Spec::new(77, 77));
+    w.store
+        .accept(
+            &qrier_store::Incoming {
+                bundle: &held,
+                priority: 0,
+                copies: 2,
+                source: common::label(3),
+            },
+            NOW,
+        )
+        .unwrap();
+    assert!(w.store.bundle(held.id()).unwrap().is_some());
+    let fresh = bundle(Spec::new(78, 78));
+    for one in [&held, &fresh] {
+        w.store.remember_refused(one, NOW).unwrap();
+        assert!(w.store.bundle(one.id()).unwrap().is_none(), "тіла немає");
+        assert!(w.store.has_seen(one.id()).unwrap(), "id у seen");
+    }
+    assert!(w.store.inbox(10).unwrap().is_empty());
+    assert_eq!(w.store.check_invariants().unwrap(), None);
+}

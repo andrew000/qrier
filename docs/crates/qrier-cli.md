@@ -73,7 +73,7 @@ qrier-cli meet <профіль A> <секрети A> <профіль B> <сек�
 
 Тести вузла (`node.rs`, `pipe.rs`) переїхали в `qrier-core` разом із кодом. Наскрізно — `just lan-test`: два контейнери без маршруту назовні й кур'єр `carol` у двох мережах Docker.
 
-**Мутації:** розділ `cli/app` у [mutation-testing.md](../research/mutation-testing.md); мутації колишніх модулів `node`, `message`, `pipe`, `lan` тепер ідуть як `core/*`.
+**Мутації:** розділ `cli/app` у [mutation-testing.md](../research/mutation-testing.md), 15, усі виявлено (останній прогін — гілка `ui-requests`: `requests`, `accept`, `inbox` без запитів); мутації колишніх модулів `node`, `message`, `pipe`, `lan` тепер ідуть як `core/*`.
 
 **Покриття** вимірювалося на етапі 0 (`just cli-coverage`, commit `3d29df3`), коли вузол ще жив тут: [таблиця](../research/data/coverage-qrier-cli.txt), [без модулів `tests`](../research/data/coverage-qrier-cli-no-tests.txt), [непокриті рядки](../research/data/coverage-qrier-cli-missed.txt). На етапі 1 не повторювалося.
 

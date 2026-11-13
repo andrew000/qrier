@@ -1,5 +1,5 @@
 # мутаційна перевірка
-# гілка lan-fixes: mutation-lan-fixes-e164162-20261111T063906Z-run1.txt; запити від незнайомих (гілка ui-requests, ADR-0085): mutation-ui-requests-aad374b-20261112T090222Z-run1.txt, повтор доповненого — mutation-ui-requests-fix-aad374b-20261112T091708Z-run1.txt
+# гілка lan-fixes: mutation-lan-fixes-e164162-20261111T063906Z-run1.txt; запити від незнайомих (гілка ui-requests, ADR-0085): mutation-ui-requests-aad374b-20261112T090222Z-run1.txt, повтор доповненого — mutation-ui-requests-fix-aad374b-20261112T091708Z-run1.txt; друга ітерація ui-requests (рішення власника 2026-11-13): mutation-ui-requests-a2-9e2452e-20261113T072940Z-run1.txt, повтор доповненого — mutation-ui-requests-a2-fix-9e2452e-20261113T074835Z-run1.txt
 # commit=e164162b970a2f7b8926f73c4c966643fe45cc8f змінених файлів у crates=0 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
 # індекс|модуль|стан|мутація|кількість тестів|тести
 904|core/node|caught|L власних не з параметра|5|last_copy_goes_to_the_contact_that_knows_the_destination_better last_copy_stays_when_the_holder_knows_the_destination_better run_parameters_reach_the_bundles suspect_contact_does_not_get_the_last_copy without_the_rule_the_statistics_do_not_matter
@@ -90,8 +90,8 @@
 1013|core/profile|caught|PIN додає не лише Normal|2|adding_a_pin_from_the_decoy_looks_like_a_wrong_pin duress_pin_opens_an_empty_decoy_and_leaves_the_real_profile
 1014|core/profile|caught|wipe лишає секрети|2|wipe_destroys_the_secrets_first_and_nothing_opens_after wiping_through_the_core_leaves_nothing_to_open
 1015|core/run|caught|раніше при повідомленні не діє|3|a_message_sent_through_core_is_delivered_and_acknowledged new_outgoing_calls_at_once_and_simultaneous_calls_settle simultaneous_calls_without_a_known_peer_do_not_loop
-1016|core/run|caught|форма завжди повна|1|first_message_form_follows_the_mutual_mark
-1017|core/run|caught|форма завжди коротка|1|first_message_form_follows_the_mutual_mark
+1049|core/run|caught|форма завжди повна|1|first_message_form_follows_the_heard_mark
+1050|core/run|caught|форма завжди коротка|1|first_message_form_follows_the_heard_mark
 1018|core/run|caught|доставка не позначається|2|a_courier_with_two_transports_carries_a_message_and_its_ack a_message_sent_through_core_is_delivered_and_acknowledged
 1019|core/run|caught|позначка heard не ставиться|1|a_message_sent_through_core_is_delivered_and_acknowledged
 1020|core/run|caught|позначка mutual не ставиться|2|a_message_sent_through_core_is_delivered_and_acknowledged first_message_form_follows_the_mutual_mark
@@ -135,3 +135,8 @@
 1055|core/run|caught|контакти без прийнятих запитів|1|a_request_is_listed_read_accepted_and_then_answered
 1056|core/run|caught|відбиток запиту не того вузла|1|a_request_is_listed_read_accepted_and_then_answered
 1057|core/node|caught|відмова запиту обриває зустріч|1|a_message_beyond_the_request_limit_is_refused_mid_meeting
+1051|core/run|caught|взаємно знову дає коротку форму|1|first_message_form_follows_the_heard_mark
+1061|core/node|caught|нерозкрите перше повідомлення не пам'ятається|1|undecryptable_bundle_with_my_tag_is_not_stored
+1062|core/node|caught|відкинуте перше повідомлення не пам'ятається|2|node_id_only_from_an_unknown_sender_is_refused_and_remembered refused_first_messages_are_remembered_and_free_the_budget_for_contacts
+1063|core/node|caught|приймається не запит|1|a_request_is_listed_read_accepted_and_then_answered
+1064|core/node|caught|відхиляється не запит|1|a_declined_request_disappears_with_its_messages

@@ -1,0 +1,5 @@
+# мутаційна перевірка
+# commit=9e2452e760aa856670954a78809181c7e17db6b4 змінених файлів у crates=1 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+460|store/requests|caught|відкинуте лишає тіло|1|a_refused_first_message_leaves_only_its_id_in_seen
+461|store/requests|caught|відкинуте не пишеться в seen|1|a_refused_first_message_leaves_only_its_id_in_seen
