@@ -143,3 +143,7 @@
 - **[Ref 93]** Bernstein D. J. *Cache-timing attacks on AES.* 2005. <https://cr.yp.to/antiforgery/cachetiming-20050414.pdf>
 - **[Ref 94]** Osvik D. A., Shamir A., Tromer E. *Cache Attacks and Countermeasures: the Case of AES.* CT-RSA 2006, LNCS 3860, pp. 1–20. <https://doi.org/10.1007/11605805_1>
 - **[Ref 95]** OpenSSL Project. *EVP_RAND(7) — the random bit generator* та *RAND(7).* OpenSSL 3.6 manual pages. <https://docs.openssl.org/3.6/man7/EVP_RAND/>, <https://docs.openssl.org/3.6/man7/RAND/>
+- **[Ref 96]** Hamburg M. *Accelerating AES with Vector Permute Instructions.* CHES 2009, LNCS 5747, pp. 18–32. <https://doi.org/10.1007/978-3-642-04138-9_2>
+- **[Ref 97]** Gueron S. *Intel Advanced Encryption Standard (AES) New Instructions Set.* Intel white paper 323641-001, rev. 3.01, 2012.
+- **[Ref 98]** dalek-cryptography. *curve25519-dalek 5.0.0, README, розділ «Safety».* <https://github.com/dalek-cryptography/curve25519-dalek>
+- **[Ref 99]** RustCrypto. *chacha20 0.9.1, poly1305 0.8.0: README, примітки щодо постійного часу.* <https://github.com/RustCrypto/stream-ciphers>, <https://github.com/RustCrypto/universal-hashes>
