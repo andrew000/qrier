@@ -912,7 +912,7 @@ fn declining_asks_first_and_cancel_keeps_the_request() {
         ui.update(Message::RequestDeclined("rr".to_owned(), Ok(()))),
         vec![Effect::LoadRequests]
     );
-    assert_eq!(ui.main.pane, Pane::Chat);
+    assert_eq!(ui.main.pane, Pane::Requests, "назад до переліку");
     assert_eq!(ui.main.selected, None);
     assert!(!ui.main.declining && !ui.main.deciding);
     assert!(ui.main.history.is_empty());
@@ -947,7 +947,7 @@ fn a_request_that_disappears_closes_its_screen_and_a_card_reloads_requests() {
     ui.update(Message::SelectRequest("rr".to_owned()));
     ui.update(Message::DeclineRequest);
     ui.update(Message::Requests(Ok(Vec::new())));
-    assert_eq!(ui.main.pane, Pane::Chat);
+    assert_eq!(ui.main.pane, Pane::Chat, "запитів не лишилося — до розмов");
     assert!(!ui.main.declining);
     assert!(ui.selected_request().is_none());
 
@@ -985,4 +985,30 @@ fn message_counts_use_ukrainian_plurals() {
         assert_eq!(strings::messages_count(count), expected);
     }
     assert_eq!(strings::request_row(3, "09:30"), "3 повідомлення · 09:30");
+}
+
+/// Перелік запитів — окрема панель (рішення власника 2026-11-13): рядок «Запити · N» відкриває її, звідти —
+/// екран запиту; зниклий запит повертає до переліку, порожній перелік — до розмов.
+#[test]
+fn the_requests_list_is_a_separate_pane() {
+    let (mut ui, _) = unlocked();
+    ui.update(Message::Requests(Ok(vec![
+        request("rr", 1),
+        request("ss", 2),
+    ])));
+    assert_eq!(
+        ui.update(Message::Open(Pane::Requests)),
+        vec![Effect::LoadRequests]
+    );
+    assert_eq!(ui.main.pane, Pane::Requests);
+    ui.update(Message::SelectRequest("ss".to_owned()));
+    assert_eq!(ui.main.pane, Pane::Request);
+    ui.update(Message::Requests(Ok(vec![request("rr", 1)])));
+    assert_eq!(
+        ui.main.pane,
+        Pane::Requests,
+        "зниклий запит — назад до переліку"
+    );
+    ui.update(Message::Requests(Ok(Vec::new())));
+    assert_eq!(ui.main.pane, Pane::Chat, "порожній перелік — до розмов");
 }

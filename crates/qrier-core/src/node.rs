@@ -435,6 +435,32 @@ impl Node {
         }
     }
 
+    /// Приймає запит від незнайомого: відправник стає контактом без картки (ADR-0085). Цю саму логіку
+    /// кличуть і `Core::accept_request`, і `qrier-cli accept`.
+    ///
+    /// # Помилки
+    ///
+    /// [`NodeError::NoRequest`], якщо `peer` не відкритий запит; [`NodeError::Store`].
+    pub fn accept_request(&mut self, peer: &NodeId, now: u64) -> Result<(), NodeError> {
+        if !self.store.is_request(peer)? {
+            return Err(NodeError::NoRequest);
+        }
+        Ok(self.store.accept_request(peer, now)?)
+    }
+
+    /// Відхиляє запит від незнайомого: повідомлення й сесії видаляються, відправник — у списку відхилених
+    /// (ADR-0085).
+    ///
+    /// # Помилки
+    ///
+    /// [`NodeError::NoRequest`], якщо `peer` не відкритий запит; [`NodeError::Store`].
+    pub fn decline_request(&mut self, peer: &NodeId, now: u64) -> Result<(), NodeError> {
+        if !self.store.is_request(peer)? {
+            return Err(NodeError::NoRequest);
+        }
+        Ok(self.store.decline_request(peer, now)?)
+    }
+
     /// Починає зустріч.
     ///
     /// # Помилки
@@ -803,7 +829,11 @@ impl Node {
         if self.first_contact.dest_tag(epoch) != tag {
             return Ok(None);
         }
+        // Відкинуте перше повідомлення з нашим тегом пам'ятається в `seen` (рішення власника 2026-11-13,
+        // ADR-0085): наступна пропозиція того самого bundle відхиляється за заголовком і не забирає бюджету
+        // перших повідомлень. ACK немає.
         let Ok(first) = FirstMessage::open(bundle.payload(), &self.first_contact) else {
+            self.store.remember_refused(bundle, now)?;
             return Ok(None);
         };
         let result = self.store.deliver_first(
@@ -813,7 +843,11 @@ impl Node {
             now,
             |session, plain| open_message(session, plain, &spec, rng),
         );
-        keep_foreign(result)
+        let delivery = keep_foreign(result)?;
+        if delivery.is_none() {
+            self.store.remember_refused(bundle, now)?;
+        }
+        Ok(delivery)
     }
 }
 

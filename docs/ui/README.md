@@ -21,9 +21,10 @@ docker compose run --rm dev just ui-shots
 | Моя картка й нова картка | [7-card-light](7-card-light-tiny-skia.png) | [7-card-dark](7-card-dark-tiny-skia.png) | власний відбиток, строк 7/30/90, попередній перегляд картки з міткою й позначками |
 | Налаштування | [8-settings-light](8-settings-light-tiny-skia.png) | [8-settings-dark](8-settings-dark-tiny-skia.png) | пасивний режим, тема, блокування й автоблокування, PIN примусу, сховище, знищення з утриманням (смуга на 40 %) |
 | Вузли поруч | [9-nearby-light](9-nearby-light-tiny-skia.png) | [9-nearby-dark](9-nearby-dark-tiny-skia.png) | анонімні вузли, підсумки зустрічей, збої з'єднання, нещодавні зустрічі |
-| Список із запитом | [10-requests-light](10-requests-light-tiny-skia.png) | [10-requests-dark](10-requests-dark-tiny-skia.png) | розділ «Запити» з лічильником над контактами (ADR-0085): два слова відбитка, кількість повідомлень і час останнього |
-| Запит від незнайомого | [11-request-light](11-request-light-tiny-skia.png) | [11-request-dark](11-request-dark-tiny-skia.png) | відбиток із шести слів, текст, пояснення, «Прийняти» і «Відхилити»; поля вводу немає |
-| Підтвердження відхилення | [12-decline-light](12-decline-light-tiny-skia.png) | [12-decline-dark](12-decline-dark-tiny-skia.png) | дія незворотна: «Скасувати» або «Відхилити назавжди» |
+| Рядок «Запити · N» | [10-requests-light](10-requests-light-tiny-skia.png) | [10-requests-dark](10-requests-dark-tiny-skia.png) | один рядок над контактами (ADR-0085, рішення власника 2026-11-13): контакти не зсуваються |
+| Перелік запитів | [11-requests-list-light](11-requests-list-light-tiny-skia.png) | [11-requests-list-dark](11-requests-list-dark-tiny-skia.png) | праворуч: два слова відбитка, кількість повідомлень і час останнього |
+| Запит від незнайомого | [12-request-light](12-request-light-tiny-skia.png) | [12-request-dark](12-request-dark-tiny-skia.png) | відбиток із шести слів, текст, пояснення, «Прийняти» і «Відхилити», «← Запити»; поля вводу немає |
+| Підтвердження відхилення | [13-decline-light](13-decline-light-tiny-skia.png) | [13-decline-dark](13-decline-dark-tiny-skia.png) | дія незворотна: «Скасувати» або «Відхилити назавжди» |
 
 ## Розмова
 
@@ -41,4 +42,6 @@ docker compose run --rm dev just ui-shots
 
 ## Запит від незнайомого
 
-![Запит від незнайомого, світла тема](11-request-light-tiny-skia.png)
+![Перелік запитів, світла тема](11-requests-list-light-tiny-skia.png)
+
+![Запит від незнайомого, світла тема](12-request-light-tiny-skia.png)

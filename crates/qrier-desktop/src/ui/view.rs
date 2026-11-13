@@ -355,15 +355,11 @@ fn sidebar(ui: &Ui, c: Colors) -> El<'_> {
     .align_y(Alignment::Center)
     .padding([10, 14]);
     let mut items = column![];
-    // Розділ «Запити» — лише якщо запити є (ADR-0085).
+    // Один рядок «Запити · N» над контактами — лише якщо запити є (ADR-0085). Сам перелік — праворуч, тож
+    // контакти не зсуваються вниз, скільки б запитів не було.
     if !ui.main.requests.is_empty() {
-        items = items.push(section(strings::REQUESTS, Some(ui.main.requests.len()), c));
-        for request in &ui.main.requests {
-            let selected = ui.main.pane == Pane::Request
-                && ui.main.selected.as_ref() == Some(&request.node_id);
-            items = items.push(request_row(request, selected, c));
-        }
-        items = items.push(section(strings::CONTACTS, None, c));
+        let open = matches!(ui.main.pane, Pane::Requests | Pane::Request);
+        items = items.push(requests_row(ui.main.requests.len(), open, c));
     }
     if ui.main.contacts.is_empty() {
         items = items.push(container(muted(strings::NO_CONTACTS, c)).padding(16));
@@ -416,19 +412,38 @@ fn avatar<'a>(name: &str, node: &str, size: f32) -> El<'a> {
     .into()
 }
 
-/// Заголовок розділу списку; лічильник — у кружку.
-fn section<'a>(name: &'a str, count: Option<usize>, c: Colors) -> El<'a> {
-    let mut line = row![text(name).size(13).font(INTER_SEMIBOLD).color(c.muted)]
+/// Рядок «Запити · N» над контактами: відкриває перелік запитів праворуч.
+fn requests_row<'a>(count: usize, open: bool, c: Colors) -> El<'a> {
+    let counter = container(text(count.to_string()).size(12).color(c.on_accent))
+        .padding([1, 8])
+        .style(move |_| theme::pill(c.accent, c.on_accent));
+    button(
+        row![
+            text(strings::REQUESTS).font(INTER_SEMIBOLD).size(15),
+            text("·").size(15),
+            counter
+        ]
         .spacing(8)
-        .align_y(Alignment::Center);
-    if let Some(count) = count {
-        line = line.push(
-            container(text(count.to_string()).size(12).color(c.on_accent))
-                .padding([1, 8])
-                .style(move |_| theme::pill(c.accent, c.on_accent)),
-        );
+        .align_y(Alignment::Center),
+    )
+    .padding([10, 14])
+    .width(Length::Fill)
+    .style(theme::contact_row(c, open))
+    .on_press(Message::Open(Pane::Requests))
+    .into()
+}
+
+/// Перелік запитів праворуч (ADR-0085).
+fn requests_pane(ui: &Ui, c: Colors) -> El<'_> {
+    let mut list = column![
+        title(strings::REQUESTS_TITLE).size(20),
+        muted(strings::REQUESTS_EXPLAIN, c)
+    ]
+    .spacing(8);
+    for request in &ui.main.requests {
+        list = list.push(request_row(request, false, c));
     }
-    container(line).padding([8, 14]).into()
+    list.into()
 }
 
 fn request_row<'a>(request: &'a dto::Request, selected: bool, c: Colors) -> El<'a> {
@@ -568,6 +583,7 @@ fn right(ui: &Ui, c: Colors) -> El<'_> {
                 .center(Length::Fill)
                 .into(),
         },
+        Pane::Requests => panel(requests_pane(ui, c)),
         Pane::Request => match ui.selected_request() {
             Some(request) => request_pane(ui, request, c),
             None => container(muted(strings::PICK_CONTACT, c).size(15))
@@ -724,7 +740,11 @@ fn request_pane<'a>(ui: &'a Ui, request: &'a dto::Request, c: Colors) -> El<'a> 
                     text(strings::REQUEST_TITLE).font(INTER_SEMIBOLD).size(16),
                     muted(strings::messages_count(request.messages), c)
                 ]
-                .spacing(2)
+                .spacing(2),
+                hfill(),
+                button(text(strings::BACK_TO_REQUESTS).size(13))
+                    .style(theme::flat(c))
+                    .on_press(Message::Open(Pane::Requests))
             ]
             .spacing(12)
             .align_y(Alignment::Center),

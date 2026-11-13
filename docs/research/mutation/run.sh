@@ -738,6 +738,8 @@ mutations() {
     mut store/requests "витісняється найновіше відхилення" 's/ORDER BY declined_at, node_id LIMIT \?1/ORDER BY declined_at DESC, node_id LIMIT ?1/'
     mut store/session "доставка без перевірки запиту" 's/    crate::requests::admit\(conn, peer, delivered\.body\.len\(\)\)\?;\n//'
     mut store/session "картка без зняття відхилення" 's/        crate::requests::on_card_added\(&tx, &node\)\?;\n//'
+    mut store/requests "відкинуте лишає тіло" 's/        tx\.execute\("DELETE FROM bundles WHERE id = \?1", \[&bundle\.id\(\)\[\.\.\]\]\)\?;\n        crate::accept::remember_seen/        crate::accept::remember_seen/'
+    mut store/requests "відкинуте не пишеться в seen" 's/        crate::accept::remember_seen\(&tx, &limits, bundle, at\)\?;\n        tx\.commit\(\)\?;\n        Ok\(\(\)\)\n    \}\n\n    \/\/\/ Коли відправника/        let _ = (\&limits, at);\n        tx.commit()?;\n        Ok(())\n    }\n\n    \/\/\/ Коли відправника/'
     mut store/session "send_recorded не пише історії" 's/self\.send_in\(sid, now, Some\(body\), seal\)/{ let _ = body; self.send_in(sid, now, None, seal) }/'
     mut store/store "межа історії вдвічі більша" 's/file_len \/ 100 \* crate::history::OUTBOX_PERCENT/file_len \/ 100 * 2 * crate::history::OUTBOX_PERCENT/'
     # Заморожений момент створення профілю на часі файлів (ADR-0077).
@@ -1367,8 +1369,9 @@ mutations() {
 
     # qrier-core: цикл і API (рішення власника 2026-11-10).
     mut core/run "раніше при повідомленні не діє" 's/                            peers\.hurry\(\);\n                            warn_if_full/                            let _ = \&peers;\n                            warn_if_full/'
-    mut core/run "форма завжди повна" 's/Ok\(if marks\.mutual \|\| marks\.heard \{/Ok(if false {/'
-    mut core/run "форма завжди коротка" 's/Ok\(if marks\.mutual \|\| marks\.heard \{/Ok(if true {/'
+    mut core/run "форма завжди повна" 's/Ok\(if marks\.heard \{/Ok(if false {/'
+    mut core/run "форма завжди коротка" 's/Ok\(if marks\.heard \{/Ok(if true {/'
+    mut core/run "взаємно знову дає коротку форму" 's/Ok\(if marks\.heard \{/Ok(if marks.mutual || marks.heard {/'
     mut core/run "доставка не позначається" 's/    node\.store_mut\(\)\.mark_delivered\(&report\.own_acked, now\)\?;\n//'
     mut core/run "позначка heard не ставиться" 's/            marks\.heard = true;\n            node\.store_mut\(\)\.set_contact_marks\(&from, marks\)\?;/            let _ = marks;/'
     mut core/run "позначка mutual не ставиться" 's/                    marks\.mutual = true;\n                    node\.store_mut\(\)\.set_contact_marks\(&id, marks\)\?;/                    let _ = marks;/'
@@ -1379,6 +1382,10 @@ mutations() {
     mut core/run "контакти без прийнятих запитів" 's/    ids\.extend\(node\.store\(\)\.accepted\(\)\?\);\n//'
     mut core/run "відбиток запиту не того вузла" 's/fingerprint: Fingerprint::of\(&request\.node_id\),/fingerprint: Fingerprint::of(\&NodeId::from_bytes([0; 32])),/'
     mut core/node "відмова запиту обриває зустріч" 's/\n\s+\| StoreError::Refused\(_\),//'
+    mut core/node "нерозкрите перше повідомлення не пам'ятається" 's/        let Ok\(first\) = FirstMessage::open\(bundle\.payload\(\), &self\.first_contact\) else \{\n            self\.store\.remember_refused\(bundle, now\)\?;/        let Ok(first) = FirstMessage::open(bundle.payload(), \&self.first_contact) else {/'
+    mut core/node "відкинуте перше повідомлення не пам'ятається" 's/        if delivery\.is_none\(\) \{\n            self\.store\.remember_refused\(bundle, now\)\?;\n        \}/        if delivery.is_none() {}/'
+    mut core/node "приймається не запит" 's/(pub fn accept_request\(&mut self, peer: &NodeId, now: u64\) -> Result<\(\), NodeError> \{\n)        if !self\.store\.is_request\(peer\)\? \{\n            return Err\(NodeError::NoRequest\);\n        \}\n/$1/'
+    mut core/node "відхиляється не запит" 's/(pub fn decline_request\(&mut self, peer: &NodeId, now: u64\) -> Result<\(\), NodeError> \{\n)        if !self\.store\.is_request\(peer\)\? \{\n            return Err\(NodeError::NoRequest\);\n        \}\n/$1/'
 
     # qrier-cli: цикл LAN і сигнал рукостискання (ADR-0069).
     mut core/run "кличе раніше за проміжок" 's/at\.elapsed\(\) >= wait/at.elapsed() >= Duration::ZERO/'
@@ -1557,6 +1564,13 @@ mutations() {
     mut desktop/ui/state "інша панель лишає підтвердження" 's/                self\.main\.declining = false;\n(                if pane != Pane::Chat \{)/$1/'
     mut desktop/ui/state "запит відкриває розмову" 's/        self\.main\.pane = Pane::Request;\n/        self.main.pane = Pane::Chat;\n/'
     mut desktop/strings "множина повідомлень без 11–14" 's/\(1, 11\) \| \(2\.\.=4, 12\.\.=14\) \| \(0 \| 5\.\.=9, _\) => "повідомлень",/(0 | 5..=9, _) => "повідомлень",/'
+    mut desktop/ui/state "після відхилення — до розмов, а не до переліку" 's/                            self\.main\.pane = Pane::Requests;\n                        \}\n                        vec!\[Effect::LoadRequests\]/                            self.main.pane = Pane::Chat;\n                        }\n                        vec![Effect::LoadRequests]/'
+    mut desktop/ui/state "зниклий запит — до розмов, а не до переліку" 's/                        self\.main\.pane = Pane::Requests;\n                        self\.main\.declining = false;/                        self.main.pane = Pane::Chat;\n                        self.main.declining = false;/'
+    mut desktop/ui/state "порожній перелік лишається відкритим" 's/if self\.main\.pane == Pane::Requests && self\.main\.requests\.is_empty\(\) \{/if false {/'
+    mut desktop/ui/state "перелік не перечитує запитів" 's/                    Pane::Requests => vec!\[Effect::LoadRequests\],/                    Pane::Requests => Vec::new(),/'
+    mut cli/app "inbox показує запити" 's/        if !node\.store\(\)\.is_request\(&entry\.peer\)\? \{\n            entries\.push\(entry\);\n        \}/        let _ = node.store().is_request(\&entry.peer)?;\n        entries.push(entry);/'
+    mut cli/app "accept відхиляє" 's/        Decision::Accept => node\.accept_request\(&peer, env\.now\),/        Decision::Accept => node.decline_request(\&peer, env.now),/'
+    mut cli/app "requests без повідомлень" 's/            if let qrier_store::InboxItem::Message\(entry\) = item \{/            if let (true, qrier_store::InboxItem::Message(entry)) = (false, item) {/'
     mut desktop/app "подія у кур.єрів як доставлено" 's/            bundle_ids: ids\(bundle_ids\),\n            status: dto::SentStatus::WithCouriers,/            bundle_ids: ids(bundle_ids),\n            status: dto::SentStatus::Delivered,/'
     mut desktop/app "подія строк минув не пересилається" 's/        CoreEvent::Expired \{ bundle_ids \} => sink\(dto::Event::StatusChanged \{/        CoreEvent::Expired { bundle_ids } if false => sink(dto::Event::StatusChanged {/'
     mut desktop/app "подія інтерфейсу без лічильника" 's/            lamport: \*lamport,\n        \}\),/            lamport: 0,\n        }),/'

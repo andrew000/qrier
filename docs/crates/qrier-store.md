@@ -24,7 +24,7 @@
 | `Store`, сесії | `deliver`, `deliver_first`, `send`, `create_session`, `session_by_init_id`, `sessions_with`, `recv_tag_keys`, `prekey_pool`, `set_prekey_pool`, `update_prekeys`, `identity`, `set_identity`, `contacts`, `add_contact` |
 | `Store`, `inbox` | `inbox`, `conversation`, `take_inbox` |
 | `Store`, історія й позначки | `send_recorded` (надсилання й запис тексту однією транзакцією), `mark_delivered`, `outbox`, `contact_marks`, `set_contact_marks`; `OutboxEntry`, `ContactMarks`, `OUTBOX_PERCENT`, `OUTBOX_ROW_BYTES` (ADR-0071) |
-| `Store`, запити від незнайомих | `requests`, `is_request`, `accept_request`, `decline_request`, `is_contact` (з карткою або прийнятий), `accepted` (контакти без картки), `is_declined`, `declined_at`; `Request`, `Refusal`, `REQUESTS_MAX`, `REQUEST_MESSAGES_MAX`, `REQUEST_BYTES_MAX`, `DECLINED_MAX`, `REQUEST_RESERVE_PERCENT` (ADR-0085) |
+| `Store`, запити від незнайомих | `requests`, `is_request`, `accept_request`, `decline_request`, `is_contact` (з карткою або прийнятий), `accepted` (контакти без картки), `is_declined`, `declined_at`, `remember_refused` (відкинуте перше повідомлення — лише id у `seen`); `Request`, `Refusal`, `REQUESTS_MAX`, `REQUEST_MESSAGES_MAX`, `REQUEST_BYTES_MAX`, `DECLINED_MAX`, `REQUEST_RESERVE_PERCENT` (ADR-0085) |
 | `Store`, PRoPHET | `prophet`, `prophet_shared`, `set_prophet` |
 | `Store`, ACK-статистика | `hand_over_batch`, `contact_stats`; `ContactStats` (ADR-0058) |
 | `Incoming`, `Accepted` | отриманий bundle із метаданими передачі й результат прийому |

@@ -48,12 +48,13 @@ fn a_first_message_from_a_stranger_is_kept_acknowledged_and_shown_as_a_request()
     assert_eq!(report_a.own_acked, [id]);
 }
 
-/// Коротка форма від незнайомого (відправник поставив «взаємно», а отримувач картки не додав): отримувач
-/// не може навіть розшифрувати повідомлення, бо ключа відправника в нього немає. Нічого не зберігається,
-/// ACK немає, відправник лишає всі копії й дізнається лише зі статусу: «у черзі», потім «строк минув».
-/// Щойно отримувач додасть картку відправника, та сама копія доставляється на наступній зустрічі.
+/// Коротка форма від незнайомого (відправник має позначку «писав», а отримувач картки не додав): отримувач
+/// не може навіть розшифрувати повідомлення, бо ключа відправника в нього немає. Нічого не зберігається й ACK
+/// немає; відкинутий bundle пам'ятається в `seen` (рішення власника 2026-11-13, ADR-0085), тож і після
+/// картки та сама копія вже не доставляється — лише нове повідомлення відправника. Відправник лишає всі
+/// копії й бачить «у черзі», потім «строк минув».
 #[test]
-fn node_id_only_from_an_unknown_sender_is_not_stored_and_waits_for_the_card() {
+fn node_id_only_from_an_unknown_sender_is_refused_and_remembered() {
     let (mut a, mut b) = (party("short a"), party("short b"));
     one_way(&mut a, &mut b);
     let id = send_form(&mut a, &b.id(), b"short form", SenderForm::NodeIdOnly, NOW);
@@ -66,13 +67,20 @@ fn node_id_only_from_an_unknown_sender_is_not_stored_and_waits_for_the_card() {
         assert!(b.bodies().is_empty());
         assert!(b.node.store().requests().unwrap().is_empty());
         assert!(!b.holds(&id), "не зберігається й як чужий");
+        assert!(b.node.store().has_seen(&id).unwrap(), "лише id у seen");
         assert_eq!(a.copies(&id), copies, "збіг адресата не витрачає копій");
     }
     let card = a.card();
     b.node.add_contact(&card, NOW + 120).unwrap();
     let (_, report_b) = meet(&mut a, &mut b, NOW + 180);
+    assert!(
+        report_b.received.is_empty(),
+        "відкинуту копію вже не прийнято"
+    );
+    let next = send_form(&mut a, &b.id(), b"again", SenderForm::NodeIdOnly, NOW + 200);
+    let (_, report_b) = meet(&mut a, &mut b, NOW + 240);
     assert_eq!(report_b.received.len(), 1);
-    assert_eq!(b.bodies(), [b"short form".as_slice()]);
+    assert_eq!(report_b.received[0].bundle_id, next);
 }
 
 /// Запиту не надсилає ні вікно, ні `qrier-cli`: обидва йдуть через `Node::send_recorded`.
@@ -402,13 +410,13 @@ fn refusal_is_a_store_error_kept_as_foreign() {
     assert!(error.to_string().contains("відхилено"));
 }
 
-/// **Відоме обмеження, на рішення власника (ADR-0085, п. 6).** Бюджет перших повідомлень за зустріч
-/// (`INITIATIONS` = 8, ADR-0007, ADR-0076) спільний для відмовлених і для контактів. Відмовлені bundle лишаються
-/// в кур'єра до кінця TTL і щоразу йдуть першими, тож перше повідомлення контакта через того самого кур'єра
-/// не доходить. Пряма зустріч і повідомлення наявних сесій від цього не залежать. Тест фіксує нинішню
-/// поведінку: виправлення, якщо його оберуть, змінить і його.
+/// Кур'єр несе 9 перших повідомлень відхиленого відправника й одне перше повідомлення контакта (рішення
+/// власника 2026-11-13, ADR-0085, п. 6). Бюджет перших повідомлень за зустріч — 8 (ADR-0007), тож на першій
+/// зустрічі відкинуті забирають його весь. Відкинуті пам'ятаються в `seen`, тож на другій зустрічі вони
+/// відхиляються за заголовком і бюджету не беруть: повідомлення контакта доставлено. До рішення воно не
+/// доходило на жодній із трьох зустрічей.
 #[test]
-fn refused_first_messages_take_the_initiation_budget_from_contacts() {
+fn refused_first_messages_are_remembered_and_free_the_budget_for_contacts() {
     let (mut a, mut b, mut c, mut k) = (
         party("budget stranger"),
         party("budget receiver"),
@@ -428,17 +436,30 @@ fn refused_first_messages_take_the_initiation_budget_from_contacts() {
     let from_c = c.send(&b.id(), b"from a contact", NOW + 180);
     meet(&mut c, &mut k, NOW + 180);
     assert!(k.holds(&from_c));
-    for round in 0..3 {
-        let (_, report_b) = meet(&mut k, &mut b, NOW + 240 + round * 60);
+
+    let mut delivered = None;
+    let mut started = Vec::new();
+    let mut transfer = Vec::new();
+    for round in 0..4u64 {
+        let (report_k, report_b) = meet(&mut k, &mut b, NOW + 240 + round * 60);
         assert_eq!(report_b.outcome, Some(Outcome::Completed));
-        assert!(
-            report_b.received.is_empty(),
-            "раунд {round}: бюджет забрали відмовлені"
-        );
+        assert_eq!(report_b.store_failures, 0);
+        started.push(report_k.stats.k16_started);
+        transfer.push(report_k.stats.transfer);
+        if delivered.is_none() && report_b.received.iter().any(|r| r.bundle_id == from_c) {
+            delivered = Some(round);
+        }
     }
-    let (_, report_b) = meet(&mut c, &mut b, NOW + 600);
-    assert!(
-        report_b.received.iter().any(|r| r.bundle_id == from_c),
-        "пряма зустріч доставляє"
+    eprintln!(
+        "доставлено на раунді {delivered:?}; почато 16 KiB: {started:?}; байти передачі: {transfer:?}"
     );
+    assert!(
+        delivered.is_some_and(|round| round <= 1),
+        "найпізніше на другій зустрічі"
+    );
+    assert!(
+        spam.iter().all(|id| b.node.store().has_seen(id).unwrap()),
+        "усі відкинуті — у seen"
+    );
+    assert!(b.bodies().is_empty() || b.bodies() == [b"from a contact".as_slice()]);
 }

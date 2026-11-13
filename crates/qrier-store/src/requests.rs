@@ -325,6 +325,31 @@ impl Store {
         Ok(())
     }
 
+    /// Запам'ятовує відкинуте перше повідомлення з тегом першого контакту цього вузла: лише `bundle_id` у
+    /// `seen`, як для доставленого, без тексту й без ACK (рішення власника 2026-11-13, ADR-0085). Наступна
+    /// пропозиція того самого bundle відхиляється за заголовком (`Decline(Known)`) і не забирає бюджету
+    /// перших повідомлень. Тіло, якщо воно лежало як чуже, видаляється. Межа рядків `seen` і `acked` та сама
+    /// (ADR-0033).
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::InvalidArgument`] за `now` поза межами `i64`, [`StoreError::Sql`].
+    pub fn remember_refused(
+        &mut self,
+        bundle: &qrier_bundle::Bundle,
+        now: u64,
+    ) -> Result<(), StoreError> {
+        let at = to_i64(now, "now")?;
+        let limits = self.limits;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute("DELETE FROM bundles WHERE id = ?1", [&bundle.id()[..]])?;
+        crate::accept::remember_seen(&tx, &limits, bundle, at)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Коли відправника відхилено; `None`, якщо його немає в списку.
     ///
     /// # Помилки

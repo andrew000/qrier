@@ -741,15 +741,11 @@ fn handle<R: CryptoRng + ?Sized>(node: &mut Node, command: Command, now: u64, rn
             false
         }
         Command::AcceptRequest { node: id, reply } => {
-            let result = open_request(node, &id)
-                .and_then(|()| Ok(node.store_mut().accept_request(&id, now)?));
-            let _ = reply.send(result);
+            let _ = reply.send(node.accept_request(&id, now));
             false
         }
         Command::DeclineRequest { node: id, reply } => {
-            let result = open_request(node, &id)
-                .and_then(|()| Ok(node.store_mut().decline_request(&id, now)?));
-            let _ = reply.send(result);
+            let _ = reply.send(node.decline_request(&id, now));
             false
         }
         Command::SetPresence { .. } | Command::Status { .. } | Command::Stop => false,
@@ -780,11 +776,13 @@ fn requests(node: &Node) -> Result<Vec<RequestInfo>, NodeError> {
         .collect())
 }
 
-/// Форма першого повідомлення (вимога 24): `NodeIdOnly`, якщо контакт має нашу картку — картками
-/// обмінялися взаємно або від нього вже прийшло повідомлення; інакше `FullIdentity`.
+/// Форма першого повідомлення (вимога 24, ревізія ADR-0071 від 2026-11-13): `NodeIdOnly` лише тоді, коли від
+/// контакта вже прийшло повідомлення (`heard`), тобто він точно має нашу картку; інакше `FullIdentity`.
+/// Позначка «взаємно» форми не змінює: її ставить людина, і коротка форма до того, хто картки не додав,
+/// губилася б мовчки (ADR-0085, п. 7).
 fn choose_form(node: &Node, to: &NodeId) -> Result<SenderForm, NodeError> {
     let marks = node.store().contact_marks(to)?;
-    Ok(if marks.mutual || marks.heard {
+    Ok(if marks.heard {
         SenderForm::NodeIdOnly
     } else {
         SenderForm::FullIdentity

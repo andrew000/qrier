@@ -88,7 +88,9 @@ pub enum Pane {
     Settings,
     /// Вузли поруч.
     Nearby,
-    /// Запит від незнайомого (ADR-0085).
+    /// Перелік запитів від незнайомих (ADR-0085).
+    Requests,
+    /// Один запит від незнайомого.
     Request,
 }
 
@@ -706,10 +708,11 @@ impl Ui {
                 self.main.declining = false;
                 match result {
                     Ok(()) => {
+                        // Після відхилення — назад до переліку запитів.
                         if self.main.selected.as_ref() == Some(&node) {
                             self.main.selected = None;
                             self.main.history.clear();
-                            self.main.pane = Pane::Chat;
+                            self.main.pane = Pane::Requests;
                         }
                         vec![Effect::LoadRequests]
                     }
@@ -727,6 +730,7 @@ impl Ui {
                 }
                 match pane {
                     Pane::Chat | Pane::Request => Vec::new(),
+                    Pane::Requests => vec![Effect::LoadRequests],
                     Pane::Card => vec![Effect::LoadMine],
                     Pane::Settings => vec![Effect::LoadStatus],
                     Pane::Nearby => vec![Effect::LoadNearby],
@@ -978,10 +982,14 @@ impl Ui {
             Message::Requests(result) => match result {
                 Ok(requests) => {
                     self.main.requests = requests;
-                    // Запит, що зник (прийнято, відхилено, додано картку), більше не відкритий.
+                    // Запит, що зник (прийнято, відхилено, додано картку), більше не відкритий: назад до
+                    // переліку, а без запитів — до розмов.
                     if self.main.pane == Pane::Request && self.selected_request().is_none() {
-                        self.main.pane = Pane::Chat;
+                        self.main.pane = Pane::Requests;
                         self.main.declining = false;
+                    }
+                    if self.main.pane == Pane::Requests && self.main.requests.is_empty() {
+                        self.main.pane = Pane::Chat;
                     }
                     Vec::new()
                 }
