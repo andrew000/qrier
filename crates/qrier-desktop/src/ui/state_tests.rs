@@ -70,6 +70,7 @@ fn unlocked() -> (Ui, Instant) {
         effects,
         vec![
             Effect::LoadContacts,
+            Effect::LoadRequests,
             Effect::LoadMine,
             Effect::LoadStatus,
             Effect::LoadNearby
@@ -534,10 +535,14 @@ fn core_events_update_statuses_reload_and_warn() {
         ui.update(received("aa")),
         vec![
             Effect::LoadContacts,
+            Effect::LoadRequests,
             Effect::LoadConversation("aa".to_owned())
         ]
     );
-    assert_eq!(ui.update(received("bb")), vec![Effect::LoadContacts]);
+    assert_eq!(
+        ui.update(received("bb")),
+        vec![Effect::LoadContacts, Effect::LoadRequests]
+    );
     assert_eq!(
         ui.update(Message::Core(dto::Event::NearbyChanged)),
         vec![Effect::LoadNearby]
@@ -604,6 +609,7 @@ fn cards_go_through_preview_to_a_selected_contact() {
         ui.update(Message::ContactAdded(Ok("cc".to_owned()))),
         vec![
             Effect::LoadContacts,
+            Effect::LoadRequests,
             Effect::LoadConversation("cc".to_owned())
         ]
     );
@@ -806,4 +812,203 @@ fn firewall_details_expand_in_the_window_and_collapse_on_lock() {
             .all(|line| !line.contains("docs/")),
         "у вікні немає посилань на файли, яких у користувача немає"
     );
+}
+
+fn request(node: &str, messages: u64) -> dto::Request {
+    dto::Request {
+        node_id: node.to_owned(),
+        fingerprint: vec!["слово".to_owned(); 6],
+        messages,
+        first_at: 1,
+        last_at: 2,
+    }
+}
+
+/// Запити від незнайомих (ADR-0085): перелік, екран без поля вводу, прийняття відкриває розмову.
+#[test]
+fn a_request_opens_without_a_composer_and_accepting_opens_the_chat() {
+    let (mut ui, _) = unlocked();
+    ui.update(Message::Contacts(Ok(vec![contact("aa", None)])));
+    ui.update(Message::Requests(Ok(vec![request("rr", 2)])));
+    assert_eq!(
+        ui.update(Message::SelectRequest("rr".to_owned())),
+        vec![Effect::LoadRequestConversation("rr".to_owned())]
+    );
+    assert_eq!(ui.main.pane, Pane::Request);
+    assert_eq!(ui.selected_request().map(|r| r.messages), Some(2));
+    assert!(ui.selected_contact().is_none());
+    // Коротка чернетка в межах байтів: перешкода лише в тому, що це запит.
+    ui.update(Message::Draft("ок".to_owned()));
+    assert!(!ui.can_send(), "запиту відповісти не можна");
+    assert!(ui.update(Message::SendDraft).is_empty());
+
+    // Нове повідомлення відкритого запиту перечитує саме запит.
+    let event = Message::Core(dto::Event::MessageReceived {
+        from: "rr".to_owned(),
+        lamport: 3,
+    });
+    assert_eq!(
+        ui.update(event),
+        vec![
+            Effect::LoadContacts,
+            Effect::LoadRequests,
+            Effect::LoadRequestConversation("rr".to_owned())
+        ]
+    );
+
+    assert_eq!(
+        ui.update(Message::AcceptRequest),
+        vec![Effect::AcceptRequest("rr".to_owned())]
+    );
+    assert!(
+        ui.update(Message::AcceptRequest).is_empty(),
+        "прийняття триває"
+    );
+    assert_eq!(
+        ui.update(Message::RequestAccepted("rr".to_owned(), Ok(()))),
+        vec![
+            Effect::LoadContacts,
+            Effect::LoadRequests,
+            Effect::LoadConversation("rr".to_owned())
+        ]
+    );
+    assert_eq!(ui.main.pane, Pane::Chat);
+    assert_eq!(ui.main.selected.as_deref(), Some("rr"));
+    assert!(!ui.main.deciding);
+    assert!(
+        ui.selected_request().is_none(),
+        "розмова — не запит, хоч список ще не перечитано"
+    );
+}
+
+#[test]
+fn declining_asks_first_and_cancel_keeps_the_request() {
+    let (mut ui, _) = unlocked();
+    ui.update(Message::Requests(Ok(vec![
+        request("rr", 1),
+        request("ss", 1),
+    ])));
+    ui.update(Message::SelectRequest("rr".to_owned()));
+    assert!(
+        ui.update(Message::ConfirmDecline).is_empty(),
+        "без підтвердження нічого"
+    );
+    assert!(ui.update(Message::DeclineRequest).is_empty());
+    assert!(ui.main.declining);
+    ui.update(Message::CancelDecline);
+    assert!(!ui.main.declining);
+    assert_eq!(ui.main.pane, Pane::Request);
+
+    ui.update(Message::DeclineRequest);
+    assert_eq!(
+        ui.update(Message::ConfirmDecline),
+        vec![Effect::DeclineRequest("rr".to_owned())]
+    );
+    assert!(
+        ui.update(Message::ConfirmDecline).is_empty(),
+        "відхилення триває"
+    );
+    assert_eq!(
+        ui.update(Message::RequestDeclined("rr".to_owned(), Ok(()))),
+        vec![Effect::LoadRequests]
+    );
+    assert_eq!(ui.main.pane, Pane::Requests, "назад до переліку");
+    assert_eq!(ui.main.selected, None);
+    assert!(!ui.main.declining && !ui.main.deciding);
+    assert!(ui.main.history.is_empty());
+}
+
+#[test]
+fn a_failed_decision_shows_the_error_and_unblocks_the_buttons() {
+    let (mut ui, _) = unlocked();
+    ui.update(Message::Requests(Ok(vec![request("rr", 1)])));
+    ui.update(Message::SelectRequest("rr".to_owned()));
+    ui.update(Message::DeclineRequest);
+    ui.update(Message::ConfirmDecline);
+    ui.update(Message::RequestDeclined(
+        "rr".to_owned(),
+        Err(failure("other", "такого запиту немає")),
+    ));
+    assert_eq!(ui.main.error.as_deref(), Some("такого запиту немає"));
+    assert!(!ui.main.deciding && !ui.main.declining);
+    ui.update(Message::AcceptRequest);
+    ui.update(Message::RequestAccepted(
+        "rr".to_owned(),
+        Err(failure("other", "ні")),
+    ));
+    assert!(!ui.main.deciding);
+    assert_eq!(ui.main.pane, Pane::Request);
+}
+
+#[test]
+fn a_request_that_disappears_closes_its_screen_and_a_card_reloads_requests() {
+    let (mut ui, _) = unlocked();
+    ui.update(Message::Requests(Ok(vec![request("rr", 1)])));
+    ui.update(Message::SelectRequest("rr".to_owned()));
+    ui.update(Message::DeclineRequest);
+    ui.update(Message::Requests(Ok(Vec::new())));
+    assert_eq!(ui.main.pane, Pane::Chat, "запитів не лишилося — до розмов");
+    assert!(!ui.main.declining);
+    assert!(ui.selected_request().is_none());
+
+    // Картка цього вузла робить запит контактом: список запитів перечитується.
+    let effects = ui.update(Message::ContactAdded(Ok("rr".to_owned())));
+    assert!(effects.contains(&Effect::LoadRequests));
+    assert!(effects.contains(&Effect::LoadConversation("rr".to_owned())));
+
+    // Відкриття іншої панелі закриває підтвердження.
+    ui.update(Message::Requests(Ok(vec![request("ss", 1)])));
+    ui.update(Message::SelectRequest("ss".to_owned()));
+    ui.update(Message::DeclineRequest);
+    ui.update(Message::Open(Pane::Settings));
+    assert!(!ui.main.declining);
+    assert!(ui.update(Message::ConfirmDecline).is_empty());
+}
+
+#[test]
+fn message_counts_use_ukrainian_plurals() {
+    let cases = [
+        (1, "1 повідомлення"),
+        (2, "2 повідомлення"),
+        (4, "4 повідомлення"),
+        (5, "5 повідомлень"),
+        (11, "11 повідомлень"),
+        (12, "12 повідомлень"),
+        (14, "14 повідомлень"),
+        (20, "20 повідомлень"),
+        (21, "21 повідомлення"),
+        (22, "22 повідомлення"),
+        (25, "25 повідомлень"),
+        (111, "111 повідомлень"),
+    ];
+    for (count, expected) in cases {
+        assert_eq!(strings::messages_count(count), expected);
+    }
+    assert_eq!(strings::request_row(3, "09:30"), "3 повідомлення · 09:30");
+}
+
+/// Перелік запитів — окрема панель (рішення власника 2026-11-13): рядок «Запити · N» відкриває її, звідти —
+/// екран запиту; зниклий запит повертає до переліку, порожній перелік — до розмов.
+#[test]
+fn the_requests_list_is_a_separate_pane() {
+    let (mut ui, _) = unlocked();
+    ui.update(Message::Requests(Ok(vec![
+        request("rr", 1),
+        request("ss", 2),
+    ])));
+    assert_eq!(
+        ui.update(Message::Open(Pane::Requests)),
+        vec![Effect::LoadRequests]
+    );
+    assert_eq!(ui.main.pane, Pane::Requests);
+    ui.update(Message::SelectRequest("ss".to_owned()));
+    assert_eq!(ui.main.pane, Pane::Request);
+    ui.update(Message::Requests(Ok(vec![request("rr", 1)])));
+    assert_eq!(
+        ui.main.pane,
+        Pane::Requests,
+        "зниклий запит — назад до переліку"
+    );
+    ui.update(Message::Requests(Ok(Vec::new())));
+    assert_eq!(ui.main.pane, Pane::Chat, "порожній перелік — до розмов");
 }

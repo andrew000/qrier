@@ -38,7 +38,9 @@ pub use node::{Meeting, MeetingConfig, MeetingReport, Node, NodeParams, Received
 // (відповідь власника 2 до docs/plan-ui.md, вимога Я1).
 pub use qrier_crypto::{NodeId, PreKeyBundle, SlotKind, SlotParams};
 pub use qrier_store::{
-    ContactMarks, LABEL_MAX_CHARS, ProfileSize, Sent, StoreError, Usage, normalize_label,
+    ContactMarks, DECLINED_MAX, LABEL_MAX_CHARS, ProfileSize, REQUEST_BYTES_MAX,
+    REQUEST_MESSAGES_MAX, REQUEST_RESERVE_PERCENT, REQUESTS_MAX, Refusal, Sent, StoreError, Usage,
+    normalize_label,
 };
 pub use qrier_transport::{DynTransport, Presence};
 pub use zeroize::Zeroizing;

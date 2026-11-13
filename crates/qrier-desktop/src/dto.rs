@@ -77,6 +77,21 @@ pub struct Contact {
     pub heard: bool,
 }
 
+/// Запит від незнайомого (ADR-0085): відправник, якого немає в контактах.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Request {
+    /// `node_id`, hex.
+    pub node_id: String,
+    /// Відбиток.
+    pub fingerprint: Vec<String>,
+    /// Скільки повідомлень.
+    pub messages: u64,
+    /// Коли отримано перше, секунди Unix.
+    pub first_at: u64,
+    /// Коли отримано останнє.
+    pub last_at: u64,
+}
+
 /// Статус власного повідомлення (ADR-0079).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SentStatus {

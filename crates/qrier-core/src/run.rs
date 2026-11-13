@@ -45,6 +45,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep};
 
 use crate::error::NodeError;
+use crate::fingerprint::Fingerprint;
 use crate::node::{MeetingReport, Node};
 use crate::pipe::{PipeConfig, run_meeting_abortable};
 
@@ -188,6 +189,22 @@ pub struct ContactInfo {
     pub label: Option<String>,
 }
 
+/// Запит від незнайомого для інтерфейсу (ADR-0085): відправник, від якого прийнято перше повідомлення з
+/// повною ідентичністю, але якого немає в контактах.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RequestInfo {
+    /// `node_id` відправника.
+    pub node_id: NodeId,
+    /// Відбиток із шести слів.
+    pub fingerprint: Fingerprint,
+    /// Скільки повідомлень.
+    pub messages: u64,
+    /// Коли отримано перше, секунди Unix за годинником цього вузла.
+    pub first_at: u64,
+    /// Коли отримано останнє.
+    pub last_at: u64,
+}
+
 /// Команда від інтерфейсу завданню вузла. Відповідь іде каналом `reply`.
 #[derive(Debug)]
 pub enum Command {
@@ -248,6 +265,32 @@ pub enum Command {
         node: NodeId,
         /// Мітка.
         label: String,
+        /// Відповідь.
+        reply: oneshot::Sender<Result<(), NodeError>>,
+    },
+    /// Відкриті запити від незнайомих, спершу новіші.
+    Requests {
+        /// Відповідь.
+        reply: oneshot::Sender<Result<Vec<RequestInfo>, NodeError>>,
+    },
+    /// Повідомлення запиту.
+    RequestConversation {
+        /// Відправник.
+        with: NodeId,
+        /// Відповідь.
+        reply: oneshot::Sender<Result<Vec<HistoryItem>, NodeError>>,
+    },
+    /// Прийняти запит: відправник стає контактом без картки.
+    AcceptRequest {
+        /// Відправник.
+        node: NodeId,
+        /// Відповідь.
+        reply: oneshot::Sender<Result<(), NodeError>>,
+    },
+    /// Відхилити запит: повідомлення й сесія видаляються, відправник — у списку відхилених.
+    DeclineRequest {
+        /// Відправник.
+        node: NodeId,
         /// Відповідь.
         reply: oneshot::Sender<Result<(), NodeError>>,
     },
@@ -632,6 +675,7 @@ where
 fn handle<R: CryptoRng + ?Sized>(node: &mut Node, command: Command, now: u64, rng: &mut R) -> bool {
     match command {
         Command::Send { to, text, reply } => {
+            // Запиту надіслати не можна: це перевіряє `Node::send_recorded` (ADR-0085).
             let result = choose_form(node, &to)
                 .and_then(|form| node.send_recorded(&to, &text, form, now, rng));
             let sent = result.is_ok();
@@ -687,25 +731,76 @@ fn handle<R: CryptoRng + ?Sized>(node: &mut Node, command: Command, now: u64, rn
             let _ = reply.send(conversation(node, &with, now));
             false
         }
+        Command::Requests { reply } => {
+            let _ = reply.send(requests(node));
+            false
+        }
+        Command::RequestConversation { with, reply } => {
+            let result = open_request(node, &with).and_then(|()| conversation(node, &with, now));
+            let _ = reply.send(result);
+            false
+        }
+        Command::AcceptRequest { node: id, reply } => {
+            let _ = reply.send(node.accept_request(&id, now));
+            false
+        }
+        Command::DeclineRequest { node: id, reply } => {
+            let _ = reply.send(node.decline_request(&id, now));
+            false
+        }
         Command::SetPresence { .. } | Command::Status { .. } | Command::Stop => false,
     }
 }
 
-/// Форма першого повідомлення (вимога 24): `NodeIdOnly`, якщо контакт має нашу картку — картками
-/// обмінялися взаємно або від нього вже прийшло повідомлення; інакше `FullIdentity`.
+/// `with` має бути відкритим запитом.
+fn open_request(node: &Node, with: &NodeId) -> Result<(), NodeError> {
+    if node.store().is_request(with)? {
+        Ok(())
+    } else {
+        Err(NodeError::NoRequest)
+    }
+}
+
+fn requests(node: &Node) -> Result<Vec<RequestInfo>, NodeError> {
+    Ok(node
+        .store()
+        .requests()?
+        .into_iter()
+        .map(|request| RequestInfo {
+            node_id: request.node_id,
+            fingerprint: Fingerprint::of(&request.node_id),
+            messages: request.messages,
+            first_at: request.first_at,
+            last_at: request.last_at,
+        })
+        .collect())
+}
+
+/// Форма першого повідомлення (вимога 24, ревізія ADR-0071 від 2026-11-13): `NodeIdOnly` лише тоді, коли від
+/// контакта вже прийшло повідомлення (`heard`), тобто він точно має нашу картку; інакше `FullIdentity`.
+/// Позначка «взаємно» форми не змінює: її ставить людина, і коротка форма до того, хто картки не додав,
+/// губилася б мовчки (ADR-0085, п. 7).
 fn choose_form(node: &Node, to: &NodeId) -> Result<SenderForm, NodeError> {
     let marks = node.store().contact_marks(to)?;
-    Ok(if marks.mutual || marks.heard {
+    Ok(if marks.heard {
         SenderForm::NodeIdOnly
     } else {
         SenderForm::FullIdentity
     })
 }
 
+/// Контакти з карткою і прийняті запити (контакти без картки), за `node_id`.
 fn contacts(node: &Node) -> Result<Vec<ContactInfo>, NodeError> {
+    let mut ids: Vec<NodeId> = node
+        .store()
+        .contacts()?
+        .iter()
+        .map(PreKeyBundle::node_id)
+        .collect();
+    ids.extend(node.store().accepted()?);
+    ids.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
     let mut out = Vec::new();
-    for card in node.store().contacts()? {
-        let node_id = card.node_id();
+    for node_id in ids {
         out.push(ContactInfo {
             node_id,
             marks: node.store().contact_marks(&node_id)?,

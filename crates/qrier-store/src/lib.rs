@@ -51,6 +51,7 @@ mod peers;
 mod profile;
 mod prophet;
 mod relay;
+mod requests;
 mod schema;
 mod session;
 mod settings;
@@ -72,6 +73,10 @@ pub use peers::{PEER_RETENTION_SECONDS, PeerLabel};
 pub use profile::{ProfileDir, ProfileSize};
 pub use prophet::PROPHET_GAMMA_PER_HOUR;
 pub use relay::{RelayEntry, RelayMeta, StoreSummary, TagEntry};
+pub use requests::{
+    DECLINED_MAX, REQUEST_BYTES_MAX, REQUEST_MESSAGES_MAX, REQUEST_RESERVE_PERCENT, REQUESTS_MAX,
+    Refusal, Request,
+};
 #[cfg(feature = "test-support")]
 pub use schema::{MIGRATIONS, Migration};
 pub use session::{Delivered, Delivery, Outgoing, OwnAck, Sent, SessionTags};

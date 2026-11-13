@@ -374,15 +374,28 @@ async fn a_courier_with_two_transports_carries_a_message_and_its_ack() {
     }
 }
 
-/// Форма першого повідомлення (вимога 24): без підстави вважати, що контакт має нашу картку, —
-/// `FullIdentity` (клас 16 KiB); після взаємного обміну картками — `NodeIdOnly` (4 KiB).
+/// Форма першого повідомлення (вимога 24, ревізія ADR-0071 від 2026-11-13): `NodeIdOnly` (4 KiB) лише після
+/// повідомлення від контакта (`heard`); без нього — `FullIdentity` (16 KiB), і позначка «взаємно» цього не
+/// змінює.
 #[tokio::test(flavor = "current_thread")]
-async fn first_message_form_follows_the_mutual_mark() {
+async fn first_message_form_follows_the_heard_mark() {
     let mut sizes = Vec::new();
-    for mutual in [false, true] {
-        let (sender, mut receiver) = (party("form sender"), party("form receiver"));
+    for (mutual, heard) in [(false, false), (true, false), (false, true)] {
+        let (mut sender, mut receiver) = (party("form sender"), party("form receiver"));
         let card = receiver.card();
         let to = receiver.id();
+        if heard {
+            sender.node.add_contact(&card, NOW).unwrap();
+            let marks = qrier_core::ContactMarks {
+                heard: true,
+                ..qrier_core::ContactMarks::default()
+            };
+            sender
+                .node
+                .store_mut()
+                .set_contact_marks(&to, marks)
+                .unwrap();
+        }
         let (node, rng, _temp) = split(sender);
         let (core, _events) = Core::spawn(
             node,
@@ -403,8 +416,9 @@ async fn first_message_form_follows_the_mutual_mark() {
         sizes.push(meta.size);
         node.into_store().close(NOW).unwrap();
     }
+    assert_eq!(sizes[0], sizes[1], "«взаємно» форми не змінює: {sizes:?}");
     assert!(
-        sizes[0] > sizes[1],
+        sizes[0] > sizes[2],
         "повна форма більша за коротку: {sizes:?}"
     );
 }

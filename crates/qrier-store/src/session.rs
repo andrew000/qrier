@@ -215,6 +215,8 @@ fn finish(
     delivered: &Delivered,
     now: i64,
 ) -> Result<i64, StoreError> {
+    // Від незнайомого — лише в межах запитів; інакше вся транзакція відкочується (ADR-0085).
+    crate::requests::admit(conn, peer, delivered.body.len())?;
     let mid = inbox::insert(
         conn,
         peer,
@@ -391,7 +393,8 @@ impl Store {
     }
 
     /// Додає контакта або оновлює його картку. Підпис і термін дії перевіряються тут, тому надалі
-    /// `contacts` містить лише перевірені картки.
+    /// `contacts` містить лише перевірені картки. Відкритий запит цього вузла тією самою транзакцією стає
+    /// звичайним контактом з історією, а відхилення знімається (ADR-0085).
     ///
     /// # Помилки
     ///
@@ -400,11 +403,18 @@ impl Store {
     pub fn add_contact(&mut self, card: &PreKeyBundle, now: u64) -> Result<(), StoreError> {
         let added_at = to_i64(now, "now")?;
         card.clone().verify(now)?;
-        self.conn.execute(
+        let node = card.node_id();
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
             "INSERT INTO contacts (node_id, card, added_at) VALUES (?1, ?2, ?3) \
              ON CONFLICT (node_id) DO UPDATE SET card = excluded.card",
-            params![&card.node_id().as_bytes()[..], card.to_bytes(), added_at],
+            params![&node.as_bytes()[..], card.to_bytes(), added_at],
         )?;
+        failpoint::hit("contact:after_card");
+        crate::requests::on_card_added(&tx, &node)?;
+        tx.commit()?;
         Ok(())
     }
 
