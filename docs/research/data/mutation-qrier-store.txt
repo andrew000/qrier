@@ -1,4 +1,5 @@
 # мутаційна перевірка
+# оновлено гілкою requests-not-contacts: рядки «ключі тегів», «синхронізація» (store) і sync/command — mutation-requests-not-contacts-2c11522-20261113T140456Z-run1.txt
 # зібрано за правилом повтору (гілка ui): mutation-ui-f5b8040-20261110T222527Z-run1.txt; повтор трьох доповнених — mutation-ui-fix-873b109-20261110T225551Z-run1.txt; мутацію 1101 «запасний файл лишається після знищення» вилучено зі списку як еквівалентну (docs/research/mutation-testing.md); запити від незнайомих (гілка ui-requests, ADR-0085): mutation-ui-requests-aad374b-20261112T090222Z-run1.txt, повтор доповненого — mutation-ui-requests-fix-aad374b-20261112T091708Z-run1.txt; друга ітерація ui-requests (рішення власника 2026-11-13): mutation-ui-requests-a2-9e2452e-20261113T072940Z-run1.txt, повтор доповненого — mutation-ui-requests-a2-fix-9e2452e-20261113T074835Z-run1.txt; третя ітерація ui-requests: mutation-ui-requests-a3-0bc8dc4-20261113T105140Z-run1.txt
 # commit=f5b8040eb6ae82dbe2a949d66f6e1a47f30d45f4 змінених файлів у crates=0 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
 # індекс|модуль|стан|мутація|кількість тестів|тести
@@ -157,12 +158,12 @@
 456|store/relay|caught|relay_meta: тег замість підказки|1|relay_meta_gives_the_local_values_of_one_bundle
 457|store/relay|caught|relay_meta: власний вважається чужим|1|relay_meta_gives_the_local_values_of_one_bundle
 458|store/relay|caught|relay_meta: чужий вважається власним|1|relay_meta_gives_the_local_values_of_one_bundle
-459|store/session|caught|ключі тегів: від найдавнішого руху|1|tag_keys_go_from_the_latest_move_and_cover_every_session
-460|store/session|caught|ключі тегів: sid за зростанням|1|tag_keys_go_from_the_latest_move_and_cover_every_session
-461|store/session|caught|ключі тегів: limit ігнорується|1|tag_keys_go_from_the_latest_move_and_cover_every_session
-462|store/session|caught|ключі тегів: send замість recv|1|tag_keys_go_from_the_latest_move_and_cover_every_session
-463|store/session|caught|ключі тегів: recv замість send|1|tag_keys_go_from_the_latest_move_and_cover_every_session
-464|store/session|caught|ключі тегів: від'ємний час приймається|1|tag_keys_of_a_damaged_row_are_an_error
+496|store/session|caught|ключі тегів: від найдавнішого руху|2|sync_sees_only_sessions_of_contacts tag_keys_go_from_the_latest_move_and_cover_every_session
+497|store/session|caught|ключі тегів: sid за зростанням|1|tag_keys_go_from_the_latest_move_and_cover_every_session
+498|store/session|caught|ключі тегів: limit ігнорується|2|sync_sees_only_sessions_of_contacts tag_keys_go_from_the_latest_move_and_cover_every_session
+499|store/session|caught|ключі тегів: send замість recv|1|tag_keys_go_from_the_latest_move_and_cover_every_session
+500|store/session|caught|ключі тегів: recv замість send|1|tag_keys_go_from_the_latest_move_and_cover_every_session
+501|store/session|caught|ключі тегів: від'ємний час приймається|1|tag_keys_of_a_damaged_row_are_an_error
 771|store/handoff|caught|лічиться будь-який вид|1|only_direct_bundles_are_counted
 772|store/handoff|caught|повтор лічиться вдруге|3|only_direct_bundles_are_counted repeated_hand_over_counts_once unknown_bundle_writes_no_record
 773|store/handoff|caught|передача не лічиться|11|ack_confirms_after_the_last_copy_left ack_confirms_every_contact_it_went_to ack_of_another_bundle_confirms_nothing every_point_keeps_the_transaction_atomic hand_over_counts_per_contact_and_writes_the_copies late_ack_is_not_counted_even_before_the_sweep record_time_is_rounded_down_to_the_hour records_over_the_limit_expire_the_oldest_first repeated_hand_over_counts_once sweep_closes_a_record_exactly_at_the_limit sweep_respects_the_budget_and_reports_what_is_left
@@ -238,3 +239,7 @@
 456|store/requests|caught|відхилення лишає передачі|1|decline_removes_prophet_handoffs_stats_and_outbox_of_the_stranger
 457|store/requests|caught|відхилення лишає суми передач|1|decline_removes_prophet_handoffs_stats_and_outbox_of_the_stranger
 458|store/requests|caught|відхилення лишає власну історію|1|decline_removes_prophet_handoffs_stats_and_outbox_of_the_stranger
+502|store/session|caught|синхронізація: контакт із карткою не бере участі|1|sync_sees_only_sessions_of_contacts
+503|store/session|caught|синхронізація: прийнятий запит не бере участі|1|sync_sees_only_sessions_of_contacts
+504|store/session|caught|синхронізація: бере участь будь-яка сесія|1|sync_sees_only_sessions_of_contacts
+505|store/session|caught|синхронізація: межа до відбору|1|sync_sees_only_sessions_of_contacts
