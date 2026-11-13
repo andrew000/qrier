@@ -1,6 +1,8 @@
 ﻿# Звіт після Windows-збірки (`just build-windows`, AGENTS.md §4): SHA-256 бінарника і версії
 # інструментів. Якщо версія відрізняється від записаної в docs/overview.md («Збірка під Windows»),
-# друкується попередження, але збірка не зупиняється (рішення власника 2026-11-10).
+# друкується попередження, але збірка не зупиняється (рішення власника 2026-11-10). Для Visual Studio
+# записано кілька перевірених версій: інша дрібна версія тієї самої головної — лише примітка, не
+# попередження (рішення власника 2026-11-13).
 #
 # Лише засоби мови й зовнішні програми: модулі PowerShell можуть не завантажитися, якщо powershell.exe
 # запущено з PowerShell 7 (так не знайшовся Get-FileHash). Файл у UTF-8 з BOM: інакше Windows
@@ -8,7 +10,7 @@
 
 # Ті самі значення, що в docs/overview.md; змінювати разом.
 $expected = [ordered]@{
-    'Visual Studio (MSVC)' = '18.11.3'
+    'Visual Studio (MSVC)' = '18.11.3, 18.12.0'
     'Windows SDK'          = '10.0.26100.0'
     'Perl'                 = 'v5.42.3'
     'rustc'                = '1.99.1'
@@ -53,10 +55,16 @@ foreach ($binary in 'qrier-cli', 'qrier-desktop') {
 $differs = 0
 foreach ($name in $expected.Keys) {
     Say ("  {0}: {1}" -f $name, $found[$name])
-    if ($found[$name] -ne $expected[$name]) {
-        Say ("УВАГА: {0} {1}, а в docs/overview.md записано {2}; збірку зроблено, але відтворюваність не гарантовано" -f $name, $found[$name], $expected[$name])
-        $differs += 1
+    [string[]] $known = $expected[$name] -split ',\s*'
+    if ($known -contains $found[$name]) { continue }
+    $major = ($found[$name] -split '\.')[0]
+    $sameMajor = @($known | Where-Object { ($_ -split '\.')[0] -eq $major }).Count -gt 0
+    if ($name -eq 'Visual Studio (MSVC)' -and $sameMajor) {
+        Say ("  примітка: {0} {1} ще не перевірено (перевірено {2}); головна версія та сама, збірка звичайна" -f $name, $found[$name], $expected[$name])
+        continue
     }
+    Say ("УВАГА: {0} {1}, а в docs/overview.md записано {2}; збірку зроблено, але відтворюваність не гарантовано" -f $name, $found[$name], $expected[$name])
+    $differs += 1
 }
 if ($differs -eq 0) { Say '  версії збігаються з docs/overview.md' }
 exit 0

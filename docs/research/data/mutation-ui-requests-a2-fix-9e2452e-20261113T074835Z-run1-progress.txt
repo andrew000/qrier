@@ -1,0 +1,15 @@
+2026-11-13T07:48:35Z begin всього=2 commit=9e2452e760aa856670954a78809181c7e17db6b4 змінених=1 workers=6 jobs=2 таймаут_тесту=120s результат=dist/mutation-ui-requests-a2-fix.txt
+2026-11-13T07:49:42Z control start qrier-store
+2026-11-13T07:49:43Z control qrier-store збірка=1s
+2026-11-13T07:49:59Z control qrier-store тестів=176 разом=17s найповільніший=6s store_follows_the_model_with_tight_row_limits
+2026-11-13T07:51:13Z прогрів worker=1 4s
+2026-11-13T07:51:13Z прогрів worker=4 4s
+2026-11-13T07:51:13Z прогрів worker=5 4s
+2026-11-13T07:51:13Z start worker=4 store/requests | відкинуте лишає тіло
+2026-11-13T07:51:13Z start worker=5 store/requests | відкинуте не пишеться в seen
+2026-11-13T07:51:13Z прогрів worker=2 4s
+2026-11-13T07:51:13Z прогрів worker=3 4s
+2026-11-13T07:51:15Z прогрів worker=0 4s
+2026-11-13T07:51:38Z done=1/2 worker=5 caught 25s (збірка 1s, найдовший тест 11s store_follows_the_model_with_tight_row_limits) store/requests | відкинуте не пишеться в seen
+2026-11-13T07:51:38Z done=2/2 worker=4 caught 25s (збірка 1s, найдовший тест 11s store_follows_the_model_with_tight_row_limits) store/requests | відкинуте лишає тіло
+2026-11-13T07:51:38Z finished найбільше_в_пам'яті=545МіБ

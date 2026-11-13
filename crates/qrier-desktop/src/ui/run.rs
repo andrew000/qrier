@@ -163,6 +163,31 @@ impl Shell {
                 },
                 move |result| Message::Conversation(node.clone(), result),
             ),
+            Effect::LoadRequests => Task::perform(
+                async move { reply(app.requests().await) },
+                Message::Requests,
+            ),
+            Effect::LoadRequestConversation(node) => Task::perform(
+                {
+                    let node = node.clone();
+                    async move { reply(app.request_conversation(&node).await) }
+                },
+                move |result| Message::Conversation(node.clone(), result),
+            ),
+            Effect::AcceptRequest(node) => Task::perform(
+                {
+                    let node = node.clone();
+                    async move { reply(app.accept_request(&node).await) }
+                },
+                move |result| Message::RequestAccepted(node.clone(), result),
+            ),
+            Effect::DeclineRequest(node) => Task::perform(
+                {
+                    let node = node.clone();
+                    async move { reply(app.decline_request(&node).await) }
+                },
+                move |result| Message::RequestDeclined(node.clone(), result),
+            ),
             Effect::Send { node, text } => Task::perform(
                 {
                     let node = node.clone();

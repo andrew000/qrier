@@ -18,6 +18,9 @@ qrier-cli verify <профіль> <секрети> <node_id>
 qrier-cli fingerprint <node_id> | fingerprint <профіль> <секрети>
 qrier-cli send <профіль> <секрети> <node_id> <текст> [--short]
 qrier-cli inbox <профіль> <секрети>
+qrier-cli requests <профіль> <секрети>
+qrier-cli accept <профіль> <секрети> <node_id>
+qrier-cli decline <профіль> <секрети> <node_id>
 qrier-cli pin <профіль> <секрети> --duress|--nuke
 qrier-cli wipe <профіль> <секрети>
 qrier-cli run <профіль> <секрети> [--passive] [--seconds N] [--remeet N]
@@ -32,7 +35,9 @@ qrier-cli meet <профіль A> <секрети A> <профіль B> <сек�
 | `verify` | позначка `verified` після звірення відбитка | `verified <hex>` |
 | `fingerprint` | відбиток із шести слів BIP-39 (ADR-0075): з `node_id` — без профілю й PIN; з профілем — власний | `fingerprint <шість слів>` |
 | `send` | текст контакту в історію й на відправлення однією транзакцією (`Node::send_recorded`); `--short` — форма першого повідомлення `NodeIdOnly` | `sent <bundle_id> lamport <n>` |
-| `inbox` | отримані повідомлення | `<node_id> <lamport> <sent_at> <текст>` на рядок |
+| `inbox` | отримані повідомлення контактів; повідомлення неприйнятих запитів не показуються | `<node_id> <lamport> <sent_at> <текст>` на рядок |
+| `requests` | запити від незнайомих (ADR-0085): рядок запиту, далі його повідомлення | `request <node_id> messages <n> first <t> last <t> fingerprint <шість слів>`, далі рядки як у `inbox` |
+| `accept`, `decline` | приймає або відхиляє запит тією самою логікою ядра, що й вікно (`Node::accept_request`, `Node::decline_request`); не запит — помилка | `accepted <node_id>` або `declined <node_id>` |
 | `pin` | додає PIN `Duress` або `Nuke`: зі вводу спершу PIN `Normal`, потім новий (ADR-0072) | `pin Duress` або `pin Nuke` |
 | `wipe` | знищує секрети, потім файли профілю | `wiped` |
 | `run` | вузол над `qrier-core::Core` і LAN-транспортом: анонс або `--passive`; повторна зустріч не частіше ніж раз на `--remeet` (типово 900 с), після нового власного повідомлення — раніше (30 с); працює `--seconds` або, без прапорця, до кінця вводу | рядки подій (нижче) |
@@ -68,7 +73,7 @@ qrier-cli meet <профіль A> <секрети A> <профіль B> <сек�
 
 Тести вузла (`node.rs`, `pipe.rs`) переїхали в `qrier-core` разом із кодом. Наскрізно — `just lan-test`: два контейнери без маршруту назовні й кур'єр `carol` у двох мережах Docker.
 
-**Мутації:** розділ `cli/app` у [mutation-testing.md](../research/mutation-testing.md); мутації колишніх модулів `node`, `message`, `pipe`, `lan` тепер ідуть як `core/*`.
+**Мутації:** розділ `cli/app` у [mutation-testing.md](../research/mutation-testing.md), 15, усі виявлено (останній прогін — гілка `ui-requests`: `requests`, `accept`, `inbox` без запитів); мутації колишніх модулів `node`, `message`, `pipe`, `lan` тепер ідуть як `core/*`.
 
 **Покриття** вимірювалося на етапі 0 (`just cli-coverage`, commit `3d29df3`), коли вузол ще жив тут: [таблиця](../research/data/coverage-qrier-cli.txt), [без модулів `tests`](../research/data/coverage-qrier-cli-no-tests.txt), [непокриті рядки](../research/data/coverage-qrier-cli-missed.txt). На етапі 1 не повторювалося.
 
@@ -81,3 +86,4 @@ qrier-cli meet <профіль A> <секрети A> <профіль B> <сек�
 - Звірення: обидві сторони читають `fingerprint`, і лише тоді кличуть `verify`; сама команда `verify` відбитка не перевіряє.
 - Одноразових карток немає, лише запасний ключ.
 - Співрозмовник без відомого `ephemeral_id` (вхідний від пасивного вузла) дістає випадкову мітку на кожне з'єднання: квоти чужого лічаться за з'єднанням.
+- **Запити від незнайомих** (ADR-0085): `send` неприйнятому запиту відмовляє (`NodeError::PendingRequest`), доки його не прийнято командою `accept` чи у вікні. Додати картку відправника (`add-contact`) — теж вихід: запит стає звичайним контактом. У `run` команд для запитів немає. Кур'єр (`run` без `send`) від запитів не залежить.

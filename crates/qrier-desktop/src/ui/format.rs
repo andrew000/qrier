@@ -122,15 +122,16 @@ pub fn fingerprint_lines(words: &[String]) -> [String; 2] {
 /// Назва контакта: мітка, а без неї — перші два слова відбитка (відповідь власника 4).
 #[must_use]
 pub fn contact_name(contact: &Contact) -> String {
-    contact.label.clone().unwrap_or_else(|| {
-        contact
-            .fingerprint
-            .iter()
-            .take(2)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(" ")
-    })
+    contact
+        .label
+        .clone()
+        .unwrap_or_else(|| fingerprint_name(&contact.fingerprint))
+}
+
+/// Перші два слова відбитка: назва вузла без мітки, зокрема запиту від незнайомого.
+#[must_use]
+pub fn fingerprint_name(words: &[String]) -> String {
+    words.iter().take(2).cloned().collect::<Vec<_>>().join(" ")
 }
 
 /// Ініціали для кружка контакта: перші літери двох перших слів назви, великими.

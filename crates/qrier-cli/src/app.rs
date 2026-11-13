@@ -241,6 +241,13 @@ where
             send(profile, secrets, peer, text, &options, env)
         }
         ("inbox", [profile, secrets]) => inbox(profile, secrets, &options, env),
+        ("requests", [profile, secrets]) => requests(profile, secrets, &options, env),
+        ("accept", [profile, secrets, peer]) => {
+            decide(profile, secrets, peer, Decision::Accept, &options, env)
+        }
+        ("decline", [profile, secrets, peer]) => {
+            decide(profile, secrets, peer, Decision::Decline, &options, env)
+        }
         ("pin", [profile, secrets]) => pin(profile, secrets, &options, env),
         ("wipe", [profile, secrets]) => wipe(profile, secrets, &options, env),
         ("run", [profile, secrets]) => run_node(profile, secrets, &options, env, node_rng()),
@@ -266,6 +273,8 @@ pub fn usage() -> String {
         "  qrier-cli fingerprint <node_id> | fingerprint <профіль> <секрети>",
         "  qrier-cli send <профіль> <секрети> <node_id> <текст> [--short]",
         "  qrier-cli inbox <профіль> <секрети>",
+        "  qrier-cli requests <профіль> <секрети>",
+        "  qrier-cli accept <профіль> <секрети> <node_id> | decline <профіль> <секрети> <node_id>",
         "  qrier-cli pin <профіль> <секрети> --duress|--nuke",
         "  qrier-cli wipe <профіль> <секрети>",
         "  qrier-cli run <профіль> <секрети> [--passive] [--seconds N] [--remeet N]",
@@ -626,7 +635,13 @@ fn inbox<R: CryptoRng + ?Sized>(
         env.now,
         env.rng,
     )?;
-    let entries = node.store().inbox(INBOX_LIMIT)?;
+    // Повідомлення неприйнятих запитів показує `requests`, а не `inbox` (ADR-0085).
+    let mut entries = Vec::new();
+    for entry in node.store().inbox(INBOX_LIMIT)? {
+        if !node.store().is_request(&entry.peer)? {
+            entries.push(entry);
+        }
+    }
     close(node, env.now)?;
     for entry in entries {
         writeln!(
@@ -638,6 +653,91 @@ fn inbox<R: CryptoRng + ?Sized>(
             String::from_utf8_lossy(&entry.body)
         )?;
     }
+    Ok(())
+}
+
+/// Запити від незнайомих (ADR-0085): рядок запиту, далі його повідомлення у форматі `inbox`.
+fn requests<R: CryptoRng + ?Sized>(
+    profile: &str,
+    secrets: &str,
+    options: &Options,
+    env: &mut Env<'_, R>,
+) -> Result<(), CliError> {
+    let node = open(
+        profile,
+        secrets,
+        options,
+        env.pin(PIN)?,
+        env.out,
+        env.now,
+        env.rng,
+    )?;
+    let mut lines = Vec::new();
+    for request in node.store().requests()? {
+        let peer = hex(request.node_id.as_bytes());
+        lines.push(format!(
+            "request {peer} messages {} first {} last {} fingerprint {}",
+            request.messages,
+            request.first_at,
+            request.last_at,
+            Fingerprint::of(&request.node_id)
+        ));
+        for item in node.store().conversation(&request.node_id, INBOX_LIMIT)? {
+            if let qrier_store::InboxItem::Message(entry) = item {
+                lines.push(format!(
+                    "{peer} {} {} {}",
+                    entry.lamport,
+                    entry.sent_at,
+                    String::from_utf8_lossy(&entry.body)
+                ));
+            }
+        }
+    }
+    close(node, env.now)?;
+    for line in lines {
+        writeln!(env.out, "{line}")?;
+    }
+    Ok(())
+}
+
+/// Що зробити із запитом.
+#[derive(Clone, Copy)]
+enum Decision {
+    Accept,
+    Decline,
+}
+
+/// Приймає або відхиляє запит тією самою логікою ядра, що й вікно (`Node::accept_request`,
+/// `Node::decline_request`).
+fn decide<R: CryptoRng + ?Sized>(
+    profile: &str,
+    secrets: &str,
+    peer: &str,
+    decision: Decision,
+    options: &Options,
+    env: &mut Env<'_, R>,
+) -> Result<(), CliError> {
+    let peer = node_id_of(peer)?;
+    let mut node = open(
+        profile,
+        secrets,
+        options,
+        env.pin(PIN)?,
+        env.out,
+        env.now,
+        env.rng,
+    )?;
+    let result = match decision {
+        Decision::Accept => node.accept_request(&peer, env.now),
+        Decision::Decline => node.decline_request(&peer, env.now),
+    };
+    close(node, env.now)?;
+    result?;
+    let word = match decision {
+        Decision::Accept => "accepted",
+        Decision::Decline => "declined",
+    };
+    writeln!(env.out, "{word} {}", hex(peer.as_bytes()))?;
     Ok(())
 }
 

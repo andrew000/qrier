@@ -156,6 +156,51 @@ fn chat(t0: Instant) -> Ui {
     ui
 }
 
+/// Головне вікно із запитом від незнайомого над контактами (ADR-0085).
+fn with_request(t0: Instant) -> Ui {
+    let mut ui = main_window(t0);
+    ui.update(Message::Requests(Ok(vec![
+        dto::Request {
+            node_id: "e".repeat(64),
+            fingerprint: words("лелека зерно глечик полин струна дощ"),
+            messages: 2,
+            first_at: AT + 9 * 60,
+            last_at: AT + 10 * 60,
+        },
+        dto::Request {
+            node_id: "f".repeat(64),
+            fingerprint: words("бджола камінь вишня тиша море вітер"),
+            messages: 1,
+            first_at: AT + 5 * 60,
+            last_at: AT + 5 * 60,
+        },
+    ])));
+    ui
+}
+
+/// Відкритий запит: відбиток, текст, «Прийняти» і «Відхилити».
+fn request(t0: Instant) -> Ui {
+    let mut ui = with_request(t0);
+    let node = "e".repeat(64);
+    ui.update(Message::SelectRequest(node.clone()));
+    ui.update(Message::Conversation(
+        node,
+        Ok(vec![
+            received(
+                1,
+                9,
+                "Добрий день! Я Марта, ми бачились на волонтерській зустрічі.",
+            ),
+            received(
+                2,
+                10,
+                "Ваш контакт дала Оксана. Можна написати щодо графіка?",
+            ),
+        ]),
+    ));
+    ui
+}
+
 /// Екрани зі своєю висотою вікна: налаштування — на всю довжину, щоб було видно й знищення.
 fn screens() -> Vec<(&'static str, Ui, f32)> {
     let t0 = Instant::now();
@@ -234,6 +279,16 @@ fn screens() -> Vec<(&'static str, Ui, f32)> {
     let mut nearby = main_window(t0);
     nearby.update(Message::Open(Pane::Nearby));
     shots.push(("9-nearby", nearby, 700.0));
+
+    shots.push(("10-requests", with_request(t0), 700.0));
+    let mut list = with_request(t0);
+    list.update(Message::Open(Pane::Requests));
+    shots.push(("11-requests-list", list, 700.0));
+    shots.push(("12-request", request(t0), 700.0));
+    let mut decline = request(t0);
+    decline.update(Message::DeclineRequest);
+    assert!(decline.main.declining, "підтвердження на знімку");
+    shots.push(("13-decline", decline, 700.0));
     shots
 }
 

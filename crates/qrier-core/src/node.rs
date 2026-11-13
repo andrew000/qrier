@@ -381,11 +381,12 @@ impl Node {
     }
 
     /// Те саме, що [`Self::send`], і в тій самій транзакції записує текст в історію власних повідомлень
-    /// (ADR-0071): так її показує інтерфейс. Симулятор історії не пише.
+    /// (ADR-0071): так її показує інтерфейс. Симулятор історії не пише. Неприйнятому запиту від незнайомого
+    /// надіслати не можна (ADR-0085): цим шляхом надсилають і вікно, і `qrier-cli`.
     ///
     /// # Помилки
     ///
-    /// Як [`Self::send`].
+    /// Як [`Self::send`]; [`NodeError::PendingRequest`], якщо `peer` — неприйнятий запит.
     pub fn send_recorded<R: CryptoRng + ?Sized>(
         &mut self,
         peer: &NodeId,
@@ -394,6 +395,9 @@ impl Node {
         now: u64,
         rng: &mut R,
     ) -> Result<Sent, NodeError> {
+        if self.store.is_request(peer)? {
+            return Err(NodeError::PendingRequest);
+        }
         self.send_in(peer, body, form, true, now, rng)
     }
 
@@ -429,6 +433,32 @@ impl Node {
         } else {
             self.store.send(sid, now, sealed)
         }
+    }
+
+    /// Приймає запит від незнайомого: відправник стає контактом без картки (ADR-0085). Цю саму логіку
+    /// кличуть і `Core::accept_request`, і `qrier-cli accept`.
+    ///
+    /// # Помилки
+    ///
+    /// [`NodeError::NoRequest`], якщо `peer` не відкритий запит; [`NodeError::Store`].
+    pub fn accept_request(&mut self, peer: &NodeId, now: u64) -> Result<(), NodeError> {
+        if !self.store.is_request(peer)? {
+            return Err(NodeError::NoRequest);
+        }
+        Ok(self.store.accept_request(peer, now)?)
+    }
+
+    /// Відхиляє запит від незнайомого: повідомлення й сесії видаляються, відправник — у списку відхилених
+    /// (ADR-0085).
+    ///
+    /// # Помилки
+    ///
+    /// [`NodeError::NoRequest`], якщо `peer` не відкритий запит; [`NodeError::Store`].
+    pub fn decline_request(&mut self, peer: &NodeId, now: u64) -> Result<(), NodeError> {
+        if !self.store.is_request(peer)? {
+            return Err(NodeError::NoRequest);
+        }
+        Ok(self.store.decline_request(peer, now)?)
     }
 
     /// Починає зустріч.
@@ -799,7 +829,11 @@ impl Node {
         if self.first_contact.dest_tag(epoch) != tag {
             return Ok(None);
         }
+        // Відкинуте перше повідомлення з нашим тегом пам'ятається в `seen` (рішення власника 2026-11-13,
+        // ADR-0085): наступна пропозиція того самого bundle відхиляється за заголовком і не забирає бюджету
+        // перших повідомлень. ACK немає.
         let Ok(first) = FirstMessage::open(bundle.payload(), &self.first_contact) else {
+            self.store.remember_refused(bundle, now)?;
             return Ok(None);
         };
         let result = self.store.deliver_first(
@@ -809,7 +843,11 @@ impl Node {
             now,
             |session, plain| open_message(session, plain, &spec, rng),
         );
-        keep_foreign(result)
+        let delivery = keep_foreign(result)?;
+        if delivery.is_none() {
+            self.store.remember_refused(bundle, now)?;
+        }
+        Ok(delivery)
     }
 }
 
@@ -820,6 +858,8 @@ fn random_label<R: CryptoRng + ?Sized>(rng: &mut R) -> [u8; 16] {
 }
 
 /// Помилка, після якої bundle лишається чужим: це не збій цього вузла. Сховище нічого не змінило.
+/// Повідомлення незнайомого понад межі запитів чи від відхиленого відправника теж іде сюди: не
+/// зберігається, не потрапляє в `seen` і не дає ACK, а зустріч триває (ADR-0085).
 fn keep_foreign(result: Result<Delivery, NodeError>) -> Result<Option<Delivery>, NodeError> {
     match result {
         Ok(delivery) => Ok(Some(delivery)),
@@ -827,7 +867,10 @@ fn keep_foreign(result: Result<Delivery, NodeError>) -> Result<Option<Delivery>,
             NodeError::Bundle(_)
             | NodeError::Malformed
             | NodeError::Store(
-                StoreError::Crypto(_) | StoreError::Bundle(_) | StoreError::InvalidArgument(_),
+                StoreError::Crypto(_)
+                | StoreError::Bundle(_)
+                | StoreError::InvalidArgument(_)
+                | StoreError::Refused(_),
             ),
         ) => Ok(None),
         Err(error) => Err(error),

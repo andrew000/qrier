@@ -167,6 +167,17 @@ fn child_operations() {
                 })
                 .unwrap();
         }
+        "request_accept" => {
+            store.accept_request(&script().alice, NOW).unwrap();
+        }
+        "request_decline" => {
+            store.decline_request(&script().alice, NOW).unwrap();
+        }
+        "add_card" => {
+            store
+                .add_contact(&node_keys(b"crash card").last_resort_card, NOW)
+                .unwrap();
+        }
         other => panic!("невідома операція {other}"),
     }
     std::process::exit(0);
@@ -228,6 +239,10 @@ const CASES: &[(&str, &str, bool)] = &[
     ("send", "send:after_commit", true),
     ("prekey", "prekey:before_commit", false),
     ("prekey", "prekey:after_commit", true),
+    // Alice не контакт, тож її повідомлення — відкритий запит (ADR-0085).
+    ("request_accept", "request:accept", false),
+    ("request_decline", "request:decline", false),
+    ("add_card", "contact:after_card", false),
 ];
 
 /// Сталі учасники: дочірній процес відновлює ті самі повідомлення.

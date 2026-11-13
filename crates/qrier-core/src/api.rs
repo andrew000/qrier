@@ -19,7 +19,7 @@ use crate::fingerprint::Fingerprint;
 use crate::node::Node;
 use crate::profile::{CoreError, wipe};
 use crate::run::{
-    Command, ContactInfo, CoreEvent, HistoryItem, RunConfig, RunError, Status, serve,
+    Command, ContactInfo, CoreEvent, HistoryItem, RequestInfo, RunConfig, RunError, Status, serve,
 };
 
 /// Скільки команд чекає в черзі завдання вузла.
@@ -131,7 +131,7 @@ impl Core {
     ///
     /// # Помилки
     ///
-    /// [`ApiError`].
+    /// [`ApiError`]; [`NodeError::PendingRequest`], якщо `to` — неприйнятий запит.
     pub async fn send(&self, to: NodeId, text: Vec<u8>) -> Result<Sent, ApiError> {
         self.ask(|reply| Command::Send { to, text, reply }).await
     }
@@ -203,6 +203,49 @@ impl Core {
     /// [`ApiError`].
     pub async fn conversation(&self, with: NodeId) -> Result<Vec<HistoryItem>, ApiError> {
         self.ask(|reply| Command::Conversation { with, reply })
+            .await
+    }
+
+    /// Відкриті запити від незнайомих, спершу новіші (ADR-0085).
+    ///
+    /// # Помилки
+    ///
+    /// [`ApiError`].
+    pub async fn requests(&self) -> Result<Vec<RequestInfo>, ApiError> {
+        self.ask(|reply| Command::Requests { reply }).await
+    }
+
+    /// Повідомлення запиту: отримане й дірки. Надісланого в запиті не буває.
+    ///
+    /// # Помилки
+    ///
+    /// [`ApiError`]; [`NodeError::NoRequest`], якщо `with` не відкритий запит.
+    pub async fn request_conversation(&self, with: NodeId) -> Result<Vec<HistoryItem>, ApiError> {
+        self.ask(|reply| Command::RequestConversation { with, reply })
+            .await
+    }
+
+    /// Приймає запит: відправник стає контактом без картки з позначкою «від контакта прийшло
+    /// повідомлення», без «звірено» і без «взаємно»; сесія й історія лишаються. Звірити відбиток і поставити
+    /// «взаємно» можна потім звичним способом.
+    ///
+    /// # Помилки
+    ///
+    /// [`ApiError`]; [`NodeError::NoRequest`].
+    pub async fn accept_request(&self, node: NodeId) -> Result<(), ApiError> {
+        self.ask(|reply| Command::AcceptRequest { node, reply })
+            .await
+    }
+
+    /// Відхиляє запит: повідомлення й сесія видаляються, відправник потрапляє до списку відхилених, і його
+    /// наступні перші повідомлення не зберігаються й не підтверджуються ACK. Картка цього вузла, додана
+    /// вручну, знімає відхилення.
+    ///
+    /// # Помилки
+    ///
+    /// [`ApiError`]; [`NodeError::NoRequest`].
+    pub async fn decline_request(&self, node: NodeId) -> Result<(), ApiError> {
+        self.ask(|reply| Command::DeclineRequest { node, reply })
             .await
     }
 

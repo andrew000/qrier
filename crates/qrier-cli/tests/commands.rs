@@ -326,7 +326,98 @@ fn short_first_message_needs_the_sender_card_on_the_other_side() {
     w.run(&["send", &profile, &secrets, &jane, "повністю"], "123123\n")
         .unwrap();
     w.meet(("ivan", "123123"), ("jane", "321321"));
+    // Повна форма від незнайомого — запит (ADR-0085): у `requests`, не в `inbox`, доки його не прийнято.
+    assert!(w.inbox("jane", "321321").is_empty());
+    let [profile, secrets] = w.profile("jane");
+    let requests = w
+        .run(&["requests", &profile, &secrets], "321321\n")
+        .unwrap();
+    let lines: Vec<&str> = requests.lines().collect();
+    assert_eq!(lines.len(), 2, "{requests}");
+    let ivan = lines[0].split(' ').nth(1).unwrap().to_owned();
+    assert!(
+        lines[0].starts_with(&format!(
+            "request {ivan} messages 1 first {NOW} last {NOW} fingerprint "
+        )),
+        "{requests}"
+    );
+    assert!(lines[1].starts_with(&format!("{ivan} 1 {NOW} ")) && lines[1].ends_with("повністю"));
+    // Відповісти запиту не можна, доки його не прийнято.
+    assert!(
+        w.run(
+            &["send", &profile, &secrets, &ivan, "відповідь"],
+            "321321\n"
+        )
+        .is_err()
+    );
+    let accepted = w
+        .run(&["accept", &profile, &secrets, &ivan], "321321\n")
+        .unwrap();
+    assert_eq!(accepted.trim(), format!("accepted {ivan}"));
     assert_eq!(w.inbox("jane", "321321").len(), 1);
+    assert!(
+        w.run(&["requests", &profile, &secrets], "321321\n")
+            .unwrap()
+            .is_empty()
+    );
+    w.run(
+        &["send", &profile, &secrets, &ivan, "відповідь"],
+        "321321\n",
+    )
+    .unwrap();
+    assert!(
+        w.run(&["accept", &profile, &secrets, &ivan], "321321\n")
+            .is_err(),
+        "уже не запит"
+    );
+}
+
+/// `decline` видаляє запит і його повідомлення; наступні повідомлення відхиленого не приходять.
+#[test]
+fn a_declined_request_disappears_and_its_sender_is_refused() {
+    let mut w = Work::new("cli decline");
+    w.init("ivan", "123123");
+    let jane = w.init("jane", "321321");
+    let card = w.card("jane", "321321");
+    w.add("ivan", "123123", &card);
+    let [ivan_profile, ivan_secrets] = w.profile("ivan");
+    w.run(
+        &["send", &ivan_profile, &ivan_secrets, &jane, "спам"],
+        "123123\n",
+    )
+    .unwrap();
+    w.meet(("ivan", "123123"), ("jane", "321321"));
+    let [profile, secrets] = w.profile("jane");
+    let requests = w
+        .run(&["requests", &profile, &secrets], "321321\n")
+        .unwrap();
+    let ivan = requests.split(' ').nth(1).unwrap().to_owned();
+    let declined = w
+        .run(&["decline", &profile, &secrets, &ivan], "321321\n")
+        .unwrap();
+    assert_eq!(declined.trim(), format!("declined {ivan}"));
+    assert!(
+        w.run(&["requests", &profile, &secrets], "321321\n")
+            .unwrap()
+            .is_empty()
+    );
+    w.run(
+        &["send", &ivan_profile, &ivan_secrets, &jane, "ще спам"],
+        "123123\n",
+    )
+    .unwrap();
+    w.meet(("ivan", "123123"), ("jane", "321321"));
+    assert!(
+        w.run(&["requests", &profile, &secrets], "321321\n")
+            .unwrap()
+            .is_empty()
+    );
+    assert!(w.inbox("jane", "321321").is_empty());
+    assert!(
+        w.run(&["decline", &profile, &secrets, &ivan], "321321\n")
+            .is_err(),
+        "запиту вже немає"
+    );
 }
 
 #[test]

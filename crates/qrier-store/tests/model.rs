@@ -620,6 +620,11 @@ impl Model {
                 .map(|(contact, (p, at))| (contact.clone(), p.to_bits(), *at))
                 .collect(),
             sessions: self.session.iter().cloned().collect(),
+            // Модель не додає контактів і не приймає й не відхиляє запитів.
+            contacts: Vec::new(),
+            marks: Vec::new(),
+            accepted: Vec::new(),
+            declined: Vec::new(),
         }
     }
 }

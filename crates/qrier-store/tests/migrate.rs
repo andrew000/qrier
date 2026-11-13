@@ -16,6 +16,7 @@ const SCHEMA_V2: &str = include_str!("fixtures/schema-v2.sql");
 const SCHEMA_V3: &str = include_str!("fixtures/schema-v3.sql");
 const SCHEMA_V4: &str = include_str!("fixtures/schema-v4.sql");
 const SCHEMA_V5: &str = include_str!("fixtures/schema-v5.sql");
+const SCHEMA_V6: &str = include_str!("fixtures/schema-v6.sql");
 /// Лише для фікстури: ключ відомий кожному.
 const FIXTURE_KEY: [u8; 32] = [0x5a; 32];
 
@@ -52,6 +53,7 @@ fn all_statements() -> Vec<String> {
     statements.extend(create_statements(SCHEMA_V3));
     statements.extend(create_statements(SCHEMA_V4));
     statements.extend(create_statements(SCHEMA_V5));
+    statements.extend(create_statements(SCHEMA_V6));
     statements
 }
 
@@ -77,6 +79,7 @@ fn schema_matches_the_frozen_text_byte_for_byte() {
     assert_eq!(MIGRATIONS[2].sql, SCHEMA_V3);
     assert_eq!(MIGRATIONS[3].sql, SCHEMA_V4);
     assert_eq!(MIGRATIONS[4].sql, SCHEMA_V5);
+    assert_eq!(MIGRATIONS[5].sql, SCHEMA_V6);
     assert_eq!(store.query_text("SELECT cast(1 AS TEXT)").unwrap(), "1");
     assert_eq!(
         store.query_text("PRAGMA cipher_provider").unwrap(),
@@ -146,7 +149,8 @@ fn step_from_version_one_keeps_the_data() {
         MIGRATIONS[2],
         MIGRATIONS[3],
         MIGRATIONS[4],
-        Migration { to: 6, sql: NEXT },
+        MIGRATIONS[5],
+        Migration { to: 7, sql: NEXT },
     ];
     let temp = TempDir::new("step");
     let path = temp.path().join("v1.qdb");
@@ -163,7 +167,7 @@ fn step_from_version_one_keeps_the_data() {
         store
             .query_text("SELECT cast(user_version AS TEXT) FROM pragma_user_version")
             .unwrap(),
-        "6"
+        "7"
     );
     let expected = bundle(Spec::new(1, 1));
     assert!(store.bundle(expected.id()).unwrap().is_some());
@@ -183,7 +187,8 @@ fn newer_database_is_refused_and_not_changed() {
         MIGRATIONS[2],
         MIGRATIONS[3],
         MIGRATIONS[4],
-        Migration { to: 6, sql: NEXT },
+        MIGRATIONS[5],
+        Migration { to: 7, sql: NEXT },
     ];
     let temp = TempDir::new("newer");
     let path = temp.path().join("v2.qdb");
@@ -195,7 +200,7 @@ fn newer_database_is_refused_and_not_changed() {
     let error = Store::open_file(&path, None, &FIXTURE_KEY, Limits::default(), NOW).unwrap_err();
     assert!(matches!(
         error,
-        StoreError::SchemaTooNew { found: 6, known: 5 }
+        StoreError::SchemaTooNew { found: 7, known: 6 }
     ));
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
@@ -283,4 +288,44 @@ fn crash_during_migration_leaves_the_old_version() {
     let store = Store::open_file(&path, None, &FIXTURE_KEY, Limits::default(), NOW).unwrap();
     assert_eq!(store.check_invariants().unwrap(), None);
     assert_eq!(store.schema_text().unwrap(), all_statements());
+}
+
+/// Профіль до схеми v6 уже міг мати повідомлення незнайомого: після міграції воно видно як запит, бо
+/// запити виводяться з `inbox`, а не з окремої таблиці (ADR-0085).
+#[test]
+fn a_stranger_in_a_version_five_profile_becomes_a_request() {
+    let temp = TempDir::new("v5request");
+    let path = temp.path().join("v1.qdb");
+    std::fs::write(&path, FIXTURE_V1).unwrap();
+    let store = Store::open_file_with(
+        &path,
+        &FIXTURE_KEY,
+        Limits::default(),
+        &MIGRATIONS[..5],
+        NOW,
+    )
+    .unwrap();
+    let stranger = "x'".to_string() + &"5a".repeat(32) + "'";
+    let mid = store
+        .query_text(&format!(
+            "INSERT INTO inbox (peer, lamport, sent_at, received_at, body) \
+             VALUES ({stranger}, 1, {NOW}, {NOW}, x'6869') RETURNING cast(mid AS TEXT)"
+        ))
+        .unwrap();
+    assert_eq!(mid, "1");
+    store.close(NOW).unwrap();
+
+    let store = Store::open_file(&path, None, &FIXTURE_KEY, Limits::default(), NOW).unwrap();
+    let node = qrier_crypto::NodeId::from_bytes([0x5a; 32]);
+    assert_eq!(
+        store.requests().unwrap(),
+        [qrier_store::Request {
+            node_id: node,
+            messages: 1,
+            bytes: 2,
+            first_at: NOW,
+            last_at: NOW,
+        }]
+    );
+    assert!(store.is_request(&node).unwrap());
 }

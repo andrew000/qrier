@@ -315,6 +315,14 @@ mod support {
         pub prophet: Vec<(Vec<u8>, u64, i64)>,
         /// Час запису сесій, відсортовано за `init_id`: `(init_id, peer, updated_at)`.
         pub sessions: Vec<(Vec<u8>, Vec<u8>, i64)>,
+        /// Контакти за `node_id`: `(node_id, added_at)`.
+        pub contacts: Vec<(Vec<u8>, i64)>,
+        /// Позначки контактів: `(node_id, mutual, verified, heard)`.
+        pub marks: Vec<(Vec<u8>, i64, i64, i64)>,
+        /// Прийняті запити: `(node_id, accepted_at)`.
+        pub accepted: Vec<(Vec<u8>, i64)>,
+        /// Відхилені: `(node_id, declined_at)`.
+        pub declined: Vec<(Vec<u8>, i64)>,
     }
 
     /// Рядок `inbox` у знімку стану.
@@ -536,6 +544,24 @@ mod support {
             let sessions = sessions
                 .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
                 .collect::<Result<_, _>>()?;
+            let pairs = |sql: &str| -> Result<Vec<(Vec<u8>, i64)>, StoreError> {
+                let mut statement = self.conn.prepare(sql)?;
+                let rows = statement
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect::<Result<_, _>>()?;
+                Ok(rows)
+            };
+            let contacts = pairs("SELECT node_id, added_at FROM contacts ORDER BY node_id")?;
+            let accepted = pairs("SELECT node_id, accepted_at FROM accepted ORDER BY node_id")?;
+            let declined = pairs("SELECT node_id, declined_at FROM declined ORDER BY node_id")?;
+            let mut marks = self.conn.prepare(
+                "SELECT node_id, mutual, verified, heard FROM contact_marks ORDER BY node_id",
+            )?;
+            let marks = marks
+                .query_map([], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                })?
+                .collect::<Result<_, _>>()?;
             Ok(Snapshot {
                 bundles,
                 seen,
@@ -546,6 +572,10 @@ mod support {
                 clocks,
                 prophet,
                 sessions,
+                contacts,
+                marks,
+                accepted,
+                declined,
             })
         }
 

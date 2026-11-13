@@ -307,8 +307,9 @@ fn hold(party: &mut Party, bundle: &qrier_bundle::Bundle) {
         .unwrap();
 }
 
-/// Тег збігся, а розшифрувати не вдалося: bundle не зберігається взагалі, а кур'єр копій не втрачає
-/// (ADR-0063).
+/// Тег збігся, а розшифрувати не вдалося: bundle не зберігається, а кур'єр копій не втрачає (ADR-0063). Тег
+/// першого контакту — наш власний, тож такий bundle лишає свій id у `seen` і більше не забирає бюджету перших
+/// повідомлень (рішення власника 2026-11-13, ADR-0085); тег сесії — ні.
 #[test]
 fn undecryptable_bundle_with_my_tag_is_not_stored() {
     let (mut a, mut b) = (party("foreign a"), party("foreign b"));
@@ -335,9 +336,10 @@ fn undecryptable_bundle_with_my_tag_is_not_stored() {
     assert_eq!(b.bodies(), inbox);
     for id in [by_session.id(), by_first.id()] {
         assert!(!b.holds(id));
-        assert!(!b.node.store().has_seen(id).unwrap());
         assert_eq!(a.copies(id), Some(4));
     }
+    assert!(!b.node.store().has_seen(by_session.id()).unwrap());
+    assert!(b.node.store().has_seen(by_first.id()).unwrap());
 }
 
 /// Текст не розбирається: доставки немає, bundle не зберігається (ADR-0063), а ratchet не зсувається.

@@ -88,6 +88,10 @@ pub enum Pane {
     Settings,
     /// Вузли поруч.
     Nearby,
+    /// Перелік запитів від незнайомих (ADR-0085).
+    Requests,
+    /// Один запит від незнайомого.
+    Request,
 }
 
 /// Поле PIN.
@@ -134,6 +138,16 @@ pub enum Message {
     SubmitUnlock,
     /// Відкрити розмову.
     Select(String),
+    /// Відкрити запит від незнайомого.
+    SelectRequest(String),
+    /// Прийняти відкритий запит.
+    AcceptRequest,
+    /// Відхилити відкритий запит: спершу підтвердження.
+    DeclineRequest,
+    /// Підтвердити відхилення.
+    ConfirmDecline,
+    /// Не відхиляти.
+    CancelDecline,
     /// Відкрити панель.
     Open(Pane),
     /// Текст повідомлення.
@@ -200,6 +214,12 @@ pub enum Message {
     PinAdded(SlotKind, Result<(), dto::Failure>),
     /// Відповідь: контакти.
     Contacts(Result<Vec<dto::Contact>, dto::Failure>),
+    /// Відповідь: запити від незнайомих.
+    Requests(Result<Vec<dto::Request>, dto::Failure>),
+    /// Відповідь: запит прийнято.
+    RequestAccepted(String, Result<(), dto::Failure>),
+    /// Відповідь: запит відхилено.
+    RequestDeclined(String, Result<(), dto::Failure>),
     /// Відповідь: власний відбиток.
     Mine(Result<Vec<String>, dto::Failure>),
     /// Відповідь: розмова з контактом.
@@ -267,6 +287,14 @@ pub enum Effect {
     },
     /// Перечитати контакти.
     LoadContacts,
+    /// Перечитати запити.
+    LoadRequests,
+    /// Прочитати повідомлення запиту.
+    LoadRequestConversation(String),
+    /// Прийняти запит.
+    AcceptRequest(String),
+    /// Відхилити запит.
+    DeclineRequest(String),
     /// Прочитати власний відбиток.
     LoadMine,
     /// Перечитати розмову.
@@ -361,6 +389,12 @@ pub struct Preview {
 pub struct Main {
     /// Контакти.
     pub contacts: Vec<dto::Contact>,
+    /// Запити від незнайомих.
+    pub requests: Vec<dto::Request>,
+    /// Відкрито підтвердження відхилення запиту.
+    pub declining: bool,
+    /// Прийняття чи відхилення запиту триває.
+    pub deciding: bool,
     /// Власний відбиток.
     pub mine: Vec<String>,
     /// Вибраний контакт, hex.
@@ -403,6 +437,9 @@ impl Default for Main {
     fn default() -> Self {
         Self {
             contacts: Vec::new(),
+            requests: Vec::new(),
+            declining: false,
+            deciding: false,
             mine: Vec::new(),
             selected: None,
             pane: Pane::Chat,
@@ -500,11 +537,12 @@ impl Ui {
         self.info.as_ref().map_or(0, |info| info.max_text_bytes)
     }
 
-    /// Текст можна надіслати: не порожній, у межі, вибрано контакт, надсилання не триває.
+    /// Текст можна надіслати: не порожній, у межі, вибрано контакт (не запит), надсилання не триває.
     #[must_use]
     pub fn can_send(&self) -> bool {
         let draft = &self.main.draft;
-        self.main.selected.is_some()
+        self.main.pane == Pane::Chat
+            && self.selected_contact().is_some()
             && !self.main.sending
             && !draft.trim().is_empty()
             && draft.len() <= self.max_text_bytes()
@@ -537,6 +575,16 @@ impl Ui {
     pub fn selected_contact(&self) -> Option<&dto::Contact> {
         let selected = self.main.selected.as_ref()?;
         self.main.contacts.iter().find(|c| &c.node_id == selected)
+    }
+
+    /// Відкритий запит (панель «Запит»).
+    #[must_use]
+    pub fn selected_request(&self) -> Option<&dto::Request> {
+        if self.main.pane != Pane::Request {
+            return None;
+        }
+        let selected = self.main.selected.as_ref()?;
+        self.main.requests.iter().find(|r| &r.node_id == selected)
     }
 
     /// Пасивний режим (з `status`); `None` — ще невідомо.
@@ -615,16 +663,74 @@ impl Ui {
             }
             Message::StateLoaded(info) => self.on_state(info),
             Message::Select(node) => self.select(node),
+            Message::SelectRequest(node) => self.select_request(node),
+            Message::AcceptRequest => match self.selected_request() {
+                Some(request) if !self.main.deciding => {
+                    let node = request.node_id.clone();
+                    self.main.deciding = true;
+                    self.main.error = None;
+                    vec![Effect::AcceptRequest(node)]
+                }
+                _ => Vec::new(),
+            },
+            Message::DeclineRequest => {
+                if self.selected_request().is_some() && !self.main.deciding {
+                    self.main.declining = true;
+                }
+                Vec::new()
+            }
+            Message::CancelDecline => {
+                self.main.declining = false;
+                Vec::new()
+            }
+            Message::ConfirmDecline => match self.selected_request() {
+                Some(request) if self.main.declining && !self.main.deciding => {
+                    let node = request.node_id.clone();
+                    self.main.deciding = true;
+                    self.main.error = None;
+                    vec![Effect::DeclineRequest(node)]
+                }
+                _ => Vec::new(),
+            },
+            Message::RequestAccepted(node, result) => {
+                self.main.deciding = false;
+                match result {
+                    Ok(()) => {
+                        let mut effects = vec![Effect::LoadContacts, Effect::LoadRequests];
+                        effects.extend(self.select(node));
+                        effects
+                    }
+                    Err(failure) => self.fail(failure),
+                }
+            }
+            Message::RequestDeclined(node, result) => {
+                self.main.deciding = false;
+                self.main.declining = false;
+                match result {
+                    Ok(()) => {
+                        // Після відхилення — назад до переліку запитів.
+                        if self.main.selected.as_ref() == Some(&node) {
+                            self.main.selected = None;
+                            self.main.history.clear();
+                            self.main.pane = Pane::Requests;
+                        }
+                        vec![Effect::LoadRequests]
+                    }
+                    Err(failure) => self.fail(failure),
+                }
+            }
             Message::Open(pane) => {
                 self.main.pane = pane;
                 self.main.editing_label = None;
                 self.main.notice = None;
                 self.main.error = None;
+                self.main.declining = false;
                 if pane != Pane::Chat {
                     self.main.selected = None;
                 }
                 match pane {
-                    Pane::Chat => Vec::new(),
+                    Pane::Chat | Pane::Request => Vec::new(),
+                    Pane::Requests => vec![Effect::LoadRequests],
                     Pane::Card => vec![Effect::LoadMine],
                     Pane::Settings => vec![Effect::LoadStatus],
                     Pane::Nearby => vec![Effect::LoadNearby],
@@ -745,7 +851,8 @@ impl Ui {
             Message::ContactAdded(result) => match result {
                 Ok(node) => {
                     self.main.preview = None;
-                    let mut effects = vec![Effect::LoadContacts];
+                    // Картка робить запит цього вузла звичайним контактом і знімає відхилення.
+                    let mut effects = vec![Effect::LoadContacts, Effect::LoadRequests];
                     effects.extend(self.select(node));
                     effects
                 }
@@ -872,6 +979,22 @@ impl Ui {
                 }
                 Err(failure) => self.fail(failure),
             },
+            Message::Requests(result) => match result {
+                Ok(requests) => {
+                    self.main.requests = requests;
+                    // Запит, що зник (прийнято, відхилено, додано картку), більше не відкритий: назад до
+                    // переліку, а без запитів — до розмов.
+                    if self.main.pane == Pane::Request && self.selected_request().is_none() {
+                        self.main.pane = Pane::Requests;
+                        self.main.declining = false;
+                    }
+                    if self.main.pane == Pane::Requests && self.main.requests.is_empty() {
+                        self.main.pane = Pane::Chat;
+                    }
+                    Vec::new()
+                }
+                Err(failure) => self.fail(failure),
+            },
             Message::Mine(result) => match result {
                 Ok(mine) => {
                     self.main.mine = mine;
@@ -953,9 +1076,14 @@ impl Ui {
     fn on_core(&mut self, event: dto::Event) -> Vec<Effect> {
         match event {
             dto::Event::MessageReceived { from, .. } => {
-                let mut effects = vec![Effect::LoadContacts];
+                // Від незнайомого — це запит: перечитується й список запитів.
+                let mut effects = vec![Effect::LoadContacts, Effect::LoadRequests];
                 if self.main.selected.as_ref() == Some(&from) {
-                    effects.push(Effect::LoadConversation(from));
+                    effects.push(if self.main.pane == Pane::Request {
+                        Effect::LoadRequestConversation(from)
+                    } else {
+                        Effect::LoadConversation(from)
+                    });
                 }
                 effects
             }
@@ -1014,14 +1142,30 @@ impl Ui {
         self.last_activity = self.now;
         vec![
             Effect::LoadContacts,
+            Effect::LoadRequests,
             Effect::LoadMine,
             Effect::LoadStatus,
             Effect::LoadNearby,
         ]
     }
 
+    fn select_request(&mut self, node: String) -> Vec<Effect> {
+        self.main.pane = Pane::Request;
+        self.main.editing_label = None;
+        self.main.error = None;
+        self.main.notice = None;
+        self.main.declining = false;
+        if self.main.selected.as_ref() != Some(&node) {
+            self.main.history.clear();
+            self.main.draft.clear();
+        }
+        self.main.selected = Some(node.clone());
+        vec![Effect::LoadRequestConversation(node)]
+    }
+
     fn select(&mut self, node: String) -> Vec<Effect> {
         self.main.pane = Pane::Chat;
+        self.main.declining = false;
         self.main.editing_label = None;
         self.main.error = None;
         self.main.notice = None;
