@@ -3,8 +3,9 @@
 mod common;
 
 use common::{
-    BLE, Meeting, NOW, STREAM, STREAM_LOW, Spec, bundle, commands, events, label, link_nodes, node,
-    node_keys, proof, revealed_contact, stranger,
+    BLE, Meeting, NOW, STREAM, STREAM_LOW, Spec, TestRng, Text, bundle, commands,
+    deliver_first_text, events, initiate, label, link_nodes, node, node_keys, proof,
+    revealed_contact, seal_text, stranger,
 };
 use qrier_store::{AckResult, Incoming};
 use qrier_sync::{
@@ -322,4 +323,44 @@ fn local_lists_session_peers_then_cards_once_each() {
     assert_eq!(local.sessions.len(), 1);
     assert_eq!(local.sessions[0].peer, b_node);
     assert_eq!(local.now, NOW);
+}
+
+/// Сесія відкритого запиту не потрапляє до локальних даних зустрічі (рішення власника 2026-11-13,
+/// ADR-0085, п. 10): ні до сесій фільтра `Hello` і розкриття, ні до контактів для обміну оцінками.
+/// Прийняття запиту її вмикає.
+#[test]
+fn local_leaves_out_the_session_of_an_open_request() {
+    let (a, mut b) = (node("open a"), node("open b"));
+    let mut rng = TestRng::new(b"open request");
+    let mut session = initiate(&a.keys.me, &b.keys.last_resort_card, &mut rng);
+    let text = Text {
+        lamport: 1,
+        sent_at: NOW,
+        secret: 5_000,
+        body: b"hi",
+    };
+    let first = seal_text(&mut session, text, NOW, &mut rng);
+    deliver_first_text(&mut b.store, &first, &b.keys.tag_key, NOW).unwrap();
+    let a_node = a.keys.me.node_id();
+    let load = |store: &mut qrier_store::Store| {
+        let reply = execute(
+            store,
+            Command::LoadLocal { limit: 10 },
+            &EvenSpray::default(),
+            NOW,
+        )
+        .unwrap();
+        let Reply::Local(local) = reply else {
+            panic!("очікувано Local");
+        };
+        (local.sessions, local.contacts)
+    };
+    let (sessions, contacts) = load(&mut b.store);
+    assert!(sessions.is_empty(), "сесія запиту не дає тегів");
+    assert!(contacts.is_empty());
+    b.store.accept_request(&a_node, NOW).unwrap();
+    let (sessions, contacts) = load(&mut b.store);
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].peer, a_node);
+    assert_eq!(contacts, [a_node]);
 }

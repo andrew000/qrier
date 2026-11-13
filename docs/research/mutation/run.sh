@@ -781,6 +781,11 @@ mutations() {
     mut store/session "ключі тегів: send замість recv" 's/recv_tag_key: TagKey::from_bytes\(session\.recv_tag_key\(\)\.as_bytes\(\)\)/recv_tag_key: TagKey::from_bytes(session.send_tag_key().as_bytes())/'
     mut store/session "ключі тегів: recv замість send" 's/send_tag_key: TagKey::from_bytes\(session\.send_tag_key\(\)\.as_bytes\(\)\)/send_tag_key: TagKey::from_bytes(session.recv_tag_key().as_bytes())/'
     mut store/session "ключі тегів: від'ємний час приймається" 's/u64::try_from\(row\.get::<_, i64>\(1\)\?\)\s*\.map_err\(\|_\| StoreError::Corrupt\)\?/row.get::<_, i64>(1)?.cast_unsigned()/'
+    # Сесії для синхронізації — лише сесії контактів (рішення власника 2026-11-13, ADR-0085, п. 10).
+    mut store/session "синхронізація: контакт із карткою не бере участі" 's/WHERE EXISTS \(SELECT 1 FROM contacts WHERE contacts\.node_id = sessions\.peer\)/WHERE 0/'
+    mut store/session "синхронізація: прийнятий запит не бере участі" 's/OR EXISTS \(SELECT 1 FROM accepted WHERE accepted\.node_id = sessions\.peer\)/OR 0/'
+    mut store/session "синхронізація: бере участь будь-яка сесія" 's/WHERE EXISTS \(SELECT 1 FROM contacts WHERE contacts\.node_id = sessions\.peer\)/WHERE 1/'
+    mut store/session "синхронізація: межа до відбору" 's/pub fn sync_tag_keys\(&self, limit: u32\) -> Result<Vec<SessionTags>, StoreError> \{/pub fn sync_tag_keys(\&self, limit: u32) -> Result<Vec<SessionTags>, StoreError> { if limit < 1000 { let all = self.recv_tag_keys(limit)?; let keep = self.sync_tag_keys(1000)?; return Ok(all.into_iter().filter(|t| keep.iter().any(|k| k.peer == t.peer)).collect()); }/'
 
     # qrier-sync: лінк, rekey, фільтр, формат (зупинка 1).
     mut sync/link "handshake_hash не входить до виведення" 's/let parts: \[&\[u8\]; 2\] = \[handshake_hash, ss\.as_bytes\(\)\];/let _ = handshake_hash; let parts: [\&[u8]; 1] = [ss.as_bytes()];/'
@@ -877,6 +882,7 @@ mutations() {
     mut sync/command "скан бере збіги" 's/if !filter\.contains\(&entry\.id\) \{/if filter.contains(\&entry.id) {/'
     mut sync/command "seen без межі" 's/if ids\.len\(\) == limit \{\n\s+return ControlFlow::Break\(\(\)\);\n\s+\}//'
     mut sync/command "контакти з карток не читаються" 's/for card in store\.contacts\(\)\? \{/for card in store.contacts()?.into_iter().take(0) {/'
+    mut sync/command "зустріч бере й сесії відкритих запитів" 's/let tags = store\.sync_tag_keys\(limit\)\?;/let tags = store.recv_tag_keys(limit)?;/'
     mut sync/command "співрозмовники сесій не є контактами" 's/if known\.insert\(\*session\.peer\.as_bytes\(\)\) \{\n\s+contacts\.push\(session\.peer\);\n\s+\}//'
     mut sync/command "контакт дублюється" 's/if known\.insert\(\*node\.as_bytes\(\)\) \{/if true {/'
     mut sync/command "зустріч не пишеться у сховище" 's/store\.touch_peer\(&peer, now\)\?;/let _ = peer;/'

@@ -543,3 +543,67 @@ fn decline_removes_prophet_handoffs_stats_and_outbox_of_the_stranger() {
     }
     assert_eq!(w.store.check_invariants().unwrap(), None);
 }
+
+/// Синхронізація бачить лише сесії контактів (рішення власника 2026-11-13, ADR-0085). Тегів не дають
+/// відкритий запит, відхилений відправник (його сесій уже немає) і сесія з вузлом без картки. Дають їх
+/// контакт із карткою, навіть якщо від нього є вхідні, і прийнятий запит. Межа рахує лише ті сесії, що
+/// лишилися. Доставка й далі бачить усі сесії: [`Store::recv_tag_keys`] не змінився.
+#[test]
+fn sync_sees_only_sessions_of_contacts() {
+    let mut w = world("sync tag keys");
+    let tag_key = TagKey::from_bytes(w.keys.tag_key.as_bytes());
+    let deliver = |w: &mut World, who: &mut Stranger, now: u64| {
+        let first = who.write(b"hi");
+        deliver_first_text(&mut w.store, &first, &tag_key, now).unwrap();
+    };
+    let mut carded = stranger("sync carded", &w);
+    deliver(&mut w, &mut carded, NOW);
+    let card = carded.card();
+    w.store.add_contact(&card, NOW).unwrap();
+    let mut open = stranger("sync open", &w);
+    deliver(&mut w, &mut open, NOW + 1);
+    let mut accepted = stranger("sync accepted", &w);
+    deliver(&mut w, &mut accepted, NOW + 2);
+    w.store.accept_request(&accepted.node(), NOW + 2).unwrap();
+    let mut declined = stranger("sync declined", &w);
+    deliver(&mut w, &mut declined, NOW + 3);
+    let mut rng = TestRng::new(b"sync no card");
+    let cardless = node_keys(b"sync cardless");
+    let ours = initiate(&w.keys.me, &cardless.last_resort_card, &mut rng);
+    w.store.create_session(&ours, NOW + 4).unwrap();
+
+    let peers = |keys: Vec<qrier_store::SessionTags>| -> Vec<NodeId> {
+        keys.into_iter().map(|tags| tags.peer).collect()
+    };
+    assert_eq!(
+        peers(w.store.recv_tag_keys(10).unwrap()),
+        [
+            cardless.me.node_id(),
+            declined.node(),
+            accepted.node(),
+            open.node(),
+            carded.node()
+        ]
+    );
+    assert_eq!(
+        peers(w.store.sync_tag_keys(10).unwrap()),
+        [accepted.node(), carded.node()]
+    );
+    assert_eq!(
+        peers(w.store.sync_tag_keys(1).unwrap()),
+        [accepted.node()],
+        "межа рахує лише сесії контактів"
+    );
+    assert!(w.store.sync_tag_keys(0).unwrap().is_empty());
+
+    // Відхилення видаляє сесії: тегів відхиленого немає ніде.
+    w.store.decline_request(&declined.node(), NOW + 5).unwrap();
+    assert!(w.store.sessions_with(&declined.node()).unwrap().is_empty());
+    assert!(!peers(w.store.recv_tag_keys(10).unwrap()).contains(&declined.node()));
+    // Прийняття вмикає сесію для синхронізації.
+    w.store.accept_request(&open.node(), NOW + 6).unwrap();
+    assert_eq!(
+        peers(w.store.sync_tag_keys(10).unwrap()),
+        [accepted.node(), open.node(), carded.node()]
+    );
+}
