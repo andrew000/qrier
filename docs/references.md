@@ -147,3 +147,8 @@
 - **[Ref 97]** Gueron S. *Intel Advanced Encryption Standard (AES) New Instructions Set.* Intel white paper 323641-001, rev. 3.01, 2012.
 - **[Ref 98]** dalek-cryptography. *curve25519-dalek 5.0.0, README, розділ «Safety».* <https://github.com/dalek-cryptography/curve25519-dalek>
 - **[Ref 99]** RustCrypto. *chacha20 0.9.1, poly1305 0.8.0: README, примітки щодо постійного часу.* <https://github.com/RustCrypto/stream-ciphers>, <https://github.com/RustCrypto/universal-hashes>
+- **[Ref 100]** Android Developers. *Local network permission.* Відкрито 2026-11-15. <https://developer.android.com/privacy-and-security/local-network-permission>
+- **[Ref 101]** Android Developers. *Foreground service types.* Відкрито 2026-11-15. <https://developer.android.com/develop/background-work/services/fgs/service-types>
+- **[Ref 102]** Android Developers. *Manifest.permission* (описи `INTERNET`, `CHANGE_WIFI_MULTICAST_STATE`, `ACCESS_LOCAL_NETWORK`). Відкрито 2026-11-15. <https://developer.android.com/reference/android/Manifest.permission>
+- **[Ref 103]** McCullough M. *Android 17 is Here.* Android Developers Blog, 2026-06-16. <https://developer.android.com/blog/posts/android-17-is-here>
+- **[Ref 104]** Mozilla. *UniFFI user guide: Async/Future support.* Відкрито 2026-11-15. <https://mozilla.github.io/uniffi-rs/latest/futures.html>
