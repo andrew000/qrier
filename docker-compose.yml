@@ -55,6 +55,35 @@ services:
       - cargo-git:/usr/local/cargo/git
       - profile-target:/profile-target
 
+  # Android-збірка (етап 2, ADR-0087): окремий образ із JDK, Android SDK, NDK і Gradle, щоб основний образ
+  # не ріс. Цілі Android збираються в окремий target-том; just android-clean його видаляє.
+  android:
+    image: qrier-android:local
+    build:
+      context: .
+      dockerfile: android/Dockerfile
+    working_dir: /workspace
+    environment:
+      CARGO_TARGET_DIR: /android-target
+      QRIER_DISK_PROBE: ${QRIER_DISK_PROBE:-}
+    volumes:
+      - .:/workspace
+      - cargo-registry:/usr/local/cargo/registry
+      - cargo-git:/usr/local/cargo/git
+      - android-target:/android-target
+      - ${QRIER_DISK_PROBE:-./dist}:/host-disk:ro
+
+  # Чистий контейнер для just android-repro: код лише для читання, без спільних кешів.
+  android-repro:
+    image: qrier-android:local
+    working_dir: /workspace
+    environment:
+      QRIER_DISK_PROBE: ${QRIER_DISK_PROBE:-}
+    volumes:
+      - .:/workspace:ro
+      - ./dist:/out
+      - ${QRIER_DISK_PROBE:-./dist}:/host-disk:ro
+
   # Графіки docs/research (РС7): окремий образ із python3 і matplotlib, поза check і build-repro.
   plots:
     image: qrier-plots:local
@@ -186,3 +215,4 @@ volumes:
   mutation-target:
   profile-target:
   lan-data:
+  android-target:
