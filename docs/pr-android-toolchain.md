@@ -6,7 +6,7 @@
 
 | Що | Де |
 | --- | --- |
-| Окремий образ `qrier-android:local`: та сама база Rust; JDK 17, Android SDK (cmdline-tools 23.0, `platforms;android-37.0` r2, `build-tools;36.0.0`), NDK r30, Gradle 9.9.1, цілі Rust `aarch64-linux-android` і `x86_64-linux-android`, `cargo-ndk` 4.1.2, `just`. Ліцензію SDK прийнято в кроці збірки (рішення власника) | `android/Dockerfile` |
+| Окремий образ `qrier-android:local`: та сама база Rust; JDK Temurin 17.0.21+9 (архів із SHA-256, без apt), Android SDK (cmdline-tools 23.0, `platforms;android-37.0` r2, `build-tools;36.0.0`), NDK r30, Gradle 9.9.1, цілі Rust `aarch64-linux-android` і `x86_64-linux-android`, `cargo-ndk` 4.1.2, `just`. Ліцензію SDK прийнято в кроці збірки (рішення власника) | `android/Dockerfile` |
 | Служби compose `android` (робоча, том `android-target`) і `android-repro` (чиста, код лише для читання) | `docker-compose.yml` |
 | Рецепти `android-image`, `android-native`, `android-repro`, `android-clean`; запобіжник місця — у кожному | `justfile` |
 | Перевірка ELF: вирівнювання LOAD на 16 KB; без системних `libssl`, `libcrypto`, `libsqlite` у `NEEDED`; версія OpenSSL; асемблер OpenSSL у `libcrypto.a` (ADR-0086) | `tools/android-check-elf.sh` |
@@ -16,7 +16,7 @@
 Пінування — у ADR-0087:
 - cmdline-tools і Gradle перевіряються за SHA-256 (cmdline-tools — ще й за SHA-1 з маніфесту Google);
 - пакети `sdkmanager` — за SHA-1 маніфесту, плюс звірка ревізій у Dockerfile;
-- JDK — пінована версія apt.
+- JDK — архів Temurin за SHA-256 (ревізія 2026-11-16; спершу був пін apt, див. нижче).
 
 ## Результати
 
@@ -47,10 +47,10 @@
 
 | Що | Розмір |
 | --- | --- |
-| образ `qrier-android:local` | 7,3 ГБ: 2,21 ГБ спільних із `qrier-dev:local` шарів бази + **5,09 ГБ власних** |
+| образ `qrier-android:local` | 7,4 ГБ: 2,21 ГБ спільних із `qrier-dev:local` шарів бази + **5,19 ГБ власних** (з JDK з apt було 5,09) |
 | NDK r30 | 2,3 ГБ |
 | `platforms;android-37.0` / `build-tools;36.0.0` / cmdline-tools | 164 / 147 / 174 МБ |
-| Gradle 9.9.1 / JDK 17 | 147 / 260 МБ |
+| Gradle 9.9.1 / JDK Temurin 17 | 147 / 319 МБ |
 | стандартна бібліотека Rust, кожна ціль Android | ≈ 145 МБ |
 | том `android-target` (обидва ABI) | 580 МБ |
 | для порівняння: `qrier-dev:local` | 3,65 ГБ (1,44 ГБ власних) |
@@ -67,7 +67,8 @@
 2. **Образ більший за оцінку:** 5,09 ГБ власних шарів проти 3,5–4,5 ГБ. Здебільшого це повторне встановлення toolchain Rust (1.99.1 з clippy і rustfmt) в окремому образі. Том збірки, навпаки, менший: 580 МБ на обидва ABI проти оціночних 1–2 ГБ на кожен.
 3. **Назва платформи.** Пакет API 37 у новій схемі SDK зветься `platforms;android-37.0`, а не `android-37`.
 4. **Gradle, платформа й build-tools уже в образі,** хоч гілка 1 їх не використовує. Так розміри образу виміряно повністю, а кеш Gradle виміряю на гілці `android-app`.
-5. **JDK пінований на версію bookworm-security** (17.0.21). Наступне оновлення безпеки Debian прибере її з дзеркала, і збірка образу впаде на піні. Так само поводиться пін `sqlite3` в основному образі; записано в ADR-0087.
+5. **JDK — уже не з apt** (ревізія 2026-11-16, рішення власника). Спершу JDK ставився пінованою версією bookworm-security, і наступне оновлення Debian зламало б збірку образу. Тепер це архів Temurin 17.0.21+9 за SHA-256, а apt в образі немає зовсім. Обґрунтування й аудит пінів apt в інших образах — ADR-0087, пп. 2а–2б. Після заміни образ перезібрано, `just android-native` і `just android-repro` пройшли знову, і SHA-256 артефактів ті самі.
+6. **Спільний шар Rust з основним образом не зроблено** (ADR-0087, п. 2в): він потребує зміни основного `Dockerfile` або `FROM` локального тегу без дайджесту.
 
 Рішень поза планом не знадобилося.
 

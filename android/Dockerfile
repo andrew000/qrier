@@ -11,15 +11,20 @@ ENV SOURCE_DATE_EPOCH=1793750400 \
     ANDROID_SDK_ROOT=/opt/android-sdk \
     ANDROID_NDK_HOME=/opt/android-sdk/ndk/30.0.16248370 \
     GRADLE_HOME=/opt/gradle-9.9.1 \
-    JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
-ENV PATH=$PATH:/opt/android-sdk/cmdline-tools/latest/bin:/opt/gradle-9.9.1/bin
+    JAVA_HOME=/opt/jdk-17.0.21+9
+ENV PATH=$PATH:/opt/jdk-17.0.21+9/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/gradle-9.9.1/bin
 
-# JDK 17 для sdkmanager і Gradle (AGP 9.5 вимагає 17); unzip для архівів SDK і Gradle.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        openjdk-17-jdk-headless=17.0.21+9-1~deb12u1 \
-        unzip=6.0-28+deb12u1 \
-    && rm -rf /var/lib/apt/lists/*
+# JDK 17 для sdkmanager і Gradle (AGP 9.5 вимагає 17): архів Eclipse Temurin 17.0.21+9 з перевіркою SHA-256
+# (рішення власника 2026-11-16, ADR-0087). Не apt: пінована версія пакета зникає з дзеркала Debian після
+# наступного оновлення, а архів із SHA-256 той самий і через пів року. Без жодного apt-get цей образ
+# залежить лише від дайджесту бази й пінованих сум; unzip і python3 уже є в базі.
+RUN set -eu; \
+    tgz=OpenJDK17U-jdk_x64_linux_hotspot_17.0.21_9.tar.gz; \
+    curl -fsSL -o "/tmp/$tgz" "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21%2B9/$tgz"; \
+    echo "8b9b611d917e3dfd8419d3566b5949226f69b052fed7e109c1368add1dfe8711  /tmp/$tgz" | sha256sum -c -; \
+    tar -xzf "/tmp/$tgz" -C /opt; \
+    rm "/tmp/$tgz"; \
+    test -x /opt/jdk-17.0.21+9/bin/java
 
 # Rust тієї самої версії з цілями Android (arm64-v8a і x86_64, рішення власника 2026-11-15).
 WORKDIR /opt/toolchain
