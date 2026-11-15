@@ -1,4 +1,5 @@
 # мутаційна перевірка
+# оновлено гілкою fix-decline-then-card: усі store/requests, «картка без зняття відхилення», «доставка без перевірки запиту», core/node про відхилення й запити; вилучено «відхилення лишає сесії» — mutation-fix-decline-then-card-4dac9b6-20261115T155213Z-run1.txt
 # оновлено гілкою requests-not-contacts: рядки «ключі тегів», «синхронізація» (store) і sync/command — mutation-requests-not-contacts-2c11522-20261113T140456Z-run1.txt
 # зібрано за правилом повтору (гілка ui): mutation-ui-f5b8040-20261110T222527Z-run1.txt; повтор трьох доповнених — mutation-ui-fix-873b109-20261110T225551Z-run1.txt; мутацію 1101 «запасний файл лишається після знищення» вилучено зі списку як еквівалентну (docs/research/mutation-testing.md); запити від незнайомих (гілка ui-requests, ADR-0085): mutation-ui-requests-aad374b-20261112T090222Z-run1.txt, повтор доповненого — mutation-ui-requests-fix-aad374b-20261112T091708Z-run1.txt; друга ітерація ui-requests (рішення власника 2026-11-13): mutation-ui-requests-a2-9e2452e-20261113T072940Z-run1.txt, повтор доповненого — mutation-ui-requests-a2-fix-9e2452e-20261113T074835Z-run1.txt; третя ітерація ui-requests: mutation-ui-requests-a3-0bc8dc4-20261113T105140Z-run1.txt
 # commit=f5b8040eb6ae82dbe2a949d66f6e1a47f30d45f4 змінених файлів у crates=0 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
@@ -203,7 +204,7 @@
 1077|store/profile|caught|профіль за каталогом|1|a_profile_is_created_only_once_the_slot_file_exists
 1078|store/store|caught|відсутній другий файл не пропускається|1|closing_after_a_duress_pin_added_meanwhile_freezes_the_renamed_file
 429|store/requests|caught|межі діють і на контакти|2|accept_makes_a_contact_without_a_card_marked_heard_only requests_leave_the_last_part_of_the_file_to_contacts
-430|store/requests|caught|відхилений приймається|1|decline_removes_the_messages_and_the_session_and_refuses_later_ones
+430|store/requests|caught|відхилений приймається|2|a_card_wakes_the_session_up_to_the_skip_limit decline_removes_the_messages_keeps_the_session_asleep_and_refuses_later_ones
 431|store/requests|caught|новий запит не перевіряється|1|a_new_stranger_beyond_the_open_requests_is_refused
 432|store/requests|caught|межа запитів не діє|1|a_new_stranger_beyond_the_open_requests_is_refused
 433|store/requests|caught|межа запитів зсунута|1|a_new_stranger_beyond_the_open_requests_is_refused
@@ -222,23 +223,25 @@
 446|store/requests|caught|прийняття ставить взаємно|1|accept_makes_a_contact_without_a_card_marked_heard_only
 447|store/requests|caught|прийняття без позначки heard|1|accept_makes_a_contact_without_a_card_marked_heard_only
 448|store/requests|caught|прийняття лишає старі позначки|1|accept_makes_a_contact_without_a_card_marked_heard_only
-449|store/requests|caught|відхилення лишає повідомлення|4|adding_the_card_lifts_the_decline decline_removes_prophet_handoffs_stats_and_outbox_of_the_stranger decline_removes_the_messages_and_the_session_and_refuses_later_ones the_declined_list_keeps_the_latest_declines
-450|store/requests|caught|відхилення лишає дірки|1|decline_removes_the_messages_and_the_session_and_refuses_later_ones
-451|store/requests|caught|відхилення лишає лічильник розмови|1|decline_removes_the_messages_and_the_session_and_refuses_later_ones
-452|store/requests|caught|відхилення лишає сесії|1|decline_removes_the_messages_and_the_session_and_refuses_later_ones
-453|store/requests|caught|відхилення лишає позначки|1|decline_removes_the_messages_and_the_session_and_refuses_later_ones
-454|store/requests|caught|відхилення лишає мітку|1|decline_removes_the_messages_and_the_session_and_refuses_later_ones
-455|store/requests|caught|відхилення не пишеться в список|2|decline_removes_the_messages_and_the_session_and_refuses_later_ones the_declined_list_keeps_the_latest_declines
-456|store/requests|caught|список відхилених без межі|1|the_declined_list_keeps_the_latest_declines
-457|store/requests|caught|витісняється найновіше відхилення|1|the_declined_list_keeps_the_latest_declines
-458|store/session|caught|доставка без перевірки запиту|5|a_new_stranger_beyond_the_open_requests_is_refused bytes_beyond_the_limit_of_a_request_are_refused decline_removes_the_messages_and_the_session_and_refuses_later_ones messages_beyond_the_limit_of_a_request_are_refused requests_leave_the_last_part_of_the_file_to_contacts
-459|store/session|caught|картка без зняття відхилення|1|adding_the_card_lifts_the_decline
-460|store/requests|caught|відкинуте лишає тіло|1|a_refused_first_message_leaves_only_its_id_in_seen
-461|store/requests|caught|відкинуте не пишеться в seen|1|a_refused_first_message_leaves_only_its_id_in_seen
+449|store/requests|caught|відхилення лишає повідомлення|4|adding_the_card_lifts_the_decline decline_removes_prophet_handoffs_stats_and_outbox_of_the_stranger decline_removes_the_messages_keeps_the_session_asleep_and_refuses_later_ones the_declined_list_keeps_the_latest_declines
+450|store/requests|caught|відхилення лишає дірки|1|decline_removes_the_messages_keeps_the_session_asleep_and_refuses_later_ones
+451|store/requests|caught|відхилення лишає лічильник розмови|2|adding_the_card_lifts_the_decline decline_removes_the_messages_keeps_the_session_asleep_and_refuses_later_ones
+452|store/requests|caught|відхилення видаляє сплячу сесію|5|a_card_wakes_the_session_up_to_the_skip_limit adding_the_card_lifts_the_decline decline_removes_the_messages_keeps_the_session_asleep_and_refuses_later_ones sync_sees_only_sessions_of_contacts the_declined_list_keeps_the_latest_declines
+453|store/requests|caught|відхилення лишає позначки|1|decline_removes_the_messages_keeps_the_session_asleep_and_refuses_later_ones
+454|store/requests|caught|відхилення лишає мітку|1|decline_removes_the_messages_keeps_the_session_asleep_and_refuses_later_ones
+459|store/requests|caught|відхилення не пишеться в список|3|a_card_wakes_the_session_up_to_the_skip_limit decline_removes_the_messages_keeps_the_session_asleep_and_refuses_later_ones the_declined_list_keeps_the_latest_declines
+460|store/requests|caught|список відхилених без межі|1|the_declined_list_keeps_the_latest_declines
+461|store/requests|caught|витісняється найновіше відхилення|1|the_declined_list_keeps_the_latest_declines
+464|store/session|caught|доставка без перевірки запиту|6|a_card_wakes_the_session_up_to_the_skip_limit a_new_stranger_beyond_the_open_requests_is_refused bytes_beyond_the_limit_of_a_request_are_refused decline_removes_the_messages_keeps_the_session_asleep_and_refuses_later_ones messages_beyond_the_limit_of_a_request_are_refused requests_leave_the_last_part_of_the_file_to_contacts
+465|store/session|caught|картка без зняття відхилення|2|adding_the_card_lifts_the_decline the_card_of_an_accepted_request_replaces_the_cardless_entry
+466|store/requests|caught|відкинуте лишає тіло|1|a_refused_first_message_leaves_only_its_id_in_seen
+467|store/requests|caught|відкинуте не пишеться в seen|1|a_refused_first_message_leaves_only_its_id_in_seen
 455|store/requests|caught|відхилення лишає оцінку PRoPHET|1|decline_removes_prophet_handoffs_stats_and_outbox_of_the_stranger
 456|store/requests|caught|відхилення лишає передачі|1|decline_removes_prophet_handoffs_stats_and_outbox_of_the_stranger
 457|store/requests|caught|відхилення лишає суми передач|1|decline_removes_prophet_handoffs_stats_and_outbox_of_the_stranger
 458|store/requests|caught|відхилення лишає власну історію|1|decline_removes_prophet_handoffs_stats_and_outbox_of_the_stranger
+462|store/requests|caught|витіснення видаляє сесії найновішого|1|the_declined_list_keeps_the_latest_declines
+463|store/requests|caught|витіснення лишає сплячі сесії|1|the_declined_list_keeps_the_latest_declines
 502|store/session|caught|синхронізація: контакт із карткою не бере участі|1|sync_sees_only_sessions_of_contacts
 503|store/session|caught|синхронізація: прийнятий запит не бере участі|1|sync_sees_only_sessions_of_contacts
 504|store/session|caught|синхронізація: бере участь будь-яка сесія|1|sync_sees_only_sessions_of_contacts

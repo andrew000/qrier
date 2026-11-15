@@ -76,7 +76,7 @@
 | `tests/profile.rs` | створення й відкриття за PIN, короткий і чужий PIN; duress відкриває окремий decoy і не чіпає справжній; nuke стирає й відкриває новий; wipe знищує секрети першими; файл картки туди й назад |
 | `src/card.rs`, `src/message.rs`, `src/run.rs`, `src/fingerprint.rs` | формат, черговість, «раніше при новому повідомленні», `link_caps`; властивості словника BIP-39, розташування бітів відбитка, розбір і відмови |
 
-Наскрізно ядро перевіряють тест двох процесів `qrier-cli run` і `just lan-test` (два контейнери; кур'єр у двох мережах). Fuzz — `core_card_file`. Мутації — 138, усі виявлено (розділи `core/` у [mutation-testing.md](../research/mutation-testing.md#гілка-ui-requests-етап-1); запити від незнайомих — 9, форма першого повідомлення — 3).
+Наскрізно ядро перевіряють тест двох процесів `qrier-cli run` і `just lan-test` (два контейнери; кур'єр у двох мережах). Fuzz — `core_card_file`. Мутації — 139, усі виявлено (розділи `core/` у [mutation-testing.md](../research/mutation-testing.md#гілка-ui-requests-етап-1) і [гілка `fix-decline-then-card`](../research/mutation-testing.md#гілка-fix-decline-then-card-етап-1); запити від незнайомих — 9, форма першого повідомлення — 3).
 
 ## Відомі обмеження
 
