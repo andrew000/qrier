@@ -160,6 +160,57 @@ disk:
 mutation-clean:
     docker volume rm qrier_mutation-target
 
+# --- Android (етап 2, ADR-0087). Окремий образ qrier-android:local; на хост Windows нічого не ставиться.
+# Запобіжник місця (30 ГіБ) — на кожному рецепті: перед збіркою образу — у контейнері dev, решта — у своєму.
+
+# Збірка образу android (запуск на хості)
+android-image:
+    docker compose run --rm --no-deps dev bash tools/disk-guard.sh "образ android"
+    docker compose build android
+
+# Нативна збірка під Android, arm64-v8a і x86_64, API 29 (запуск на хості)
+android-native:
+    docker compose run --rm android just _android-native
+
+# Те, що запускає android-native у контейнері: бібліотеки qrier-core і qrier-store, бінарник qrier-cli і
+# приклад сховища, що лінкує SQLCipher і OpenSSL (ADR-0024); далі перевірка вирівнювання 16 KB.
+[private]
+_android-native:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bash tools/disk-guard.sh "нативна збірка android"
+    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked -p qrier-core -p qrier-store -p qrier-cli
+    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked -p qrier-store --example bench_reconcile
+    bash tools/android-check-elf.sh "$CARGO_TARGET_DIR"
+
+# Дві чисті нативні збірки під Android у чистих контейнерах і порівняння sha256 (запуск на хості)
+android-repro:
+    docker compose run --rm android-repro just _repro-clean
+    docker compose run --rm android-repro just _android-repro-once a
+    docker compose run --rm android-repro just _android-repro-once b
+    docker compose run --rm android-repro just _repro-compare
+
+# Одна нативна збірка під Android у чистому контейнері: залежності лише з vendor, шляхи очищені
+[private]
+_android-repro-once slot:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    QRIER_DISK_FALLBACK=/out bash tools/disk-guard.sh "відтворювана збірка android {{ slot }}"
+    export CARGO_TARGET_DIR=/tmp/repro-target
+    export RUSTFLAGS="--remap-path-prefix=/workspace=/qrier --remap-path-prefix=/tmp/vendor=/vendor --remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$RUSTUP_HOME=/rustup --remap-path-prefix=$ANDROID_NDK_HOME=/ndk"
+    mkdir -p "/out/{{ slot }}"
+    cargo vendor --locked --versioned-dirs /tmp/vendor > /tmp/vendor.toml
+    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked --offline -p qrier-cli --config /tmp/vendor.toml
+    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked --offline -p qrier-store --example bench_reconcile --config /tmp/vendor.toml
+    for triple in aarch64-linux-android x86_64-linux-android; do
+        mkdir -p "/out/{{ slot }}/$triple"
+        cp "$CARGO_TARGET_DIR/$triple/release/qrier-cli" "$CARGO_TARGET_DIR/$triple/release/examples/bench_reconcile" "/out/{{ slot }}/$triple/"
+    done
+
+# Видаляє том нативних збірок Android (запуск на хості)
+android-clean:
+    docker volume rm qrier_android-target
+
 # Бенчмарк звіряння qrier-store: дані в docs/research/data із комітом і seed (docs/research/store-reconcile.md)
 bench-store seed="1":
     #!/usr/bin/env bash

@@ -274,6 +274,19 @@ just build-windows
 
 Рецепт (`tools/build-windows.ps1`) знаходить NASM, збирає `qrier-cli` і `qrier-desktop` у release (`--locked`) і **перевіряє результат**: у `libcrypto.lib`, з якою зібрано бінарники, мають бути символи `aesni_*` і `vpaes_*`, а в `qrier-desktop.exe` — інструкція AESENC. Чого бракує, те робить рецепт червоним. OpenSSL, зібраний раніше без асемблера, рецепт перезбирає сам один раз: `openssl-src` не помічає появи NASM. Далі `tools/build-windows-report.ps1` друкує SHA-256 бінарника (`certutil`) і версії Visual Studio, Windows SDK, Perl і `rustc`. Якщо версія відрізняється від записаної в цій таблиці, друкується попередження «УВАГА», але збірка не зупиняється (рішення власника 2026-11-10). Значення в скрипті й у таблиці змінюються разом. Перша збірка триває близько 6 хв. Попередження лінкера LNK4099 (немає `ossl_static.pdb` для об'єктів статичного OpenSSL, близько 800 рядків) приглушує `.cargo/config.toml` лише для цілі `x86_64-pc-windows-msvc`. Якщо задати змінну `RUSTFLAGS`, вона замінює цей рядок, і попередження повертаються. Відтворюваність Windows-збірки не перевірялася: `just build-repro` охоплює лише Linux.
 
+### Збірка під Android
+
+Етап 2 ([plan-stage2.md](plan-stage2.md), [ADR-0087](decisions/ADR-0087-android-toolchain.md)). Android-збірка йде в окремому образі `qrier-android:local`: JDK 17, Android SDK, NDK r30, Gradle 9.9.1, цілі Rust під Android. Основний образ і `just check` від нього не залежать. На хост Windows для Android нічого не ставиться — ні `adb`, ні емулятора. Ліцензію Android SDK образ приймає під час збірки за рішенням власника.
+
+```bash
+just android-image    # образ: ≈ 7,3 ГБ, з них ≈ 5,1 ГБ власних шарів
+just android-native   # qrier-core, qrier-store, qrier-cli під arm64-v8a і x86_64 (API 29) + перевірка ELF
+just android-repro    # дві чисті збірки й порівняння sha256
+just android-clean    # видаляє том android-target
+```
+
+Застосунку ще немає: він з'явиться на гілці `android-app`. APK власник копіюватиме на телефон файлом (`just android-apk`).
+
 ### Місце на диску
 
 Docker Desktop на WSL2 не має межі диска: його віртуальний диск (`docker_data.vhdx`) росте до 1 ТБ, доки не скінчиться місце на диску хоста. Тоді рушій Docker падає посеред прогону. Так 2026-11-10 зламався мутаційний прогін, коли диск C: заповнився до нуля. Тому важкі рецепти перевіряють вільне місце самі (рішення власника 2026-11-10): `tools/disk-guard.sh`, поріг 30 ГіБ.
