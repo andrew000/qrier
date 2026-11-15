@@ -821,3 +821,40 @@ fn the_stranger_cannot_tell_a_pending_request_from_an_unknown_or_declined_one() 
     );
     assert!(pending.ack && unknown.ack && !declined.ack);
 }
+
+/// Знахідка №11 приймання (крок 10, `f5da19d`): отримувач відхилив запит, потім додав картку відправника
+/// вручну. Відхилення знято (ADR-0085, п. 2), тож наступне повідомлення відправника має дійти
+/// (`docs/acceptance-stage1.md`, крок 10, п. 6).
+#[test]
+#[ignore = "знахідка №11: падає до виправлення — AlreadyResponded на тій самій сесії відправника"]
+fn a_card_after_a_decline_lets_the_next_message_through() {
+    let (mut a, mut b) = (party("card after decline a"), party("card after decline b"));
+    one_way(&mut a, &mut b);
+    a.send(&b.id(), b"first", NOW);
+    meet(&mut a, &mut b, NOW);
+    assert_eq!(b.bodies(), [b"first".as_slice()]);
+    b.node.decline_request(&a.id(), NOW + 10).unwrap();
+
+    let refused = a.send(&b.id(), b"after the decline", NOW + 20);
+    let (_, report_b) = meet(&mut a, &mut b, NOW + 30);
+    assert!(report_b.received.is_empty(), "відхилений не доходить");
+    assert!(b.node.store().has_seen(&refused).unwrap());
+
+    let card = a.card();
+    b.node.add_contact(&card, NOW + 40).unwrap();
+    assert!(
+        !b.node.store().is_declined(&a.id()).unwrap(),
+        "відхилення знято"
+    );
+
+    let last = a.send(&b.id(), b"after the card", NOW + 50);
+    let (_, report_b) = meet(&mut a, &mut b, NOW + 60);
+    assert_eq!(report_b.store_failures, 0);
+    assert!(
+        report_b.received.iter().any(|r| r.bundle_id == last),
+        "повідомлення після картки не доставлено: отримано {}, у seen {}",
+        report_b.received.len(),
+        b.node.store().has_seen(&last).unwrap()
+    );
+    assert_eq!(b.bodies(), [b"after the card".as_slice()]);
+}
