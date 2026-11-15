@@ -1,4 +1,5 @@
 # мутаційна перевірка
+# оновлено гілкою fix-decline-then-card: усі store/requests, «картка без зняття відхилення», «доставка без перевірки запиту», core/node про відхилення й запити; вилучено «відхилення лишає сесії» — mutation-fix-decline-then-card-4dac9b6-20261115T155213Z-run1.txt
 # гілка lan-fixes: mutation-lan-fixes-e164162-20261111T063906Z-run1.txt; запити від незнайомих (гілка ui-requests, ADR-0085): mutation-ui-requests-aad374b-20261112T090222Z-run1.txt, повтор доповненого — mutation-ui-requests-fix-aad374b-20261112T091708Z-run1.txt; друга ітерація ui-requests (рішення власника 2026-11-13): mutation-ui-requests-a2-9e2452e-20261113T072940Z-run1.txt, повтор доповненого — mutation-ui-requests-a2-fix-9e2452e-20261113T074835Z-run1.txt
 # commit=e164162b970a2f7b8926f73c4c966643fe45cc8f змінених файлів у crates=0 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
 # індекс|модуль|стан|мутація|кількість тестів|тести
@@ -130,13 +131,14 @@
 1113|core/api|caught|знищення не стирає|1|wiping_through_the_core_leaves_nothing_to_open
 1114|core/profile|caught|поступ не передається|1|creation_reports_progress_up_to_both_files
 1115|core/profile|caught|профіль є завжди|1|closing_the_core_locks_the_profile_and_it_reopens_by_pin
-1053|core/node|caught|запиту можна надіслати|2|a_pending_request_cannot_be_answered_through_the_node a_request_is_listed_read_accepted_and_then_answered
+1067|core/node|caught|запиту можна надіслати|2|a_pending_request_cannot_be_answered_through_the_node a_request_is_listed_read_accepted_and_then_answered
 1054|core/run|caught|будь-хто відкривається як запит|2|a_declined_request_disappears_with_its_messages a_request_is_listed_read_accepted_and_then_answered
 1055|core/run|caught|контакти без прийнятих запитів|1|a_request_is_listed_read_accepted_and_then_answered
 1056|core/run|caught|відбиток запиту не того вузла|1|a_request_is_listed_read_accepted_and_then_answered
-1057|core/node|caught|відмова запиту обриває зустріч|1|a_message_beyond_the_request_limit_is_refused_mid_meeting
+1071|core/node|caught|відмова запиту обриває зустріч|10|a_card_after_a_decline_lets_the_next_message_through a_card_wakes_the_session_after_refused_messages a_declined_sender_is_not_stored_and_not_acknowledged a_declined_sender_s_session_sleeps a_message_beyond_the_request_limit_is_refused_mid_meeting a_refused_bundle_does_not_break_the_meeting beyond_the_skip_limit_the_session_does_not_recover refused_first_messages_are_remembered_and_free_the_budget_for_contacts requests_behave_the_same_in_the_decoy_profile the_stranger_cannot_tell_a_pending_request_from_an_unknown_or_declined_one
 1051|core/run|caught|взаємно знову дає коротку форму|1|first_message_form_follows_the_heard_mark
 1061|core/node|caught|нерозкрите перше повідомлення не пам'ятається|1|undecryptable_bundle_with_my_tag_is_not_stored
 1062|core/node|caught|відкинуте перше повідомлення не пам'ятається|2|node_id_only_from_an_unknown_sender_is_refused_and_remembered refused_first_messages_are_remembered_and_free_the_budget_for_contacts
-1063|core/node|caught|приймається не запит|1|a_request_is_listed_read_accepted_and_then_answered
-1064|core/node|caught|відхиляється не запит|1|a_declined_request_disappears_with_its_messages
+1074|core/node|caught|приймається не запит|1|a_request_is_listed_read_accepted_and_then_answered
+1075|core/node|caught|відхиляється не запит|1|a_declined_request_disappears_with_its_messages
+1076|core/node|caught|відхиленому надсилається сплячою сесією|2|a_declined_request_disappears_with_its_messages a_declined_sender_s_session_sleeps

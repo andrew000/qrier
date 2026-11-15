@@ -697,25 +697,73 @@ fn request_messages_travel_by_the_first_contact_tag_and_session_tags_follow_the_
     assert_eq!(b.bodies().last().unwrap(), b"four");
 }
 
-/// Відхилений: сесій немає, тож і тегів його сесій немає ніде — ні для доставки, ні для синхронізації.
+/// Стан сплячої сесії відхиленого: байти стану всіх сесій з `peer`.
+fn session_state(party: &Party, peer: &NodeId) -> Vec<Vec<u8>> {
+    party
+        .node
+        .store()
+        .sessions_with(peer)
+        .unwrap()
+        .iter()
+        .map(|(_, session)| session.to_bytes().to_vec())
+        .collect()
+}
+
+/// Сесія відхиленого спить (рішення власника 2026-11-15, ADR-0085, ревізія; знахідка №11): вона лишається
+/// для доставки, але не дає тегів синхронізації. На двох зустрічах після відхилення немає ні `Reveal`, ні
+/// `Contacts`, а нове повідомлення відхиленого відкидається без ACK, лишає id у `seen` і не змінює стану
+/// сесії: транзакція доставки відкочується.
 #[test]
-fn a_declined_request_leaves_no_session_tags() {
-    let (mut a, mut b) = (party("tags declined a"), party("tags declined b"));
+fn a_declined_sender_s_session_sleeps() {
+    let (mut a, mut b) = (party("sleeping a"), party("sleeping b"));
     one_way(&mut a, &mut b);
     a.send(&b.id(), b"hi", NOW);
     meet(&mut a, &mut b, NOW);
-    assert!(has_session(&b, &a.id()));
     b.node.decline_request(&a.id(), NOW + 10).unwrap();
-    assert!(!has_session(&b, &a.id()));
+    assert!(has_session(&b, &a.id()), "сесія спить, а не видалена");
+    assert!(!in_sync(&b, &a.id()), "тегів синхронізації не дає");
     assert!(
-        !b.node
+        b.node
             .store()
             .recv_tag_keys(1_000)
             .unwrap()
             .iter()
-            .any(|tags| tags.peer == a.id())
+            .any(|tags| tags.peer == a.id()),
+        "доставка її бачить"
     );
-    assert!(!in_sync(&b, &a.id()));
+    let before = session_state(&b, &a.id());
+    let refused = a.send(&b.id(), b"after the decline", NOW + 20);
+    for at in [NOW + 4_000, NOW + 8_000] {
+        let (report_a, report_b) = meet(&mut a, &mut b, at);
+        for report in [&report_a, &report_b] {
+            assert_eq!(report.outcome, Some(Outcome::Completed));
+            assert_eq!(report.store_failures, 0);
+            assert!(report.peer.is_none(), "без Reveal");
+            assert_eq!(report.stats.contacts, 0, "без Contacts і Prophet");
+        }
+        assert!(report_b.received.is_empty());
+        assert!(!report_a.own_acked.contains(&refused), "без ACK");
+        assert!(b.estimate(&a.id(), at).is_none(), "без PRoPHET");
+    }
+    assert!(b.node.store().has_seen(&refused).unwrap());
+    assert_eq!(session_state(&b, &a.id()), before, "стан сесії не змінився");
+    assert!(b.bodies().is_empty());
+    assert_eq!(
+        b.node.store().contact_stats(&a.id()).unwrap(),
+        ContactStats::default()
+    );
+    // Сплячою сесією B теж не надсилає: як і до ревізії, відхиленому — `NoContact`.
+    assert!(matches!(
+        b.node.send(
+            &a.id(),
+            b"x",
+            SenderForm::FullIdentity,
+            NOW + 9_000,
+            &mut b.rng
+        ),
+        Err(NodeError::NoContact)
+    ));
+    assert_eq!(session_state(&b, &a.id()), before);
 }
 
 /// Що спостерігає незнайомий на зустрічах із вузлом (ADR-0085, таблиця «Що бачить незнайомий»). Лише те,
@@ -820,4 +868,145 @@ fn the_stranger_cannot_tell_a_pending_request_from_an_unknown_or_declined_one() 
         "id у seen в усіх трьох випадках"
     );
     assert!(pending.ack && unknown.ack && !declined.ack);
+}
+
+/// Знахідка №11 приймання (крок 10, `f5da19d`): отримувач відхилив запит, потім додав картку відправника
+/// вручну. Відхилення знято (ADR-0085, п. 2), тож наступне повідомлення відправника має дійти
+/// (`docs/acceptance-stage1.md`, крок 10, п. 6).
+#[test]
+fn a_card_after_a_decline_lets_the_next_message_through() {
+    let (mut a, mut b) = (party("card after decline a"), party("card after decline b"));
+    one_way(&mut a, &mut b);
+    a.send(&b.id(), b"first", NOW);
+    meet(&mut a, &mut b, NOW);
+    assert_eq!(b.bodies(), [b"first".as_slice()]);
+    b.node.decline_request(&a.id(), NOW + 10).unwrap();
+
+    let refused = a.send(&b.id(), b"after the decline", NOW + 20);
+    let (_, report_b) = meet(&mut a, &mut b, NOW + 30);
+    assert!(report_b.received.is_empty(), "відхилений не доходить");
+    assert!(b.node.store().has_seen(&refused).unwrap());
+
+    let card = a.card();
+    b.node.add_contact(&card, NOW + 40).unwrap();
+    assert!(
+        !b.node.store().is_declined(&a.id()).unwrap(),
+        "відхилення знято"
+    );
+
+    let last = a.send(&b.id(), b"after the card", NOW + 50);
+    let (_, report_b) = meet(&mut a, &mut b, NOW + 60);
+    assert_eq!(report_b.store_failures, 0);
+    assert!(
+        report_b.received.iter().any(|r| r.bundle_id == last),
+        "повідомлення після картки не доставлено: отримано {}, у seen {}",
+        report_b.received.len(),
+        b.node.store().has_seen(&last).unwrap()
+    );
+    assert_eq!(b.bodies(), [b"after the card".as_slice()]);
+    // Без жодної дії B: ACK доходить до A на наступній зустрічі.
+    let (report_a, _) = meet(&mut a, &mut b, NOW + 120);
+    assert!(report_a.own_acked.contains(&last), "ACK після картки");
+    assert!(
+        !report_a.own_acked.contains(&refused),
+        "відкинуте до картки — без ACK"
+    );
+    assert!(
+        b.node.store().has_seen(&refused).unwrap(),
+        "втрачене остаточно"
+    );
+}
+
+/// A пише `refused_count` повідомлень, поки відхилений, і всі їх B відкидає на зустрічах; потім B додає
+/// картку. Повертає, чи дійшло наступне повідомлення A, і вузли для подальших перевірок.
+fn card_after_refused(
+    name: &str,
+    refused_count: usize,
+    b_params: NodeParams,
+) -> (Party, Party, bool) {
+    let (mut a, mut b) = (
+        party(&format!("{name} a")),
+        party_with(&format!("{name} b"), b_params),
+    );
+    one_way(&mut a, &mut b);
+    a.send(&b.id(), b"first", NOW);
+    meet(&mut a, &mut b, NOW);
+    b.node.decline_request(&a.id(), NOW + 10).unwrap();
+    let refused: Vec<[u8; 32]> = (0..refused_count)
+        .map(|index| a.send(&b.id(), format!("refused {index}").as_bytes(), NOW + 20))
+        .collect();
+    // Бюджет перших повідомлень — 8 за зустріч (ADR-0007): зустрічей стільки, щоб відкинути всі.
+    for round in 0..refused_count.div_ceil(8) + 1 {
+        let (_, report_b) = meet(&mut a, &mut b, NOW + 60 * (round as u64 + 1));
+        assert!(report_b.received.is_empty());
+    }
+    assert!(
+        refused
+            .iter()
+            .all(|id| b.node.store().has_seen(id).unwrap()),
+        "{name}: усі відкинуто"
+    );
+    let card = a.card();
+    b.node.add_contact(&card, NOW + 3_000).unwrap();
+    let last = a.send(&b.id(), b"after the card", NOW + 3_100);
+    let (_, report_b) = meet(&mut a, &mut b, NOW + 3_200);
+    let delivered = report_b.received.iter().any(|r| r.bundle_id == last);
+    (a, b, delivered)
+}
+
+/// Пункт 3 рішення власника 2026-11-15: після картки наступне повідомлення розшифровується, хоч B
+/// відкинув N повідомлень тієї самої сесії (їхні ключі ланцюга сесія B пропускає). N = 1 і 20 —
+/// наскрізно з типовою межею пропуску 1000; сама межа — тест сховища
+/// `a_card_wakes_the_session_up_to_the_skip_limit`.
+#[test]
+fn a_card_wakes_the_session_after_refused_messages() {
+    for refused_count in [1, 20] {
+        let (_, _, delivered) = card_after_refused(
+            &format!("skipped {refused_count}"),
+            refused_count,
+            NodeParams::new(POW),
+        );
+        assert!(delivered, "{refused_count} відкинутих");
+    }
+}
+
+/// За межею пропуску картка сесії не будить: A й далі пише тією самою сесією, і кожне повідомлення
+/// відкидається (`TooManySkipped`) без ACK. Межу зменшено до 3 параметром сесії B, щоб не надсилати
+/// 1001 повідомлення. «B пише першим» **не рятує**: відповідь B доходить до A, але A, зробивши крок
+/// ratchet, указує в заголовку довжину свого попереднього ланцюга, і B мав би пропустити її ключі з тією
+/// самою межею (`skip_to(header.previous)` у `qrier-crypto`). Тож A → B мовчить і далі. Записано в
+/// ADR-0085 як відоме обмеження; не виправлено (рішення власника 2026-11-15).
+#[test]
+fn beyond_the_skip_limit_the_session_does_not_recover() {
+    let mut params = NodeParams::new(POW);
+    params.session.max_skip = 3;
+    let (_, _, delivered) = card_after_refused("skip limit 3", 3, params);
+    assert!(delivered, "на межі");
+    let (mut a, mut b, delivered) = card_after_refused("skip limit 4", 4, params);
+    assert!(!delivered, "за межею");
+    let again = a.send(&b.id(), b"still the old chain", NOW + 3_300);
+    let (report_a, report_b) = meet(&mut a, &mut b, NOW + 3_400);
+    assert!(report_b.received.is_empty());
+    assert!(report_a.own_acked.is_empty());
+    assert!(b.node.store().has_seen(&again).unwrap());
+
+    let reply = b.send(&a.id(), b"b writes first", NOW + 3_500);
+    meet(&mut b, &mut a, NOW + 3_600);
+    assert_eq!(a.bodies(), [b"b writes first".as_slice()], "B → A доходить");
+    let next = a.send(&b.id(), b"after the reply", NOW + 3_700);
+    let (report_a, report_b) = meet(&mut a, &mut b, NOW + 3_800);
+    assert!(
+        !report_b.received.iter().any(|r| r.bundle_id == next),
+        "A → B і після відповіді B не доходить"
+    );
+    // Тег сесії: нерозшифроване не пишеться в `seen` і не зберігається (ADR-0063), тож A пропонує його на
+    // кожній зустрічі до кінця TTL.
+    assert!(!b.node.store().has_seen(&next).unwrap());
+    assert!(!b.holds(&next));
+    assert!(!report_a.own_acked.contains(&next));
+    assert!(
+        report_b.own_acked.contains(&reply),
+        "B бачить «доставлено» для свого"
+    );
+    assert!(b.bodies().is_empty());
 }

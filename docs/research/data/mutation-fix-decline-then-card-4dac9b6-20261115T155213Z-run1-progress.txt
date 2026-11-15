@@ -1,0 +1,102 @@
+2026-11-15T15:52:13Z begin всього=44 commit=4dac9b6e00a556af1580aa733f489e0dd30c7c8d змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-qrier-requests-tmp.txt
+2026-11-15T15:53:31Z control start qrier-core
+2026-11-15T15:54:22Z control qrier-core збірка=51s
+2026-11-15T15:54:43Z control qrier-core тестів=97 разом=72s найповільніший=15s simultaneous_calls_without_a_known_peer_do_not_loop
+2026-11-15T15:54:43Z control start qrier-store
+2026-11-15T15:54:51Z control qrier-store збірка=8s
+2026-11-15T15:55:09Z control qrier-store тестів=179 разом=26s найповільніший=6s a_card_wakes_the_session_up_to_the_skip_limit
+2026-11-15T15:56:18Z прогрів worker=0 13s
+2026-11-15T15:56:18Z start worker=0 store/requests | межа запитів не діє
+2026-11-15T15:58:03Z done=1/44 worker=0 caught 105s (збірка 4s, найдовший тест 36s store_follows_the_model_with_tight_row_limits) store/requests | межа запитів не діє
+2026-11-15T15:58:03Z start worker=0 store/requests | межа байтів без нового тексту
+2026-11-15T15:58:23Z done=2/44 worker=0 caught 20s (збірка 1s, найдовший тест 6s store_follows_the_model_with_tight_row_limits) store/requests | межа байтів без нового тексту
+2026-11-15T15:58:23Z start worker=0 store/requests | контакт теж запит
+2026-11-15T15:59:04Z прогрів worker=3 183s
+2026-11-15T15:59:04Z start worker=3 store/requests | межі діють і на контакти
+2026-11-15T15:59:04Z прогрів worker=2 183s
+2026-11-15T15:59:04Z start worker=2 store/requests | лічильник запитів рахує прийнятих
+2026-11-15T15:59:07Z прогрів worker=1 186s
+2026-11-15T15:59:07Z start worker=1 store/requests | межа запитів зсунута
+2026-11-15T15:59:07Z прогрів worker=4 186s
+2026-11-15T15:59:07Z start worker=4 store/requests | відхилений приймається
+2026-11-15T15:59:07Z прогрів worker=5 186s
+2026-11-15T15:59:07Z start worker=5 store/requests | новий запит не перевіряється
+2026-11-15T15:59:11Z done=3/44 worker=0 caught 48s (збірка 1s, найдовший тест 22s store_follows_the_model) store/requests | контакт теж запит
+2026-11-15T15:59:11Z start worker=0 store/requests | відхилення лишає дірки
+2026-11-15T15:59:30Z done=4/44 worker=4 caught 23s (збірка 2s, найдовший тест 8s store_follows_the_model_with_tight_row_limits) store/requests | відхилений приймається
+2026-11-15T15:59:30Z start worker=4 store/requests | межа повідомлень зсунута
+2026-11-15T15:59:32Z done=5/44 worker=3 caught 28s (збірка 2s, найдовший тест 8s store_follows_the_model_with_tight_row_limits) store/requests | межі діють і на контакти
+2026-11-15T15:59:32Z start worker=3 store/requests | межа повідомлень не діє
+2026-11-15T15:59:32Z done=6/44 worker=5 caught 25s (збірка 2s, найдовший тест 8s store_follows_the_model_with_tight_row_limits) store/requests | новий запит не перевіряється
+2026-11-15T15:59:32Z start worker=5 store/requests | межа байтів не діє
+2026-11-15T15:59:33Z done=7/44 worker=2 caught 29s (збірка 2s, найдовший тест 9s a_card_wakes_the_session_up_to_the_skip_limit) store/requests | лічильник запитів рахує прийнятих
+2026-11-15T15:59:33Z start worker=2 store/requests | запас для контактів не діє
+2026-11-15T15:59:33Z done=8/44 worker=1 caught 26s (збірка 1s, найдовший тест 8s store_follows_the_model_with_tight_row_limits) store/requests | межа запитів зсунута
+2026-11-15T15:59:33Z start worker=1 store/requests | межа байтів зсунута
+2026-11-15T15:59:35Z done=9/44 worker=0 caught 24s (збірка 1s, найдовший тест 8s store_follows_the_model) store/requests | відхилення лишає дірки
+2026-11-15T15:59:35Z start worker=0 store/requests | відхилення лишає передачі
+2026-11-15T15:59:56Z done=10/44 worker=4 caught 26s (збірка 1s, найдовший тест 8s store_follows_the_model_with_tight_row_limits) store/requests | межа повідомлень зсунута
+2026-11-15T15:59:56Z start worker=4 store/requests | картка лишає контакт без картки
+2026-11-15T15:59:57Z done=11/44 worker=3 caught 25s (збірка 1s, найдовший тест 8s store_follows_the_model_with_tight_row_limits) store/requests | межа повідомлень не діє
+2026-11-15T15:59:57Z start worker=3 store/requests | картка не знімає відхилення
+2026-11-15T15:59:58Z done=12/44 worker=5 caught 26s (збірка 2s, найдовший тест 8s store_follows_the_model_with_tight_row_limits) store/requests | межа байтів не діє
+2026-11-15T15:59:58Z start worker=5 store/requests | запити — спершу давніші
+2026-11-15T15:59:58Z done=13/44 worker=2 caught 25s (збірка 1s, найдовший тест 8s store_follows_the_model) store/requests | запас для контактів не діє
+2026-11-15T15:59:59Z start worker=2 store/requests | прийняття ставить взаємно
+2026-11-15T15:59:59Z done=14/44 worker=1 caught 26s (збірка 1s, найдовший тест 8s store_follows_the_model_with_tight_row_limits) store/requests | межа байтів зсунута
+2026-11-15T15:59:59Z start worker=1 store/requests | приймається не запит
+2026-11-15T16:00:00Z done=15/44 worker=0 caught 25s (збірка 1s, найдовший тест 8s a_card_wakes_the_session_up_to_the_skip_limit) store/requests | відхилення лишає передачі
+2026-11-15T16:00:00Z start worker=0 store/requests | витіснення видаляє сесії найновішого
+2026-11-15T16:00:23Z done=16/44 worker=4 caught 27s (збірка 1s, найдовший тест 8s store_follows_the_model_with_tight_row_limits) store/requests | картка лишає контакт без картки
+2026-11-15T16:00:23Z start worker=4 store/requests | прийняття лишає старі позначки
+2026-11-15T16:00:24Z done=17/44 worker=3 caught 27s (збірка 1s, найдовший тест 9s store_follows_the_model) store/requests | картка не знімає відхилення
+2026-11-15T16:00:24Z start worker=3 store/requests | прийняття без позначки heard
+2026-11-15T16:00:24Z done=18/44 worker=0 caught 24s (збірка 1s, найдовший тест 8s store_follows_the_model_with_tight_row_limits) store/requests | витіснення видаляє сесії найновішого
+2026-11-15T16:00:24Z start worker=0 core/node | приймається не запит
+2026-11-15T16:00:24Z done=19/44 worker=2 caught 26s (збірка 2s, найдовший тест 9s store_follows_the_model_with_tight_row_limits) store/requests | прийняття ставить взаємно
+2026-11-15T16:00:24Z start worker=2 store/requests | відхилення видаляє сплячу сесію
+2026-11-15T16:00:24Z done=20/44 worker=1 caught 25s (збірка 1s, найдовший тест 8s store_follows_the_model_with_tight_row_limits) store/requests | приймається не запит
+2026-11-15T16:00:24Z start worker=1 store/requests | відхилення лишає лічильник розмови
+2026-11-15T16:00:26Z done=21/44 worker=5 caught 28s (збірка 1s, найдовший тест 9s store_follows_the_model) store/requests | запити — спершу давніші
+2026-11-15T16:00:26Z start worker=5 store/requests | відхилення лишає повідомлення
+2026-11-15T16:00:47Z done=22/44 worker=2 caught 23s (збірка 2s, найдовший тест 8s store_follows_the_model) store/requests | відхилення видаляє сплячу сесію
+2026-11-15T16:00:47Z start worker=2 store/requests | відхилення лишає власну історію
+2026-11-15T16:00:48Z done=23/44 worker=0 caught 24s (збірка 2s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | приймається не запит
+2026-11-15T16:00:48Z done=24/44 worker=3 caught 24s (збірка 1s, найдовший тест 8s store_follows_the_model_with_tight_row_limits) store/requests | прийняття без позначки heard
+2026-11-15T16:00:48Z start worker=3 store/requests | відхилення лишає позначки
+2026-11-15T16:00:49Z done=25/44 worker=4 caught 26s (збірка 2s, найдовший тест 8s store_follows_the_model_with_tight_row_limits) store/requests | прийняття лишає старі позначки
+2026-11-15T16:00:49Z start worker=4 store/requests | відхилення лишає мітку
+2026-11-15T16:00:49Z done=26/44 worker=1 caught 25s (збірка 2s, найдовший тест 8s store_follows_the_model_with_tight_row_limits) store/requests | відхилення лишає лічильник розмови
+2026-11-15T16:00:49Z start worker=1 store/requests | відхилення лишає суми передач
+2026-11-15T16:00:49Z done=27/44 worker=5 caught 23s (збірка 1s, найдовший тест 8s store_follows_the_model_with_tight_row_limits) store/requests | відхилення лишає повідомлення
+2026-11-15T16:00:49Z start worker=5 store/requests | відхилення лишає оцінку PRoPHET
+2026-11-15T16:01:10Z done=28/44 worker=2 caught 23s (збірка 1s, найдовший тест 7s store_follows_the_model_with_tight_row_limits) store/requests | відхилення лишає власну історію
+2026-11-15T16:01:10Z start worker=2 store/session | доставка без перевірки запиту
+2026-11-15T16:01:11Z done=29/44 worker=3 caught 23s (збірка 1s, найдовший тест 7s store_follows_the_model_with_tight_row_limits) store/requests | відхилення лишає позначки
+2026-11-15T16:01:11Z start worker=3 store/requests | відхилення не пишеться в список
+2026-11-15T16:01:12Z done=30/44 worker=4 caught 23s (збірка 1s, найдовший тест 7s store_follows_the_model_with_tight_row_limits) store/requests | відхилення лишає мітку
+2026-11-15T16:01:12Z start worker=4 store/requests | список відхилених без межі
+2026-11-15T16:01:12Z done=31/44 worker=5 caught 23s (збірка 2s, найдовший тест 8s store_follows_the_model) store/requests | відхилення лишає оцінку PRoPHET
+2026-11-15T16:01:12Z start worker=5 store/requests | витісняється найновіше відхилення
+2026-11-15T16:01:12Z done=32/44 worker=1 caught 23s (збірка 1s, найдовший тест 8s store_follows_the_model) store/requests | відхилення лишає суми передач
+2026-11-15T16:01:12Z start worker=1 store/requests | витіснення лишає сплячі сесії
+2026-11-15T16:01:32Z done=33/44 worker=2 caught 22s (збірка 1s, найдовший тест 7s store_follows_the_model_with_tight_row_limits) store/session | доставка без перевірки запиту
+2026-11-15T16:01:32Z start worker=2 core/node | відхиленому надсилається сплячою сесією
+2026-11-15T16:01:32Z done=34/44 worker=3 caught 21s (збірка 1s, найдовший тест 7s store_follows_the_model) store/requests | відхилення не пишеться в список
+2026-11-15T16:01:32Z start worker=3 store/session | картка без зняття відхилення
+2026-11-15T16:01:35Z done=35/44 worker=4 caught 23s (збірка 1s, найдовший тест 7s store_follows_the_model_with_tight_row_limits) store/requests | список відхилених без межі
+2026-11-15T16:01:35Z start worker=4 store/requests | відкинуте лишає тіло
+2026-11-15T16:01:35Z done=36/44 worker=5 caught 23s (збірка 2s, найдовший тест 7s store_follows_the_model_with_tight_row_limits) store/requests | витісняється найновіше відхилення
+2026-11-15T16:01:35Z start worker=5 store/requests | відкинуте не пишеться в seen
+2026-11-15T16:01:36Z done=37/44 worker=1 caught 24s (збірка 2s, найдовший тест 7s store_follows_the_model_with_tight_row_limits) store/requests | витіснення лишає сплячі сесії
+2026-11-15T16:01:36Z start worker=1 core/node | відхиляється не запит
+2026-11-15T16:01:54Z done=38/44 worker=3 caught 22s (збірка 1s, найдовший тест 7s a_card_wakes_the_session_up_to_the_skip_limit) store/session | картка без зняття відхилення
+2026-11-15T16:01:54Z start worker=3 core/node | відмова запиту обриває зустріч
+2026-11-15T16:01:54Z done=39/44 worker=2 caught 22s (збірка 1s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | відхиленому надсилається сплячою сесією
+2026-11-15T16:01:56Z done=40/44 worker=4 caught 21s (збірка 0s, найдовший тест 7s a_card_wakes_the_session_up_to_the_skip_limit) store/requests | відкинуте лишає тіло
+2026-11-15T16:01:57Z done=41/44 worker=5 caught 22s (збірка 1s, найдовший тест 7s store_follows_the_model) store/requests | відкинуте не пишеться в seen
+2026-11-15T16:01:57Z start worker=5 core/node | запиту можна надіслати
+2026-11-15T16:01:58Z done=42/44 worker=1 caught 22s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | відхиляється не запит
+2026-11-15T16:02:16Z done=43/44 worker=3 caught 22s (збірка 1s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | відмова запиту обриває зустріч
+2026-11-15T16:02:19Z done=44/44 worker=5 caught 22s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | запиту можна надіслати
+2026-11-15T16:02:19Z finished найбільше_в_пам'яті=747МіБ

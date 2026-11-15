@@ -283,10 +283,15 @@ impl Store {
         Ok(())
     }
 
-    /// Відхиляє запит однією транзакцією: видаляє повідомлення, дірки, лічильник розмови, сесії, позначки,
-    /// мітку, оцінку PRoPHET, статистику передач і власну історію відправника (`secure_delete` затирає
-    /// сторінки) і додає його до списку відхилених. Понад
-    /// [`DECLINED_MAX`] витісняється найдавніше відхилення.
+    /// Відхиляє запит однією транзакцією: видаляє повідомлення, дірки, лічильник розмови, позначки, мітку,
+    /// оцінку PRoPHET, статистику передач і власну історію відправника (`secure_delete` затирає сторінки) і
+    /// додає його до списку відхилених.
+    ///
+    /// Сесії відправника лишаються «сплячими» (рішення власника 2026-11-15, ADR-0085, ревізія): вони не дають
+    /// тегів синхронізації ([`Store::sync_tag_keys`] бере лише контакти), а повідомлення відхиленого
+    /// відкидаються під час доставки. Картка знімає відхилення й будить сесію: відправник, що не отримав
+    /// відповіді, продовжує ту саму сесію, і без неї його повідомлення не розшифрувалися б (знахідка №11).
+    /// Понад [`DECLINED_MAX`] витісняється найдавніше відхилення разом із його сесіями.
     ///
     /// # Помилки
     ///
@@ -305,7 +310,6 @@ impl Store {
         tx.execute("DELETE FROM inbox_gaps WHERE peer = ?1", [key])?;
         tx.execute("DELETE FROM conversations WHERE peer = ?1", [key])?;
         failpoint::hit("request:decline");
-        tx.execute("DELETE FROM sessions WHERE peer = ?1", [key])?;
         tx.execute("DELETE FROM contact_marks WHERE node_id = ?1", [key])?;
         tx.execute("DELETE FROM contact_labels WHERE node_id = ?1", [key])?;
         // Незнайомий із сесією розкривається на прямій зустрічі, тож міг отримати оцінку PRoPHET і статистику
@@ -325,10 +329,17 @@ impl Store {
         let rows: i64 = tx.query_row("SELECT count(*) FROM declined", [], |row| row.get(0))?;
         let over = to_u64(rows)?.saturating_sub(DECLINED_MAX);
         if over > 0 {
+            let over = to_i64(over, "over")?;
+            // Витіснений більше не відхилений, тож і спати його сесіям немає чому.
+            tx.execute(
+                "DELETE FROM sessions WHERE peer IN \
+                 (SELECT node_id FROM declined ORDER BY declined_at, node_id LIMIT ?1)",
+                [over],
+            )?;
             tx.execute(
                 "DELETE FROM declined WHERE node_id IN \
                  (SELECT node_id FROM declined ORDER BY declined_at, node_id LIMIT ?1)",
-                [to_i64(over, "over")?],
+                [over],
             )?;
         }
         tx.commit()?;
