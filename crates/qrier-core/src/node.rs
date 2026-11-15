@@ -410,6 +410,11 @@ impl Node {
         now: u64,
         rng: &mut R,
     ) -> Result<Sent, NodeError> {
+        // Сесія відхиленого спить (ADR-0085, ревізія 2026-11-15): нею не надсилають, як і до ревізії, коли
+        // сесії не було й картки теж. Картка знімає відхилення.
+        if self.store.is_declined(peer)? {
+            return Err(NodeError::NoContact);
+        }
         self.refresh_contacts(now)?;
         let sid = match self.chosen_session(peer)? {
             Some(sid) => sid,

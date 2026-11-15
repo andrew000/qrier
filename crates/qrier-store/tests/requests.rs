@@ -9,7 +9,7 @@ use common::{
 use qrier_bundle::{Bundle, SizeClass};
 use qrier_crypto::{CryptoError, IdentityKeys, NodeId, PreKeyBundle, PreKeyPool, Session, TagKey};
 use qrier_store::{
-    ContactMarks, DECLINED_MAX, Delivery, Limits, ProfileDir, REQUEST_BYTES_MAX,
+    ContactMarks, DECLINED_MAX, Delivery, InboxItem, Limits, ProfileDir, REQUEST_BYTES_MAX,
     REQUEST_MESSAGES_MAX, REQUEST_RESERVE_PERCENT, REQUESTS_MAX, Refusal, Request, Store,
     StoreError,
 };
@@ -124,6 +124,16 @@ fn messages(store: &Store, node: &NodeId) -> usize {
     store.conversation(node, 1_000).unwrap().len()
 }
 
+/// Лише отримані повідомлення, без «очікуємо».
+fn received(store: &Store, node: &NodeId) -> usize {
+    store
+        .conversation(node, 1_000)
+        .unwrap()
+        .iter()
+        .filter(|item| matches!(item, InboxItem::Message(_)))
+        .count()
+}
+
 #[test]
 fn a_stranger_becomes_a_request_with_counts_and_times() {
     let mut w = world("request");
@@ -226,8 +236,11 @@ fn accept_and_decline_need_an_open_request() {
     assert_eq!(state(&w), before);
 }
 
+/// Відхилення видаляє повідомлення, дірки, позначки й мітку, а сесія лишається «сплячою» (рішення власника
+/// 2026-11-15, знахідка №11, ADR-0085): наступні повідомлення відкидаються без жодної зміни стану, зокрема
+/// стану сесії, бо транзакція відкочується.
 #[test]
-fn decline_removes_the_messages_and_the_session_and_refuses_later_ones() {
+fn decline_removes_the_messages_keeps_the_session_asleep_and_refuses_later_ones() {
     let mut w = world("decline");
     let mut alice = stranger("alice", &w);
     send(&mut w, &mut alice, b"one", NOW).unwrap();
@@ -254,7 +267,11 @@ fn decline_removes_the_messages_and_the_session_and_refuses_later_ones() {
     let node = alice.node();
     assert!(w.store.requests().unwrap().is_empty());
     assert_eq!(messages(&w.store, &node), 0);
-    assert!(w.store.sessions_with(&node).unwrap().is_empty());
+    assert_eq!(
+        w.store.sessions_with(&node).unwrap().len(),
+        1,
+        "сесія спить"
+    );
     assert_eq!(
         w.store.contact_marks(&node).unwrap(),
         ContactMarks::default()
@@ -270,13 +287,13 @@ fn decline_removes_the_messages_and_the_session_and_refuses_later_ones() {
             .all(|(peer, _)| peer != node.as_bytes())
     );
 
-    // Наступне повідомлення тієї самої сесії: сесії вже немає, а пул пам'ятає `init_id`.
+    // Наступне повідомлення тієї самої сесії розшифровується сплячою сесією, але не зберігається: стан
+    // сесії, пулу й бази лишається тим самим.
     let before = state(&w);
-    let error = send(&mut w, &mut alice, b"four", NOW + 61).unwrap_err();
-    assert!(matches!(
-        error,
-        StoreError::Crypto(CryptoError::AlreadyResponded)
-    ));
+    assert_eq!(
+        refused(send(&mut w, &mut alice, b"four", NOW + 61)),
+        Refusal::Declined
+    );
     assert_eq!(state(&w), before);
 
     // Нова сесія тієї самої ідентичності: розшифровано, але не збережено, і pre-key не витрачено.
@@ -297,9 +314,20 @@ fn adding_the_card_lifts_the_decline() {
     let card = alice.card();
     w.store.add_contact(&card, NOW + 1).unwrap();
     assert!(!w.store.is_declined(&alice.node()).unwrap());
-    alice.restart(&w);
+    // Відправник без відповіді продовжує ту саму сесію (знахідка №11): картка будить сплячу сесію.
     send(&mut w, &mut alice, b"after the card", NOW + 2).unwrap();
-    assert_eq!(messages(&w.store, &alice.node()), 1);
+    // Лічильник розмови відхилення видалило, а відправник продовжує свій: на місці видаленого першого
+    // повідомлення — «очікуємо» (ADR-0085, ревізія 2026-11-15).
+    assert_eq!(
+        w.store.conversation(&alice.node(), 10).unwrap()[0],
+        InboxItem::Waiting { first: 1, last: 1 }
+    );
+    assert_eq!(received(&w.store, &alice.node()), 1);
+    assert_eq!(
+        w.store.sessions_with(&alice.node()).unwrap().len(),
+        1,
+        "та сама сесія"
+    );
     assert!(w.store.requests().unwrap().is_empty(), "це контакт");
 }
 
@@ -411,6 +439,16 @@ fn the_declined_list_keeps_the_latest_declines() {
     assert!(
         !w.store.is_declined(&nodes[0]).unwrap(),
         "найдавніше витіснено"
+    );
+    assert!(
+        w.store.sessions_with(&nodes[0]).unwrap().is_empty(),
+        "разом із його сплячою сесією"
+    );
+    assert!(
+        nodes[1..]
+            .iter()
+            .all(|node| w.store.sessions_with(node).unwrap().len() == 1),
+        "сесії решти відхилених сплять"
     );
     assert!(
         nodes[1..]
@@ -596,14 +634,84 @@ fn sync_sees_only_sessions_of_contacts() {
     );
     assert!(w.store.sync_tag_keys(0).unwrap().is_empty());
 
-    // Відхилення видаляє сесії: тегів відхиленого немає ніде.
+    // Сесія відхиленого спить (ADR-0085, ревізія 2026-11-15): доставка її бачить, синхронізація — ні.
     w.store.decline_request(&declined.node(), NOW + 5).unwrap();
-    assert!(w.store.sessions_with(&declined.node()).unwrap().is_empty());
-    assert!(!peers(w.store.recv_tag_keys(10).unwrap()).contains(&declined.node()));
+    assert_eq!(w.store.sessions_with(&declined.node()).unwrap().len(), 1);
+    assert!(peers(w.store.recv_tag_keys(10).unwrap()).contains(&declined.node()));
+    assert!(!peers(w.store.sync_tag_keys(10).unwrap()).contains(&declined.node()));
     // Прийняття вмикає сесію для синхронізації.
     w.store.accept_request(&open.node(), NOW + 6).unwrap();
     assert_eq!(
         peers(w.store.sync_tag_keys(10).unwrap()),
         [accepted.node(), open.node(), carded.node()]
     );
+}
+
+/// Картка будить сплячу сесію після `refused` відкинутих повідомлень тієї самої сесії. Відкинуті не змінили
+/// стану сесії, тож наступне повідомлення має пропустити `refused` ключів ланцюга. Межа пропуску —
+/// `SessionConfig::max_skip` = 1000 (`qrier-crypto`, ratchet).
+fn after_the_card(refused_count: usize) -> Result<Delivery, StoreError> {
+    let mut w = world(&format!("skip {refused_count}"));
+    let mut alice = stranger(&format!("skip alice {refused_count}"), &w);
+    send(&mut w, &mut alice, b"one", NOW).unwrap();
+    w.store.decline_request(&alice.node(), NOW).unwrap();
+    for _ in 0..refused_count {
+        assert!(send(&mut w, &mut alice, b"x", NOW + 1).is_err());
+    }
+    let card = alice.card();
+    w.store.add_contact(&card, NOW + 2).unwrap();
+    send(&mut w, &mut alice, b"after the card", NOW + 3)
+}
+
+#[test]
+fn a_card_wakes_the_session_up_to_the_skip_limit() {
+    let limit = qrier_crypto::SessionConfig::default().max_skip as usize;
+    assert_eq!(limit, 1000);
+    for refused_count in [1, 20, limit] {
+        assert!(
+            after_the_card(refused_count).is_ok(),
+            "{refused_count} відкинутих"
+        );
+    }
+    assert!(matches!(
+        after_the_card(limit + 1),
+        Err(StoreError::Crypto(CryptoError::TooManySkipped))
+    ));
+}
+
+/// Побічний ефект списку відповідей пулу (знахідка №11): витіснений зі списку відхилених відправник
+/// втрачає сплячу сесію, а пул пам'ятає лише останні `MAX_RESPONDED_INITS` = 1024 `init_id`. Доки `init_id`
+/// пам'ятається, повідомлення старої сесії відкидаються (`AlreadyResponded`); коли його забуто, те саме
+/// перше повідомлення знову створює сесію, і відправник — уже не відхилений — стає запитом.
+#[test]
+#[ignore = "≈ 1 хв: 1024 перших повідомлень; перевірка знахідки №11, запуск із --ignored"]
+fn an_evicted_and_forgotten_sender_can_become_a_request_again() {
+    let mut w = world("forgotten");
+    let mut alice = stranger("forgotten alice", &w);
+    send(&mut w, &mut alice, b"one", NOW).unwrap();
+    w.store.decline_request(&alice.node(), NOW).unwrap();
+    let others = qrier_crypto::prekey::MAX_RESPONDED_INITS;
+    for index in 0..others {
+        let mut one = stranger(&format!("forgotten {index}"), &w);
+        let at = NOW + 1 + index as u64;
+        send(&mut w, &mut one, b"spam", at).unwrap();
+        w.store.decline_request(&one.node(), at).unwrap();
+        if index as u64 == DECLINED_MAX {
+            assert!(!w.store.is_declined(&alice.node()).unwrap(), "витіснено");
+            assert!(w.store.sessions_with(&alice.node()).unwrap().is_empty());
+            assert!(matches!(
+                send(&mut w, &mut alice, b"too early", at),
+                Err(StoreError::Crypto(CryptoError::AlreadyResponded))
+            ));
+        }
+    }
+    let at = NOW + 2 + others as u64;
+    send(&mut w, &mut alice, b"again", at).unwrap();
+    let requests = w.store.requests().unwrap();
+    assert!(
+        requests
+            .iter()
+            .any(|request| request.node_id == alice.node())
+    );
+    assert_eq!(received(&w.store, &alice.node()), 1);
 }

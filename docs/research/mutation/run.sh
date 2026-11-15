@@ -730,7 +730,7 @@ mutations() {
     mut store/requests "відхилення лишає повідомлення" 's/tx\.execute\("DELETE FROM inbox WHERE peer = \?1", \[key\]\)\?;\n//'
     mut store/requests "відхилення лишає дірки" 's/        tx\.execute\("DELETE FROM inbox_gaps WHERE peer = \?1", \[key\]\)\?;\n//'
     mut store/requests "відхилення лишає лічильник розмови" 's/        tx\.execute\("DELETE FROM conversations WHERE peer = \?1", \[key\]\)\?;\n//'
-    mut store/requests "відхилення лишає сесії" 's/        tx\.execute\("DELETE FROM sessions WHERE peer = \?1", \[key\]\)\?;\n//'
+    mut store/requests "відхилення видаляє сплячу сесію" 's/(        failpoint::hit\("request:decline"\);\n)/$1        tx.execute("DELETE FROM sessions WHERE peer = ?1", [key])?;\n/'
     mut store/requests "відхилення лишає позначки" 's/        tx\.execute\("DELETE FROM contact_marks WHERE node_id = \?1", \[key\]\)\?;\n//'
     mut store/requests "відхилення лишає мітку" 's/        tx\.execute\("DELETE FROM contact_labels WHERE node_id = \?1", \[key\]\)\?;\n//'
     mut store/requests "відхилення лишає оцінку PRoPHET" 's/        tx\.execute\("DELETE FROM prophet WHERE contact_node_id = \?1", \[key\]\)\?;\n//'
@@ -739,7 +739,9 @@ mutations() {
     mut store/requests "відхилення лишає власну історію" 's/        tx\.execute\("DELETE FROM outbox WHERE peer = \?1", \[key\]\)\?;\n//'
     mut store/requests "відхилення не пишеться в список" 's/"INSERT INTO declined \(node_id, declined_at\) VALUES \(\?1, \?2\) \\/"INSERT INTO declined (node_id, declined_at) SELECT ?1, ?2 WHERE 0 \\/'
     mut store/requests "список відхилених без межі" 's/        if over > 0 \{/        if false {/'
-    mut store/requests "витісняється найновіше відхилення" 's/ORDER BY declined_at, node_id LIMIT \?1/ORDER BY declined_at DESC, node_id LIMIT ?1/'
+    mut store/requests "витісняється найновіше відхилення" 's/(DELETE FROM declined WHERE node_id IN \\\n\s+\(SELECT node_id FROM declined) ORDER BY declined_at, node_id LIMIT/$1 ORDER BY declined_at DESC, node_id LIMIT/'
+    mut store/requests "витіснення видаляє сесії найновішого" 's/(DELETE FROM sessions WHERE peer IN \\\n\s+\(SELECT node_id FROM declined) ORDER BY declined_at, node_id LIMIT/$1 ORDER BY declined_at DESC, node_id LIMIT/'
+    mut store/requests "витіснення лишає сплячі сесії" 's/            tx\.execute\(\n                "DELETE FROM sessions WHERE peer IN \\\n[^\n]*\n                \[over\],\n            \)\?;\n//'
     mut store/session "доставка без перевірки запиту" 's/    crate::requests::admit\(conn, peer, delivered\.body\.len\(\)\)\?;\n//'
     mut store/session "картка без зняття відхилення" 's/        crate::requests::on_card_added\(&tx, &node\)\?;\n//'
     mut store/requests "відкинуте лишає тіло" 's/        tx\.execute\("DELETE FROM bundles WHERE id = \?1", \[&bundle\.id\(\)\[\.\.\]\]\)\?;\n        crate::accept::remember_seen/        crate::accept::remember_seen/'
@@ -1396,6 +1398,7 @@ mutations() {
     mut core/node "відкинуте перше повідомлення не пам'ятається" 's/        if delivery\.is_none\(\) \{\n            self\.store\.remember_refused\(bundle, now\)\?;\n        \}/        if delivery.is_none() {}/'
     mut core/node "приймається не запит" 's/(pub fn accept_request\(&mut self, peer: &NodeId, now: u64\) -> Result<\(\), NodeError> \{\n)        if !self\.store\.is_request\(peer\)\? \{\n            return Err\(NodeError::NoRequest\);\n        \}\n/$1/'
     mut core/node "відхиляється не запит" 's/(pub fn decline_request\(&mut self, peer: &NodeId, now: u64\) -> Result<\(\), NodeError> \{\n)        if !self\.store\.is_request\(peer\)\? \{\n            return Err\(NodeError::NoRequest\);\n        \}\n/$1/'
+    mut core/node "відхиленому надсилається сплячою сесією" 's/        if self\.store\.is_declined\(peer\)\? \{\n            return Err\(NodeError::NoContact\);\n        \}\n//'
 
     # qrier-cli: цикл LAN і сигнал рукостискання (ADR-0069).
     mut core/run "кличе раніше за проміжок" 's/at\.elapsed\(\) >= wait/at.elapsed() >= Duration::ZERO/'
