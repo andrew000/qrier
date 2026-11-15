@@ -1,48 +1,37 @@
-//! Стан застосунку й логіка команд без вікна (`docs/plan-ui.md`, «Структура»; ADR-0084): `NoProfile` →
-//! `Locked` → `Unlocked(Core)`, один профіль на процес. Кожна команда над відкритим вузлом викликає рівно одну
-//! команду [`Core`]; команди життєвого циклу — вільні функції `qrier_core::profile` у блокувальному
-//! потоці tokio (Argon2, запис 2·`S`), тож потік інтерфейсу не блокується.
+//! Стан застосунку й логіка команд без вікна (`docs/plan-ui.md`, «Структура»; ADR-0084). Життєвий цикл профілю
+//! (`NoProfile` → `Locked` → `Unlocked`, створення, розблокування, блокування, знищення, додатковий PIN) живе
+//! в [`qrier_core::session`] (гілка `core-session`): той самий код візьме й Android-застосунок. Тут — лише те,
+//! що потрібне вікну: перетворення в DTO, тексти помилок, картки під токеном, «вузли поруч». Кожна команда над
+//! відкритим вузлом викликає рівно одну команду [`qrier_core::api::Core`].
 //!
 //! PIN приходить у [`Zeroizing`] і назад не повертається ніколи. Будь-яка відмова PIN — однаковий
 //! [`Failure::WrongPin`], і для неправильного PIN, і для «додати PIN» у decoy (відповідь власника 6).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as SyncMutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use qrier_core::api::{ApiError, Core};
 use qrier_core::fingerprint::Fingerprint;
-use qrier_core::keystore::{self, KeystoreError, Kind, SecretStore};
-use qrier_core::node::{APP_POW, NodeParams};
-use qrier_core::profile::{self, CoreError, MIN_PIN_LEN, Size};
-use qrier_core::run::{
-    CoreEvent, HistoryItem, MAX_TEXT_BYTES, MIN_REMEET_HIGH, MIN_REMEET_LOW, REMEET, RunConfig,
-    SentState,
+use qrier_core::keystore::Kind;
+use qrier_core::profile::{MIN_PIN_LEN, Size};
+use qrier_core::run::{CoreEvent, HistoryItem, MAX_TEXT_BYTES, SentState};
+use qrier_core::session::{
+    KeystoreState, Phase, Session, SessionConfig, SessionError, SessionHooks,
 };
 use qrier_core::{
-    DynTransport, LABEL_MAX_CHARS, NodeId, PreKeyBundle, Presence, ProfileSize, SlotKind,
-    SlotParams, Zeroizing, card,
+    LABEL_MAX_CHARS, NodeId, PreKeyBundle, Presence, ProfileSize, SlotKind, SlotParams, Zeroizing,
+    card,
 };
-use tokio::sync::Mutex;
-use tokio::task::JoinHandle;
 
 use crate::nearby::Nearby;
 use crate::{dto, strings};
 
+pub use qrier_core::session::{Heard, TransportSet, Transports};
+
 /// Строки дії власної картки на вибір, діб (відповідь власника 14).
 pub const CARD_DAYS: [u64; 3] = [7, 30, 90];
-
-/// Ознака транспорту «чув хоч один анонс mDNS, включно з власним» (ADR-0084): ставить транспорт, читає
-/// інтерфейс для підказки про брандмауер.
-pub type Heard = Arc<AtomicBool>;
-
-/// Транспорти вузла й ознака [`Heard`], якщо транспорт її дає.
-pub type TransportSet = (Vec<Box<dyn DynTransport>>, Option<Heard>);
-
-/// Звідки беруться транспорти: у застосунку — LAN, у тестах — порожньо.
-pub type Transports = Arc<dyn Fn(Presence) -> Result<TransportSet, String> + Send + Sync>;
 
 /// Куди йдуть події для інтерфейсу.
 pub type Sink = Arc<dyn Fn(dto::Event) + Send + Sync>;
@@ -58,22 +47,6 @@ pub struct Config {
     pub slot_params: SlotParams,
     /// Транспорти.
     pub transports: Transports,
-}
-
-impl Config {
-    fn profile(&self) -> PathBuf {
-        self.dir.join("profile")
-    }
-
-    /// Шлях секретів keystore ОС: файл DPAPI під Windows, ключ елемента Secret Service під Linux.
-    fn system_secrets(&self) -> PathBuf {
-        self.dir.join("secrets")
-    }
-
-    /// Запасний файл секретів; його наявність означає, що профіль створено з ним.
-    fn insecure_secrets(&self) -> PathBuf {
-        self.dir.join("secrets.insecure")
-    }
 }
 
 /// Помилка команди.
@@ -133,15 +106,15 @@ impl From<ApiError> for Failure {
     }
 }
 
-impl From<CoreError> for Failure {
-    fn from(error: CoreError) -> Self {
+impl From<SessionError> for Failure {
+    fn from(error: SessionError) -> Self {
         match error {
-            CoreError::WrongPin => Self::WrongPin,
-            CoreError::ShortPin => Self::ShortPin,
-            CoreError::Keystore(KeystoreError::Unavailable(text)) => {
-                Self::Keystore(text.to_owned())
-            }
-            other => Self::Other(other.to_string()),
+            SessionError::WrongPin => Self::WrongPin,
+            SessionError::ShortPin => Self::ShortPin,
+            SessionError::State => Self::State,
+            SessionError::Keystore(text) => Self::Keystore(text),
+            SessionError::Core(error) => error.into(),
+            SessionError::Other(text) => Self::Other(text),
         }
     }
 }
@@ -229,19 +202,6 @@ fn status_of(state: SentState) -> dto::SentStatus {
     }
 }
 
-/// Сховище секретів наявного профілю: запасний файл, якщо профіль створено з ним, інакше keystore ОС.
-fn existing_secrets(config: &Config) -> Result<Box<dyn SecretStore>, Failure> {
-    if config.insecure_secrets().exists() {
-        return Ok(Box::new(keystore::insecure_file(
-            &config.insecure_secrets(),
-        )));
-    }
-    keystore::system(&config.system_secrets()).map_err(|error| match error {
-        KeystoreError::Unavailable(text) => Failure::Keystore(text.to_owned()),
-        other => Failure::Other(other.to_string()),
-    })
-}
-
 fn keystore_dto(kind: Kind) -> dto::Keystore {
     match kind {
         Kind::Dpapi => dto::Keystore::Dpapi,
@@ -250,93 +210,62 @@ fn keystore_dto(kind: Kind) -> dto::Keystore {
     }
 }
 
-/// Відкритий вузол.
-struct Session {
-    core: Core,
-    forward: JoinHandle<()>,
-    keystore: dto::Keystore,
-}
-
-enum Phase {
-    NoProfile,
-    Locked,
-    Unlocked(Session),
-}
-
-/// Вузол відкритого профілю; інакше [`Failure::State`].
-fn unlocked(phase: &Phase) -> Result<&Core, Failure> {
-    match phase {
-        Phase::Unlocked(session) => Ok(&session.core),
-        Phase::NoProfile | Phase::Locked => Err(Failure::State),
-    }
-}
-
 /// Застосунок: один профіль на процес.
 pub struct App {
-    config: Config,
-    phase: Mutex<Phase>,
+    session: Session,
     nearby: Arc<SyncMutex<Nearby>>,
     cards: SyncMutex<(u64, BTreeMap<u64, PreKeyBundle>)>,
-    heard: SyncMutex<Option<Heard>>,
-    sink: Sink,
 }
 
 impl App {
     /// Новий застосунок; стан — за тим, чи є в каталозі профіль.
     #[must_use]
     pub fn new(config: Config, sink: Sink) -> Self {
-        let phase = if profile::exists(&config.profile()) {
-            Phase::Locked
-        } else {
-            Phase::NoProfile
+        let nearby: Arc<SyncMutex<Nearby>> = Arc::default();
+        let (reset, events, stopped) =
+            (Arc::clone(&nearby), Arc::clone(&nearby), Arc::clone(&sink));
+        let hooks = SessionHooks {
+            on_open: Arc::new(move || {
+                *reset
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Nearby::default();
+            }),
+            on_event: Arc::new(move |event| forward(event, &events, &sink)),
+            on_stopped: Arc::new(move || {
+                stopped(dto::Event::Stopped {
+                    message: strings::STOPPED.to_owned(),
+                });
+            }),
         };
+        let session = Session::new(
+            SessionConfig::new(
+                config.dir,
+                config.size_override,
+                config.slot_params,
+                config.transports,
+            ),
+            hooks,
+        );
         Self {
-            config,
-            phase: Mutex::new(phase),
-            nearby: Arc::default(),
+            session,
+            nearby,
             cards: SyncMutex::new((0, BTreeMap::new())),
-            heard: SyncMutex::new(None),
-            sink,
-        }
-    }
-
-    /// Стан без відкритого вузла: за тим, чи є профіль.
-    fn idle(&self) -> Phase {
-        if profile::exists(&self.config.profile()) {
-            Phase::Locked
-        } else {
-            Phase::NoProfile
         }
     }
 
     /// Стан для вибору екрана і механізм keystore.
     pub async fn state(&self) -> dto::State {
-        let phase = self.phase.lock().await;
-        let (phase, keystore, note) = match &*phase {
-            Phase::Unlocked(session) => (dto::Phase::Unlocked, session.keystore, None),
-            other => {
-                let config = self.config.clone();
-                let probe = tokio::task::spawn_blocking(move || {
-                    if config.insecure_secrets().exists() {
-                        return (dto::Keystore::InsecureFile, None);
-                    }
-                    match keystore::system(&config.system_secrets()) {
-                        Ok(store) => (keystore_dto(store.kind()), None),
-                        Err(error) => (dto::Keystore::Unavailable, Some(error.to_string())),
-                    }
-                })
-                .await
-                .unwrap_or((dto::Keystore::Unavailable, None));
-                let phase = if matches!(other, Phase::Locked) {
-                    dto::Phase::Locked
-                } else {
-                    dto::Phase::NoProfile
-                };
-                (phase, probe.0, probe.1)
-            }
+        let state = self.session.state().await;
+        let (keystore, note) = match state.keystore {
+            KeystoreState::Ready(kind) => (keystore_dto(kind), None),
+            KeystoreState::Unavailable(note) => (dto::Keystore::Unavailable, note),
         };
         dto::State {
-            phase,
+            phase: match state.phase {
+                Phase::NoProfile => dto::Phase::NoProfile,
+                Phase::Locked => dto::Phase::Locked,
+                Phase::Unlocked => dto::Phase::Unlocked,
+            },
             keystore,
             keystore_note: note,
             min_pin_len: MIN_PIN_LEN,
@@ -358,55 +287,10 @@ impl App {
         insecure_file: bool,
         progress: impl FnMut(u64, u64) + Send + 'static,
     ) -> Result<(), Failure> {
-        let mut phase = self.phase.lock().await;
-        if !matches!(*phase, Phase::NoProfile) {
-            return Err(Failure::State);
-        }
-        if pin.len() < MIN_PIN_LEN {
-            return Err(Failure::ShortPin);
-        }
-        let config = self.config.clone();
-        let size = config.size_override.unwrap_or(Size::Standard(size));
-        let creating = Zeroizing::new(pin.as_bytes().to_vec());
-        tokio::task::spawn_blocking(move || -> Result<(), Failure> {
-            let mut progress = progress;
-            // Профілю немає, тож секрети в каталозі — залишок невдалого створення; з ними новий профіль не
-            // записав би своїх (`KeystoreError::Exists`).
-            let _ = keystore::insecure_file(&config.insecure_secrets()).destroy();
-            if let Ok(orphan) = keystore::system(&config.system_secrets()) {
-                let _ = orphan.destroy();
-            }
-            let secrets: Box<dyn SecretStore> = if insecure_file {
-                std::fs::create_dir_all(&config.dir).map_err(|e| Failure::Other(e.to_string()))?;
-                Box::new(keystore::insecure_file(&config.insecure_secrets()))
-            } else {
-                keystore::system(&config.system_secrets()).map_err(|error| match error {
-                    KeystoreError::Unavailable(text) => Failure::Keystore(text.to_owned()),
-                    other => Failure::Other(other.to_string()),
-                })?
-            };
-            let created = profile::create_with_progress(
-                &config.profile(),
-                secrets.as_ref(),
-                size,
-                config.slot_params,
-                &creating,
-                now(),
-                &mut qrier_core::rng::system_rng(),
-                &mut progress,
-            );
-            // Секрети пишуться останніми: якщо не записалися вони, профіль уже є, але не відкриється ніколи.
-            // Він новий і порожній, тож прибирається, і екран створення лишається.
-            if created.is_err() && profile::exists(&config.profile()) {
-                let _ = std::fs::remove_dir_all(config.profile());
-            }
-            created?;
-            Ok(())
-        })
-        .await
-        .map_err(|error| Failure::Other(error.to_string()))??;
-        *phase = Phase::Locked;
-        self.open(&mut phase, pin).await
+        Ok(self
+            .session
+            .create(pin, size, insecure_file, progress)
+            .await?)
     }
 
     /// Розблоковує профіль. `Duress` відкриває decoy, `Nuke` — стирає й відкриває новий; зовні все
@@ -416,82 +300,7 @@ impl App {
     ///
     /// [`Failure::WrongPin`] за будь-якої відмови PIN; [`Failure::State`].
     pub async fn unlock(&self, pin: Zeroizing<String>) -> Result<(), Failure> {
-        let mut phase = self.phase.lock().await;
-        if !matches!(*phase, Phase::Locked) {
-            return Err(Failure::State);
-        }
-        self.open(&mut phase, pin).await
-    }
-
-    async fn open(&self, phase: &mut Phase, pin: Zeroizing<String>) -> Result<(), Failure> {
-        let config = self.config.clone();
-        let (opened, kind) = tokio::task::spawn_blocking(move || {
-            let secrets = existing_secrets(&config).map_err(|error| match error {
-                // Без keystore профіль однаково не відкривається: це не відрізняється від PIN.
-                Failure::Keystore(_) | Failure::Other(_) => Failure::WrongPin,
-                other => other,
-            })?;
-            let opened = profile::open(
-                &config.profile(),
-                secrets.as_ref(),
-                pin.as_bytes(),
-                config.slot_params,
-                NodeParams::new(APP_POW),
-                now(),
-                &mut qrier_core::rng::system_rng(),
-            )?;
-            Ok::<_, Failure>((opened, secrets.kind()))
-        })
-        .await
-        .map_err(|error| Failure::Other(error.to_string()))??;
-        let presence = opened
-            .node
-            .stored_presence()
-            .map_err(|error| Failure::Other(error.to_string()))?;
-        let (transports, heard) = match (self.config.transports)(presence) {
-            Ok(transports) => transports,
-            Err(text) => {
-                let _ = opened.node.into_store().close(now());
-                return Err(Failure::Other(text));
-            }
-        };
-        let config = RunConfig {
-            presence,
-            remeet: REMEET,
-            min_remeet_high: MIN_REMEET_HIGH,
-            min_remeet_low: MIN_REMEET_LOW,
-            run_for: None,
-            started_unix: now(),
-        };
-        let (core, mut events) = Core::spawn(
-            opened.node,
-            transports,
-            config,
-            qrier_core::rng::system_rng(),
-        );
-        let (nearby, sink) = (Arc::clone(&self.nearby), Arc::clone(&self.sink));
-        *nearby
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Nearby::default();
-        let forward = tokio::spawn(async move {
-            while let Some(event) = events.recv().await {
-                forward(&event, &nearby, &sink);
-            }
-            // Канал закрився без блокування: цикл вузла закінчився сам.
-            sink(dto::Event::Stopped {
-                message: strings::STOPPED.to_owned(),
-            });
-        });
-        *self
-            .heard
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = heard;
-        *phase = Phase::Unlocked(Session {
-            core,
-            forward,
-            keystore: keystore_dto(kind),
-        });
-        Ok(())
+        Ok(self.session.unlock(pin).await?)
     }
 
     /// Справжнє блокування (відповідь власника 8): вузол зупиняється, сховище закривається, ключі
@@ -501,17 +310,7 @@ impl App {
     ///
     /// [`Failure::State`], якщо профіль не відкрито; помилка закриття сховища.
     pub async fn lock(&self) -> Result<(), Failure> {
-        let mut phase = self.phase.lock().await;
-        let Phase::Unlocked(session) = core::mem::replace(&mut *phase, Phase::Locked) else {
-            *phase = self.idle();
-            return Err(Failure::State);
-        };
-        session.forward.abort();
-        match session.core.close(now()).await {
-            // Цикл закінчився помилкою раніше, але сховище закрито: профіль заблоковано.
-            Ok(()) | Err(ApiError::Run(_)) => Ok(()),
-            Err(error) => Err(error.into()),
-        }
+        Ok(self.session.lock().await?)
     }
 
     /// Знищення з налаштувань (вимога Я4): зупинка, закриття, секрети, файли; далі — екран створення
@@ -521,31 +320,7 @@ impl App {
     ///
     /// [`Failure::State`]; помилки стирання.
     pub async fn nuke(&self) -> Result<(), Failure> {
-        let mut phase = self.phase.lock().await;
-        let Phase::Unlocked(session) = core::mem::replace(&mut *phase, Phase::Locked) else {
-            *phase = self.idle();
-            return Err(Failure::State);
-        };
-        session.forward.abort();
-        match session.core.close(now()).await {
-            Ok(()) | Err(ApiError::Run(_)) => {}
-            Err(error) => return Err(error.into()),
-        }
-        let config = self.config.clone();
-        tokio::task::spawn_blocking(move || {
-            let secrets = existing_secrets(&config)?;
-            profile::wipe(
-                &config.profile(),
-                secrets.as_ref(),
-                &mut qrier_core::rng::system_rng(),
-            )?;
-            // `destroy` запасного файлу видаляє й сам файл, тож новий профіль обирає механізм наново.
-            Ok::<_, Failure>(())
-        })
-        .await
-        .map_err(|error| Failure::Other(error.to_string()))??;
-        *phase = Phase::NoProfile;
-        Ok(())
+        Ok(self.session.nuke().await?)
     }
 
     /// Додає PIN примусу чи стирання (відповідь власника 6). У decoy відповідь та сама, що на неправильний
@@ -560,32 +335,14 @@ impl App {
         normal_pin: Zeroizing<String>,
         new_pin: Zeroizing<String>,
     ) -> Result<(), Failure> {
-        if kind == SlotKind::Normal {
-            return Err(Failure::State);
-        }
-        let phase = self.phase.lock().await;
-        if !matches!(*phase, Phase::Unlocked(_)) {
-            return Err(Failure::State);
-        }
-        let config = self.config.clone();
-        tokio::task::spawn_blocking(move || {
-            let secrets = existing_secrets(&config).map_err(|_| Failure::WrongPin)?;
-            profile::add_pin(
-                &config.profile(),
-                secrets.as_ref(),
-                normal_pin.as_bytes(),
-                kind,
-                new_pin.as_bytes(),
-                &mut qrier_core::rng::system_rng(),
-            )
-            .map_err(|error| match error {
-                CoreError::ShortPin => Failure::ShortPin,
-                // Зайнятий PIN, немає вільних слотів тощо — для decoy теж не мають відрізнятися.
-                _ => Failure::WrongPin,
-            })
-        })
-        .await
-        .map_err(|error| Failure::Other(error.to_string()))?
+        Ok(self.session.add_pin(kind, normal_pin, new_pin).await?)
+    }
+
+    /// Відкритий вузол; інакше [`Failure::State`].
+    async fn core(
+        &self,
+    ) -> Result<tokio::sync::MappedMutexGuard<'_, qrier_core::session::Unlocked>, Failure> {
+        Ok(self.session.unlocked().await?)
     }
 
     /// Власна картка файлом `.qrier-card` зі строком 7, 30 або 90 діб.
@@ -597,8 +354,8 @@ impl App {
         if !CARD_DAYS.contains(&days) {
             return Err(Failure::Days);
         }
-        let phase = self.phase.lock().await;
-        let core = unlocked(&phase)?;
+        let open = self.core().await?;
+        let core = &open.core;
         Ok(card::encode(&core.my_card(days).await?))
     }
 
@@ -611,8 +368,8 @@ impl App {
         let card = card::decode(bytes).map_err(|error| Failure::BadCard(error.to_string()))?;
         let node = card.node_id();
         let known = {
-            let phase = self.phase.lock().await;
-            let core = unlocked(&phase)?;
+            let open = self.core().await?;
+            let core = &open.core;
             core.contacts().await?.iter().any(|c| c.node_id == node)
         };
         let expires_at = card.expires_at();
@@ -654,8 +411,8 @@ impl App {
             .1
             .remove(&token)
             .ok_or(Failure::NoCard)?;
-        let phase = self.phase.lock().await;
-        let core = unlocked(&phase)?;
+        let open = self.core().await?;
+        let core = &open.core;
         let node = core.add_contact(card, mutual).await?;
         if verified {
             core.verify(node).await?;
@@ -670,8 +427,8 @@ impl App {
     ///
     /// [`Failure::State`].
     pub async fn contacts(&self) -> Result<Vec<dto::Contact>, Failure> {
-        let phase = self.phase.lock().await;
-        let core = unlocked(&phase)?;
+        let open = self.core().await?;
+        let core = &open.core;
         Ok(core
             .contacts()
             .await?
@@ -694,8 +451,8 @@ impl App {
     /// [`Failure::Label`], [`Failure::State`].
     pub async fn set_label(&self, node: &str, label: String) -> Result<(), Failure> {
         let node = node_of(node)?;
-        let phase = self.phase.lock().await;
-        let core = unlocked(&phase)?;
+        let open = self.core().await?;
+        let core = &open.core;
         Ok(core.set_label(node, label).await?)
     }
 
@@ -706,8 +463,8 @@ impl App {
     /// [`Failure::State`].
     pub async fn verify(&self, node: &str) -> Result<(), Failure> {
         let node = node_of(node)?;
-        let phase = self.phase.lock().await;
-        let core = unlocked(&phase)?;
+        let open = self.core().await?;
+        let core = &open.core;
         Ok(core.verify(node).await?)
     }
 
@@ -717,8 +474,7 @@ impl App {
     ///
     /// [`Failure::State`].
     pub async fn my_fingerprint(&self) -> Result<Vec<String>, Failure> {
-        let phase = self.phase.lock().await;
-        Ok(words(&unlocked(&phase)?.my_fingerprint()))
+        Ok(words(&self.core().await?.core.my_fingerprint()))
     }
 
     /// Розмова з контактом.
@@ -728,8 +484,8 @@ impl App {
     /// [`Failure::State`].
     pub async fn conversation(&self, node: &str) -> Result<Vec<dto::HistoryEntry>, Failure> {
         let node = node_of(node)?;
-        let phase = self.phase.lock().await;
-        let core = unlocked(&phase)?;
+        let open = self.core().await?;
+        let core = &open.core;
         Ok(history_of(core.conversation(node).await?))
     }
 
@@ -739,8 +495,8 @@ impl App {
     ///
     /// [`Failure::State`].
     pub async fn requests(&self) -> Result<Vec<dto::Request>, Failure> {
-        let phase = self.phase.lock().await;
-        let core = unlocked(&phase)?;
+        let open = self.core().await?;
+        let core = &open.core;
         Ok(core
             .requests()
             .await?
@@ -765,8 +521,8 @@ impl App {
         node: &str,
     ) -> Result<Vec<dto::HistoryEntry>, Failure> {
         let node = node_of(node)?;
-        let phase = self.phase.lock().await;
-        let core = unlocked(&phase)?;
+        let open = self.core().await?;
+        let core = &open.core;
         Ok(history_of(core.request_conversation(node).await?))
     }
 
@@ -777,8 +533,7 @@ impl App {
     /// [`Failure::State`], помилки ядра.
     pub async fn accept_request(&self, node: &str) -> Result<(), Failure> {
         let node = node_of(node)?;
-        let phase = self.phase.lock().await;
-        Ok(unlocked(&phase)?.accept_request(node).await?)
+        Ok(self.core().await?.core.accept_request(node).await?)
     }
 
     /// Відхиляє запит: повідомлення й сесія видаляються, наступні від цього вузла не приймаються.
@@ -788,8 +543,7 @@ impl App {
     /// [`Failure::State`], помилки ядра.
     pub async fn decline_request(&self, node: &str) -> Result<(), Failure> {
         let node = node_of(node)?;
-        let phase = self.phase.lock().await;
-        Ok(unlocked(&phase)?.decline_request(node).await?)
+        Ok(self.core().await?.core.decline_request(node).await?)
     }
 
     /// Надсилає текст.
@@ -802,8 +556,8 @@ impl App {
         if text.trim().is_empty() || text.len() > MAX_TEXT_BYTES {
             return Err(Failure::TextLength);
         }
-        let phase = self.phase.lock().await;
-        let core = unlocked(&phase)?;
+        let open = self.core().await?;
+        let core = &open.core;
         let sent = core.send(node, text.into_bytes()).await?;
         Ok(dto::Sent {
             lamport: sent.lamport,
@@ -822,8 +576,8 @@ impl App {
         } else {
             Presence::Announce
         };
-        let phase = self.phase.lock().await;
-        let core = unlocked(&phase)?;
+        let open = self.core().await?;
+        let core = &open.core;
         Ok(core.set_presence(presence).await?)
     }
 
@@ -833,18 +587,15 @@ impl App {
     ///
     /// [`Failure::State`].
     pub async fn status(&self) -> Result<dto::Status, Failure> {
-        let phase = self.phase.lock().await;
-        let Phase::Unlocked(session) = &*phase else {
-            return Err(Failure::State);
-        };
-        let status = session.core.status().await?;
+        let open = self.core().await?;
+        let status = open.core.status().await?;
         Ok(dto::Status {
             used_bytes: status.usage.used_bytes,
             capacity_bytes: status.usage.capacity_bytes,
             percent: status.usage.percent(),
             profile_bytes: status.profile_bytes,
             passive: status.presence == Presence::Passive,
-            keystore: session.keystore,
+            keystore: keystore_dto(open.keystore),
         })
     }
 
@@ -853,11 +604,7 @@ impl App {
     /// відкритого профілю.
     #[must_use]
     pub fn discovery(&self) -> Option<bool> {
-        self.heard
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .map(|heard| heard.load(Ordering::Relaxed))
+        self.session.discovery()
     }
 
     /// Знімок «вузлів поруч».
@@ -872,13 +619,13 @@ impl App {
     /// Шлях каталогу профілю: для повідомлень про помилки й тестів.
     #[must_use]
     pub fn profile_dir(&self) -> PathBuf {
-        self.config.profile()
+        self.session.config().profile()
     }
 
     /// Каталог даних застосунку.
     #[must_use]
     pub fn dir(&self) -> &Path {
-        &self.config.dir
+        &self.session.config().dir
     }
 }
 
