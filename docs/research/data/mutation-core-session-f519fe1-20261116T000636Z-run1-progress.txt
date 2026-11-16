@@ -1,0 +1,143 @@
+2026-11-16T00:06:36Z begin всього=63 commit=f519fe1bad5e162f126a0f36c889d425334c97e0 змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-core-session-tmp.txt
+2026-11-16T00:07:19Z control start qrier-core
+2026-11-16T00:08:04Z control qrier-core збірка=45s
+2026-11-16T00:08:25Z control qrier-core тестів=106 разом=66s найповільніший=14s simultaneous_calls_without_a_known_peer_do_not_loop
+2026-11-16T00:08:25Z control start qrier-desktop
+2026-11-16T00:09:04Z control qrier-desktop збірка=39s
+2026-11-16T00:09:06Z control qrier-desktop тестів=42 разом=41s найповільніший=1s every_screen_renders_in_both_themes
+2026-11-16T00:09:06Z control start qrier-transport-lan
+2026-11-16T00:09:11Z control qrier-transport-lan збірка=5s
+2026-11-16T00:09:21Z control qrier-transport-lan тестів=30 разом=15s найповільніший=6s own_announcement_and_other_versions_are_not_reported
+2026-11-16T00:10:35Z прогрів worker=0 20s
+2026-11-16T00:10:35Z start worker=0 core/session | знищення без профілю блокує
+2026-11-16T00:11:37Z done=1/63 worker=0 caught 62s (збірка 5s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/session | знищення без профілю блокує
+2026-11-16T00:11:37Z start worker=0 core/session | без згоди — запасний файл
+2026-11-16T00:12:07Z done=2/63 worker=0 caught 30s (збірка 6s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/session | без згоди — запасний файл
+2026-11-16T00:12:07Z start worker=0 core/session | keystore ОС не розпізнається у стані
+2026-11-16T00:12:50Z done=3/63 worker=0 caught 43s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/session | keystore ОС не розпізнається у стані
+2026-11-16T00:12:50Z start worker=0 lan/addr | scope_id IPv6 губиться
+2026-11-16T00:13:03Z done=4/63 worker=0 caught 13s (збірка 2s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | scope_id IPv6 губиться
+2026-11-16T00:13:03Z start worker=0 lan/lib | пасивний слухає
+2026-11-16T00:13:17Z done=5/63 worker=0 caught 14s (збірка 3s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | пасивний слухає
+2026-11-16T00:13:17Z start worker=0 lan/addr | link-local IPv6 раніше
+2026-11-16T00:13:33Z done=6/63 worker=0 caught 16s (збірка 5s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | link-local IPv6 раніше
+2026-11-16T00:13:33Z start worker=0 lan/lib | адреса джерела не зводиться до IPv4
+2026-11-16T00:13:47Z done=7/63 worker=0 caught 14s (збірка 2s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | адреса джерела не зводиться до IPv4
+2026-11-16T00:13:47Z start worker=0 lan/addr | локальні: будь-яка IPv4
+2026-11-16T00:14:02Z done=8/63 worker=0 caught 15s (збірка 4s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | локальні: будь-яка IPv4
+2026-11-16T00:14:02Z start worker=0 lan/lib | з.єднання з нелокальними
+2026-11-16T00:14:17Z done=9/63 worker=0 caught 15s (збірка 4s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | з.єднання з нелокальними
+2026-11-16T00:14:17Z start worker=0 desktop/app | строк картки будь-який
+2026-11-16T00:14:44Z done=10/63 worker=0 caught 27s (збірка 24s, найдовший тест 1s cards_are_exported_previewed_and_added_by_token) desktop/app | строк картки будь-який
+2026-11-16T00:14:44Z start worker=0 desktop/app | подія у кур.єрів як доставлено
+2026-11-16T00:15:01Z done=11/63 worker=0 caught 17s (збірка 11s, найдовший тест 3s every_screen_renders_in_both_themes) desktop/app | подія у кур.єрів як доставлено
+2026-11-16T00:15:41Z прогрів worker=2 331s
+2026-11-16T00:15:41Z start worker=2 core/session | decoy відповідає інакше
+2026-11-16T00:15:43Z прогрів worker=3 333s
+2026-11-16T00:15:43Z start worker=3 core/session | запасний файл не розпізнається
+2026-11-16T00:15:44Z прогрів worker=1 334s
+2026-11-16T00:15:44Z start worker=1 core/session | блокування без профілю блокує
+2026-11-16T00:15:45Z прогрів worker=4 335s
+2026-11-16T00:15:45Z start worker=4 core/session | ознака mDNS не читається
+2026-11-16T00:15:47Z прогрів worker=5 335s
+2026-11-16T00:15:47Z start worker=5 core/session | залишок секретів не прибирається
+2026-11-16T00:16:05Z done=12/63 worker=2 caught 24s (збірка 2s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/session | decoy відповідає інакше
+2026-11-16T00:16:05Z start worker=2 core/session | інтерфейс не дізнається про відкриття
+2026-11-16T00:16:09Z done=13/63 worker=3 caught 26s (збірка 3s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/session | запасний файл не розпізнається
+2026-11-16T00:16:09Z start worker=3 core/session | події ядра не пересилаються
+2026-11-16T00:16:11Z done=14/63 worker=4 caught 26s (збірка 4s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/session | ознака mDNS не читається
+2026-11-16T00:16:11Z start worker=4 core/session | кінець циклу не повідомляється
+2026-11-16T00:16:12Z done=15/63 worker=5 caught 25s (збірка 3s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/session | залишок секретів не прибирається
+2026-11-16T00:16:12Z start worker=5 core/session | ознака mDNS не зберігається
+2026-11-16T00:16:13Z done=16/63 worker=1 caught 29s (збірка 3s, найдовший тест 23s simultaneous_calls_without_a_known_peer_do_not_loop) core/session | блокування без профілю блокує
+2026-11-16T00:16:13Z start worker=1 core/session | основний PIN як додатковий
+2026-11-16T00:16:27Z done=17/63 worker=2 caught 22s (збірка 1s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/session | інтерфейс не дізнається про відкриття
+2026-11-16T00:16:27Z start worker=2 core/session | PIN додається до заблокованого
+2026-11-16T00:16:35Z done=18/63 worker=5 caught 23s (збірка 2s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/session | ознака mDNS не зберігається
+2026-11-16T00:16:35Z start worker=5 core/session | стан без запасного файла
+2026-11-16T00:16:35Z done=19/63 worker=4 caught 24s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/session | кінець циклу не повідомляється
+2026-11-16T00:16:35Z start worker=4 core/session | створення поверх профілю
+2026-11-16T00:16:36Z done=20/63 worker=1 caught 23s (збірка 1s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/session | основний PIN як додатковий
+2026-11-16T00:16:36Z start worker=1 core/session | механізм відкритого профілю губиться
+2026-11-16T00:16:37Z done=21/63 worker=3 caught 28s (збірка 1s, найдовший тест 23s simultaneous_calls_without_a_known_peer_do_not_loop) core/session | події ядра не пересилаються
+2026-11-16T00:16:37Z start worker=3 core/session | розблокування відкритого
+2026-11-16T00:16:50Z done=22/63 worker=2 caught 23s (збірка 2s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/session | PIN додається до заблокованого
+2026-11-16T00:16:50Z start worker=2 lan/addr | нульовий порт приймається
+2026-11-16T00:16:58Z done=23/63 worker=5 caught 23s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/session | стан без запасного файла
+2026-11-16T00:16:58Z start worker=5 lan/addr | групова адреса придатна
+2026-11-16T00:16:58Z done=24/63 worker=1 caught 22s (збірка 1s, найдовший тест 14s simultaneous_calls_without_a_known_peer_do_not_loop) core/session | механізм відкритого профілю губиться
+2026-11-16T00:16:58Z start worker=1 lan/addr | IPv6 першим
+2026-11-16T00:17:00Z done=25/63 worker=2 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | нульовий порт приймається
+2026-11-16T00:17:00Z start worker=2 lan/lib | власний анонс повідомляється
+2026-11-16T00:17:02Z done=26/63 worker=4 caught 27s (збірка 2s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/session | створення поверх профілю
+2026-11-16T00:17:02Z start worker=4 lan/addr | адреса чужого транспорту
+2026-11-16T00:17:04Z done=27/63 worker=3 caught 27s (збірка 1s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/session | розблокування відкритого
+2026-11-16T00:17:04Z start worker=3 lan/addr | межа адрес не перевіряється
+2026-11-16T00:17:08Z done=28/63 worker=5 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | групова адреса придатна
+2026-11-16T00:17:08Z start worker=5 lan/lib | частота не передається
+2026-11-16T00:17:10Z done=29/63 worker=2 caught 10s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | власний анонс повідомляється
+2026-11-16T00:17:10Z start worker=2 lan/addr | link-local без scope пробується
+2026-11-16T00:17:12Z done=30/63 worker=4 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | адреса чужого транспорту
+2026-11-16T00:17:12Z start worker=4 lan/lib | загальна межа не передається
+2026-11-16T00:17:15Z done=31/63 worker=3 caught 11s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | межа адрес не перевіряється
+2026-11-16T00:17:15Z start worker=3 lan/lib | межа адреси не передається
+2026-11-16T00:17:17Z done=32/63 worker=5 caught 9s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | частота не передається
+2026-11-16T00:17:17Z start worker=5 lan/addr | link-local IPv4 раніше за глобальні IPv6
+2026-11-16T00:17:20Z done=33/63 worker=1 caught 22s (збірка 1s, найдовший тест 21s announcements_carry_no_loopback_addresses) lan/addr | IPv6 першим
+2026-11-16T00:17:20Z start worker=1 lan/lib | ліміт незавершених не діє
+2026-11-16T00:17:21Z done=34/63 worker=2 caught 11s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | link-local без scope пробується
+2026-11-16T00:17:21Z start worker=2 lan/lib | мертва адреса бере весь бюджет
+2026-11-16T00:17:22Z done=35/63 worker=4 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | загальна межа не передається
+2026-11-16T00:17:22Z start worker=4 lan/lib | ротація лишає старий порт
+2026-11-16T00:17:25Z done=36/63 worker=3 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | межа адреси не передається
+2026-11-16T00:17:25Z start worker=3 lan/lib | інша версія повідомляється
+2026-11-16T00:17:28Z done=37/63 worker=5 caught 11s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | link-local IPv4 раніше за глобальні IPv6
+2026-11-16T00:17:28Z start worker=5 lan/lib | подвійний стек — лише IPv4
+2026-11-16T00:17:30Z done=38/63 worker=2 caught 9s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | мертва адреса бере весь бюджет
+2026-11-16T00:17:30Z start worker=2 lan/addr | локальні: без ULA
+2026-11-16T00:17:42Z done=39/63 worker=1 caught 22s (збірка 0s, найдовший тест 21s announcements_carry_no_loopback_addresses) lan/lib | ліміт незавершених не діє
+2026-11-16T00:17:42Z start worker=1 lan/addr | link-local за ширшою маскою
+2026-11-16T00:17:46Z done=40/63 worker=4 caught 24s (збірка 1s, найдовший тест 21s neighbour_sees_the_old_identity_go_and_the_new_one_come) lan/lib | ротація лишає старий порт
+2026-11-16T00:17:46Z start worker=4 lan/addr | повтори не відкидаються
+2026-11-16T00:17:47Z done=41/63 worker=2 caught 17s (збірка 0s, найдовший тест 14s neighbour_sees_the_old_identity_go_and_the_new_one_come) lan/addr | локальні: без ULA
+2026-11-16T00:17:47Z start worker=2 desktop/app | порожній текст надсилається
+2026-11-16T00:17:47Z done=42/63 worker=3 caught 22s (збірка 0s, найдовший тест 19s neighbour_sees_the_old_identity_go_and_the_new_one_come) lan/lib | інша версія повідомляється
+2026-11-16T00:17:47Z start worker=3 lan/addr | межа без черги рангів
+2026-11-16T00:17:50Z done=43/63 worker=2 caught 3s (збірка 2s, найдовший тест 1s passive_mode_and_labels_survive_locking) desktop/app | порожній текст надсилається
+2026-11-16T00:17:50Z start worker=2 desktop/app | подія інтерфейсу без лічильника
+2026-11-16T00:17:53Z done=44/63 worker=1 caught 11s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | link-local за ширшою маскою
+2026-11-16T00:17:53Z start worker=1 lan/lib | нелокальні адреси з анонсу
+2026-11-16T00:17:54Z done=45/63 worker=2 caught 4s (збірка 3s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/app | подія інтерфейсу без лічильника
+2026-11-16T00:17:57Z done=46/63 worker=5 caught 29s (збірка 0s, найдовший тест 20s both_address_families_reach_the_same_port) lan/lib | подвійний стек — лише IPv4
+2026-11-16T00:17:57Z start worker=5 lan/addr | локальні: без link-local IPv4
+2026-11-16T00:17:57Z done=47/63 worker=4 caught 11s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | повтори не відкидаються
+2026-11-16T00:17:57Z start worker=4 lan/addr | локальні: без приватних IPv4
+2026-11-16T00:18:09Z done=48/63 worker=3 caught 22s (збірка 0s, найдовший тест 21s announcements_carry_no_loopback_addresses) lan/addr | межа без черги рангів
+2026-11-16T00:18:09Z start worker=3 lan/lib | ліміт частоти 6
+2026-11-16T00:18:14Z done=49/63 worker=1 caught 21s (збірка 0s, найдовший тест 21s announced_node_is_found_and_bytes_flow_both_ways) lan/lib | нелокальні адреси з анонсу
+2026-11-16T00:18:14Z start worker=1 lan/addr | локальні: ULA ширша
+2026-11-16T00:18:18Z done=50/63 worker=5 caught 21s (збірка 0s, найдовший тест 20s announcements_carry_no_loopback_addresses) lan/addr | локальні: без link-local IPv4
+2026-11-16T00:18:18Z start worker=5 lan/lib | вхідні з нелокальних
+2026-11-16T00:18:30Z done=51/63 worker=3 caught 21s (збірка 1s, найдовший тест 20s announcements_carry_no_loopback_addresses) lan/lib | ліміт частоти 6
+2026-11-16T00:18:30Z start worker=3 lan/addr | локальні: без link-local IPv6
+2026-11-16T00:18:38Z done=52/63 worker=4 caught 41s (збірка 0s, найдовший тест 20s neighbour_sees_the_old_identity_go_and_the_new_one_come) lan/addr | локальні: без приватних IPv4
+2026-11-16T00:18:38Z start worker=4 lan/addr | локальні: IPv4 в IPv6 не зводиться
+2026-11-16T00:18:39Z done=53/63 worker=5 caught 21s (збірка 1s, найдовший тест 18s neighbour_sees_the_old_identity_go_and_the_new_one_come) lan/lib | вхідні з нелокальних
+2026-11-16T00:18:40Z done=54/63 worker=3 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | локальні: без link-local IPv6
+2026-11-16T00:18:40Z start worker=3 desktop/app | мітка не перевіряється до додавання
+2026-11-16T00:18:42Z done=55/63 worker=1 caught 28s (збірка 1s, найдовший тест 20s neighbour_sees_the_old_identity_go_and_the_new_one_come) lan/addr | локальні: ULA ширша
+2026-11-16T00:18:42Z start worker=1 lan/lib | петлеві дозволено завжди
+2026-11-16T00:18:44Z done=56/63 worker=3 caught 4s (збірка 3s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/app | мітка не перевіряється до додавання
+2026-11-16T00:18:44Z start worker=3 desktop/app | файл картки без межі
+2026-11-16T00:18:48Z done=57/63 worker=3 caught 4s (збірка 2s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/app | файл картки без межі
+2026-11-16T00:18:48Z start worker=3 lan/lib | власний анонс не ставить ознаку
+2026-11-16T00:18:48Z done=58/63 worker=4 caught 10s (збірка 0s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/addr | локальні: IPv4 в IPv6 не зводиться
+2026-11-16T00:18:48Z start worker=4 desktop/app | картка без позначки звірення
+2026-11-16T00:18:52Z done=59/63 worker=4 caught 4s (збірка 2s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/app | картка без позначки звірення
+2026-11-16T00:18:52Z done=60/63 worker=1 caught 10s (збірка 1s, найдовший тест 6s own_announcement_and_other_versions_are_not_reported) lan/lib | петлеві дозволено завжди
+2026-11-16T00:18:52Z start worker=1 desktop/app | текст без межі
+2026-11-16T00:18:56Z done=61/63 worker=1 caught 4s (збірка 3s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/app | текст без межі
+2026-11-16T00:18:56Z start worker=1 desktop/app | подія строк минув не пересилається
+2026-11-16T00:19:01Z done=62/63 worker=1 caught 5s (збірка 3s, найдовший тест 1s every_screen_renders_in_both_themes) desktop/app | подія строк минув не пересилається
+2026-11-16T00:19:12Z done=63/63 worker=3 caught 24s (збірка 0s, найдовший тест 20s own_announcement_alone_sets_the_heard_flag) lan/lib | власний анонс не ставить ознаку
+2026-11-16T00:19:12Z finished найбільше_в_пам'яті=188МіБ
