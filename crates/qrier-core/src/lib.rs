@@ -26,6 +26,7 @@ pub mod pipe;
 pub mod profile;
 pub mod rng;
 pub mod run;
+pub mod session;
 
 #[cfg(test)]
 #[path = "../../qrier-crypto/src/test_rng.rs"]

@@ -7,10 +7,15 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Лише тести цього крейта: `LanTransport::allow_loopback` (ADR-0088). Застосунок і CLI її не вмикають.
+test-support = []
+
 [dependencies]
 mdns-sd = { version = "=0.21.7", default-features = false, features = ["async"] }
 qrier-transport = { path = "../qrier-transport" }
 tokio = { version = "=1.54.1", default-features = false, features = ["net", "time", "rt", "macros"] }
 
 [dev-dependencies]
+qrier-transport-lan = { path = ".", features = ["test-support"] }
 tokio = { version = "=1.54.1", default-features = false, features = ["net", "time", "rt", "macros", "io-util"] }

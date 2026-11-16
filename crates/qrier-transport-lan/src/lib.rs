@@ -37,7 +37,7 @@ use qrier_transport::{
 };
 use tokio::net::{TcpListener, TcpStream};
 
-pub use addr::{MAX_ADDRS, decode, encode, ordered, rank, usable, usable_socket};
+pub use addr::{MAX_ADDRS, decode, encode, local, ordered, rank, usable, usable_socket};
 use admit::{Admission, AdmitLimits};
 pub use admit::{MAX_TRACKED_ADDRS, RATE_WINDOW};
 pub use announce::{
@@ -109,6 +109,8 @@ pub struct LanTransport {
     limits: Limits,
     /// Чи розв'язано хоч один анонс служби Qrier, включно з власним (ADR-0084).
     heard: Arc<AtomicBool>,
+    /// Петлеві адреси дозволено: лише тести цього крейта (`allow_loopback`, фіча `test-support`).
+    loopback: bool,
 }
 
 impl LanTransport {
@@ -133,6 +135,7 @@ impl LanTransport {
             admission: Arc::new(Admission::default()),
             limits,
             heard: Arc::new(AtomicBool::new(false)),
+            loopback: false,
         })
     }
 
@@ -142,6 +145,14 @@ impl LanTransport {
     #[must_use]
     pub fn heard(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.heard)
+    }
+
+    /// Дозволяє з'єднання з петлевих адрес і на них (ADR-0088): лише тести цього крейта, що з'єднуються з
+    /// `127.0.0.1` чи `::1` в одному процесі. У застосунку петлеві адреси заборонено, як і будь-які
+    /// нелокальні.
+    #[cfg(feature = "test-support")]
+    pub fn allow_loopback(&mut self) {
+        self.loopback = true;
     }
 
     /// Порт прослуховування, якщо вузол анонсується.
@@ -234,13 +245,14 @@ impl LanTransport {
         {
             return None;
         }
-        // Петлеві адреси з чужого анонсу ведуть на власну машину, а не до співрозмовника: з'єднання з
-        // `127.0.0.1:порт` потрапило б до чужого локального процесу (ADR-0083).
+        // Лише локальні адреси (ADR-0088). Петлевих серед них немає: петлева адреса з чужого анонсу вела б на
+        // власну машину, а не до співрозмовника, і `127.0.0.1:порт` потрапило б до чужого локального
+        // процесу (ADR-0083). Глобальних анонс сусіда в LAN теж нести не має.
         let sockets = ordered(
             &service
                 .get_addresses()
                 .iter()
-                .filter(|ip| !ip.is_loopback())
+                .filter(|ip| local(ip.to_ip_addr()))
                 .map(|ip| socket_of(ip, service.get_port()))
                 .collect::<Vec<_>>(),
         );
@@ -260,6 +272,10 @@ impl LanTransport {
     /// Відмова закриває сокет одразу, до читання байтів: знищення потоку закриває сокет.
     fn on_accept(&self, stream: TcpStream, from: SocketAddr) -> Option<TransportEvent> {
         let from = canonical(from);
+        // Лише локальні адреси (ADR-0088): з будь-якої іншої з'єднання закривається одразу, до читання.
+        if !permitted(from.ip(), self.loopback) {
+            return None;
+        }
         let admit = AdmitLimits {
             open: self.limits.open,
             per_addr_open: self.limits.per_addr_open,
@@ -283,6 +299,11 @@ impl Drop for LanTransport {
         self.withdraw();
         let _ = self.daemon.shutdown();
     }
+}
+
+/// Чи дозволено з'єднання з цією адресою: [`local`], а петлеві — лише коли їх дозволено тестам.
+fn permitted(ip: IpAddr, loopback: bool) -> bool {
+    local(ip) || (loopback && ip.to_canonical().is_loopback())
 }
 
 /// Слухач подвійного стеку бачить IPv4 як `::ffff:a.b.c.d`: для допуску й упізнавання — та сама адреса
@@ -435,8 +456,14 @@ impl Transport for LanTransport {
         let sockets = decode(addr);
         let known = self.known.clone();
         let budget = self.limits.connect_timeout;
+        let loopback = self.loopback;
         async move {
-            let sockets = sockets?;
+            // Лише локальні адреси (ADR-0088): з будь-якої іншої з'єднання навіть не пробується. Якщо не
+            // лишилося жодної, цикл нижче не робить спроб і повертає `Unreachable`.
+            let sockets: Vec<SocketAddr> = sockets?
+                .into_iter()
+                .filter(|socket| permitted(socket.ip(), loopback))
+                .collect();
             let deadline = tokio::time::Instant::now() + budget;
             for (index, socket) in sockets.iter().copied().enumerate() {
                 // Адреси по черзі, а не разом: зайве з'єднання забирало б в адресата місце в ліміті частоти.

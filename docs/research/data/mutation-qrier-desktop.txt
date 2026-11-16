@@ -1,20 +1,12 @@
 # мутаційна перевірка
+# гілка core-session (етап 2): mutation-core-session-f519fe1-20261116T000636Z-run1.txt — усі core/session, desktop/app, lan/lib, lan/addr; вилучено п'ять desktop/app, що переїхали в core/session, «петлеві адреси з анонсу» стала «нелокальні адреси з анонсу» (ADR-0088)
 # зібрано з прогону гілки ui-requests: mutation-ui-requests-aad374b-20261112T090222Z-run1.txt, повтор доповненої — mutation-ui-requests-fix-aad374b-20261112T091708Z-run1.txt (усі мутації desktop/*; попередній чинний — гілка ui-iced, ADR-0084); друга ітерація ui-requests (рішення власника 2026-11-13): mutation-ui-requests-a2-9e2452e-20261113T072940Z-run1.txt, повтор доповненого — mutation-ui-requests-a2-fix-9e2452e-20261113T074835Z-run1.txt
 # commit=aad374bc22b2f419bff8589bc79d894495ad7a81 змінених файлів у crates=0 (повтор — з доповненими тестами) rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
 # індекс|модуль|стан|мутація|кількість тестів|тести
-1160|desktop/app|caught|decoy відповідає інакше|1|adding_a_pin_from_the_decoy_is_indistinguishable_from_a_wrong_pin
-1161|desktop/app|caught|строк картки будь-який|1|cards_are_exported_previewed_and_added_by_token
-1162|desktop/app|caught|текст без межі|1|sending_checks_the_length_and_shows_the_message_queued
-1163|desktop/app|caught|порожній текст надсилається|1|sending_checks_the_length_and_shows_the_message_queued
-1164|desktop/app|caught|мітка не перевіряється до додавання|1|cards_are_exported_previewed_and_added_by_token
-1165|desktop/app|caught|картка без позначки звірення|1|cards_are_exported_previewed_and_added_by_token
-1166|desktop/app|caught|запасний файл не розпізнається|7|adding_a_pin_from_the_decoy_is_indistinguishable_from_a_wrong_pin cards_are_exported_previewed_and_added_by_token discovery_reports_the_transport_flag leftover_secrets_do_not_block_creation lifecycle_goes_from_creation_to_lock_unlock_and_wipe passive_mode_and_labels_survive_locking sending_checks_the_length_and_shows_the_message_queued
 1167|desktop/nearby|caught|межа нещодавніх не діє|1|recent_meetings_are_bounded
 1168|desktop/nearby|caught|роль переставлено|1|peers_meetings_and_failures_are_projected
 1169|desktop/nearby|caught|збої з.єднання не лічаться|1|peers_meetings_and_failures_are_projected
 1170|desktop/nearby|caught|зниклий не переходить до нещодавніх|1|peers_meetings_and_failures_are_projected
-1171|desktop/app|caught|файл картки без межі|1|a_card_file_larger_than_the_format_is_refused_unread
-1172|desktop/app|caught|ознака mDNS не читається|1|discovery_reports_the_transport_flag
 1173|desktop/ui/state|caught|PIN-и не порівнюються|1|creation_checks_pins_length_and_consent_and_clears_the_fields
 1174|desktop/ui/state|caught|короткий PIN приймається|1|creation_checks_pins_length_and_consent_and_clears_the_fields
 1175|desktop/ui/state|caught|згода на файл не потрібна|1|creation_checks_pins_length_and_consent_and_clears_the_fields
@@ -70,12 +62,16 @@
 1225|desktop/ui/state|caught|інша панель лишає підтвердження|1|a_request_that_disappears_closes_its_screen_and_a_card_reloads_requests
 1226|desktop/ui/state|caught|запит відкриває розмову|5|a_failed_decision_shows_the_error_and_unblocks_the_buttons a_request_opens_without_a_composer_and_accepting_opens_the_chat declining_asks_first_and_cancel_keeps_the_request every_screen_renders_in_both_themes the_requests_list_is_a_separate_pane
 1227|desktop/strings|caught|множина повідомлень без 11–14|1|message_counts_use_ukrainian_plurals
-1235|desktop/app|caught|подія у кур.єрів як доставлено|1|core_events_become_frontend_events
-1236|desktop/app|caught|подія строк минув не пересилається|1|core_events_become_frontend_events
-1237|desktop/app|caught|подія інтерфейсу без лічильника|1|core_events_become_frontend_events
-1238|desktop/app|caught|залишок секретів не прибирається|1|leftover_secrets_do_not_block_creation
-1239|desktop/app|caught|знищення без профілю блокує|1|leftover_secrets_do_not_block_creation
 1228|desktop/ui/state|caught|після відхилення — до розмов, а не до переліку|1|declining_asks_first_and_cancel_keeps_the_request
 1229|desktop/ui/state|caught|зниклий запит — до розмов, а не до переліку|1|the_requests_list_is_a_separate_pane
 1230|desktop/ui/state|caught|порожній перелік лишається відкритим|2|a_request_that_disappears_closes_its_screen_and_a_card_reloads_requests the_requests_list_is_a_separate_pane
 1231|desktop/ui/state|caught|перелік не перечитує запитів|1|the_requests_list_is_a_separate_pane
+1200|desktop/app|caught|строк картки будь-який|1|cards_are_exported_previewed_and_added_by_token
+1201|desktop/app|caught|текст без межі|1|sending_checks_the_length_and_shows_the_message_queued
+1202|desktop/app|caught|порожній текст надсилається|1|sending_checks_the_length_and_shows_the_message_queued
+1203|desktop/app|caught|мітка не перевіряється до додавання|1|cards_are_exported_previewed_and_added_by_token
+1204|desktop/app|caught|картка без позначки звірення|1|cards_are_exported_previewed_and_added_by_token
+1209|desktop/app|caught|файл картки без межі|1|a_card_file_larger_than_the_format_is_refused_unread
+1272|desktop/app|caught|подія у кур.єрів як доставлено|1|core_events_become_frontend_events
+1273|desktop/app|caught|подія строк минув не пересилається|1|core_events_become_frontend_events
+1274|desktop/app|caught|подія інтерфейсу без лічильника|1|core_events_become_frontend_events
