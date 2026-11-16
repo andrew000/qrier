@@ -99,6 +99,7 @@ async fn connections_over_the_pending_limit_are_closed_at_once() {
         ..unbounded()
     };
     let mut a = LanTransport::new(Presence::Announce, limits).unwrap();
+    a.allow_loopback();
     a.set_identity([0x1a; 16]).unwrap();
     let port = a.local_port().unwrap();
     let mut first = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
@@ -123,6 +124,7 @@ async fn unfinished_handshake_is_cut_after_the_timeout_even_unread() {
         ..Limits::default()
     };
     let mut a = LanTransport::new(Presence::Announce, limits).unwrap();
+    a.allow_loopback();
     a.set_identity([0x2a; 16]).unwrap();
     let port = a.local_port().unwrap();
     let mut dialer = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
@@ -259,6 +261,7 @@ async fn no_event(transport: &mut LanTransport) -> bool {
 #[tokio::test(flavor = "current_thread")]
 async fn second_link_from_the_same_address_waits_until_the_first_ends() {
     let mut a = LanTransport::new(Presence::Announce, Limits::default()).unwrap();
+    a.allow_loopback();
     a.set_identity([0x6a; 16]).unwrap();
     let port = a.local_port().unwrap();
     let _first = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
@@ -284,6 +287,7 @@ async fn total_open_limit_holds_after_the_handshake_too() {
         ..unbounded()
     };
     let mut a = LanTransport::new(Presence::Announce, limits).unwrap();
+    a.allow_loopback();
     a.set_identity([0x7a; 16]).unwrap();
     let port = a.local_port().unwrap();
     let _first = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
@@ -305,6 +309,7 @@ async fn new_connections_from_one_address_are_rate_limited() {
         ..unbounded()
     };
     let mut a = LanTransport::new(Presence::Announce, limits).unwrap();
+    a.allow_loopback();
     a.set_identity([0x8a; 16]).unwrap();
     let port = a.local_port().unwrap();
     for _ in 0..2 {
@@ -327,7 +332,9 @@ fn ipv6_available() -> bool {
 #[tokio::test(flavor = "current_thread")]
 async fn both_address_families_reach_the_same_port() {
     let mut a = LanTransport::new(Presence::Announce, unbounded()).unwrap();
-    let b = LanTransport::new(Presence::Passive, unbounded()).unwrap();
+    let mut b = LanTransport::new(Presence::Passive, unbounded()).unwrap();
+    a.allow_loopback();
+    b.allow_loopback();
     a.set_identity([0x1c; 16]).unwrap();
     let port = a.local_port().unwrap();
     let mut families = vec![std::net::SocketAddr::from(([127, 0, 0, 1], port))];
@@ -358,11 +365,15 @@ async fn a_dead_first_address_leaves_time_for_the_next() {
         ..unbounded()
     };
     let mut a = LanTransport::new(Presence::Announce, limits).unwrap();
-    let b = LanTransport::new(Presence::Passive, limits).unwrap();
+    let mut b = LanTransport::new(Presence::Passive, limits).unwrap();
+    a.allow_loopback();
+    b.allow_loopback();
     a.set_identity([0x1d; 16]).unwrap();
     let port = a.local_port().unwrap();
-    // 192.0.2.1 — TEST-NET-1 (RFC 5737): відповіді не буде, а ранг IPv4 ставить її першою.
-    let dead = std::net::SocketAddr::from(([192, 0, 2, 1], port));
+    // 10.255.255.1 — приватна адреса, якої в мережі тесту немає: відповіді не буде, а ранг IPv4 ставить її
+    // першою. Публічна TEST-NET тут не годиться: правило лише локальних адрес відкидає її ще до спроби
+    // (ADR-0088).
+    let dead = std::net::SocketAddr::from(([10, 255, 255, 1], port));
     if ipv6_available() {
         let live = std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, port));
         let addr = qrier_transport_lan::encode(&[live, dead]);
@@ -454,4 +465,49 @@ async fn own_announcement_alone_sets_the_heard_flag() {
     })
     .await;
     assert!(found.is_ok(), "власний анонс не почуто за {WAIT:?}");
+}
+
+/// Правило лише локальних адрес (ADR-0088): на публічну адресу транспорт навіть не пробує з'єднатися, а
+/// з петлевою — ні в один бік, якщо тести її не дозволили. `PeerAddr` будується вручну, бо `encode` лише
+/// форматує, а не перевіряє.
+#[tokio::test(flavor = "current_thread")]
+async fn public_and_loopback_addresses_are_never_dialed() {
+    let b = LanTransport::new(Presence::Passive, unbounded()).unwrap();
+    for socket in [
+        "8.8.8.8:4000",
+        "100.64.0.1:4000",
+        "[2001:db8::1]:4000",
+        "[2a00:1450::1]:4000",
+        "127.0.0.1:4000",
+        "[::1]:4000",
+    ] {
+        let socket: std::net::SocketAddr = socket.parse().unwrap();
+        let addr = qrier_transport_lan::encode(&[socket]);
+        let started = std::time::Instant::now();
+        let refused = b.connect(&addr).await;
+        assert!(
+            matches!(refused, Err(qrier_transport::TransportError::Unreachable)),
+            "{socket}: {:?}",
+            refused.err()
+        );
+        assert!(
+            started.elapsed() < Duration::from_millis(200),
+            "{socket}: спроби з'єднання не було, а пройшло {:?}",
+            started.elapsed()
+        );
+    }
+}
+
+/// З петлевої адреси (нелокальної за правилом) транспорт з'єднання не приймає: сокет закривається одразу,
+/// вхідного лінка немає.
+#[tokio::test(flavor = "current_thread")]
+async fn connections_from_a_non_local_address_are_closed_at_once() {
+    let mut a = LanTransport::new(Presence::Announce, unbounded()).unwrap();
+    a.set_identity([0x1e; 16]).unwrap();
+    let port = a.local_port().unwrap();
+    let mut stranger = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    assert!(no_event(&mut a).await, "вхідного лінка немає");
+    assert!(closed(&mut stranger).await, "і сокет закрито");
+    assert_eq!(a.pending(), 0);
+    assert_eq!(a.open(), 0);
 }
