@@ -1,0 +1,4 @@
+# Конфіг генератора лише для JVM-тестів прив'язок (just ffi-test): накладається поверх crates/qrier-ffi/uniffi.toml.
+# На JVM немає android.os.Build і androidx, тож чистильник — звичайний java.lang.ref.Cleaner (JDK 17 його має).
+[crates.qrier_ffi.bindings.kotlin]
+android_cleaner = false
