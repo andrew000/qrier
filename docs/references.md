@@ -154,3 +154,5 @@
 - **[Ref 104]** Mozilla. *UniFFI user guide: Async/Future support.* Відкрито 2026-11-15. <https://mozilla.github.io/uniffi-rs/latest/futures.html>
 - **[Ref 105]** Debian. *snapshot.debian.org* (опис архіву знімків і використання з apt: `check-valid-until=no`). Відкрито 2026-11-17. <https://snapshot.debian.org/>
 - **[Ref 106]** Debian. *sources.list(5)*, apt 2.6 (bookworm): параметр джерела `Check-Valid-Until`. Відкрито 2026-11-17. <https://manpages.debian.org/bookworm/apt/sources.list.5.en.html>
+- **[Ref 107]** RustSec Advisory Database. *RUSTSEC-2026-0543: `chrono` is unmaintained.* 2026-11-17. <https://rustsec.org/advisories/RUSTSEC-2026-0543.html>
+- **[Ref 108]** Gallant A. *Jiff: platform support* (`PLATFORM.md`, розділи Windows і Unix: системний часовий пояс, вбудована база IANA, фіча `tzdb-bundle-platform`), версія 0.2.39. <https://github.com/BurntSushi/jiff/blob/0.2.39/PLATFORM.md>
