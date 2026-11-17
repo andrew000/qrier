@@ -1,0 +1,6 @@
+# rustc=rustc 1.100.0 (0ef1bc386 2026-11-09) cpu=AMD Ryzen 9 9950X3D 16-Core Processor commit=c81bec4 tree=clean
+# alloc=zeroizing runs=3
+# операція	повторів	медіана_мс	мін_мс	макс_мс
+create_profile_256mib	3	482.2	476.5	511.3
+open_profile	3	88.4	87.5	88.8
+receive_1000_bundles	3	34390.5	26558.1	34487.7

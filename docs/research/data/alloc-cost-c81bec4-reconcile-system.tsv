@@ -1,0 +1,58 @@
+# rustc=rustc 1.100.0 (0ef1bc386 2026-11-09) cpu=AMD Ryzen 9 9950X3D 16-Core Processor alloc=system
+# commit=c81bec4 tree=clean seed=1 peers=50 addressed_per_mille=10
+# bundles	measurement	median_us	p95_us	samples
+1000	create_files_with_random_tail	555219.6	555219.6	1
+1000	accept_batch64_per_bundle	720.1	720.1	1
+# n=1000 stored=1000 pages=1387 file_bytes=268435456
+1000	open	1898.1	2057.1	20
+1000	for_each_relay_cold	161.5	177.2	10
+1000	for_each_relay_warm	49.1	59.9	100
+1000	summary	6.1	6.2	100
+1000	bloom_build_from_stored_dest_tags	166.0	300.7	20
+1000	select_by_recipient_filter	166.5	186.6	100
+# n=1000 filter_bits_set_by_tags=8201 of 16384 matched=17 true_matches=16
+1000	fetch_matched_body	11.6	76.9	17
+1000	apply_ack	5506.5	6933.4	100
+1000	accept_under_quota_one	5975.3	7931.6	100
+1000	accept_under_quota_batch16	18865.9	27310.0	30
+1000	accept_under_quota_batch64	52024.3	63086.3	20
+1000	sweep_budget_1000	1104.1	109640.3	5
+10000	create_files_with_random_tail	388810.6	388810.6	1
+10000	accept_batch64_per_bundle	872.7	872.7	1
+# n=10000 stored=10000 pages=11940 file_bytes=268435456
+10000	open	1894.0	1961.4	20
+10000	for_each_relay_cold	1423.9	1470.8	10
+10000	for_each_relay_warm	483.2	512.7	100
+10000	summary	6.1	6.6	100
+10000	bloom_build_from_stored_dest_tags	1568.8	1620.4	20
+10000	select_by_recipient_filter	1603.3	1636.2	100
+# n=10000 filter_bits_set_by_tags=8136 of 16384 matched=121 true_matches=113
+10000	fetch_matched_body	10.3	66.2	121
+10000	apply_ack	5089.1	5881.7	100
+10000	accept_under_quota_one	5579.4	12529.6	100
+10000	accept_under_quota_batch16	24100.2	48218.5	30
+10000	accept_under_quota_batch64	80316.1	104698.9	20
+10000	sweep_budget_1000	360425.7	362707.9	5
+50000	create_files_with_random_tail	806034.9	806034.9	1
+50000	accept_batch64_per_bundle	1139.4	1139.4	1
+# n=50000 stored=50000 pages=61074 file_bytes=536870912
+50000	open	1949.8	2054.9	20
+50000	for_each_relay_cold	6628.9	6708.7	10
+50000	for_each_relay_warm	5664.1	5719.6	100
+50000	summary	11.9	12.2	100
+50000	bloom_build_from_stored_dest_tags	8107.4	8143.1	20
+50000	select_by_recipient_filter	8217.4	8265.8	100
+# n=50000 filter_bits_set_by_tags=8198 of 16384 matched=533 true_matches=490
+50000	fetch_matched_body	8.4	53.2	533
+50000	apply_ack	7557.8	8016.7	100
+50000	accept_under_quota_one	8039.9	14629.6	100
+50000	accept_under_quota_batch16	29180.8	66505.2	30
+50000	accept_under_quota_batch64	140915.1	158802.1	20
+50000	sweep_budget_1000	504182.7	521075.4	5
+# bytes_per_row seen=96
+# bytes_per_row acked=98
+# bytes_per_row after_turn=1 any=101
+# bytes_per_row after_turn=2 any=102
+# bytes_per_row after_turn=3 any=103
+# bytes_per_row after_turn=4 any=103
+# bytes_per_row after_turn=5 any=104

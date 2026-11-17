@@ -273,8 +273,10 @@ _ffi-deps: _ffi-bindings
 
 # Ціна аллокатора містка, що затирає все (ADR-0090): bench_reconcile, створення й відкриття профілю телефона,
 # приймання 1000 bundle — у режимах system і zeroizing того самого бінарника (qrier-ffi/examples/alloc_*.rs).
-# Запускати без паралельного навантаження. Результат — docs/research/data/alloc-cost-<commit>-*.tsv.
-ffi-alloc-cost runs="3":
+# Режими чергуються раундами, щоб дрейф машини діяв на обидва однаково: bench_reconcile — {{ rounds }} раунди,
+# приймання — {{ receive_rounds }}. Запускати без паралельного навантаження. Результат —
+# docs/research/data/alloc-cost-<commit>-*.tsv.
+ffi-alloc-cost rounds="3" receive_rounds="7":
     #!/usr/bin/env bash
     set -euo pipefail
     bash tools/disk-guard.sh "ціна аллокатора"
@@ -286,11 +288,18 @@ ffi-alloc-cost runs="3":
     reconcile="$(python3 tools/cargo-artifacts.py "$json" exe alloc_reconcile)"
     profile="$(python3 tools/cargo-artifacts.py "$json" exe alloc_profile)"
     out="docs/research/data/alloc-cost-$commit"
-    header="# rustc=$(rustc --version) cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)"
-    for mode in system zeroizing; do
-        { echo "$header alloc=$mode"; QRIER_ALLOC=$mode QRIER_COMMIT="$commit" QRIER_TREE="$tree" "$reconcile" 1; } > "$out-reconcile-$mode.tsv"
-        { echo "$header commit=$commit tree=$tree"; QRIER_ALLOC=$mode "$profile" {{ runs }}; } > "$out-profile-$mode.tsv"
-        echo "готово: $mode"
+    header="# rustc=$(rustc --version) cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs) commit=$commit tree=$tree"
+    for round in $(seq 1 {{ rounds }}); do
+        for mode in system zeroizing; do
+            { echo "$header alloc=$mode round=$round"; QRIER_ALLOC=$mode QRIER_COMMIT="$commit" QRIER_TREE="$tree" "$reconcile" 1; } > "$out-reconcile-$mode-r$round.tsv"
+            { echo "$header alloc=$mode round=$round"; QRIER_ALLOC=$mode "$profile" 1; } > "$out-profile-$mode-r$round.tsv"
+            echo "раунд $round: $mode"
+        done
+    done
+    for round in $(seq 1 {{ receive_rounds }}); do
+        for mode in system zeroizing; do
+            QRIER_ALLOC=$mode "$profile" 1 2> /dev/null | grep '^receive' | sed "s/^/$mode	$round	/" >> "$out-receive-rounds.tsv"
+        done
     done
     ls -l "$out"-*
 
