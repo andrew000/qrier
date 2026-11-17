@@ -426,14 +426,16 @@ fn load_local(store: &Store, limit: u32, now: u64) -> Result<Local, StoreError> 
     let mut known = BTreeSet::new();
     let mut contacts = Vec::new();
     let mut sessions = Vec::with_capacity(tags.len());
-    for session in tags {
+    // Ключі тегів копіюються в нові `TagKey`, а не виймаються з `tags` за значенням: виймання лишило б
+    // їхні байти в буфері вектора, який звільняється незатертим. Так `tags` затирає свої на місці.
+    for session in &tags {
         if known.insert(*session.peer.as_bytes()) {
             contacts.push(session.peer);
         }
         sessions.push(SessionKeys {
             peer: session.peer,
-            send_tag_key: session.send_tag_key,
-            recv_tag_key: session.recv_tag_key,
+            send_tag_key: TagKey::from_bytes(session.send_tag_key.as_bytes()),
+            recv_tag_key: TagKey::from_bytes(session.recv_tag_key.as_bytes()),
         });
     }
     for card in store.contacts()? {
