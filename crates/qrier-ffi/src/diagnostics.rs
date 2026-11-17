@@ -1,0 +1,401 @@
+//! Журнал діагностики для екрана «Діагностика» (відповідь власника 14 до плану етапу 2, 7 до плану `ffi`).
+//!
+//! Кільце останніх [`RING`] записів у пам'яті Rust. Запис — час, вид і подробиці лише з чисел і назв:
+//! транспорт, роль, наслідок зустрічі, лічильники, коди помилок. **Ніяких** `node_id`, `ephemeral_id`, адрес,
+//! текстів повідомлень, імен файлів і текстів помилок (вони можуть містити шляхи). Кільце очищається на
+//! блокуванні й знищенні.
+//!
+//! **Журнал між запусками** (доповнення власника до відповіді 7) — лише з фічею `debug-diagnostics`, яку
+//! вмикає тільки debug-збірка застосунку: файл `diagnostics.log` у каталозі даних застосунку, ті самі
+//! правила вмісту. Наявність файлу й означає, що вимикач увімкнено. Файл видаляється, коли вимикач
+//! вимикають і коли профіль знищують. У release-бібліотеці цього коду немає взагалі: перевіряє
+//! `tools/android-check-elf.sh` за символами UniFFI.
+
+use std::collections::VecDeque;
+use std::sync::{Mutex, PoisonError};
+
+use qrier_core::run::{CoreEvent, SyncRole};
+
+/// Скільки записів тримає кільце.
+pub const RING: usize = 500;
+
+/// Вид запису.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum DiagnosticKind {
+    /// Профіль відкрито, вузол запущено.
+    Opened,
+    /// Профіль заблоковано.
+    Locked,
+    /// Цикл вузла закінчився сам.
+    Stopped,
+    /// Команда життєвого циклу не вдалася; подробиці — код помилки.
+    Failed,
+    /// Транспорт побачив співрозмовника.
+    PeerSeen,
+    /// Співрозмовник зник.
+    PeerGone,
+    /// Зустріч закінчилася.
+    MeetingFinished,
+    /// З'єднання не вдалося.
+    ConnectFailed,
+    /// Великі bundle чекають кращого лінка.
+    LargeDeferred,
+    /// Файл бази майже заповнено.
+    StorageWarning,
+    /// Прийшло повідомлення.
+    MessageReceived,
+    /// Власні повідомлення в кур'єрів.
+    HandedOver,
+    /// Власне повідомлення доставлено.
+    Delivered,
+    /// TTL власних повідомлень минув.
+    Expired,
+}
+
+impl DiagnosticKind {
+    #[cfg(any(feature = "debug-diagnostics", test))]
+    const ALL: [Self; 14] = [
+        Self::Opened,
+        Self::Locked,
+        Self::Stopped,
+        Self::Failed,
+        Self::PeerSeen,
+        Self::PeerGone,
+        Self::MeetingFinished,
+        Self::ConnectFailed,
+        Self::LargeDeferred,
+        Self::StorageWarning,
+        Self::MessageReceived,
+        Self::HandedOver,
+        Self::Delivered,
+        Self::Expired,
+    ];
+
+    /// Стала назва: для файлу журналу.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Opened => "opened",
+            Self::Locked => "locked",
+            Self::Stopped => "stopped",
+            Self::Failed => "failed",
+            Self::PeerSeen => "peerSeen",
+            Self::PeerGone => "peerGone",
+            Self::MeetingFinished => "meetingFinished",
+            Self::ConnectFailed => "connectFailed",
+            Self::LargeDeferred => "largeDeferred",
+            Self::StorageWarning => "storageWarning",
+            Self::MessageReceived => "messageReceived",
+            Self::HandedOver => "handedOver",
+            Self::Delivered => "delivered",
+            Self::Expired => "expired",
+        }
+    }
+
+    #[cfg(any(feature = "debug-diagnostics", test))]
+    fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+}
+
+/// Запис журналу.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DiagnosticEntry {
+    /// Час, секунди Unix.
+    pub at: u64,
+    /// Вид.
+    pub kind: DiagnosticKind,
+    /// Подробиці: лише числа, назви транспорту, ролі й наслідку, коди помилок.
+    pub detail: String,
+}
+
+/// Запис із події ядра.
+pub(crate) fn entry_of(event: &CoreEvent, at: u64) -> DiagnosticEntry {
+    let (kind, detail) = match event {
+        CoreEvent::PeerSeen { transport_id, .. } => (
+            DiagnosticKind::PeerSeen,
+            format!("транспорт {transport_id}"),
+        ),
+        CoreEvent::PeerGone { transport_id, .. } => (
+            DiagnosticKind::PeerGone,
+            format!("транспорт {transport_id}"),
+        ),
+        CoreEvent::MeetingFinished {
+            transport_id,
+            role,
+            outcome,
+            received,
+            acked,
+            ..
+        } => (
+            DiagnosticKind::MeetingFinished,
+            format!(
+                "транспорт {transport_id}, {}, наслідок {}, отримано {received}, підтверджено {acked}",
+                match role {
+                    SyncRole::Initiator => "ініціатор",
+                    SyncRole::Responder => "відповідач",
+                },
+                outcome
+                    .as_ref()
+                    .map_or_else(|| "немає".to_owned(), |outcome| format!("{outcome:?}")),
+            ),
+        ),
+        CoreEvent::ConnectFailed { transport_id, .. } => (
+            DiagnosticKind::ConnectFailed,
+            format!("транспорт {transport_id}"),
+        ),
+        CoreEvent::LargeDeferred { count } => (DiagnosticKind::LargeDeferred, format!("{count}")),
+        CoreEvent::StorageWarning { percent } => {
+            (DiagnosticKind::StorageWarning, format!("{percent} %"))
+        }
+        CoreEvent::MessageReceived { .. } => (DiagnosticKind::MessageReceived, String::new()),
+        CoreEvent::HandedOver { bundle_ids } => {
+            (DiagnosticKind::HandedOver, format!("{}", bundle_ids.len()))
+        }
+        CoreEvent::Delivered { .. } => (DiagnosticKind::Delivered, String::new()),
+        CoreEvent::Expired { bundle_ids } => {
+            (DiagnosticKind::Expired, format!("{}", bundle_ids.len()))
+        }
+    };
+    DiagnosticEntry { at, kind, detail }
+}
+
+/// Журнал: кільце й, у debug-збірці застосунку, файл.
+pub(crate) struct Journal {
+    ring: Mutex<VecDeque<DiagnosticEntry>>,
+    #[cfg(feature = "debug-diagnostics")]
+    file: persist::File,
+}
+
+impl Journal {
+    /// Журнал для каталогу даних. З фічею `debug-diagnostics` кільце починається з записів файлу, якщо
+    /// вимикач увімкнено.
+    pub(crate) fn new(#[allow(unused_variables)] dir: &std::path::Path) -> Self {
+        #[cfg(feature = "debug-diagnostics")]
+        {
+            let file = persist::File::new(dir);
+            let ring = Mutex::new(file.read().into_iter().collect());
+            Self { ring, file }
+        }
+        #[cfg(not(feature = "debug-diagnostics"))]
+        {
+            Self {
+                ring: Mutex::new(VecDeque::new()),
+            }
+        }
+    }
+
+    /// Додає запис.
+    pub(crate) fn push(&self, entry: DiagnosticEntry) {
+        #[cfg(feature = "debug-diagnostics")]
+        self.file.append(&entry);
+        let mut ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
+        if ring.len() == RING {
+            ring.pop_front();
+        }
+        ring.push_back(entry);
+    }
+
+    /// Записи від найстарішого.
+    pub(crate) fn entries(&self) -> Vec<DiagnosticEntry> {
+        self.ring
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .cloned()
+            .collect()
+    }
+
+    /// Очищає кільце: блокування. Файл (debug) лишається.
+    pub(crate) fn clear(&self) {
+        self.ring
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+
+    /// Очищає все: знищення профілю. Файл (debug) видаляється, вимикач вимикається.
+    pub(crate) fn wipe(&self) {
+        self.clear();
+        // Помилка видалення файлу знищення не зупиняє: профіль уже стерто, а файл — не дані профілю.
+        #[cfg(feature = "debug-diagnostics")]
+        let _ = self.file.set_enabled(false);
+    }
+
+    /// Чи ввімкнено журнал між запусками.
+    #[cfg(feature = "debug-diagnostics")]
+    pub(crate) fn persistent(&self) -> bool {
+        self.file.enabled()
+    }
+
+    /// Вмикає чи вимикає журнал між запусками; вимкнення видаляє файл.
+    #[cfg(feature = "debug-diagnostics")]
+    pub(crate) fn set_persistent(&self, enabled: bool) -> std::io::Result<()> {
+        self.file.set_enabled(enabled)
+    }
+}
+
+/// Рядок файлу: `час<TAB>вид<TAB>подробиці`. Табуляцій і переносів у подробицях немає: вони лише з чисел і
+/// назв.
+#[cfg(any(feature = "debug-diagnostics", test))]
+fn line_of(entry: &DiagnosticEntry) -> String {
+    format!("{}\t{}\t{}\n", entry.at, entry.kind.name(), entry.detail)
+}
+
+#[cfg(any(feature = "debug-diagnostics", test))]
+fn entry_from(line: &str) -> Option<DiagnosticEntry> {
+    let mut parts = line.splitn(3, '\t');
+    let at = parts.next()?.parse().ok()?;
+    let kind = DiagnosticKind::from_name(parts.next()?)?;
+    let detail = parts.next()?.to_owned();
+    Some(DiagnosticEntry { at, kind, detail })
+}
+
+#[cfg(feature = "debug-diagnostics")]
+mod persist {
+    use std::fs;
+    use std::io::{self, Write};
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, PoisonError};
+
+    use super::{DiagnosticEntry, RING, entry_from, line_of};
+
+    /// Файл журналу між запусками.
+    pub(super) struct File {
+        path: PathBuf,
+        /// Скільки рядків у файлі: після `2 * RING` файл переписується останніми `RING`.
+        lines: Mutex<usize>,
+    }
+
+    impl File {
+        pub(super) fn new(dir: &Path) -> Self {
+            let file = Self {
+                path: dir.join("diagnostics.log"),
+                lines: Mutex::new(0),
+            };
+            let count = file.read_all().len();
+            *file.lines.lock().unwrap_or_else(PoisonError::into_inner) = count;
+            file
+        }
+
+        pub(super) fn enabled(&self) -> bool {
+            self.path.exists()
+        }
+
+        pub(super) fn set_enabled(&self, enabled: bool) -> io::Result<()> {
+            let mut lines = self.lines.lock().unwrap_or_else(PoisonError::into_inner);
+            *lines = 0;
+            if enabled {
+                if let Some(dir) = self.path.parent() {
+                    fs::create_dir_all(dir)?;
+                }
+                fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&self.path)
+                    .map(drop)
+            } else {
+                match fs::remove_file(&self.path) {
+                    Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+                    _ => Ok(()),
+                }
+            }
+        }
+
+        fn read_all(&self) -> Vec<DiagnosticEntry> {
+            fs::read_to_string(&self.path)
+                .map(|text| text.lines().filter_map(entry_from).collect())
+                .unwrap_or_default()
+        }
+
+        /// Останні `RING` записів файлу.
+        pub(super) fn read(&self) -> Vec<DiagnosticEntry> {
+            let mut all = self.read_all();
+            let skip = all.len().saturating_sub(RING);
+            all.drain(..skip);
+            all
+        }
+
+        /// Дописує запис, якщо вимикач увімкнено. Помилки файлу журнал не зупиняють.
+        pub(super) fn append(&self, entry: &DiagnosticEntry) {
+            if !self.enabled() {
+                return;
+            }
+            let mut lines = self.lines.lock().unwrap_or_else(PoisonError::into_inner);
+            if *lines >= 2 * RING {
+                let kept: String = self.read().iter().map(line_of).collect();
+                if fs::write(&self.path, kept).is_ok() {
+                    *lines = RING.min(*lines);
+                }
+            }
+            let appended = fs::OpenOptions::new()
+                .append(true)
+                .open(&self.path)
+                .and_then(|mut file| file.write_all(line_of(entry).as_bytes()));
+            if appended.is_ok() {
+                *lines += 1;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use qrier_core::NodeId;
+
+    use super::*;
+
+    #[test]
+    fn the_ring_keeps_the_last_entries_and_clears() {
+        let journal = Journal::new(&std::env::temp_dir().join("qrier-ffi-ring-unused"));
+        for at in 0..(RING as u64 + 7) {
+            journal.push(DiagnosticEntry {
+                at,
+                kind: DiagnosticKind::PeerSeen,
+                detail: String::new(),
+            });
+        }
+        let entries = journal.entries();
+        assert_eq!(entries.len(), RING);
+        assert_eq!(entries[0].at, 7, "найстаріші витіснено");
+        journal.clear();
+        assert!(journal.entries().is_empty());
+    }
+
+    #[test]
+    fn entries_carry_numbers_and_names_only() {
+        let from = NodeId::from_bytes([0xab; 32]);
+        let entry = entry_of(
+            &CoreEvent::MessageReceived {
+                from,
+                lamport: 4,
+                sent_at: 9,
+            },
+            1,
+        );
+        assert_eq!(entry.detail, "", "без відправника");
+        let entry = entry_of(
+            &CoreEvent::ConnectFailed {
+                transport_id: 2,
+                ephemeral: [0xcd; 16],
+            },
+            1,
+        );
+        assert_eq!(entry.detail, "транспорт 2", "без ephemeral_id");
+    }
+
+    #[test]
+    fn file_lines_round_trip() {
+        for kind in DiagnosticKind::ALL {
+            let entry = DiagnosticEntry {
+                at: 42,
+                kind,
+                detail: "транспорт 1, ініціатор".to_owned(),
+            };
+            let line = line_of(&entry);
+            assert_eq!(entry_from(line.trim_end()), Some(entry));
+        }
+        assert_eq!(entry_from("не число\tlocked\t"), None);
+        assert_eq!(entry_from("1\tнемає такого\t"), None);
+    }
+}

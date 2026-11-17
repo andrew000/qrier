@@ -207,6 +207,8 @@ fn keystore_dto(kind: Kind) -> dto::Keystore {
         Kind::Dpapi => dto::Keystore::Dpapi,
         Kind::SecretService => dto::Keystore::SecretService,
         Kind::InsecureFile => dto::Keystore::InsecureFile,
+        // На десктопі не буває: цей механізм дає лише Android-місток.
+        Kind::AndroidKeystore => dto::Keystore::Unavailable,
     }
 }
 

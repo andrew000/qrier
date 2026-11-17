@@ -18,3 +18,8 @@
 
 # Локальні налаштування docker compose (QRIER_DISK_PROBE тощо): шляхи цієї машини
 /.env
+
+# JVM-тести прив'язок: збірка й згенеровані прив'язки
+android/bindings-test/build/
+android/bindings-test/.gradle/
+android/bindings-test/.kotlin/

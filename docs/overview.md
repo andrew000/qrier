@@ -73,7 +73,7 @@ qrier/
 ├── justfile             усі команди проєкту
 ├── deny.toml            правила перевірки залежностей
 ├── .github/workflows/   CI: job check
-├── crates/              код: qrier-crypto, qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-transport, qrier-transport-lan, qrier-keystore, qrier-core, qrier-cli, qrier-desktop (з фронтендом у ui/)
+├── crates/              код: qrier-crypto, qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-transport, qrier-transport-lan, qrier-keystore, qrier-core, qrier-cli, qrier-desktop (з фронтендом у ui/), qrier-ffi (місток Android, UniFFI), qrier-ffi-bindgen
 ├── tests/sim/           симулятор qrier-sim і файли сценаріїв TOML
 ├── fuzz/                цілі фаззингу, окремо від workspace
 ├── tools/               звіт Windows-збірки, запобіжник місця, перевірка конфігурації UI
@@ -280,10 +280,19 @@ just build-windows
 
 ```bash
 just android-image    # образ: ≈ 7,3 ГБ, з них ≈ 5,1 ГБ власних шарів
-just android-native   # qrier-core, qrier-store, qrier-cli під arm64-v8a і x86_64 (API 29) + перевірка ELF
+just android-native   # qrier-core, qrier-store, qrier-cli, libqrier_ffi.so під arm64-v8a і x86_64 (API 29) + перевірка ELF
 just android-repro    # дві чисті збірки й порівняння sha256
-just android-clean    # видаляє том android-target
+just ffi-test         # JVM-тести Kotlin-прив'язок qrier-ffi без телефона (Gradle --offline)
+just ffi-deps         # лише коли змінюються версії: залежності Gradle, суми й блокування
+just android-clean    # видаляє томи android-target і android-gradle
 ```
+
+**Місток Rust ↔ Kotlin** — крейт `qrier-ffi` на UniFFI ([crates/qrier-ffi.md](crates/qrier-ffi.md), [ADR-0090](decisions/ADR-0090-ffi-bridge.md)). `just ffi-test`:
+- збирає `libqrier_ffi.so` під linux-x86_64;
+- генерує з неї Kotlin-прив'язки;
+- проганяє JVM-тести в `android/bindings-test` через JNA.
+
+Залежності Gradle беруться лише з кешу (том `android-gradle`) і перевіряються сумами з `gradle/verification-metadata.xml`. Якщо кеш порожній, спершу запустіть `just ffi-deps`.
 
 Застосунку ще немає: він з'явиться на гілці `android-app`. APK власник копіюватиме на телефон файлом (`just android-apk`).
 

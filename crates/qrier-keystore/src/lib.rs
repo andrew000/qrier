@@ -94,6 +94,8 @@ pub enum Kind {
     Dpapi,
     /// Служба Secret Service через D-Bus сеансу (Linux).
     SecretService,
+    /// Android Keystore: секрети загорнуті ключем Keystore, адаптер — у `qrier-ffi` (гілка `ffi`).
+    AndroidKeystore,
     /// Запасний файл 0600: захищений лише правами файлової системи.
     InsecureFile,
 }

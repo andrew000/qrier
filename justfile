@@ -21,6 +21,8 @@ clippy:
 # Усі тести workspace
 test:
     cargo test --workspace --locked
+    # Журнал діагностики між запусками є лише з фічею debug-diagnostics (debug-збірка застосунку).
+    cargo test --locked -p qrier-ffi --features debug-diagnostics --test journal
 
 # Ліцензії, вразливості, заборонені крейти, джерела. Виняток advisory без рядка `review-by` або з минулим
 # терміном є помилкою (ADR-0066): дата лежить у коментарі deny.toml, а не в пам'яті.
@@ -83,6 +85,20 @@ boundaries:
     for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do
         if cargo tree -p qrier-desktop -e normal --locked --target "$target" --prefix none | grep -iE '^(tauri|wry|webkit|webview2|gtk|gdk|glib|javascriptcore)'; then
             echo "qrier-desktop тягне WebView або GTK під $target" >&2
+            exit 1
+        fi
+    done
+    # Місток Android (ADR-0090): ядро, десктоп і CLI не знають UniFFI; у бібліотеці застосунку під Android
+    # немає генератора прив'язок (askama, uniffi_bindgen) — він лише в qrier-ffi-bindgen.
+    for crate in qrier-core qrier-desktop qrier-cli; do
+        if cargo tree -p "$crate" -e normal --locked --prefix none | grep -E '^uniffi'; then
+            echo "$crate тягне UniFFI" >&2
+            exit 1
+        fi
+    done
+    for target in aarch64-linux-android x86_64-linux-android; do
+        if cargo tree -p qrier-ffi -e normal --locked --target "$target" --prefix none | grep -E '^(uniffi_bindgen|askama|basic-toml|clap)( |$)'; then
+            echo "qrier-ffi під $target тягне генератор прив'язок" >&2
             exit 1
         fi
     done
@@ -181,6 +197,7 @@ _android-native:
     bash tools/disk-guard.sh "нативна збірка android"
     cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked -p qrier-core -p qrier-store -p qrier-cli
     cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked -p qrier-store --example bench_reconcile
+    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked -p qrier-ffi --lib
     bash tools/android-check-elf.sh "$CARGO_TARGET_DIR"
 
 # Дві чисті нативні збірки під Android у чистих контейнерах і порівняння sha256 (запуск на хості)
@@ -202,14 +219,45 @@ _android-repro-once slot:
     cargo vendor --locked --versioned-dirs /tmp/vendor > /tmp/vendor.toml
     cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked --offline -p qrier-cli --config /tmp/vendor.toml
     cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked --offline -p qrier-store --example bench_reconcile --config /tmp/vendor.toml
+    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked --offline -p qrier-ffi --lib --config /tmp/vendor.toml
     for triple in aarch64-linux-android x86_64-linux-android; do
         mkdir -p "/out/{{ slot }}/$triple"
-        cp "$CARGO_TARGET_DIR/$triple/release/qrier-cli" "$CARGO_TARGET_DIR/$triple/release/examples/bench_reconcile" "/out/{{ slot }}/$triple/"
+        cp "$CARGO_TARGET_DIR/$triple/release/qrier-cli" "$CARGO_TARGET_DIR/$triple/release/examples/bench_reconcile" "$CARGO_TARGET_DIR/$triple/release/libqrier_ffi.so" "/out/{{ slot }}/$triple/"
     done
+    bash tools/android-check-elf.sh "$CARGO_TARGET_DIR"
 
-# Видаляє том нативних збірок Android (запуск на хості)
+# Видаляє томи нативних збірок Android і кешу Gradle (запуск на хості)
 android-clean:
-    docker volume rm qrier_android-target
+    docker volume rm qrier_android-target qrier_android-gradle
+
+# JVM-тести Kotlin-прив'язок qrier-ffi без телефона (docs/plan-ffi.md, п. 7; запуск на хості). Залежності
+# Gradle — лише з кешу, перевірені сумами: якщо кеш порожній, спершу `just ffi-deps`.
+ffi-test:
+    docker compose run --rm android just _ffi-test
+
+# Завантажує залежності Gradle для JVM-тестів прив'язок і перезаписує суми й блокування версій
+# (android/bindings-test/gradle/verification-metadata.xml, gradle.lockfile). Лише коли версії змінюються.
+ffi-deps:
+    docker compose run --rm android just _ffi-deps
+
+# libqrier_ffi.so під linux-x86_64 із фічею test-support і Kotlin-прив'язки з неї (режим бібліотеки UniFFI)
+[private]
+_ffi-bindings:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bash tools/disk-guard.sh "прив'язки qrier-ffi"
+    cargo build --locked -p qrier-ffi --features test-support
+    out=android/bindings-test/build/generated/uniffi
+    rm -rf "$out"
+    cargo run --locked -q -p qrier-ffi-bindgen --bin uniffi-bindgen -- generate --library "$CARGO_TARGET_DIR/debug/libqrier_ffi.so" --language kotlin --out-dir "$out" --no-format
+
+[private]
+_ffi-test: _ffi-bindings
+    cd android/bindings-test && gradle --offline --console=plain -PqrierLib="$CARGO_TARGET_DIR/debug" test
+
+[private]
+_ffi-deps: _ffi-bindings
+    cd android/bindings-test && gradle --console=plain --write-verification-metadata sha256 --write-locks -PqrierLib="$CARGO_TARGET_DIR/debug" test
 
 # Бенчмарк звіряння qrier-store: дані в docs/research/data із комітом і seed (docs/research/store-reconcile.md)
 bench-store seed="1":
