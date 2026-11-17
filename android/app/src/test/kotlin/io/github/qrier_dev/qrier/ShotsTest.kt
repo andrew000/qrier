@@ -1,17 +1,21 @@
 package io.github.qrier_dev.qrier
 
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.qrier_dev.qrier.ffi.Phase
+import io.github.qrier_dev.qrier.ffi.Status
 import io.github.qrier_dev.qrier.ffi.VaultInfo
 import io.github.qrier_dev.qrier.ffi.VaultLevel
-import io.github.qrier_dev.qrier.ui.Actions
 import io.github.qrier_dev.qrier.ui.Clock
 import io.github.qrier_dev.qrier.ui.Local
-import io.github.qrier_dev.qrier.ui.QrierApp
-import io.github.qrier_dev.qrier.ui.QrierTheme
 import io.github.qrier_dev.qrier.ui.Screen
 import io.github.qrier_dev.qrier.ui.ScreenStack
 import io.github.qrier_dev.qrier.ui.UiState
@@ -26,16 +30,20 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Знімки всіх екранів без телефона (docs/plan-android-app.md, п. 12): Robolectric у режимі `NATIVE` малює
- * Compose справжнім рендерером, Roborazzi зберігає PNG. Ширина 412 dp (S21 і S25 у портреті), світла й темна
- * теми. Запуск: `just android-shots` → `docs/ui/android/`. Без властивості `qrier.shots.dir` тест пропускається.
+ * Знімки всіх екранів без телефона (docs/plan-android-app.md, п. 12; docs/ui/android/README.md): Robolectric у
+ * режимі `NATIVE` малює Compose справжнім рендерером, Roborazzi зберігає PNG. Кожен знімок — чотири «телефони»
+ * поруч: 360 і 412 dp, шрифт 1,0× і 1,3×; світла й темна теми — окремі файли. Стани: завантаження, порожньо, з
+ * даними; екрани з полем вводу — ще й із клавіатурою. Системні відступи (рядок стану з вирізом, жести,
+ * клавіатура) — підставні `WindowInsets` вікна ([dispatchInsets]).
+ *
+ * Запуск: `just android-shots` → `docs/ui/android/`. Без властивості `qrier.shots.dir` тест пропускається.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
+@Config(sdk = [34], qualifiers = "w1680dp-h1000dp-hdpi")
 class ShotsTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val dir = System.getProperty("qrier.shots.dir").orEmpty()
 
@@ -46,40 +54,82 @@ class ShotsTest {
         requests = listOf(FakeBridge.STRANGER),
         conversation = FakeBridge.HISTORY,
         fingerprint = FakeBridge.WORDS,
-        preview = FakeBridge.PREVIEW,
+        previews = mapOf(FakeBridge.ALICE.nodeId to FakeBridge.HISTORY.last(), FakeBridge.BOB.nodeId to FakeBridge.HISTORY.first()),
     )
+    private val bare = UiState(phase = Phase.UNLOCKED, vault = VaultInfo(VaultLevel.STRONG_BOX, null))
+    private val loading = bare.copy(loading = true)
+    private val status = Status(31_457_280uL, 134_217_728uL, 23u, 536_870_912uL, false, VaultInfo(VaultLevel.STRONG_BOX, null))
 
-    private fun shoot(name: String, state: UiState, local: Local = Local(version = "0.2.0")) {
+    /**
+     * Знімає екран у двох темах. [keyboard] — із клавіатурою; [before] — дія в кожному «телефоні» перед знімком
+     * (крок створення, текст у полі).
+     */
+    private fun shoot(name: String, state: UiState, local: Local = Local(version = "0.2.0"), keyboard: Boolean = false, before: () -> Unit = {}) {
         assumeTrue("знімки лише з just android-shots", dir.isNotEmpty())
         Clock.zone = ZoneId.of("Europe/Kyiv")
-        // Вміст задається один раз на тест; тема перемикається станом.
+        Clock.now = { FakeBridge.NOW.toLong() }
         val dark = mutableStateOf(false)
-        compose.setContent { QrierTheme(dark = dark.value) { QrierApp(state, local, object : Actions {}) } }
+        compose.setContent { Phones(dark.value, state, local, keyboard) }
+        dispatchInsets(compose.activity, keyboard)
+        compose.waitForIdle()
+        before()
         for (theme in listOf(false, true)) {
             dark.value = theme
             compose.waitForIdle()
-            val file = File(dir, "$name-${if (theme) "dark" else "light"}.png")
-            compose.onRoot().captureRoboImage(file.path)
+            compose.onRoot().captureRoboImage(File(dir, "$name-${if (theme) "dark" else "light"}.png").path)
         }
     }
 
     private fun at(vararg screens: Screen, state: UiState = unlocked) = state.copy(stack = ScreenStack(screens.toList()))
 
-    @Test fun intro() = shoot("01-intro", at(Screen.Intro, state = UiState(phase = Phase.NO_PROFILE)))
-    @Test fun create() = shoot("02-create", at(Screen.Intro, Screen.Create, state = UiState(phase = Phase.NO_PROFILE, vault = VaultInfo(VaultLevel.STRONG_BOX, null))), Local(freeBytes = 40L shl 30))
-    @Test fun createSoftware() = shoot("03-create-software-keystore", at(Screen.Intro, Screen.Create, state = UiState(phase = Phase.NO_PROFILE, vault = VaultInfo(VaultLevel.SOFTWARE, null))), Local(freeBytes = 1L shl 30))
-    @Test fun unlock() = shoot("04-unlock", at(Screen.Unlock, state = UiState(phase = Phase.LOCKED)))
-    @Test fun conversations() = shoot("05-conversations", at(Screen.Conversations))
-    @Test fun empty() = shoot("06-conversations-empty", at(Screen.Conversations, state = UiState(phase = Phase.UNLOCKED)))
-    @Test fun conversation() = shoot("07-conversation", at(Screen.Conversations, Screen.Conversation(FakeBridge.ALICE.nodeId)))
-    @Test fun label() = shoot("08-label", at(Screen.Conversations, Screen.Conversation(FakeBridge.ALICE.nodeId), Screen.Label(FakeBridge.ALICE.nodeId)))
-    @Test fun myCard() = shoot("09-my-card", at(Screen.Conversations, Screen.MyCard))
-    @Test fun addContact() = shoot("10-add-contact", at(Screen.Conversations, Screen.AddContact))
-    @Test fun requests() = shoot("11-requests", at(Screen.Conversations, Screen.Requests))
-    @Test fun request() = shoot("12-request", at(Screen.Conversations, Screen.Requests, Screen.Request(FakeBridge.STRANGER.nodeId)).copy(conversation = FakeBridge.HISTORY.take(1)))
-    @Test fun settings() = shoot("13-settings", at(Screen.Conversations, Screen.Settings).copy(status = io.github.qrier_dev.qrier.ffi.Status(31_457_280uL, 134_217_728uL, 23u, 536_870_912uL, false, VaultInfo(VaultLevel.STRONG_BOX, null))))
-    @Test fun extraPin() = shoot("14-extra-pin", at(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false)))
-    @Test fun diagnostics() = shoot("15-diagnostics", at(Screen.Unlock, Screen.Diagnostics, state = UiState(phase = Phase.LOCKED)).copy(diagnostics = FakeBridge().diagnostics()), Local(persistentJournal = false))
-    @Test fun licenses() = shoot("16-licenses", at(Screen.Conversations, Screen.Settings, Screen.Licenses), Local(licenses = "uniffi 0.32.2 — MPL-2.0\n\nMozilla Public License Version 2.0 …\n\njetpack compose — Apache-2.0"))
-    @Test fun about() = shoot("17-about", at(Screen.Conversations, Screen.Settings, Screen.About), Local(version = "0.2.0"))
+    private fun clickAll(text: String) {
+        // Натиснута кнопка зникає з дерева, тож щоразу — перша з тих, що лишилися.
+        val nodes = compose.onAllNodes(hasText(text))
+        while (nodes.fetchSemanticsNodes().isNotEmpty()) {
+            nodes[0].performScrollTo().performClick()
+            compose.waitForIdle()
+        }
+    }
+
+    private fun typeAll(text: String) {
+        val fields = compose.onAllNodes(hasSetTextAction())
+        repeat(fields.fetchSemanticsNodes().size) { fields[it].performTextInput(text) }
+    }
+
+    private val noProfile = UiState(phase = Phase.NO_PROFILE, vault = VaultInfo(VaultLevel.STRONG_BOX, null))
+    private val locked = UiState(phase = Phase.LOCKED, vault = VaultInfo(VaultLevel.STRONG_BOX, null))
+    private val chat = arrayOf(Screen.Conversations, Screen.Conversation(FakeBridge.ALICE.nodeId))
+
+    @Test fun intro() = shoot("01-intro", at(Screen.Intro, state = noProfile))
+    @Test fun create() = shoot("02-create", at(Screen.Intro, Screen.Create, state = noProfile), Local(freeBytes = 40L shl 30))
+    @Test fun createSoftware() = shoot("03-create-software-keystore", at(Screen.Intro, Screen.Create, state = noProfile.copy(vault = VaultInfo(VaultLevel.SOFTWARE, null))), Local(freeBytes = 600L shl 20))
+    @Test fun createPin() = shoot("04-create-pin", at(Screen.Intro, Screen.Create, state = noProfile)) { clickAll("Далі") }
+    @Test fun unlock() = shoot("05-unlock", at(Screen.Unlock, state = locked))
+    @Test fun unlockError() = shoot("06-unlock-error", at(Screen.Unlock, state = locked.copy(error = R.string.error_other, pinFailures = 1)))
+    @Test fun conversationsLoading() = shoot("07-conversations-loading", at(Screen.Conversations, state = loading))
+    @Test fun conversationsEmpty() = shoot("08-conversations-empty", at(Screen.Conversations, state = bare))
+    @Test fun conversations() = shoot("09-conversations", at(Screen.Conversations))
+    @Test fun conversationLoading() = shoot("10-conversation-loading", at(*chat, state = loading.copy(contacts = unlocked.contacts)))
+    @Test fun conversationEmpty() = shoot("11-conversation-empty", at(*chat, state = bare.copy(contacts = unlocked.contacts)))
+    @Test fun conversation() = shoot("12-conversation", at(*chat))
+    @Test fun conversationKeyboard() = shoot("13-conversation-keyboard", at(*chat).copy(maxTextBytes = 80), keyboard = true) {
+        typeAll("Буду о десятій біля входу, принесу карту.")
+    }
+    @Test fun label() = shoot("14-label-keyboard", at(*chat, Screen.Label(FakeBridge.ALICE.nodeId)), keyboard = true)
+    @Test fun myCardLoading() = shoot("15-my-card-loading", at(Screen.Conversations, Screen.MyCard, state = loading))
+    @Test fun myCard() = shoot("16-my-card", at(Screen.Conversations, Screen.MyCard))
+    @Test fun addContactEmpty() = shoot("17-add-contact-empty", at(Screen.Conversations, Screen.AddContact))
+    @Test fun addContact() = shoot("18-add-contact", at(Screen.Conversations, Screen.AddContact).copy(preview = FakeBridge.PREVIEW))
+    @Test fun addContactKeyboard() = shoot("19-add-contact-keyboard", at(Screen.Conversations, Screen.AddContact).copy(preview = FakeBridge.PREVIEW), keyboard = true)
+    @Test fun requestsLoading() = shoot("20-requests-loading", at(Screen.Conversations, Screen.Requests, state = loading))
+    @Test fun requestsEmpty() = shoot("21-requests-empty", at(Screen.Conversations, Screen.Requests, state = bare))
+    @Test fun requests() = shoot("22-requests", at(Screen.Conversations, Screen.Requests))
+    @Test fun request() = shoot("23-request", at(Screen.Conversations, Screen.Requests, Screen.Request(FakeBridge.STRANGER.nodeId)).copy(conversation = FakeBridge.HISTORY.take(1)))
+    @Test fun settingsLoading() = shoot("24-settings-loading", at(Screen.Conversations, Screen.Settings, state = loading))
+    @Test fun settings() = shoot("25-settings", at(Screen.Conversations, Screen.Settings).copy(status = status))
+    @Test fun extraPin() = shoot("26-extra-pin", at(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false)))
+    @Test fun diagnosticsEmpty() = shoot("27-diagnostics-empty", at(Screen.Unlock, Screen.Diagnostics, state = locked), Local(persistentJournal = false))
+    @Test fun diagnostics() = shoot("28-diagnostics", at(Screen.Unlock, Screen.Diagnostics, state = locked).copy(diagnostics = FakeBridge().diagnostics()), Local(persistentJournal = false))
+    @Test fun licenses() = shoot("29-licenses", at(Screen.Conversations, Screen.Settings, Screen.Licenses), Local(licenses = "uniffi 0.32.2 — MPL-2.0\n\nMozilla Public License Version 2.0 …\n\njetpack compose — Apache-2.0"))
+    @Test fun about() = shoot("30-about", at(Screen.Conversations, Screen.Settings, Screen.About).copy(status = status), Local(version = "0.2.0"))
 }

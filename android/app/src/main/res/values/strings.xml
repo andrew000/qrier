@@ -3,6 +3,9 @@
      (crates/qrier-desktop/src/strings.rs). Англійська — пізніше, окремою гілкою (відповідь власника 5). -->
 <resources>
     <string name="app_name">Qrier</string>
+    <string name="back">Назад</string>
+    <string name="menu">Ще</string>
+    <string name="next">Далі</string>
 
     <!-- Вступ -->
     <string name="intro_title">Qrier</string>
@@ -24,12 +27,14 @@
     <string name="size_256">256 МіБ</string>
     <string name="size_512">512 МіБ</string>
     <string name="size_1024">1 ГіБ</string>
+    <string name="create_size_no_room">Замало вільного місця на телефоні</string>
 
     <!-- Keystore -->
     <string name="vault_strongbox">Ключ профілю — в окремому захищеному чипі (StrongBox).</string>
     <string name="vault_tee">Ключ профілю — в захищеному середовищі процесора (TEE).</string>
     <string name="vault_software">УВАГА: на цьому телефоні немає апаратного сховища ключів. Ключ профілю захищає лише Android: хто має root або образ пам\'яті телефона, той може перебирати PIN поза телефоном.</string>
     <string name="vault_unavailable">Android Keystore недоступний: профіль створити не можна.</string>
+    <string name="vault_software_short">Без апаратного сховища ключів</string>
 
     <!-- PIN -->
     <string name="pin_enter">Введіть PIN</string>
@@ -39,20 +44,19 @@
     <string name="diagnostics_button">Діагностика</string>
 
     <!-- Розмови -->
-    <string name="conversations_title">Розмови</string>
     <string name="no_contacts">Контактів ще немає. Обміняйтеся картками: «Моя картка» — свою, «Додати контакт» — чужу.</string>
     <string name="my_card">Моя картка</string>
     <string name="add_contact">Додати контакт</string>
     <string name="settings">Налаштування</string>
     <string name="lock">Заблокувати</string>
-    <string name="verified">✓ звірено</string>
-    <string name="not_verified">не звірено</string>
-    <string name="mutual">взаємно</string>
-    <string name="heard">писав</string>
-    <string name="requests_row">Запити (%1$d)</string>
+    <string name="verified">звірено</string>
+    <string name="requests_row">Запити · %1$d</string>
+    <string name="empty_conversations_title">Розмов ще немає</string>
 
     <!-- Розмова -->
     <string name="no_messages">Повідомлень ще немає.</string>
+    <string name="no_messages_short">Повідомлень ще немає</string>
+    <string name="no_messages_hint">Напишіть перше: воно стане в чергу й піде, щойно поруч з\'явиться зв\'язок.</string>
     <string name="message_placeholder">Повідомлення</string>
     <string name="send">Надіслати</string>
     <string name="text_bytes">%1$d / %2$d байтів</string>
@@ -62,7 +66,6 @@
     <string name="status_delivered">доставлено</string>
     <string name="status_expired">строк минув</string>
     <string name="waiting">Повідомлення ще в дорозі</string>
-    <string name="sender_clock">годинник відправника</string>
     <string name="header_not_verified">відбиток не звірено</string>
     <string name="label">Мітка</string>
     <string name="label_edit">Змінити мітку</string>
@@ -79,7 +82,6 @@
     <string name="days_90">90 діб</string>
     <string name="export_card">Зберегти мою картку у файл…</string>
     <string name="import_card">Відкрити файл картки…</string>
-    <string name="new_card">Нова картка</string>
     <string name="card_known">Цей контакт уже є: картку буде оновлено.</string>
     <string name="card_expired">Строк дії картки минув.</string>
     <string name="card_expires">Діє до %1$s</string>
@@ -88,10 +90,16 @@
     <string name="card_mutual">Ми обмінялися картками взаємно</string>
     <string name="add">Додати</string>
     <string name="bad_card">Це не картка Qrier або її пошкоджено</string>
+    <string name="add_contact_title">Картка співрозмовника</string>
+    <string name="add_contact_explain">Попросіть співрозмовника зберегти свою картку у файл і передати вам, потім відкрийте її тут.</string>
+    <string name="card_compare_short">Відбиток картки</string>
+    <string name="card_checks">Перевірки</string>
+    <string name="import_other_card">Відкрити іншу картку…</string>
 
     <!-- Запити -->
     <string name="requests_title">Запити від незнайомих</string>
     <string name="requests_explain">Ці люди написали вам, але їх немає у ваших контактах. Відкрийте запит, щоб прочитати й вирішити.</string>
+    <string name="no_requests_title">Запитів немає</string>
     <string name="request_title">Запит від незнайомого</string>
     <string name="request_explain">Відправник надіслав вам свою картку разом із повідомленням. Прийміть, щоб відповісти, або відхиліть.</string>
     <string name="request_fingerprint">Відбиток відправника</string>
@@ -102,6 +110,7 @@
 
     <!-- Налаштування -->
     <string name="storage">Сховище</string>
+    <string name="storage_profile">Профіль</string>
     <string name="storage_used">Заповнено %1$d%% (%2$s з %3$s); на телефоні профіль займає %4$s</string>
     <string name="presence">Присутність</string>
     <string name="passive">Пасивний режим</string>
@@ -136,6 +145,8 @@
     <string name="diagnostics_title">Діагностика</string>
     <string name="diagnostics_note">Журнал роботи застосунку: лише події й коди помилок, без текстів, контактів і адрес. Очищується, коли профіль блокують.</string>
     <string name="diagnostics_empty">Записів немає.</string>
+    <string name="diagnostics_empty_hint">Тут з\'являться події роботи застосунку: розблокування, помилки, зв\'язок.</string>
+    <string name="diagnostics_debug">Debug-збірка</string>
     <string name="diagnostics_save">Зберегти у файл…</string>
     <string name="diagnostics_persist">Зберігати журнал діагностики між запусками</string>
     <string name="diagnostics_persist_note">Лише в debug-збірці. Файл лежить у приватному каталозі застосунку й зникає, коли вимикач вимкнено або профіль знищено.</string>

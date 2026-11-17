@@ -47,6 +47,12 @@ data class UiState(
     val fingerprint: List<String> = emptyList(),
     val preview: CardPreview? = null,
     val diagnostics: List<DiagnosticEntry> = emptyList(),
+    /** Дані поточного екрана ще читаються: екран показує заглушки тієї самої висоти, без стрибків. */
+    val loading: Boolean = false,
+    /** Останнє повідомлення кожного контакта (`node_id` → запис) для переліку розмов. */
+    val previews: Map<String, HistoryEntry> = emptyMap(),
+    /** Скільки разів PIN не підійшов: зміна значення — сигнал протрусити рядок крапок. */
+    val pinFailures: Int = 0,
 ) {
     val screen: Screen get() = stack.top
 }
@@ -76,20 +82,37 @@ class AppModel(private val bridge: Bridge, private val scope: CoroutineScope) {
                 minPin = node.minPinLen.toInt(),
                 maxTextBytes = node.maxTextBytes.toInt(),
                 maxLabelChars = node.maxLabelChars.toInt(),
+                loading = node.phase == Phase.UNLOCKED,
             )
         }
         if (node.phase == Phase.UNLOCKED) refresh()
     }
 
     fun open(screen: Screen) {
-        mutable.update { it.copy(stack = it.stack.push(screen), error = null, notice = null, preview = null) }
+        mutable.update {
+            it.copy(
+                stack = it.stack.push(screen),
+                error = null,
+                notice = null,
+                preview = null,
+                loading = loads(screen, it.phase),
+                conversation = if (screen is Screen.Conversation || screen is Screen.Request) emptyList() else it.conversation,
+            )
+        }
         refresh()
+    }
+
+    /** Чи читає екран дані з містка (тоді до кінця читання — заглушки). */
+    private fun loads(screen: Screen, phase: Phase?): Boolean = when (screen) {
+        Screen.Conversations, is Screen.Conversation, Screen.Requests, is Screen.Request, Screen.MyCard,
+        Screen.Settings, Screen.About, is Screen.Label -> phase == Phase.UNLOCKED
+        else -> false
     }
 
     /** Системна дія «Назад»: `false` — уже корінь. */
     fun back(): Boolean {
         val popped = mutable.value.stack.pop() ?: return false
-        mutable.update { it.copy(stack = popped, error = null, notice = null, preview = null) }
+        mutable.update { it.copy(stack = popped, error = null, notice = null, preview = null, loading = loads(popped.top, it.phase)) }
         refresh()
         return true
     }
@@ -105,13 +128,13 @@ class AppModel(private val bridge: Bridge, private val scope: CoroutineScope) {
             return@launch
         }
         bridge.create(pin, size) { done, total -> mutable.update { it.copy(progress = done to total) } }
-        mutable.update { it.copy(stack = ScreenStack.of(Screen.Conversations), phase = Phase.UNLOCKED, progress = null) }
+        mutable.update { it.copy(stack = ScreenStack.of(Screen.Conversations), phase = Phase.UNLOCKED, loading = true, progress = null) }
         refresh()
     }
 
     fun unlock(pin: ByteArray) = launch(wipe = listOf(pin)) {
         bridge.unlock(pin)
-        mutable.update { it.copy(stack = ScreenStack.of(Screen.Conversations), phase = Phase.UNLOCKED) }
+        mutable.update { it.copy(stack = ScreenStack.of(Screen.Conversations), phase = Phase.UNLOCKED, loading = true) }
         refresh()
     }
 
@@ -155,7 +178,7 @@ class AppModel(private val bridge: Bridge, private val scope: CoroutineScope) {
     fun addContact(mutual: Boolean, verified: Boolean, label: String) = launch {
         val preview = mutable.value.preview ?: return@launch
         val node = bridge.addContact(preview.token, mutual, verified, label)
-        mutable.update { it.copy(stack = it.stack.replace(Screen.Conversation(node)), preview = null) }
+        mutable.update { it.copy(stack = it.stack.replace(Screen.Conversation(node)), preview = null, conversation = emptyList(), loading = true) }
         refresh()
     }
 
@@ -177,7 +200,7 @@ class AppModel(private val bridge: Bridge, private val scope: CoroutineScope) {
 
     fun accept(node: String) = launch {
         bridge.acceptRequest(node)
-        mutable.update { it.copy(stack = it.stack.replace(Screen.Conversation(node))) }
+        mutable.update { it.copy(stack = it.stack.replace(Screen.Conversation(node)), conversation = emptyList(), loading = true) }
         refresh()
     }
 
@@ -214,7 +237,11 @@ class AppModel(private val bridge: Bridge, private val scope: CoroutineScope) {
             Screen.Conversations -> {
                 val contacts = bridge.contacts()
                 val requests = bridge.requests()
-                mutable.update { it.copy(contacts = contacts, requests = requests) }
+                // Останнє повідомлення — з розмови кожного контакта: окремого зведення ядро не дає.
+                val previews = contacts.mapNotNull { contact ->
+                    bridge.conversation(contact.nodeId).lastOrNull { it !is HistoryEntry.Waiting }?.let { contact.nodeId to it }
+                }.toMap()
+                mutable.update { it.copy(contacts = contacts, requests = requests, previews = previews) }
             }
             is Screen.Conversation -> {
                 val history = bridge.conversation(screen.node)
@@ -245,6 +272,7 @@ class AppModel(private val bridge: Bridge, private val scope: CoroutineScope) {
             }
             else -> Unit
         }
+        mutable.update { it.copy(loading = false) }
     }
 
     // --- Службове --------------------------------------------------------------------------------------
@@ -252,6 +280,7 @@ class AppModel(private val bridge: Bridge, private val scope: CoroutineScope) {
     private fun forget(phase: Phase, @StringRes error: Int? = null) {
         mutable.update {
             UiState(
+                pinFailures = it.pinFailures,
                 stack = ScreenStack.of(if (phase == Phase.NO_PROFILE) Screen.Intro else Screen.Unlock),
                 phase = phase,
                 vault = it.vault,
@@ -283,7 +312,9 @@ class AppModel(private val bridge: Bridge, private val scope: CoroutineScope) {
             block()
         } catch (error: QrierException) {
             fail(messageOf(error))
+            if (error is QrierException.WrongPin) mutable.update { it.copy(pinFailures = it.pinFailures + 1) }
         } finally {
+            if (quiet) mutable.update { it.copy(loading = false) }
             wipe.forEach { it.fill(0) }
             if (!quiet) mutable.update { it.copy(busy = false) }
         }

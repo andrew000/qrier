@@ -11,7 +11,7 @@ import android.os.storage.StorageManager
 import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -83,6 +83,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        // Від краю до краю: вміст під системними панелями й вирізом камери, відступи — від `Scaffold` кожного екрана.
+        enableEdgeToEdge()
         super.onCreate(null)
         window.decorView.filterTouchesWhenObscured = true
         ContextCompat.registerReceiver(this, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -97,7 +99,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { autolock() }
         setContent {
             val state by viewModel.model.state.collectAsStateWithLifecycle()
-            BackHandler(enabled = state.stack.screens.size > 1) { viewModel.model.back() }
+            // «Назад» (кнопка, жест із попереднім переглядом) веде ScreenHost; з кореня — вихід системою.
             QrierTheme {
                 QrierApp(state, local, actions)
             }
