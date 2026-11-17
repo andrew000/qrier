@@ -468,7 +468,8 @@ fn row_bytes(root: &Path, seed: u64) {
     let _ = std::fs::remove_dir_all(&path);
 }
 
-fn main() {
+/// Точка входу; публічна, бо приклад `qrier-ffi` `alloc_reconcile` запускає цей самий бенчмарк зі своїм аллокатором.
+pub fn main() {
     let seed: u64 = std::env::args()
         .nth(1)
         .map_or(1, |value| value.parse().expect("seed"));
