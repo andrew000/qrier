@@ -305,6 +305,18 @@ fn inside() -> bool {
     INSIDE.try_with(Cell::get).unwrap_or(true)
 }
 
+/// Скільки знахідок містять мітку `label` (знахідки лишаються).
+pub fn count(label: u16) -> usize {
+    quiet(|| {
+        FINDINGS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|finding| finding.mask & (1u64 << (label & 63)) != 0)
+            .count()
+    })
+}
+
 /// Забирає знахідки.
 pub fn take_findings() -> Vec<Finding> {
     quiet(|| {
