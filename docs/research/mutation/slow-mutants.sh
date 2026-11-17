@@ -36,7 +36,7 @@ apply() {
 }
 
 build() {
-    EXE="$(cargo test -p qrier-store --locked --test model --no-run 2>&1 | sed -n 's/^ *Executable .*(\(.*\))$/\1/p')"
+    EXE="$(cargo test -p qrier-store --locked --test model --no-run --message-format=json-render-diagnostics 2> /dev/null | python3 tools/cargo-artifacts.py /dev/stdin tests qrier-store)"
 }
 
 # Друкує «секунд|код».

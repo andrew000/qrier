@@ -7,6 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lints]
+workspace = true
+
 [features]
 # Малі профілі й прохід повз розмір файлу лише для тестів і симулятора, як у qrier-store.
 test-support = ["qrier-store/test-support", "qrier-core/test-support"]

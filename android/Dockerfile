@@ -1,7 +1,7 @@
 # Окремий образ для Android-збірки (етап 2, рішення власника 2026-11-15; ADR-0087). Основний образ
 # (`Dockerfile` у корені) не росте: `just check`, `act` і `just build-repro` його не зачіпають.
 # Та сама пінована база й той самий Rust, що в основному образі (rust-toolchain.toml).
-FROM rust:1.99.1-bookworm@sha256:c9155318d07341301a78b45ecdd81af2e43b8b297d64e8fd4c5e80d7735607c3
+FROM rust:1.100.0-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea
 
 # Фіксована мітка часу для відтворюваних артефактів, як в основному образі: 2026-11-04T00:00:00Z.
 ENV SOURCE_DATE_EPOCH=1793750400 \
@@ -30,7 +30,7 @@ RUN set -eu; \
 WORKDIR /opt/toolchain
 COPY rust-toolchain.toml ./
 RUN rustup toolchain install \
-    && rustup target add --toolchain 1.99.1 aarch64-linux-android x86_64-linux-android
+    && rustup target add --toolchain 1.100.0 aarch64-linux-android x86_64-linux-android
 
 RUN cargo install --locked --version 1.59.0 just \
     && cargo install --locked --version 4.1.2 cargo-ndk \

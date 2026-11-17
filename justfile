@@ -179,9 +179,11 @@ _android-native:
     #!/usr/bin/env bash
     set -euo pipefail
     bash tools/disk-guard.sh "нативна збірка android"
-    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked -p qrier-core -p qrier-store -p qrier-cli
-    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked -p qrier-store --example bench_reconcile
-    bash tools/android-check-elf.sh "$CARGO_TARGET_DIR"
+    json=/tmp/android-artifacts.json
+    # `cargo build` у середовищі `cargo ndk-env`: `cargo ndk build` JSON-повідомлень не пропускає (ADR-0091).
+    bash tools/android-cargo.sh arm64-v8a x86_64 -- --release --locked -p qrier-core -p qrier-store -p qrier-cli > "$json"
+    bash tools/android-cargo.sh arm64-v8a x86_64 -- --release --locked -p qrier-store --example bench_reconcile >> "$json"
+    bash tools/android-check-elf.sh "$json"
 
 # Дві чисті нативні збірки під Android у чистих контейнерах і порівняння sha256 (запуск на хості)
 android-repro:
@@ -200,11 +202,14 @@ _android-repro-once slot:
     export RUSTFLAGS="--remap-path-prefix=/workspace=/qrier --remap-path-prefix=/tmp/vendor=/vendor --remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$RUSTUP_HOME=/rustup --remap-path-prefix=$ANDROID_NDK_HOME=/ndk"
     mkdir -p "/out/{{ slot }}"
     cargo vendor --locked --versioned-dirs /tmp/vendor > /tmp/vendor.toml
-    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked --offline -p qrier-cli --config /tmp/vendor.toml
-    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked --offline -p qrier-store --example bench_reconcile --config /tmp/vendor.toml
+    json=/tmp/android-repro-artifacts.json
+    bash tools/android-cargo.sh arm64-v8a x86_64 -- --release --locked --offline -p qrier-cli --config /tmp/vendor.toml > "$json"
+    bash tools/android-cargo.sh arm64-v8a x86_64 -- --release --locked --offline -p qrier-store --example bench_reconcile --config /tmp/vendor.toml >> "$json"
     for triple in aarch64-linux-android x86_64-linux-android; do
         mkdir -p "/out/{{ slot }}/$triple"
-        cp "$CARGO_TARGET_DIR/$triple/release/qrier-cli" "$CARGO_TARGET_DIR/$triple/release/examples/bench_reconcile" "/out/{{ slot }}/$triple/"
+        for exe in qrier-cli bench_reconcile; do
+            cp "$(python3 tools/cargo-artifacts.py "$json" exe "$exe" "/$triple/")" "/out/{{ slot }}/$triple/"
+        done
     done
 
 # Видаляє том нативних збірок Android (запуск на хості)
@@ -401,13 +406,16 @@ _repro-once slot:
     cargo vendor --locked --versioned-dirs /tmp/vendor > /tmp/vendor.toml
     # Симулятор виключено: він вмикає test-support у qrier-cli, і об'єднання фіч у спільній збірці
     # внесло б малі профілі й мінімальний Argon2 у бінарник qrier-cli.
-    cargo build --release --locked --offline --workspace --exclude qrier-sim --config /tmp/vendor.toml
+    # Шляхи артефактів — із JSON-повідомлень Cargo, а не з розкладки каталогу збірки (ADR-0091).
+    json=/tmp/repro-artifacts.json
+    cargo build --release --locked --offline --workspace --exclude qrier-sim --config /tmp/vendor.toml --message-format=json-render-diagnostics > "$json"
     # Порівнюються rlib, бінарники qrier-cli і qrier-desktop (з вбудованим шрифтом) і приклад сховища, що
     # лінкує SQLCipher і OpenSSL (ADR-0024).
-    cargo build --release --locked --offline -p qrier-store --example bench_reconcile --config /tmp/vendor.toml
-    find "$CARGO_TARGET_DIR/release" -maxdepth 1 -type f -executable -exec cp -t "/out/{{ slot }}" {} +
-    cp "$CARGO_TARGET_DIR/release/examples/bench_reconcile" "/out/{{ slot }}/"
-    find "$CARGO_TARGET_DIR/release/deps" -maxdepth 1 -name 'libqrier_*.rlib' -exec cp -t "/out/{{ slot }}" {} +
+    cargo build --release --locked --offline -p qrier-store --example bench_reconcile --config /tmp/vendor.toml --message-format=json-render-diagnostics >> "$json"
+    for exe in qrier-cli qrier-desktop bench_reconcile; do
+        cp "$(python3 tools/cargo-artifacts.py "$json" exe "$exe")" "/out/{{ slot }}/"
+    done
+    python3 tools/cargo-artifacts.py "$json" rlib qrier- | xargs cp -t "/out/{{ slot }}"
 
 # Розбіжність будь-якого артефакту є помилкою
 [private]

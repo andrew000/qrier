@@ -61,26 +61,44 @@ function Find-Bytes([string] $path, [byte[]] $needle) {
     return $false
 }
 
+# Шляхи до libcrypto.lib і exe — з JSON-повідомлень Cargo, а не з розкладки target (з Rust 1.100 розкладка
+# проміжних файлів інша й нестабільна; ADR-0091): `build-script-executed` openssl-sys дає його OUT_DIR,
+# `compiler-artifact` qrier-desktop — шлях exe. Cargo видає ці повідомлення й для свіжих (кешованих) одиниць.
+$script:OpensslOut = $null
+$script:DesktopExe = $null
+
 function Check-Asm {
-    $libs = @(Get-ChildItem -Path 'target\release\build' -Filter 'libcrypto.lib' -Recurse -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -like '*openssl-sys-*\out\openssl-build\install\lib\libcrypto.lib' } |
-        Sort-Object LastWriteTime)
-    if ($libs.Count -eq 0) { return 'libcrypto.lib не знайдено в target\release\build' }
-    $lib = $libs[-1].FullName
+    if (-not $script:OpensslOut) { return 'Cargo не повідомив OUT_DIR openssl-sys' }
+    if (-not $script:DesktopExe) { return 'Cargo не повідомив шлях qrier-desktop.exe' }
+    $lib = [System.IO.Path]::Combine($script:OpensslOut, 'openssl-build', 'install', 'lib', 'libcrypto.lib')
+    if (-not [System.IO.File]::Exists($lib)) { return "libcrypto.lib не знайдено: $lib" }
     $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($lib))
     $missing = @()
     foreach ($symbol in 'aesni_', 'vpaes_') { if (-not $text.Contains($symbol)) { $missing += $symbol } }
     if ($missing.Count -gt 0) { return "у $lib немає символів $($missing -join ', ')" }
-    if (-not (Find-Bytes 'target\release\qrier-desktop.exe' ([byte[]](0x66, 0x0F, 0x38, 0xDC)))) {
+    if (-not (Find-Bytes $script:DesktopExe ([byte[]](0x66, 0x0F, 0x38, 0xDC)))) {
         return 'у qrier-desktop.exe немає інструкції AESENC'
     }
-    Say "  асемблерний OpenSSL: aesni_* і vpaes_* у $lib, AESENC у qrier-desktop.exe"
+    Say "  асемблерний OpenSSL: aesni_* і vpaes_* у $lib, AESENC у $($script:DesktopExe)"
     return $null
 }
 
 function Build {
-    & cargo build --release --locked -p qrier-cli -p qrier-desktop
+    $script:OpensslOut = $null
+    $script:DesktopExe = $null
+    # Діагностика — у stderr як звичайно, у stdout — лише JSON-рядки.
+    $lines = @(& cargo build --release --locked -p qrier-cli -p qrier-desktop --message-format=json-render-diagnostics)
     if ($LASTEXITCODE -ne 0) { Fail 'cargo build не вдався' }
+    foreach ($line in $lines) {
+        if (-not $line.StartsWith('{')) { continue }
+        $message = ConvertFrom-Json $line
+        if ($message.reason -eq 'build-script-executed' -and $message.package_id -match '#openssl-sys@') {
+            $script:OpensslOut = $message.out_dir
+        }
+        if ($message.reason -eq 'compiler-artifact' -and $message.target.name -eq 'qrier-desktop' -and $message.executable) {
+            $script:DesktopExe = $message.executable
+        }
+    }
 }
 
 # 3. Збірка й перевірка; збірку no-asm із кешу перезбираємо один раз.

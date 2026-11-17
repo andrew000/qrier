@@ -17,7 +17,7 @@ export TMPDIR=/dev/shm/qrier-speed
 # Як у run.sh; SPEED_OPT_DEPS=0 збирає залежності без оптимізації.
 ARGS=()
 [ "${SPEED_OPT_DEPS:-1}" = 1 ] && ARGS=(--config 'profile.dev.package."*".opt-level=2')
-EXES="$(cargo test "${ARGS[@]}" -p qrier-store --locked --lib --tests --no-run 2>&1 | sed -n 's/^ *Executable .*(\(.*\))$/\1/p')"
+EXES="$(cargo test "${ARGS[@]}" -p qrier-store --locked --lib --tests --no-run --message-format=json-render-diagnostics 2> /dev/null | python3 tools/cargo-artifacts.py /dev/stdin tests qrier-store)"
 [ -n "$EXES" ] || { echo "тести не зібрано" >&2; exit 1; }
 cd crates/qrier-store || exit 1
 

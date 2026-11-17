@@ -10,12 +10,17 @@ exclude = ["fuzz"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.99.1"
+rust-version = "1.100.0"
 license = "MIT OR Apache-2.0"
 publish = false
 
+# Лінти Cargo (Rust 1.100, рішення власника 2026-11-17): залежність, якою крейт не користується, — помилка
+# `just check` (ADR-0091). Кожен крейт підхоплює їх через `[lints] workspace = true`.
+[workspace.lints.cargo]
+unused_dependencies = "deny"
+
 # Відтворювана release-збірка, AGENTS.md §6.
-# Опція `trim-paths` на stable Cargo 1.99.1 недоступна, тому шляхи очищує
+# Опція `trim-paths` на stable Cargo 1.100.0 досі недоступна, тому шляхи очищує
 # `--remap-path-prefix` у рецепті `_repro-once` файлу justfile.
 [profile.release]
 incremental = false

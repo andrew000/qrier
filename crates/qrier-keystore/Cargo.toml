@@ -7,6 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lints]
+workspace = true
+
 [features]
 # Linux: Secret Service поверх zbus. Типово ввімкнено; вимикає його лише fuzz-робочий простір: nightly-
 # компілятор fuzz не збирає zbus 6.2.1 (E0391, цикл у визначенні async drop), а цілям fuzz keystore

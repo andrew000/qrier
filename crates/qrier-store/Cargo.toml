@@ -7,6 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lints]
+workspace = true
+
 [features]
 # Малі файли, сирі ключі, точки падіння і знімок стану: лише для тестів і симулятора.
 test-support = []

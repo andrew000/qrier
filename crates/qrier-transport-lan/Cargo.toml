@@ -7,6 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lints]
+workspace = true
+
 [features]
 # Лише тести цього крейта: `LanTransport::allow_loopback` (ADR-0088). Застосунок і CLI її не вмикають.
 test-support = []
