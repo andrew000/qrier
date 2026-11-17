@@ -86,7 +86,7 @@ fn the_file_keeps_the_last_entries_only() {
         .await
         .unwrap();
         node.lock().await.unwrap();
-        for _ in 0..(qrier_ffi::RING + 30) {
+        for _ in 0..(2 * qrier_ffi::RING + 30) {
             assert!(
                 node.lock().await.is_err(),
                 "уже заблоковано: запис без Argon2"

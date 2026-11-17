@@ -1,0 +1,11 @@
+# мутаційна перевірка
+# commit=996625353d564560ba811f78bc35fdea5574dcdb змінених файлів у crates=1 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+1100|ffi/diagnostics|caught|кільце без межі|1|the_ring_keeps_the_last_entries_and_clears
+1101|ffi/diagnostics|caught|очищення кільця порожнє|3|locking_clears_the_diagnostics_ring the_journal_survives_restarts_until_switched_off_or_nuked the_ring_keeps_the_last_entries_and_clears
+1102|ffi/diagnostics|caught|ефемерна мітка в записі збою з.єднання|1|entries_carry_numbers_and_names_only
+1103|ffi/diagnostics|caught|ефемерна мітка сусіда в журналі|1|no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses
+1104|ffi/diagnostics|nocompile|знищення лишає файл журналу|0|error: expected statement after outer attribute
+1105|ffi/diagnostics|caught|вимкнення журналу створює файл|1|the_journal_survives_restarts_until_switched_off_or_nuked
+1106|ffi/diagnostics|caught|файл журналу без межі|1|the_file_keeps_the_last_entries_only
+1107|ffi/diagnostics|caught|перезапуск не читає журнал|2|the_file_keeps_the_last_entries_only the_journal_survives_restarts_until_switched_off_or_nuked

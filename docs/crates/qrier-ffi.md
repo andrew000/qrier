@@ -66,7 +66,7 @@
 | `tests/journal.rs` (фіча `debug-diagnostics`) | журнал між запусками: вимикач, перезапуск, межа файлу, видалення вимкненням і `nuke` |
 | `android/bindings-test` | JVM-тести Kotlin-прив'язок через JNA (`just ffi-test`): життєвий цикл, винятки Kotlin у `SecretVault`, записи й sealed-класи, паралельні корутини, діагностика, відсутність debug-журналу |
 
-Мутації — розділ `ffi/` у [mutation-testing.md](../research/mutation-testing.md).
+Мутації — 33, усі виявлено ([гілка `ffi`](../research/mutation-testing.md#гілка-ffi-етап-2)).
 
 ## Відомі обмеження
 

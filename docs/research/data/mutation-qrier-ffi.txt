@@ -1,0 +1,37 @@
+# мутаційна перевірка
+# гілка ffi: mutation-ffi-9966253-20261117T103930Z-run1.txt; повтор «файл журналу без межі» після посилення тесту межі файлу — mutation-ffi-fix-9966253-20261117T105021Z-run1.txt; повтор «знищення лишає файл журналу» з виправленим шаблоном (атрибут cfg разом із рядком) — mutation-ffi-fix2-9966253-20261117T105505Z-run1.txt
+# commit=996625353d564560ba811f78bc35fdea5574dcdb змінених файлів у crates=0 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+1094|ffi/alloc|caught|аллокатор не затирає|1|a_block_is_wiped_before_it_is_freed
+1095|ffi/alloc|caught|затирання порожнє|2|a_block_is_wiped_before_it_is_freed pins_and_unwrapped_secrets_are_wiped_on_the_rust_side
+1096|ffi/convert|caught|PIN не UTF-8 приймається|2|a_pin_that_is_not_utf8_is_a_wrong_pin lifecycle_goes_through_the_android_keystore
+1097|ffi/convert|caught|доставлено як строк минув|1|sent_states_map_one_to_one
+1098|ffi/events|caught|повідомлення без події|2|core_events_become_node_events_without_the_sender no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses
+1099|ffi/events|caught|доставлено як у кур.єрів|1|core_events_become_node_events_without_the_sender
+1100|ffi/diagnostics|caught|кільце без межі|1|the_ring_keeps_the_last_entries_and_clears
+1101|ffi/diagnostics|caught|очищення кільця порожнє|3|locking_clears_the_diagnostics_ring the_journal_survives_restarts_until_switched_off_or_nuked the_ring_keeps_the_last_entries_and_clears
+1102|ffi/diagnostics|caught|ефемерна мітка в записі збою з.єднання|1|entries_carry_numbers_and_names_only
+1103|ffi/diagnostics|caught|ефемерна мітка сусіда в журналі|1|no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses
+1104|ffi/diagnostics|caught|знищення лишає файл журналу|1|the_journal_survives_restarts_until_switched_off_or_nuked
+1105|ffi/diagnostics|caught|вимкнення журналу створює файл|1|the_journal_survives_restarts_until_switched_off_or_nuked
+1106|ffi/diagnostics|caught|файл журналу без межі|1|the_file_keeps_the_last_entries_only
+1107|ffi/diagnostics|caught|перезапуск не читає журнал|2|the_file_keeps_the_last_entries_only the_journal_survives_restarts_until_switched_off_or_nuked
+1108|ffi/vault|caught|недоступний Keystore приймається|1|an_unavailable_keystore_refuses_creation_and_a_lost_key_is_a_wrong_pin
+1109|ffi/vault|caught|ключ Keystore не створюється|10|a_node_that_stops_by_itself_says_so an_unavailable_keystore_refuses_creation_and_a_lost_key_is_a_wrong_pin cards_travel_between_two_nodes_by_token commands_need_an_open_profile_and_check_their_input lifecycle_goes_through_the_android_keystore locking_clears_the_diagnostics_ring no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses pins_and_unwrapped_secrets_are_wiped_on_the_rust_side the_file_keeps_the_last_entries_only the_journal_survives_restarts_until_switched_off_or_nuked
+1110|ffi/vault|caught|файл загорнутих секретів лишається|1|lifecycle_goes_through_the_android_keystore
+1111|ffi/vault|caught|ключ Keystore не знищується|1|lifecycle_goes_through_the_android_keystore
+1112|ffi/node|caught|блокування лишає кільце|2|locking_clears_the_diagnostics_ring the_journal_survives_restarts_until_switched_off_or_nuked
+1113|ffi/node|caught|блокування лишає картки|1|cards_travel_between_two_nodes_by_token
+1114|ffi/node|caught|знищення лишає журнал|1|the_journal_survives_restarts_until_switched_off_or_nuked
+1115|ffi/node|caught|невдача команди іншим видом|1|locking_clears_the_diagnostics_ring
+1116|ffi/node|caught|відкриття не в журналі|2|locking_clears_the_diagnostics_ring the_journal_survives_restarts_until_switched_off_or_nuked
+1117|ffi/node|caught|рівень Keystore не з Kotlin|1|lifecycle_goes_through_the_android_keystore
+1118|ffi/node|caught|строк картки будь-який|1|commands_need_an_open_profile_and_check_their_input
+1119|ffi/node|caught|позначка звірення губиться|1|cards_travel_between_two_nodes_by_token
+1120|ffi/node|caught|порожній текст надсилається|1|commands_need_an_open_profile_and_check_their_input
+1121|ffi/node|caught|пасивний режим навпаки|1|commands_need_an_open_profile_and_check_their_input
+1122|ffi/node|caught|вузли поруч без події|1|no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses
+1123|ffi/node|caught|зупинка без події|1|a_node_that_stops_by_itself_says_so
+1124|ffi/node|caught|подія ядра не пересилається|1|no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses
+1125|ffi/nearby|caught|роль переставлено|1|peers_meetings_and_failures_are_projected
+1126|ffi/nearby|caught|межа нещодавніх не діє|1|recent_meetings_are_bounded

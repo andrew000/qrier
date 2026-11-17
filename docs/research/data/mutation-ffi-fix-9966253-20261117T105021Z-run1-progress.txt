@@ -1,0 +1,27 @@
+2026-11-17T10:50:21Z begin всього=8 commit=996625353d564560ba811f78bc35fdea5574dcdb змінених=1 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-ffi-fix-tmp.txt
+2026-11-17T10:51:04Z control start qrier-ffi
+2026-11-17T10:51:07Z control qrier-ffi збірка=3s
+2026-11-17T10:51:18Z control qrier-ffi тестів=20 разом=14s найповільніший=10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses
+2026-11-17T10:52:11Z прогрів worker=4 2s
+2026-11-17T10:52:11Z start worker=4 ffi/diagnostics | ефемерна мітка в записі збою з.єднання
+2026-11-17T10:52:11Z прогрів worker=2 2s
+2026-11-17T10:52:11Z start worker=2 ffi/diagnostics | кільце без межі
+2026-11-17T10:52:12Z прогрів worker=3 2s
+2026-11-17T10:52:12Z start worker=3 ffi/diagnostics | очищення кільця порожнє
+2026-11-17T10:52:15Z прогрів worker=5 3s
+2026-11-17T10:52:15Z start worker=5 ffi/diagnostics | ефемерна мітка сусіда в журналі
+2026-11-17T10:52:18Z done=1/8 worker=2 caught 7s (збірка 3s, найдовший тест 3s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side) ffi/diagnostics | кільце без межі
+2026-11-17T10:52:18Z start worker=2 ffi/diagnostics | файл журналу без межі
+2026-11-17T10:52:20Z прогрів worker=0 2s
+2026-11-17T10:52:20Z start worker=0 ffi/diagnostics | знищення лишає файл журналу
+2026-11-17T10:52:20Z done=2/8 worker=0 nocompile 0s (збірка 0s, найдовший тест немає) ffi/diagnostics | знищення лишає файл журналу
+2026-11-17T10:52:21Z прогрів worker=1 4s
+2026-11-17T10:52:21Z start worker=1 ffi/diagnostics | вимкнення журналу створює файл
+2026-11-17T10:52:24Z done=3/8 worker=2 caught 6s (збірка 2s, найдовший тест 3s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side) ffi/diagnostics | файл журналу без межі
+2026-11-17T10:52:25Z done=4/8 worker=4 caught 14s (збірка 3s, найдовший тест 11s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/diagnostics | ефемерна мітка в записі збою з.єднання
+2026-11-17T10:52:26Z done=5/8 worker=3 caught 14s (збірка 3s, найдовший тест 11s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/diagnostics | очищення кільця порожнє
+2026-11-17T10:52:26Z start worker=3 ffi/diagnostics | перезапуск не читає журнал
+2026-11-17T10:52:27Z done=6/8 worker=5 caught 12s (збірка 2s, найдовший тест 10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/diagnostics | ефемерна мітка сусіда в журналі
+2026-11-17T10:52:31Z done=7/8 worker=3 caught 5s (збірка 1s, найдовший тест 3s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side) ffi/diagnostics | перезапуск не читає журнал
+2026-11-17T10:52:33Z done=8/8 worker=1 caught 12s (збірка 1s, найдовший тест 11s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/diagnostics | вимкнення журналу створює файл
+2026-11-17T10:52:33Z finished найбільше_в_пам'яті=81МіБ

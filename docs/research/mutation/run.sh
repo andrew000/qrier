@@ -1436,7 +1436,7 @@ mutations() {
     mut ffi/diagnostics "очищення кільця порожнє" 's/            \.unwrap_or_else\(PoisonError::into_inner\)\n            \.clear\(\);/            .unwrap_or_else(PoisonError::into_inner)\n            .len();/'
     mut ffi/diagnostics "ефемерна мітка в записі збою з.єднання" 's/CoreEvent::ConnectFailed \{ transport_id, \.\. \} => \(\n            DiagnosticKind::ConnectFailed,\n            format!\("транспорт \{transport_id\}"\),/CoreEvent::ConnectFailed { transport_id, ephemeral } => (\n            DiagnosticKind::ConnectFailed,\n            format!("транспорт {transport_id} {ephemeral:?}"),/'
     mut ffi/diagnostics "ефемерна мітка сусіда в журналі" 's/CoreEvent::PeerSeen \{ transport_id, \.\. \} => \(\n            DiagnosticKind::PeerSeen,\n            format!\("транспорт \{transport_id\}"\),/CoreEvent::PeerSeen { transport_id, ephemeral } => (\n            DiagnosticKind::PeerSeen,\n            format!("транспорт {transport_id} {ephemeral:?}"),/'
-    mut ffi/diagnostics "знищення лишає файл журналу" 's/        let _ = self\.file\.set_enabled\(false\);\n//'
+    mut ffi/diagnostics "знищення лишає файл журналу" 's/        #\[cfg\(feature = "debug-diagnostics"\)\]\n        let _ = self\.file\.set_enabled\(false\);\n//'
     mut ffi/diagnostics "вимкнення журналу створює файл" 's/            if enabled \{/            if true {/'
     mut ffi/diagnostics "файл журналу без межі" 's/if \*lines >= 2 \* RING \{/if false {/'
     mut ffi/diagnostics "перезапуск не читає журнал" 's/let ring = Mutex::new\(file\.read\(\)\.into_iter\(\)\.collect\(\)\);/let ring = Mutex::new(VecDeque::new());/'

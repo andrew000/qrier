@@ -448,8 +448,10 @@ _repro-once slot:
     mkdir -p "/out/{{ slot }}"
     cargo vendor --locked --versioned-dirs /tmp/vendor > /tmp/vendor.toml
     # Симулятор виключено: він вмикає test-support у qrier-cli, і об'єднання фіч у спільній збірці
-    # внесло б малі профілі й мінімальний Argon2 у бінарник qrier-cli.
-    cargo build --release --locked --offline --workspace --exclude qrier-sim --config /tmp/vendor.toml
+    # внесло б малі профілі й мінімальний Argon2 у бінарник qrier-cli. Генератор прив'язок qrier-ffi-bindgen
+    # виключено так само: він вмикає фічу cli UniFFI, і qrier-ffi зібрався б разом із генератором (ADR-0090);
+    # це інструмент збірки, а не артефакт.
+    cargo build --release --locked --offline --workspace --exclude qrier-sim --exclude qrier-ffi-bindgen --config /tmp/vendor.toml
     # Порівнюються rlib, бінарники qrier-cli і qrier-desktop (з вбудованим шрифтом) і приклад сховища, що
     # лінкує SQLCipher і OpenSSL (ADR-0024).
     cargo build --release --locked --offline -p qrier-store --example bench_reconcile --config /tmp/vendor.toml
