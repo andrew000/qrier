@@ -261,7 +261,8 @@ _ffi-bindings:
     dirname "$lib" > android/bindings-test/build/qrier-lib-dir
     out=android/bindings-test/build/generated/uniffi
     rm -rf "$out"
-    cargo run --locked -q -p qrier-ffi-bindgen --bin uniffi-bindgen -- generate --library "$lib" --language kotlin --out-dir "$out" --no-format
+    # Чистильник Android (android_cleaner у uniffi.toml крейта) на JVM не працює: окремий конфіг його вимикає.
+    cargo run --locked -q -p qrier-ffi-bindgen --bin uniffi-bindgen -- generate --library "$lib" --config android/bindings-test/uniffi-jvm.toml --language kotlin --out-dir "$out" --no-format
 
 [private]
 _ffi-test: _ffi-bindings
@@ -270,6 +271,116 @@ _ffi-test: _ffi-bindings
 [private]
 _ffi-deps: _ffi-bindings
     cd android/bindings-test && gradle --console=plain --write-verification-metadata sha256 --write-locks -PqrierLib="$(cat build/qrier-lib-dir)" test
+
+# --- Android-застосунок (гілка android-app, docs/plan-android-app.md). Gradle 9.9.1 з образу, --offline. ---
+
+# Нативні бібліотеки й Kotlin-прив'язки для застосунку (у android/app/build/qrier): release — бібліотека без фіч,
+# debug — з debug-diagnostics; прив'язки кожного варіанта генеруються з його бібліотеки.
+[private]
+_android-app-native:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bash tools/disk-guard.sh "нативна частина застосунку android"
+    out=android/app/build/qrier
+    rm -rf "$out/release" "$out/debug"
+    for variant in release debug; do
+        features=()
+        [ "$variant" = debug ] && features=(--features debug-diagnostics)
+        json="/tmp/android-app-$variant.json"
+        bash tools/android-cargo.sh arm64-v8a x86_64 -- --release --locked -p qrier-ffi --lib "${features[@]}" > "$json"
+        for pair in arm64-v8a:aarch64-linux-android x86_64:x86_64-linux-android; do
+            abi="${pair%%:*}"
+            triple="${pair#*:}"
+            mkdir -p "$out/$variant/jni/$abi"
+            cp "$(python3 tools/cargo-artifacts.py "$json" cdylib qrier_ffi "/$triple/")" "$out/$variant/jni/$abi/"
+        done
+        # Прив'язки — з нестрипнутої бібліотеки під хост із тими самими фічами: release-.so стрипнуто (strip = true),
+        # і метаданих UniFFI в ньому немає; метадані від цілі не залежать.
+        host="/tmp/android-app-host-$variant.json"
+        cargo build --locked -p qrier-ffi --lib "${features[@]}" --message-format=json-render-diagnostics > "$host"
+        cargo run --locked -q -p qrier-ffi-bindgen --bin uniffi-bindgen -- generate --library "$(python3 tools/cargo-artifacts.py "$host" cdylib qrier_ffi)" --language kotlin --out-dir "$out/$variant/kotlin" --no-format
+    done
+
+# Перелік ліцензій для екрана «Ліцензії»: залежності Rust бібліотеки й Java/Kotlin APK (генерується, не вручну).
+[private]
+_android-app-licenses:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out=android/app/build/qrier
+    mkdir -p "$out/assets"
+    (cd android && gradle --offline --console=plain -q :app:qrierJavaDeps)
+    python3 tools/android-licenses.py "$out/java-deps.tsv" "$out/assets/licenses.txt"
+
+# Перевірки застосунку без телефона: lint (зокрема власні правила), JVM- і Robolectric-тести (запуск на хості)
+android-check:
+    docker compose run --rm android just _android-check
+
+[private]
+_android-check: _android-app-native _android-app-licenses
+    cd android && gradle --offline --console=plain :lint-rules:test :app:lintDebug :app:lintRelease :app:testDebugUnitTest
+
+# Знімки всіх екранів у docs/ui/android/ (Robolectric NATIVE + Roborazzi; docs/plan-android-app.md, п. 12)
+android-shots:
+    docker compose run --rm android just _android-shots
+
+[private]
+_android-shots: _android-app-native _android-app-licenses
+    rm -f docs/ui/android/*.png
+    mkdir -p docs/ui/android
+    dir="$PWD/docs/ui/android" && cd android && gradle --offline --console=plain :app:testDebugUnitTest --tests '*ShotsTest' -PqrierShots="$dir"
+    ls docs/ui/android
+
+# Debug-APK, підписаний сталим debug-ключем із тому android-keys, і unsigned release-APK — у dist/android/ із SHA-256
+android-apk:
+    docker compose run --rm android just _android-apk
+
+[private]
+_android-apk: _android-app-native _android-app-licenses
+    #!/usr/bin/env bash
+    set -euo pipefail
+    key=/android-keys/debug.keystore
+    if [ ! -f "$key" ]; then
+        # Один раз на томі; ніколи в репозиторії, образі чи журналах (AGENTS.md §3).
+        keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Qrier debug" > /dev/null
+    fi
+    (cd android && gradle --offline --console=plain :app:assembleDebug :app:assembleRelease -PqrierDebugKeystore="$key")
+    commit=$(git -c safe.directory=/workspace rev-parse --short HEAD)
+    mkdir -p dist/android
+    cp android/app/build/outputs/apk/debug/app-debug.apk "dist/android/qrier-$commit-debug.apk"
+    cp android/app/build/outputs/apk/release/app-release-unsigned.apk "dist/android/qrier-$commit-release-unsigned.apk"
+    cd dist/android && sha256sum "qrier-$commit-debug.apk" "qrier-$commit-release-unsigned.apk" | tee SHA256SUMS
+
+# Відтворюваність unsigned release-APK (К5): дві збірки з нуля (--rerun-tasks) над тими самими .so і порівняння
+# sha256. Самі .so двічі відтворювані окремо (just android-repro).
+android-apk-repro:
+    docker compose run --rm android just _android-apk-repro
+
+[private]
+_android-apk-repro: _android-app-native _android-app-licenses
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd android
+    for slot in a b; do
+        gradle --offline --console=plain -q :app:assembleRelease --rerun-tasks
+        cp app/build/outputs/apk/release/app-release-unsigned.apk "/tmp/release-$slot.apk"
+    done
+    sha256sum /tmp/release-a.apk /tmp/release-b.apk
+    cmp /tmp/release-a.apk /tmp/release-b.apk
+    echo "unsigned release-APK побайтово однаковий"
+
+# Гігієна APK (К5): дозволи, резервне копіювання, одна активність, без gms/firebase/мережевих клієнтів, .so на 16 KB,
+# у release немає коду журналу між запусками (запуск на хості; спершу just android-apk)
+android-audit:
+    docker compose run --rm android bash tools/android-audit.sh
+
+# Завантажує залежності Gradle застосунку й перезаписує суми й блокування (android/gradle/verification-metadata.xml,
+# gradle.lockfile модулів). Лише коли версії змінюються; мережа — google() і mavenCentral().
+android-deps:
+    docker compose run --rm android just _android-deps
+
+[private]
+_android-deps: _android-app-native
+    cd android && gradle --console=plain --write-verification-metadata sha256 --write-locks :lint-rules:test :app:qrierJavaDeps :app:copyRobolectricSdk :app:assembleDebug :app:assembleRelease :app:lintDebug :app:lintRelease :app:testDebugUnitTest
 
 # Ціна аллокатора містка, що затирає все (ADR-0090): bench_reconcile, створення й відкриття профілю телефона,
 # приймання 1000 bundle — у режимах system і zeroizing того самого бінарника (qrier-ffi/examples/alloc_*.rs).
