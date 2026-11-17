@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import io.github.qrier_dev.qrier.ffi.Phase
 import io.github.qrier_dev.qrier.ffi.Status
 import io.github.qrier_dev.qrier.ffi.VaultInfo
@@ -80,8 +81,11 @@ class LayoutTest {
         variant.value = next
         if (!shown) {
             shown = true
-            compose.setContent { Phone(variant.value, dark = false, state = state.value, local = local.value, keyboard = false) }
+            compose.setContent { Phone(variant.value, dark = false, state = state.value, local = local.value, keyboard = false, tag = "phone-frame") }
         }
+        // Ті самі підставні системні відступи, що на знімках: рядок стану, виріз камери, смужка жестів.
+        compose.waitForIdle()
+        dispatchInsets(compose.activity, keyboard = false, landscape = next.landscape)
         compose.waitForIdle()
     }
 
@@ -164,6 +168,29 @@ class LayoutTest {
             compose.onNode(hasText("20 / 20 байтів")).assertExists()
             assertEquals("${variant.label}: поле з лічильником", short, bounds("input-bar"))
         }
+    }
+
+    /** Усі дванадцять кнопок панелі PIN цілком на екрані — у портреті й в альбомній орієнтації, з панеллю й без. */
+    @Test
+    fun `the pin pad fits on screen in every orientation`() {
+        val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "✓")
+        go(Screen.Unlock, base = UiState(phase = Phase.LOCKED, error = R.string.error_other))
+        show(VARIANTS[1])
+        val outside = mutableListOf<String>()
+        for (variant in VARIANTS + LANDSCAPE) {
+            for (screens in listOf(arrayOf<Screen>(Screen.Unlock), arrayOf(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false)))) {
+                val base = if (screens.size == 1) UiState(phase = Phase.LOCKED, error = R.string.error_other) else full
+                go(*screens, base = base)
+                show(variant)
+                val frame = compose.onNodeWithTag("phone-frame").getUnclippedBoundsInRoot()
+                for (key in keys) {
+                    val box = compose.onNodeWithTag("pin-key-$key", useUnmergedTree = true).getUnclippedBoundsInRoot()
+                    val inside = box.left >= frame.left && box.right <= frame.right && box.top >= frame.top && box.bottom <= frame.bottom - FakeInsets.of(variant.landscape).gestures
+                    if (!inside) outside += "${variant.label} ${screens.last()}: «$key» $box поза $frame"
+                }
+            }
+        }
+        assertTrue(outside.joinToString(separator = "; "), outside.isEmpty())
     }
 
     /** Усі стани всіх екранів: на 360 dp зі шрифтом 1,3× жоден текст, крім даних профілю, не обрізано. */

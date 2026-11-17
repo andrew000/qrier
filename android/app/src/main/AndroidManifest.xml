@@ -21,10 +21,14 @@
         android:theme="@style/Theme.Qrier"
         tools:targetApi="37">
 
+        <!-- configChanges: поворот, клавіатура, темна тема й щільність не перестворюють активність — Compose
+             перемальовує сам. Інакше поворот губив би чернетку, мітку й крок створення: стан Compose живе лише
+             в пам'яті (rememberSaveable заборонено, lint QrierSaveable). -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:excludeFromRecents="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

@@ -85,7 +85,7 @@
     <string name="card_known">Цей контакт уже є: картку буде оновлено.</string>
     <string name="card_expired">Строк дії картки минув.</string>
     <string name="card_expires">Діє до %1$s</string>
-    <string name="card_compare">Звірте відбиток із тим, що співрозмовник бачить у себе:</string>
+    <string name="card_compare">Звірте ці шість слів із тими, що співрозмовник бачить у себе.</string>
     <string name="card_verified">Відбиток звірено вголос — слова збігаються</string>
     <string name="card_mutual">Ми обмінялися картками взаємно</string>
     <string name="add">Додати</string>

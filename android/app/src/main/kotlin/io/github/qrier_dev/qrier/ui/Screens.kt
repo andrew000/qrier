@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -580,7 +583,9 @@ fun ConversationScreen(state: UiState, node: String, actions: Actions) {
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 reverseLayout = true,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                // Унизу завжди лишається місце під плашку лічильника байтів: вона не закриває останню бульбашку,
+                // а список не зсувається, коли плашка з'являється.
+                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 40.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 val entries = state.conversation.asReversed()
@@ -651,10 +656,14 @@ private fun BubbleBox(
 
 private val BUBBLE_GAP = 48.dp
 
+/** Відступи нижньої панелі: смужка жестів, клавіатура й виріз камери збоку. */
+private val BOTTOM_BAR_INSETS: WindowInsets
+    @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+
 /**
  * Поле вводу з круглою кнопкою надсилання. Лічильник байтів з'являється лише коли лишається менше 10 %, —
  * плашкою над рядком, поверх розмови: висота рядка не змінюється, текст поля не перекрито. Рядок піднімається
- * разом із клавіатурою (`imePadding`).
+ * разом із клавіатурою (відступи `safeDrawing`: клавіатура, смужка жестів, виріз камери збоку).
  */
 @Composable
 private fun InputBar(draft: String, maxBytes: Int, enabled: Boolean, onChange: (String) -> Unit, onSend: () -> Unit) {
@@ -663,7 +672,8 @@ private fun InputBar(draft: String, maxBytes: Int, enabled: Boolean, onChange: (
     Box(modifier = Modifier.fillMaxWidth()) {
         Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.navigationBarsPadding().imePadding().padding(horizontal = 8.dp, vertical = 6.dp).testTag("input-bar"),
+                // Низ — над смужкою жестів і клавіатурою; боки — поза вирізом камери в альбомній орієнтації.
+                modifier = Modifier.windowInsetsPadding(BOTTOM_BAR_INSETS).padding(horizontal = 8.dp, vertical = 6.dp).testTag("input-bar"),
                 verticalAlignment = Alignment.Bottom,
             ) {
                 Box(modifier = Modifier.weight(1f)) {
@@ -873,7 +883,7 @@ fun RequestScreen(state: UiState, node: String, actions: Actions) {
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp),
+                    modifier = Modifier.fillMaxWidth().windowInsetsPadding(BOTTOM_BAR_INSETS).padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     OutlinedButton(onClick = { confirm = true }, enabled = !state.busy, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {

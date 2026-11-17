@@ -32,7 +32,8 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Знімки всіх екранів без телефона (docs/plan-android-app.md, п. 12; docs/ui/android/README.md): Robolectric у
  * режимі `NATIVE` малює Compose справжнім рендерером, Roborazzi зберігає PNG. Кожен знімок — чотири «телефони»
- * поруч: 360 і 412 dp, шрифт 1,0× і 1,3×; світла й темна теми — окремі файли. Стани: завантаження, порожньо, з
+ * поруч: 360 і 412 dp, шрифт 1,0× і 1,3×; світла й темна теми — окремі файли. Файли `3x-landscape-*` — ті самі
+ * телефони в альбомній орієнтації (виріз камери збоку). Стани: завантаження, порожньо, з
  * даними; екрани з полем вводу — ще й із клавіатурою. Системні відступи (рядок стану з вирізом, жести,
  * клавіатура) — підставні `WindowInsets` вікна ([dispatchInsets]).
  *
@@ -40,7 +41,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w1680dp-h1000dp-hdpi")
+@Config(sdk = [34], qualifiers = "w1800dp-h1000dp-hdpi")
 class ShotsTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
@@ -64,13 +65,20 @@ class ShotsTest {
      * Знімає екран у двох темах. [keyboard] — із клавіатурою; [before] — дія в кожному «телефоні» перед знімком
      * (крок створення, текст у полі).
      */
-    private fun shoot(name: String, state: UiState, local: Local = Local(version = "0.2.0"), keyboard: Boolean = false, before: () -> Unit = {}) {
+    private fun shoot(
+        name: String,
+        state: UiState,
+        local: Local = Local(version = "0.2.0"),
+        keyboard: Boolean = false,
+        variants: List<Variant> = VARIANTS,
+        before: () -> Unit = {},
+    ) {
         assumeTrue("знімки лише з just android-shots", dir.isNotEmpty())
         Clock.zone = ZoneId.of("Europe/Kyiv")
         Clock.now = { FakeBridge.NOW.toLong() }
         val dark = mutableStateOf(false)
-        compose.setContent { Phones(dark.value, state, local, keyboard) }
-        dispatchInsets(compose.activity, keyboard)
+        compose.setContent { Phones(dark.value, state, local, keyboard, variants) }
+        dispatchInsets(compose.activity, keyboard, landscape = variants.first().landscape)
         compose.waitForIdle()
         before()
         for (theme in listOf(false, true)) {
@@ -132,4 +140,10 @@ class ShotsTest {
     @Test fun diagnostics() = shoot("28-diagnostics", at(Screen.Unlock, Screen.Diagnostics, state = locked).copy(diagnostics = FakeBridge().diagnostics()), Local(persistentJournal = false))
     @Test fun licenses() = shoot("29-licenses", at(Screen.Conversations, Screen.Settings, Screen.Licenses), Local(licenses = "uniffi 0.32.2 — MPL-2.0\n\nMozilla Public License Version 2.0 …\n\njetpack compose — Apache-2.0"))
     @Test fun about() = shoot("30-about", at(Screen.Conversations, Screen.Settings, Screen.About).copy(status = status), Local(version = "0.2.0"))
+
+    @Test fun landscapeUnlock() = shoot("31-landscape-unlock", at(Screen.Unlock, state = locked.copy(error = R.string.pin_wrong, pinFailures = 1)), variants = LANDSCAPE)
+    @Test fun landscapeExtraPin() = shoot("32-landscape-extra-pin", at(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = true)), variants = LANDSCAPE)
+    @Test fun landscapeConversations() = shoot("33-landscape-conversations", at(Screen.Conversations), variants = LANDSCAPE)
+    @Test fun landscapeConversationKeyboard() = shoot("34-landscape-conversation-keyboard", at(*chat), keyboard = true, variants = LANDSCAPE)
+    @Test fun landscapeSettings() = shoot("35-landscape-settings", at(Screen.Conversations, Screen.Settings).copy(status = status), variants = LANDSCAPE)
 }

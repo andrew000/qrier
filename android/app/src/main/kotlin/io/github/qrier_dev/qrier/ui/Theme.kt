@@ -171,4 +171,6 @@ fun avatarColor(nodeHex: String): Color {
 
 /** Ініціали: перші літери двох перших слів назви, великими (як `format::initials` десктопа). */
 fun initials(name: String): String =
-    name.split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2).joinToString("") { it.first().uppercase() }
+    name.split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2)
+        // Перший символ Unicode (не перша половина сурогатної пари), як `chars().next()` у Rust.
+        .joinToString("") { String(Character.toChars(it.codePointAt(0))).uppercase() }

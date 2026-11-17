@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -96,8 +98,9 @@ class PinBuffer {
 }
 
 /**
- * Розкладка екранів PIN (розблокування, створення, додатковий PIN): угорі — заголовок, підказка, рядок крапок і
- * рядок помилки; панель цифр — по центру нижньої половини.
+ * Розкладка екранів PIN (розблокування, створення, додатковий PIN). Портрет: угорі — заголовок, підказка, рядок
+ * крапок і рядок помилки; панель цифр — по центру нижньої половини. Альбомна орієнтація (ширина більша за
+ * висоту): те саме ліворуч, панель — праворуч, щоб чотири ряди кнопок влізли за висотою.
  *
  * **Служби спеціальних можливостей не бачать нічого** (рішення власника 2026-11-17, ADR-0094): уся розкладка —
  * `clearAndSetSemantics {}`, тож ні цифри, ні крапки, ні їхня кількість не озвучуються й не читаються, а служба
@@ -115,44 +118,54 @@ fun PinLayout(
     failures: Int,
     onSubmit: (ByteArray) -> Unit,
     modifier: Modifier = Modifier,
-    top: @Composable ColumnScope.() -> Unit = {},
     footer: @Composable () -> Unit = {},
 ) {
     // Активність зупинено (екран згорнуто чи погашено): введене стирається.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { buffer.wipe() }
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .clearAndSetSemantics {},
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            top()
-            Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                prompt,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(24.dp))
-            Dots(buffer.length, failures)
-            // Рядок помилки займає місце завжди: поява тексту нічого не зсуває.
-            Box(modifier = Modifier.height(ERROR_HEIGHT).fillMaxWidth().testTag("pin-error"), contentAlignment = Alignment.Center) {
-                if (error != null) {
-                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+    BoxWithConstraints(modifier = modifier.fillMaxSize().clearAndSetSemantics {}) {
+        val info: @Composable (Modifier) -> Unit = { infoModifier ->
+            Column(
+                modifier = infoModifier.padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    prompt,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(24.dp))
+                Dots(buffer.length, failures)
+                // Рядок помилки займає місце завжди: поява тексту нічого не зсуває.
+                Box(modifier = Modifier.height(ERROR_HEIGHT).fillMaxWidth().testTag("pin-error"), contentAlignment = Alignment.Center) {
+                    if (error != null) {
+                        Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                    }
                 }
             }
         }
-        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Keypad(buffer, minLength, enabled, onSubmit)
+        if (maxWidth > maxHeight) {
+            Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    info(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()))
+                    footer()
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Keypad(buffer, minLength, enabled, onSubmit)
+                }
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                info(Modifier.weight(1f).fillMaxWidth())
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Keypad(buffer, minLength, enabled, onSubmit)
+                }
+                footer()
+            }
         }
-        footer()
     }
 }
 
@@ -213,7 +226,8 @@ private fun Dots(count: Int, failures: Int) {
 @Composable
 private fun Keypad(buffer: PinBuffer, minLength: Int, enabled: Boolean, onSubmit: (ByteArray) -> Unit) {
     BoxWithConstraints(contentAlignment = Alignment.Center) {
-        val key = min(80.dp, (maxWidth - 64.dp) / 3).coerceAtLeast(56.dp)
+        // Розмір кнопки — за шириною й висотою місця (4 ряди, 3 проміжки й поле 16 dp), від 48 до 80 dp.
+        val key = min(min(80.dp, (maxWidth - 64.dp) / 3), (maxHeight - 52.dp) / 4).coerceAtLeast(48.dp)
         val gap = 16.dp
         Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("⌫", "0", "✓"))
