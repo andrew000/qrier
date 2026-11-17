@@ -101,3 +101,5 @@ Android-образ від apt тепер не залежить.
 
   Подробиці — [pr-android-toolchain.md](../pr-android-toolchain.md).
 - `platforms;android-37.0` чи `build-tools;36.0.0` з новою ревізією теж зупиняють збірку образу, доки пін не оновлено свідомо.
+
+**Примітка 2026-11-17 (ADR-0091).** Рецепти збирають під Android не `cargo ndk build`, а `tools/android-cargo.sh`: середовище з `cargo ndk-env`, `cargo build --target` з JSON-повідомленнями, лінкер — clang-обгортка NDK. `cargo-ndk` лишається в образі як джерело середовища NDK.

@@ -50,10 +50,20 @@ Cargo прямо називає цю розкладку нестабільною
 | Місце | Що бралося з розкладки | Тепер |
 | --- | --- | --- |
 | `_repro-once` (`just build-repro`) | виконувані файли `release/`, `release/examples/bench_reconcile`, `release/deps/libqrier_*.rlib` | `exe` і `rlib` з повідомлень |
-| `_android-native`, `tools/android-check-elf.sh` | бінарники `<ціль>/release/…`, `libcrypto.a` у `<ціль>/release/build` | `exe` і `out-dir openssl-sys` з повідомлень, ціль — фрагментом шляху |
-| `_android-repro-once` (`just android-repro`) | бінарники `<ціль>/release/…` | `exe` з повідомлень |
+| `_android-native`, `tools/android-check-elf.sh` | бінарники `<ціль>/release/…`, `libcrypto.a` у `<ціль>/release/build` | `exe` і `out-dir openssl-sys` з повідомлень, ціль — фрагментом шляху; збірка — `tools/android-cargo.sh` (нижче) |
+| `_android-repro-once` (`just android-repro`) | бінарники `<ціль>/release/…` | `exe` з повідомлень; збірка — `tools/android-cargo.sh` |
 | `tools/build-windows.ps1` | `libcrypto.lib` у `target\release\build\openssl-sys-*`, `target\release\qrier-desktop.exe` | `out_dir` openssl-sys і `executable` qrier-desktop з повідомлень (розбір у PowerShell) |
 | мутації (`run.sh`, `slow-mutants.sh`, `speed.sh`) | рядки `Executable (…)` людського виводу `cargo test --no-run` | тестові бінарники з повідомлень (`profile.test`) |
+
+**Android: `cargo ndk build` → `tools/android-cargo.sh`.** `cargo ndk build` (4.1.2) сам розбирає JSON-повідомлення Cargo, бо так знаходить `.so` для `--output-dir`, і в stdout їх не пропускає: з `--message-format` stdout порожній. Тому Android-збірка тепер іде через `tools/android-cargo.sh`:
+- середовище NDK (компілятори C, `AR`, sysroot, прапорці для скриптів збірки OpenSSL і SQLCipher) дає `cargo ndk-env -t <ABI> -P 29`;
+- збирає звичайний `cargo build --target <ціль> --message-format=json-render-diagnostics`;
+- лінкер — clang-обгортка NDK `<ціль>29-clang`. Лінкер-обгортка cargo-ndk, яку теж друкує `cargo ndk-env`, поза `cargo ndk build` свого режиму не вмикає (проба: `unexpected argument '-W'`). Вмикати її внутрішніми змінними cargo-ndk не стали.
+
+Перевірено `just android-native` на чистому томі:
+- обидва ABI: сегменти LOAD вирівняні на 16 KB;
+- `NEEDED` лише `libdl`, `liblog`, `libm`, `libc`;
+- OpenSSL 3.6.3 з асемблером: arm64 — `aes_v8_` 10 символів і `vpaes_` 8; x86_64 — `aesni_` 108 і `vpaes_` 5.
 
 Не змінено місця, які беруть кінцеві артефакти з `target/<профіль>/`: їх Cargo й далі кладе туди. Це:
 - `just sim`, `just s1-check` (бінарник `qrier-sim`);

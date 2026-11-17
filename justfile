@@ -180,8 +180,9 @@ _android-native:
     set -euo pipefail
     bash tools/disk-guard.sh "нативна збірка android"
     json=/tmp/android-artifacts.json
-    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked -p qrier-core -p qrier-store -p qrier-cli --message-format=json-render-diagnostics > "$json"
-    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked -p qrier-store --example bench_reconcile --message-format=json-render-diagnostics >> "$json"
+    # `cargo build` у середовищі `cargo ndk-env`: `cargo ndk build` JSON-повідомлень не пропускає (ADR-0091).
+    bash tools/android-cargo.sh arm64-v8a x86_64 -- --release --locked -p qrier-core -p qrier-store -p qrier-cli > "$json"
+    bash tools/android-cargo.sh arm64-v8a x86_64 -- --release --locked -p qrier-store --example bench_reconcile >> "$json"
     bash tools/android-check-elf.sh "$json"
 
 # Дві чисті нативні збірки під Android у чистих контейнерах і порівняння sha256 (запуск на хості)
@@ -202,8 +203,8 @@ _android-repro-once slot:
     mkdir -p "/out/{{ slot }}"
     cargo vendor --locked --versioned-dirs /tmp/vendor > /tmp/vendor.toml
     json=/tmp/android-repro-artifacts.json
-    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked --offline -p qrier-cli --config /tmp/vendor.toml --message-format=json-render-diagnostics > "$json"
-    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked --offline -p qrier-store --example bench_reconcile --config /tmp/vendor.toml --message-format=json-render-diagnostics >> "$json"
+    bash tools/android-cargo.sh arm64-v8a x86_64 -- --release --locked --offline -p qrier-cli --config /tmp/vendor.toml > "$json"
+    bash tools/android-cargo.sh arm64-v8a x86_64 -- --release --locked --offline -p qrier-store --example bench_reconcile --config /tmp/vendor.toml >> "$json"
     for triple in aarch64-linux-android x86_64-linux-android; do
         mkdir -p "/out/{{ slot }}/$triple"
         for exe in qrier-cli bench_reconcile; do
