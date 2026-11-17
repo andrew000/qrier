@@ -20,9 +20,12 @@ import sys
 
 
 def package_name(package_id: str) -> str:
-    # Формат Package ID Spec: `registry+…#назва@версія` або `path+file:///…#назва@версія`.
-    tail = package_id.rsplit("#", 1)[-1]
-    return tail.split("@", 1)[0]
+    # Формат Package ID Spec: `registry+…#назва@версія`, `path+file:///…/каталог#назва@версія` або, коли
+    # назва збігається з останнім сегментом шляху, `path+file:///…/назва#версія`.
+    url, _, tail = package_id.rpartition("#")
+    if "@" in tail:
+        return tail.split("@", 1)[0]
+    return url.rstrip("/").rsplit("/", 1)[-1]
 
 
 def main() -> int:
