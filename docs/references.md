@@ -156,3 +156,6 @@
 - **[Ref 106]** Debian. *sources.list(5)*, apt 2.6 (bookworm): параметр джерела `Check-Valid-Until`. Відкрито 2026-11-17. <https://manpages.debian.org/bookworm/apt/sources.list.5.en.html>
 - **[Ref 107]** RustSec Advisory Database. *RUSTSEC-2026-0543: `chrono` is unmaintained.* 2026-11-17. <https://rustsec.org/advisories/RUSTSEC-2026-0543.html>
 - **[Ref 108]** Gallant A. *Jiff: platform support* (`PLATFORM.md`, розділи Windows і Unix: системний часовий пояс, вбудована база IANA, фіча `tzdb-bundle-platform`), версія 0.2.39. <https://github.com/BurntSushi/jiff/blob/0.2.39/PLATFORM.md>
+- **[Ref 109]** The Rust Project. *Rust 1.100.0 release notes* (`RELEASES.md`: Cargo — lints, minimum publish age, `cargo install` lock-файл, розкладка каталогу збірки; Compatibility Notes). 2026-11-12. <https://github.com/rust-lang/rust/blob/stable/RELEASES.md>
+- **[Ref 110]** The Cargo Book. *Configuration:* `registry.global-min-publish-age`, `registries.<name>.min-publish-age`, `resolver.incompatible-publish-age`. Відкрито 2026-11-17. <https://doc.rust-lang.org/stable/cargo/reference/config.html>
+- **[Ref 111]** Rust RFC 3923. *cargo_min_publish_age* (мінімальний вік публікації версії під час резолвінгу залежностей). <https://rust-lang.github.io/rfcs/3923-cargo-min-publish-age.html>
