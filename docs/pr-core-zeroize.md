@@ -59,11 +59,11 @@
 | Перевірка | Результат |
 | --- | --- |
 | `just check` | зелений |
-| `just ci` | CI |
+| `just ci` (`act`) | `Job succeeded` |
 | `just test-windows` | зелений, 30 тестових бінарників; тест свідка — 10 с на Windows-хості |
-| мутації зміненого | MUTATIONS |
-| S1 | S1 |
-| `just build-repro` | REPRO |
+| мутації зміненого | `ratchet`, `session`, `core/node`, `sync/command`: 157 мутацій на `c7ce951`, виявлено 154, зокрема всі 3 нові (їх ловить лише тест свідка). Вижили 2 давні еквівалентні мутації `ratchet`; одна не зібралася через зміну рядка, після виправлення шаблону — виявлено (`docs/research/mutation-testing.md`, гілка `core-zeroize`) |
+| S1 | **побайтово як базова** (`run-ab85c2d-20261117T160443Z`) |
+| `just build-repro` | збірки ідентичні, 17 артефактів; `qrier-cli` `f654e4c8…dcc4`, `qrier-desktop` `79760069…dea8` |
 
 ## Залежності
 
