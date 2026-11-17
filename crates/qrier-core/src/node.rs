@@ -208,11 +208,16 @@ impl Meeting {
 }
 
 /// Вузол.
+///
+/// Секретні ключі вузла лежать у `Box`, а не прямо в структурі: `Node` переміщується (у задачу рантайму
+/// й назад, у `Opened`, у виклики), а кожне переміщення копіює байти структури й лишає стару копію там,
+/// звідки її перемістили. `Zeroizing` затирає лише останнє місце. З `Box` переміщується вказівник, а
+/// ключ живе в одному блоці купи й затирається там (аллокатор-свідок, `tests/zeroize.rs`).
 pub struct Node {
     store: Store,
-    me: IdentityKeys,
-    first_contact: TagKey,
-    link_key: LinkKey,
+    me: Box<IdentityKeys>,
+    first_contact: Box<TagKey>,
+    link_key: Box<LinkKey>,
     /// Окремі випадкові байти, а не частина ключа лінка: статичний ключ Noise розкривається лише в
     /// рукостисканні (ADR-0060).
     ephemeral: [u8; 16],
@@ -257,12 +262,12 @@ impl Node {
         now: u64,
         rng: &mut R,
     ) -> Result<Self, NodeError> {
-        let me = store.identity()?.ok_or(NodeError::NoIdentity)?;
+        let me = Box::new(store.identity()?.ok_or(NodeError::NoIdentity)?);
         Ok(Self {
             store,
             me,
-            first_contact,
-            link_key: LinkKey::generate(rng),
+            first_contact: Box::new(first_contact),
+            link_key: Box::new(LinkKey::generate(rng)),
             ephemeral: random_label(rng),
             link_rotated_at: now,
             params,
@@ -355,7 +360,7 @@ impl Node {
     /// пов'язане з ключем лінка, а ротація змінює обидва разом (ADR-0015, ADR-0060).
     pub fn ephemeral_id<R: CryptoRng + ?Sized>(&mut self, now: u64, rng: &mut R) -> PeerLabel {
         if now.saturating_sub(self.link_rotated_at) >= LINK_ROTATION_SECONDS {
-            self.link_key = LinkKey::generate(rng);
+            *self.link_key = LinkKey::generate(rng);
             self.ephemeral = random_label(rng);
             self.link_rotated_at = now;
         }
@@ -814,16 +819,21 @@ impl Node {
             now,
         };
         let mut tried = Vec::new();
-        for tags in self.store.recv_tag_keys(LOCAL_LIMIT)? {
+        // Обхід за посиланням, а не за значенням: виймання елемента з `Vec` копіює його байти, а буфер
+        // вектора звільняється з цими копіями незатертими. За посиланням ключі тегів і стан сесій
+        // затираються на місці, коли вектор знищується (аллокатор-свідок, `tests/zeroize.rs`).
+        let recv_tags = self.store.recv_tag_keys(LOCAL_LIMIT)?;
+        for tags in &recv_tags {
             if tried.contains(tags.peer.as_bytes()) {
                 continue;
             }
             tried.push(*tags.peer.as_bytes());
-            for (sid, session) in self.store.sessions_with(&tags.peer)? {
+            let sessions = self.store.sessions_with(&tags.peer)?;
+            for (sid, session) in &sessions {
                 if session.recv_tag_key().dest_tag(epoch) != tag {
                     continue;
                 }
-                let result = self.store.deliver(bundle, sid, now, |session, plain| {
+                let result = self.store.deliver(bundle, *sid, now, |session, plain| {
                     open_message(session, plain, &spec, rng)
                 });
                 if let Some(delivery) = keep_foreign(result)? {
