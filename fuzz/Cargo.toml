@@ -11,6 +11,10 @@ cargo-fuzz = true
 # Окремий від кореневого workspace: збирається лише через `just fuzz` (ADR-0004).
 [workspace]
 
+# Те саме, що `[workspace.lints.cargo]` кореня (ADR-0091): робочий простір окремий і його не успадковує.
+[lints.cargo]
+unused_dependencies = "deny"
+
 [dependencies]
 blake3 = "=1.8.7"
 ed25519-dalek = "=3.0.0"
