@@ -69,6 +69,7 @@ qrier/
 ├── Cargo.toml           workspace і release-профіль
 ├── rust-toolchain.toml  точна версія Rust
 ├── Dockerfile           єдиний образ для compose, act і CI
+├── docker/             джерела apt зі знімка snapshot.debian.org для образів (ADR-0089)
 ├── docker-compose.yml   сервіси dev, ci, repro
 ├── justfile             усі команди проєкту
 ├── deny.toml            правила перевірки залежностей
@@ -365,4 +366,5 @@ docker compose run --rm repro just _repro-compare
 - **`Cannot connect to the Docker daemon`**: Docker не запущено.
 - **Помилки через символи кінця рядка на Windows**: файл `.gitattributes` задає LF для всіх текстових файлів; якщо репозиторій клоновано до його появи, виконайте `git add --renormalize .`.
 - **Після зміни `Dockerfile` або `rust-toolchain.toml`** образ слід зібрати повторно: `docker compose build dev`.
+- **Пакети ОС в образах** (`apt`) беруться зі знімка `snapshot.debian.org` з датою в адресі (`docker/debian-snapshot.sources`, ADR-0089), тож той самий `Dockerfile` і через пів року дає той самий набір пакетів. Дату знімка й версії пакетів змінюють разом.
 - **Очищення кешів Cargo** (томи `cargo-registry`, `cargo-git`, `cargo-target`, `mutation-target`): `docker compose down -v`.

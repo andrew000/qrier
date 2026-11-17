@@ -7,6 +7,10 @@ ENV SOURCE_DATE_EPOCH=1793750400 \
     TZ=UTC \
     LC_ALL=C.UTF-8
 
+# apt — лише зі знімка snapshot.debian.org із датою в адресі (ADR-0089): версії пакетів нижче не зникають
+# після оновлення Debian, а транзитивні залежності беруться з того самого знімка. Підписи перевіряються.
+COPY docker/debian-snapshot.sources /etc/apt/sources.list.d/debian.sources
+
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         sqlite3=3.40.1-2+deb12u2 \
