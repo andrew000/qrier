@@ -37,8 +37,9 @@ pub const DIR_VARIABLE: &str = "QRIER_DESKTOP_DIR";
 pub const THEME_VARIABLE: &str = "QRIER_DESKTOP_THEME";
 /// Змінна середовища: закрити вікно самому через стільки секунд. Для перевірки запуску й коду виходу.
 pub const EXIT_AFTER_VARIABLE: &str = "QRIER_DESKTOP_EXIT_AFTER";
-/// Ідентифікатор застосунку: ім'я каталогу даних, той самий, що в Tauri-версії (профілі не губляться).
-pub const IDENTIFIER: &str = "org.qrier.desktop";
+/// Ідентифікатор застосунку — ім'я каталогу даних; той самий, що `applicationId` Android-застосунку (рішення
+/// власника 2026-11-17, ADR-0084). Профілі зі старого каталогу `org.qrier.desktop` не переносяться.
+pub const IDENTIFIER: &str = "io.github.qrier_dev.qrier";
 
 /// Вбудований шрифт Inter (OFL): звичайний.
 pub const INTER_REGULAR: &[u8] = include_bytes!("../fonts/Inter-Regular.ttf");

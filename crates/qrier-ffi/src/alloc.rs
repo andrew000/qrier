@@ -45,9 +45,25 @@ unsafe impl GlobalAlloc for ZeroizingAlloc {
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        #[cfg(feature = "test-support")]
+        WIPED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         // SAFETY: `ptr` виділено цим аллокатором із `layout`, тож `layout.size()` байтів доступні.
         unsafe { release(ptr, layout.size(), || System.dealloc(ptr, layout)) }
     }
+}
+
+/// Скільки блоків затер [`ZeroizingAlloc`] (лише `test-support`). JVM-тест прив'язок перевіряє ним, що
+/// бібліотека справді ставить цей аллокатор глобальним: лічильник росте лише тоді, коли блоки звільняє він.
+#[cfg(feature = "test-support")]
+static WIPED: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+/// Кількість блоків, затертих [`ZeroizingAlloc`] від запуску процесу. Лише `test-support`: у release-бібліотеці
+/// цієї функції немає (`tools/android-check-elf.sh`).
+#[cfg(feature = "test-support")]
+#[uniffi::export]
+#[must_use]
+pub fn zeroized_blocks() -> u64 {
+    WIPED.load(core::sync::atomic::Ordering::Relaxed)
 }
 
 /// Затирає блок і лише тоді звільняє його через `free`.

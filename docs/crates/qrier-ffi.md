@@ -19,7 +19,7 @@
 
 ## Що бачить Kotlin
 
-Пакет `uniffi.qrier_ffi`. Об'єкт `QrierNode(config, vault, events)` — один на процес.
+Пакет `io.github.qrier_dev.qrier.ffi` (`uniffi.toml` крейта). Об'єкт `QrierNode(config, vault, events)` — один на процес.
 
 | Функція Kotlin | Що |
 | --- | --- |

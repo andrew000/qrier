@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lints.cargo]
+# Те саме, що `[workspace.lints.cargo]`: крейт має власні `[lints.rust]`, а Cargo не дозволяє їх поєднати.
+unused_dependencies = "deny"
+
 [lints.rust]
 # `cargo fuzz` вмикає `cfg(fuzzing)`: нижчі межі Argon2 і доступ до заголовків для цілі ratchet.
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }

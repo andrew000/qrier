@@ -194,7 +194,7 @@ just build-windows
 
 Результат — `target\release\qrier-desktop.exe`, без інсталятора й без додаткових компонентів Windows.
 
-**Дані.** Профіль лежить у локальному каталозі застосунку ОС (`%LOCALAPPDATA%\org.qrier.desktop` чи `~/.local/share/org.qrier.desktop`) або в каталозі зі змінної `QRIER_DESKTOP_DIR`. Нею зручно запустити два профілі на одній машині. Інших файлів застосунок не пише.
+**Дані.** Профіль лежить у локальному каталозі застосунку ОС (`%LOCALAPPDATA%\io.github.qrier_dev.qrier` чи `~/.local/share/io.github.qrier_dev.qrier`; ідентифікатор той самий, що в Android-застосунку) або в каталозі зі змінної `QRIER_DESKTOP_DIR`. Нею зручно запустити два профілі на одній машині. Інших файлів застосунок не пише.
 
 **Перший запуск:**
 1. Створити профіль: PIN і розмір; на диску займе 2·`S` одразу.
@@ -263,7 +263,7 @@ docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim 
 
 | Що потрібно на хості | Перевірено 2026-11-10 |
 | --- | --- |
-| `rustup`: тулчейн із `rust-toolchain.toml` (`1.99.1-x86_64-pc-windows-msvc`) ставиться сам під час першої збірки | `rustc` 1.99.1 |
+| `rustup`: тулчейн із `rust-toolchain.toml` (`1.100.0-x86_64-pc-windows-msvc`) ставиться сам під час першої збірки | `rustc` 1.99.1 |
 | Visual Studio 2026 або Build Tools із компонентами MSVC x64 (`VC.Tools.x86.x64`) і Windows 11 SDK | Visual Studio 2026, перевірено на 18.11.3 (набір інструментів 14.51.36231) і 18.12.0; Windows SDK 10.0.26100.0. Інша дрібна версія 18.x — лише примітка у звіті `build-windows`, не попередження |
 | Perl для `Configure` OpenSSL (`openssl-src`), у `PATH` | Strawberry Perl 5.42.3 (`C:\Strawberry\perl\bin`) |
 | `just` | 1.59.0 |

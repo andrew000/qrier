@@ -7,6 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 qrier-core = { path = "../qrier-core" }
 qrier-transport-lan = { path = "../qrier-transport-lan" }
@@ -16,10 +19,10 @@ qrier-transport-lan = { path = "../qrier-transport-lan" }
 iced = { version = "=0.14.0", default-features = false, features = ["wgpu", "tiny-skia", "tokio", "x11", "wayland"] }
 # Нативний діалог файлів: під Windows — системний, під Linux — xdg-desktop-portal поверх D-Bus, без GTK.
 rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal"] }
-# Місцевий час на екрані (рішення власника 2026-11-11): лише зсув часового поясу ОС — фіча `clock`. Дерево:
-# iana-time-zone, num-traits, libm (Linux), windows-link (Windows). `time` не дає зсуву в багатопотоковому
-# процесі під Linux, `jiff` більший.
-chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
+# Місцевий час на екрані (рішення власника 2026-11-11; `jiff` замість `chrono` — рішення 2026-11-17, ADR-0084):
+# лише зсув часового поясу ОС у заданий момент. `tz-system` — пояс ОС, `tzdb-zoneinfo` — база поясів Linux
+# (`/usr/share/zoneinfo`), `tzdb-bundle-platform` — вбудована база лише під Windows (там її немає в ОС).
+jiff = { version = "=0.2.39", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 # Уже в дереві через qrier-core; тут — блокувальні виклики Argon2 і запис профілю поза потоком інтерфейсу.
 tokio = { version = "=1.54.1", default-features = false, features = ["rt", "rt-multi-thread", "sync"] }
 

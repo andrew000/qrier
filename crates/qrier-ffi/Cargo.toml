@@ -7,6 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lints]
+workspace = true
+
 [lib]
 # `cdylib` — libqrier_ffi.so для застосунку й JVM-тестів прив'язок; `lib` — тести Rust і uniffi-bindgen.
 crate-type = ["cdylib", "lib"]
@@ -30,6 +33,14 @@ uniffi = { version = "=0.32.2", default-features = false }
 zeroize = "=1.9.1"
 
 [dev-dependencies]
+# Приклади виміру ціни аллокатора (examples/alloc_*.rs, ADR-0090): bench_reconcile сховища й зустрічі ядра
+# без рантайму. Лише для прикладів; у бібліотеку не потрапляють.
+qrier-bundle = { path = "../qrier-bundle" }
+qrier-crypto = { path = "../qrier-crypto" }
+qrier-store = { path = "../qrier-store", features = ["test-support"] }
+qrier-sync = { path = "../qrier-sync" }
+blake3 = { version = "=1.8.7", features = ["zeroize"] }
+rand_core = "=0.10.1"
 qrier-core = { path = "../qrier-core", default-features = false, features = ["test-support"] }
 qrier-ffi = { path = ".", features = ["test-support", "witness"] }
 qrier-transport = { path = "../qrier-transport" }

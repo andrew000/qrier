@@ -85,8 +85,10 @@ build_tests() {
     if [ "$1" = qrier-ffi ]; then
         features=(--features debug-diagnostics)
     fi
-    BUILD_LOG="$(timeout "$BUILD_TIMEOUT" cargo test --config 'profile.dev.package."*".opt-level=2' -p "$1" "${features[@]}" --locked --lib --tests --no-run 2>&1)" || status=$?
-    EXES="$(echo "$BUILD_LOG" | sed -n 's/^ *Executable .*(\(.*\))$/\1/p')"
+    # Шляхи тестів — із JSON-повідомлень Cargo (stdout), діагностика — у BUILD_LOG (stderr; ADR-0091).
+    local json="$TEST_TMP.build.json"
+    BUILD_LOG="$(timeout "$BUILD_TIMEOUT" cargo test --config 'profile.dev.package."*".opt-level=2' -p "$1" "${features[@]}" --locked --lib --tests --no-run --message-format=json-render-diagnostics 2>&1 > "$json")" || status=$?
+    EXES="$(python3 tools/cargo-artifacts.py "$json" tests "$1" || true)"
     return "$status"
 }
 
@@ -121,6 +123,14 @@ run_tests() {
 mut() {
     local module="$1" name="$2" expr="$3"
     INDEX=$((INDEX + 1))
+    # `модуль@крейт`: мутується файл модуля, а тести запускаються іншого крейта (`core` → qrier-core). Так
+    # перевіряються зміни, які бачить лише тест іншого крейта, — затирання секретів у qrier-sync бачить
+    # аллокатор-свідок у тестах qrier-core (гілка core-zeroize).
+    local tests_of=""
+    if [[ "$module" == *@* ]]; then
+        tests_of="qrier-${module#*@}"
+        module="${module%@*}"
+    fi
     # MUTATION_ONLY: регулярний вираз над «модуль|назва», щоб перевірити лише змінений код.
     if [ -n "${MUTATION_ONLY:-}" ] && ! [[ "$module|$name" =~ $MUTATION_ONLY ]]; then
         return 0
@@ -173,8 +183,9 @@ mut() {
             stem="${module#ffi/}"
             ;;
     esac
+    local test_crate="${tests_of:-$crate}"
     if [ "$PLAN" -eq 1 ]; then
-        echo "$crate"
+        echo "$test_crate"
         return 0
     fi
     [ $((INDEX % WORKERS)) -eq "$WORKER" ] || return 0
@@ -196,7 +207,7 @@ mut() {
         return 0
     fi
     local build_status=0
-    build_tests "$crate" || build_status=$?
+    build_tests "$test_crate" || build_status=$?
     built=$SECONDS
     if [ "$build_status" -ne 0 ]; then
         cp "$WORK/orig.rs" "$file"
@@ -208,7 +219,7 @@ mut() {
         return 0
     fi
     local results
-    results="$(run_tests "$crate")"
+    results="$(run_tests "$test_crate")"
     cp "$WORK/orig.rs" "$file"
     # Порожній результат означає, що тести не запускалися, а не що мутація вижила.
     if [ -z "$results" ]; then
@@ -1297,7 +1308,7 @@ mutations() {
     mut core/node "зустріч не завершується" 's/self\.in_meeting = false;\n//'
     mut core/node "зустріч не позначається" 's/self\.in_meeting = true;\n//'
     mut core/node "межа ротації строга" 's/>= LINK_ROTATION_SECONDS/> LINK_ROTATION_SECONDS/'
-    mut core/node "ротація без нового ключа" 's/self\.link_key = LinkKey::generate\(rng\);\n//'
+    mut core/node "ротація без нового ключа" 's/\*self\.link_key = LinkKey::generate\(rng\);\n//'
     mut core/node "залишок очищення чекає проміжку" 's/if !result\.more \{/if true {/'
     mut core/node "очищення під час зустрічі" 's/gc_due\(self\.last_sweep, now, self\.in_meeting,/gc_due(self.last_sweep, now, false,/'
     mut core/node "очищення наприкінці зустрічі пропущено" 's/report\.own_expired = self\.maintain\(now\)\?;/report.own_expired = Vec::new();/'
@@ -1572,6 +1583,11 @@ mutations() {
     mut core/run "стан без розміру профілю" 's/        profile_bytes: node\.store\(\)\.file_len\(\),/        profile_bytes: 0,/'
     mut core/node "передача власних не лічиться" 's/                            meeting\.report\.own_handed\.push\(id\);/                            let _ = id;/'
     mut core/node "збережений режим ігнорується" 's/Ok\(if self\.store\.passive\(\)\? \{/Ok(if false {/'
+    # Гілка core-zeroize (частина В): затирання на місці замість виймання за значенням. Буфер вектора з
+    # вийнятими копіями ключів бачить лише аллокатор-свідок у тестах qrier-core (tests/zeroize.rs).
+    mut core/node "ключі тегів у deliver виймаються з вектора" 's/let recv_tags = self\.store\.recv_tag_keys\(LOCAL_LIMIT\)\?;\n(\s+)for tags in &recv_tags \{/for tags in self.store.recv_tag_keys(LOCAL_LIMIT)? {/'
+    mut core/node "сесії в deliver виймаються з вектора" 's/let sessions = self\.store\.sessions_with\(&tags\.peer\)\?;\n(\s+)for \(sid, session\) in &sessions \{(.*?)\*sid,/for (sid, session) in self.store.sessions_with(\&tags.peer)? {$2sid,/s'
+    mut sync/command@core "ключі тегів у load_local виймаються з вектора" 's/for session in &tags \{/for session in tags {/'
     mut core/api "блокування не закриває сховище" 's/        node\.into_store\(\)\.close\(now\)\.map_err\(ApiError::Store\)\?;/        drop(node);/'
     mut core/api "знищення не стирає" 's/        wipe\(path, secrets, rng\)\.map_err\(ApiError::Profile\)/        let _ = (path, secrets, rng);\n        Ok(())/'
     mut core/profile "поступ не передається" 's/    let dir = create_dir\(path, size, &slots, session\.profile_key\(\), rng, progress\)\?;/    let _ = \&progress;\n    let dir = create_dir(path, size, \&slots, session.profile_key(), rng, \&mut |_, _| {})?;/'

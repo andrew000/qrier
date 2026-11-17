@@ -31,6 +31,8 @@ mod node;
 mod types;
 mod vault;
 
+#[cfg(feature = "test-support")]
+pub use alloc::zeroized_blocks;
 pub use alloc::{ZeroizingAlloc, wipe};
 pub use diagnostics::{DiagnosticEntry, DiagnosticKind, RING};
 pub use error::{QrierError, VaultError};

@@ -182,7 +182,9 @@ pub struct Session {
     peer: NodeId,
     send_tag: TagKey,
     recv_tag: TagKey,
-    pending: Option<PendingInitiation>,
+    /// `Box`, як ключі ratchet (`ratchet.rs`, `OptKey`): у `None` варіанта без `Box` неініційоване місце
+    /// під ключ обгортки, куди переміщення копіює рештки стека.
+    pending: Option<Box<PendingInitiation>>,
 }
 
 /// Результат успішного [`Session::respond`].
@@ -385,10 +387,10 @@ impl Session {
             peer: responder,
             send_tag: keys.tag_initiator,
             recv_tag: keys.tag_responder,
-            pending: Some(PendingInitiation {
+            pending: Some(Box::new(PendingInitiation {
                 wrap_key: wrap_key_of(&peer.first_contact_tag_key()),
                 inner,
-            }),
+            })),
         })
     }
 
@@ -670,10 +672,10 @@ impl Session {
             if length > INNER_MAX_LEN {
                 return Err(CryptoError::InvalidEncoding);
             }
-            Some(PendingInitiation {
+            Some(Box::new(PendingInitiation {
                 wrap_key,
                 inner: Zeroizing::new(reader.take(length)?.to_vec()),
-            })
+            }))
         } else {
             None
         };

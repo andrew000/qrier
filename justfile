@@ -197,10 +197,12 @@ _android-native:
     #!/usr/bin/env bash
     set -euo pipefail
     bash tools/disk-guard.sh "нативна збірка android"
-    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked -p qrier-core -p qrier-store -p qrier-cli
-    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked -p qrier-store --example bench_reconcile
-    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked -p qrier-ffi --lib
-    bash tools/android-check-elf.sh "$CARGO_TARGET_DIR"
+    json=/tmp/android-artifacts.json
+    # `cargo build` у середовищі `cargo ndk-env`: `cargo ndk build` JSON-повідомлень не пропускає (ADR-0091).
+    bash tools/android-cargo.sh arm64-v8a x86_64 -- --release --locked -p qrier-core -p qrier-store -p qrier-cli > "$json"
+    bash tools/android-cargo.sh arm64-v8a x86_64 -- --release --locked -p qrier-store --example bench_reconcile >> "$json"
+    bash tools/android-cargo.sh arm64-v8a x86_64 -- --release --locked -p qrier-ffi --lib >> "$json"
+    bash tools/android-check-elf.sh "$json"
 
 # Дві чисті нативні збірки під Android у чистих контейнерах і порівняння sha256 (запуск на хості)
 android-repro:
@@ -219,14 +221,18 @@ _android-repro-once slot:
     export RUSTFLAGS="--remap-path-prefix=/workspace=/qrier --remap-path-prefix=/tmp/vendor=/vendor --remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$RUSTUP_HOME=/rustup --remap-path-prefix=$ANDROID_NDK_HOME=/ndk"
     mkdir -p "/out/{{ slot }}"
     cargo vendor --locked --versioned-dirs /tmp/vendor > /tmp/vendor.toml
-    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked --offline -p qrier-cli --config /tmp/vendor.toml
-    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked --offline -p qrier-store --example bench_reconcile --config /tmp/vendor.toml
-    cargo ndk -t arm64-v8a -t x86_64 -P 29 build --release --locked --offline -p qrier-ffi --lib --config /tmp/vendor.toml
+    json=/tmp/android-repro-artifacts.json
+    bash tools/android-cargo.sh arm64-v8a x86_64 -- --release --locked --offline -p qrier-cli --config /tmp/vendor.toml > "$json"
+    bash tools/android-cargo.sh arm64-v8a x86_64 -- --release --locked --offline -p qrier-store --example bench_reconcile --config /tmp/vendor.toml >> "$json"
+    bash tools/android-cargo.sh arm64-v8a x86_64 -- --release --locked --offline -p qrier-ffi --lib --config /tmp/vendor.toml >> "$json"
     for triple in aarch64-linux-android x86_64-linux-android; do
         mkdir -p "/out/{{ slot }}/$triple"
-        cp "$CARGO_TARGET_DIR/$triple/release/qrier-cli" "$CARGO_TARGET_DIR/$triple/release/examples/bench_reconcile" "$CARGO_TARGET_DIR/$triple/release/libqrier_ffi.so" "/out/{{ slot }}/$triple/"
+        for exe in qrier-cli bench_reconcile; do
+            cp "$(python3 tools/cargo-artifacts.py "$json" exe "$exe" "/$triple/")" "/out/{{ slot }}/$triple/"
+        done
+        cp "$(python3 tools/cargo-artifacts.py "$json" cdylib qrier_ffi "/$triple/")" "/out/{{ slot }}/$triple/"
     done
-    bash tools/android-check-elf.sh "$CARGO_TARGET_DIR"
+    bash tools/android-check-elf.sh "$json"
 
 # Видаляє томи нативних збірок Android і кешу Gradle (запуск на хості)
 android-clean:
@@ -248,18 +254,54 @@ _ffi-bindings:
     #!/usr/bin/env bash
     set -euo pipefail
     bash tools/disk-guard.sh "прив'язки qrier-ffi"
-    cargo build --locked -p qrier-ffi --features test-support
+    # Шлях бібліотеки — з JSON-повідомлень Cargo (ADR-0091); каталог іде в Gradle як qrierLib.
+    cargo build --locked -p qrier-ffi --features test-support --message-format=json-render-diagnostics > /tmp/ffi-artifacts.json
+    lib="$(python3 tools/cargo-artifacts.py /tmp/ffi-artifacts.json cdylib qrier_ffi)"
+    mkdir -p android/bindings-test/build
+    dirname "$lib" > android/bindings-test/build/qrier-lib-dir
     out=android/bindings-test/build/generated/uniffi
     rm -rf "$out"
-    cargo run --locked -q -p qrier-ffi-bindgen --bin uniffi-bindgen -- generate --library "$CARGO_TARGET_DIR/debug/libqrier_ffi.so" --language kotlin --out-dir "$out" --no-format
+    cargo run --locked -q -p qrier-ffi-bindgen --bin uniffi-bindgen -- generate --library "$lib" --language kotlin --out-dir "$out" --no-format
 
 [private]
 _ffi-test: _ffi-bindings
-    cd android/bindings-test && gradle --offline --console=plain -PqrierLib="$CARGO_TARGET_DIR/debug" test
+    cd android/bindings-test && gradle --offline --console=plain -PqrierLib="$(cat build/qrier-lib-dir)" test
 
 [private]
 _ffi-deps: _ffi-bindings
-    cd android/bindings-test && gradle --console=plain --write-verification-metadata sha256 --write-locks -PqrierLib="$CARGO_TARGET_DIR/debug" test
+    cd android/bindings-test && gradle --console=plain --write-verification-metadata sha256 --write-locks -PqrierLib="$(cat build/qrier-lib-dir)" test
+
+# Ціна аллокатора містка, що затирає все (ADR-0090): bench_reconcile, створення й відкриття профілю телефона,
+# приймання 1000 bundle — у режимах system і zeroizing того самого бінарника (qrier-ffi/examples/alloc_*.rs).
+# Режими чергуються раундами, щоб дрейф машини діяв на обидва однаково: bench_reconcile — {{ rounds }} раунди,
+# приймання — {{ receive_rounds }}. Запускати без паралельного навантаження. Результат —
+# docs/research/data/alloc-cost-<commit>-*.tsv.
+ffi-alloc-cost rounds="3" receive_rounds="7":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bash tools/disk-guard.sh "ціна аллокатора"
+    commit=$(git -c safe.directory=/workspace rev-parse --short HEAD)
+    tree=clean
+    if [ -n "$(git -c safe.directory=/workspace status --porcelain)" ]; then tree=dirty; fi
+    json=/tmp/alloc-cost.json
+    cargo build --release --locked -p qrier-ffi --example alloc_reconcile --example alloc_profile --message-format=json-render-diagnostics > "$json"
+    reconcile="$(python3 tools/cargo-artifacts.py "$json" exe alloc_reconcile)"
+    profile="$(python3 tools/cargo-artifacts.py "$json" exe alloc_profile)"
+    out="docs/research/data/alloc-cost-$commit"
+    header="# rustc=$(rustc --version) cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs) commit=$commit tree=$tree"
+    for round in $(seq 1 {{ rounds }}); do
+        for mode in system zeroizing; do
+            { echo "$header alloc=$mode round=$round"; QRIER_ALLOC=$mode QRIER_COMMIT="$commit" QRIER_TREE="$tree" "$reconcile" 1; } > "$out-reconcile-$mode-r$round.tsv"
+            { echo "$header alloc=$mode round=$round"; QRIER_ALLOC=$mode "$profile" 1; } > "$out-profile-$mode-r$round.tsv"
+            echo "раунд $round: $mode"
+        done
+    done
+    for round in $(seq 1 {{ receive_rounds }}); do
+        for mode in system zeroizing; do
+            QRIER_ALLOC=$mode "$profile" 1 2> /dev/null | grep '^receive' | sed "s/^/$mode	$round	/" >> "$out-receive-rounds.tsv"
+        done
+    done
+    ls -l "$out"-*
 
 # Бенчмарк звіряння qrier-store: дані в docs/research/data із комітом і seed (docs/research/store-reconcile.md)
 bench-store seed="1":
@@ -454,14 +496,18 @@ _repro-once slot:
     # прив'язок — так само (ADR-0090): генератор вмикає фічу cli UniFFI, а сам місток змінює фічі спільних
     # залежностей (indexmap, serde_core), тож бінарники CLI й десктопа залежали б від того, чи зібрано поруч
     # місток. Місток збирається окремо, як збирається для Android; генератор — інструмент, не артефакт.
-    cargo build --release --locked --offline --workspace --exclude qrier-sim --exclude qrier-ffi-bindgen --exclude qrier-ffi --config /tmp/vendor.toml
-    cargo build --release --locked --offline -p qrier-ffi --lib --config /tmp/vendor.toml
+    # Шляхи артефактів — із JSON-повідомлень Cargo, а не з розкладки каталогу збірки (ADR-0091).
+    json=/tmp/repro-artifacts.json
+    cargo build --release --locked --offline --workspace --exclude qrier-sim --exclude qrier-ffi-bindgen --exclude qrier-ffi --config /tmp/vendor.toml --message-format=json-render-diagnostics > "$json"
+    cargo build --release --locked --offline -p qrier-ffi --lib --config /tmp/vendor.toml --message-format=json-render-diagnostics >> "$json"
     # Порівнюються rlib, бінарники qrier-cli і qrier-desktop (з вбудованим шрифтом) і приклад сховища, що
     # лінкує SQLCipher і OpenSSL (ADR-0024).
-    cargo build --release --locked --offline -p qrier-store --example bench_reconcile --config /tmp/vendor.toml
-    find "$CARGO_TARGET_DIR/release" -maxdepth 1 -type f -executable -exec cp -t "/out/{{ slot }}" {} +
-    cp "$CARGO_TARGET_DIR/release/examples/bench_reconcile" "/out/{{ slot }}/"
-    find "$CARGO_TARGET_DIR/release/deps" -maxdepth 1 -name 'libqrier_*.rlib' -exec cp -t "/out/{{ slot }}" {} +
+    cargo build --release --locked --offline -p qrier-store --example bench_reconcile --config /tmp/vendor.toml --message-format=json-render-diagnostics >> "$json"
+    for exe in qrier-cli qrier-desktop bench_reconcile; do
+        cp "$(python3 tools/cargo-artifacts.py "$json" exe "$exe")" "/out/{{ slot }}/"
+    done
+    python3 tools/cargo-artifacts.py "$json" rlib qrier- | xargs cp -t "/out/{{ slot }}"
+    cp "$(python3 tools/cargo-artifacts.py "$json" cdylib qrier_ffi)" "/out/{{ slot }}/"
 
 # Розбіжність будь-якого артефакту є помилкою
 [private]

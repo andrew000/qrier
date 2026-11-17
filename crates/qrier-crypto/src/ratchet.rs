@@ -231,6 +231,12 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// Необов'язковий ключ. `Box`, а не `Option<Key>`: у `None` варіанта `Option<Key>` 32 байти
+/// неініційованого місця, і переміщення стану копіює туди рештки стека — зокрема старі ключі — у буфери
+/// купи, що звільняються без затирання (аллокатор-свідок `qrier-core`, `tests/zeroize.rs`). `None` для
+/// `Option<Box<_>>` — нульовий вказівник, а ключ живе в окремому блоці й затирається там.
+type OptKey = Option<Box<Key>>;
+
 /// Стан ratchet. Копіюється лише всередині операцій для їхньої атомарності.
 #[derive(Clone)]
 pub(crate) struct Ratchet {
@@ -239,22 +245,22 @@ pub(crate) struct Ratchet {
     max_skipped_total: u32,
     ad: [u8; AD_LEN],
     root: Key,
-    send_header: Option<Key>,
-    recv_header: Option<Key>,
+    send_header: OptKey,
+    recv_header: OptKey,
     next_send_header: Key,
     next_recv_header: Key,
-    send_chain: Option<Key>,
-    recv_chain: Option<Key>,
+    send_chain: OptKey,
+    recv_chain: OptKey,
     /// Секрет X25519 поточного ланцюга надсилання. Порожній до першого кроку надсилання та від
     /// кроку отримання до наступного кроку надсилання.
-    dh_secret: Option<Key>,
+    dh_secret: OptKey,
     dh_remote: Option<[u8; X25519_LEN]>,
     send_number: u32,
     recv_number: u32,
     previous_send: u32,
     chain: u64,
     pending_send: bool,
-    my_decapsulation: Option<Zeroizing<[u8; ML_KEM_SEED_LEN]>>,
+    my_decapsulation: Option<Box<Zeroizing<[u8; ML_KEM_SEED_LEN]>>>,
     peer_ek: Option<Box<[u8; ML_KEM_EK_LEN]>>,
     send_ek: Option<Box<[u8; ML_KEM_EK_LEN]>>,
     send_ct: Option<Box<[u8; ML_KEM_CT_LEN]>>,
@@ -275,7 +281,7 @@ impl Ratchet {
             next_recv_header: init.next_recv_header,
             send_chain: None,
             recv_chain: None,
-            dh_secret: init.dh_secret,
+            dh_secret: init.dh_secret.map(Box::new),
             dh_remote: init.dh_remote,
             send_number: 0,
             recv_number: 0,
@@ -313,7 +319,7 @@ impl Ratchet {
             let mut seed = Zeroizing::new([0u8; ML_KEM_SEED_LEN]);
             rng.fill_bytes(&mut seed[..]);
             let ek = ml_kem_ek_from_seed(&seed);
-            self.my_decapsulation = Some(seed);
+            self.my_decapsulation = Some(Box::new(seed));
             Some(Box::new(ek))
         } else {
             None
@@ -321,11 +327,14 @@ impl Ratchet {
 
         let (root, chain, next_header) = kdf_root(&self.root, &input);
         self.root = root;
-        self.send_header = Some(core::mem::replace(&mut self.next_send_header, next_header));
-        self.send_chain = Some(chain);
+        self.send_header = Some(Box::new(core::mem::replace(
+            &mut self.next_send_header,
+            next_header,
+        )));
+        self.send_chain = Some(Box::new(chain));
         self.previous_send = self.send_number;
         self.send_number = 0;
-        self.dh_secret = Some(secret);
+        self.dh_secret = Some(Box::new(secret));
         self.chain += 1;
         self.pending_send = false;
         Ok(())
@@ -395,7 +404,7 @@ impl Ratchet {
         wire.extend_from_slice(&sealed_header);
         wire.extend_from_slice(&body);
 
-        self.send_chain = Some(next_chain);
+        self.send_chain = Some(Box::new(next_chain));
         self.send_number = self
             .send_number
             .checked_add(1)
@@ -458,7 +467,7 @@ impl Ratchet {
             let current = self
                 .recv_header
                 .as_ref()
-                .is_some_and(|key| **key == **header_key);
+                .is_some_and(|key| ***key == **header_key);
             if !current {
                 return Err(CryptoError::Replay);
             }
@@ -523,8 +532,11 @@ impl Ratchet {
 
         let (root, chain, next_header) = kdf_root(&self.root, &input);
         self.root = root;
-        self.recv_header = Some(core::mem::replace(&mut self.next_recv_header, next_header));
-        self.recv_chain = Some(chain);
+        self.recv_header = Some(Box::new(core::mem::replace(
+            &mut self.next_recv_header,
+            next_header,
+        )));
+        self.recv_chain = Some(Box::new(chain));
         self.recv_number = 0;
         self.dh_remote = Some(header.dh);
         self.chain += 1;
@@ -554,12 +566,12 @@ impl Ratchet {
         while self.recv_number < until {
             let (next_chain, message_key) = kdf_chain(&chain);
             self.skipped.push(SkippedKey {
-                header_key: header_key.clone(),
+                header_key: Key::clone(&header_key),
                 number: self.recv_number,
                 message_key,
                 stored_at: now,
             });
-            chain = next_chain;
+            *chain = next_chain;
             self.recv_number += 1;
         }
         self.recv_chain = Some(chain);
@@ -581,7 +593,7 @@ impl Ratchet {
             .ok_or(CryptoError::InvalidEncoding)?;
         let (next_chain, message_key) = kdf_chain(chain);
         let plaintext = aead::open(&message_key, &BODY_NONCE, full_aad, body)?;
-        self.recv_chain = Some(next_chain);
+        self.recv_chain = Some(Box::new(next_chain));
         self.recv_number = self
             .recv_number
             .checked_add(1)
@@ -789,20 +801,20 @@ impl Ratchet {
             max_skipped_total,
             ad,
             root,
-            send_header,
-            recv_header,
+            send_header: send_header.map(Box::new),
+            recv_header: recv_header.map(Box::new),
             next_send_header,
             next_recv_header,
-            send_chain,
-            recv_chain,
-            dh_secret,
+            send_chain: send_chain.map(Box::new),
+            recv_chain: recv_chain.map(Box::new),
+            dh_secret: dh_secret.map(Box::new),
             dh_remote,
             send_number,
             recv_number,
             previous_send,
             chain,
             pending_send,
-            my_decapsulation,
+            my_decapsulation: my_decapsulation.map(Box::new),
             peer_ek,
             send_ek,
             send_ct,
@@ -1159,7 +1171,7 @@ mod tests {
     #[test]
     fn no_x25519_secret_is_kept_between_receive_and_send() {
         let (mut a, mut b, mut rng) = pair(4, b"erase dh");
-        let prekey = **b.dh_secret.as_ref().unwrap();
+        let prekey = ***b.dh_secret.as_ref().unwrap();
         let wire = a.encrypt(b"x", b"", &mut rng).unwrap();
         b.decrypt(&wire, b"", 0).unwrap();
         assert!(b.dh_secret.is_none());
@@ -1167,7 +1179,7 @@ mod tests {
 
         for _ in 0..3 {
             let wire = b.encrypt(b"y", b"", &mut rng).unwrap();
-            let used = **b.dh_secret.as_ref().unwrap();
+            let used = ***b.dh_secret.as_ref().unwrap();
             a.decrypt(&wire, b"", 0).unwrap();
             assert!(a.dh_secret.is_none());
             let wire = a.encrypt(b"z", b"", &mut rng).unwrap();

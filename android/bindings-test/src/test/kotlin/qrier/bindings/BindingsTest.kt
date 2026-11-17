@@ -19,21 +19,22 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
-import uniffi.qrier_ffi.CreateProgress
-import uniffi.qrier_ffi.DiagnosticKind
-import uniffi.qrier_ffi.EventSink
-import uniffi.qrier_ffi.HistoryEntry
-import uniffi.qrier_ffi.NodeConfig
-import uniffi.qrier_ffi.NodeEvent
-import uniffi.qrier_ffi.Phase
-import uniffi.qrier_ffi.PinKind
-import uniffi.qrier_ffi.ProfileSizeChoice
-import uniffi.qrier_ffi.QrierException
-import uniffi.qrier_ffi.QrierNode
-import uniffi.qrier_ffi.SecretVault
-import uniffi.qrier_ffi.SentStatus
-import uniffi.qrier_ffi.VaultException
-import uniffi.qrier_ffi.VaultLevel
+import io.github.qrier_dev.qrier.ffi.CreateProgress
+import io.github.qrier_dev.qrier.ffi.zeroizedBlocks
+import io.github.qrier_dev.qrier.ffi.DiagnosticKind
+import io.github.qrier_dev.qrier.ffi.EventSink
+import io.github.qrier_dev.qrier.ffi.HistoryEntry
+import io.github.qrier_dev.qrier.ffi.NodeConfig
+import io.github.qrier_dev.qrier.ffi.NodeEvent
+import io.github.qrier_dev.qrier.ffi.Phase
+import io.github.qrier_dev.qrier.ffi.PinKind
+import io.github.qrier_dev.qrier.ffi.ProfileSizeChoice
+import io.github.qrier_dev.qrier.ffi.QrierException
+import io.github.qrier_dev.qrier.ffi.QrierNode
+import io.github.qrier_dev.qrier.ffi.SecretVault
+import io.github.qrier_dev.qrier.ffi.SentStatus
+import io.github.qrier_dev.qrier.ffi.VaultException
+import io.github.qrier_dev.qrier.ffi.VaultLevel
 
 /** Довжина файлу профілю в тестах, як у тестах Rust. */
 private const val FILE_LEN: ULong = 4_194_304UL
@@ -210,6 +211,18 @@ class BindingsTest {
         assertTrue(bob.status().passive)
         alice.destroy()
         bob.destroy()
+    }
+
+    @Test
+    fun `the library installs the zeroizing allocator`() = runBlocking {
+        // Лічильник росте лише тоді, коли блоки купи Rust звільняє ZeroizingAlloc (ADR-0090). Якби бібліотека
+        // не поставила його глобальним, будь-які виклики містка лишили б лічильник нулем.
+        val before = zeroizedBlocks()
+        val node = node()
+        node.state()
+        node.diagnostics()
+        val after = zeroizedBlocks()
+        assertTrue(after > before, "ZeroizingAlloc не звільнив жодного блоку: $before → $after")
     }
 
     @Test
