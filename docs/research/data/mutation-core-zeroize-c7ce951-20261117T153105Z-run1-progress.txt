@@ -1,0 +1,331 @@
+2026-11-17T15:31:05Z begin всього=157 commit=c7ce95170b1828f930b40c906e8e075ff8a76df8 змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-core-zeroize.txt
+2026-11-17T15:31:51Z control start qrier-core
+2026-11-17T15:32:41Z control qrier-core збірка=50s
+2026-11-17T15:33:11Z control qrier-core тестів=107 разом=80s найповільніший=15s simultaneous_calls_without_a_known_peer_do_not_loop
+2026-11-17T15:33:11Z control start qrier-crypto
+2026-11-17T15:33:17Z control qrier-crypto збірка=6s
+2026-11-17T15:33:23Z control qrier-crypto тестів=221 разом=12s найповільніший=1s signature_generation
+2026-11-17T15:33:23Z control start qrier-sync
+2026-11-17T15:33:29Z control qrier-sync збірка=6s
+2026-11-17T15:33:54Z control qrier-sync тестів=338 разом=31s найповільніший=11s sync_follows_the_model
+2026-11-17T15:35:06Z прогрів worker=0 16s
+2026-11-17T15:35:06Z start worker=0 ratchet | next_overhead ігнорує майбутній крок
+2026-11-17T15:35:41Z done=1/157 worker=0 caught 35s (збірка 4s, найдовший тест 7s model_k1) ratchet | next_overhead ігнорує майбутній крок
+2026-11-17T15:35:41Z start worker=0 session | node_id ініціатора не входить до SK
+2026-11-17T15:36:18Z done=2/157 worker=0 caught 37s (збірка 5s, найдовший тест 7s model_k1) session | node_id ініціатора не входить до SK
+2026-11-17T15:36:18Z start worker=0 session | init_id не входить до AAD запису про відправника
+2026-11-17T15:36:34Z done=3/157 worker=0 caught 16s (збірка 4s, найдовший тест 4s prekey::tests::pool_limits_are_enforced) session | init_id не входить до AAD запису про відправника
+2026-11-17T15:36:34Z start worker=0 session | Initiation не завершується відповіддю
+2026-11-17T15:36:39Z done=4/157 worker=0 caught 5s (збірка 1s, найдовший тест 1s session::tests::node_id_form_requires_a_known_peer) session | Initiation не завершується відповіддю
+2026-11-17T15:36:40Z start worker=0 ratchet | ek лише в першому повідомленні ланцюга
+2026-11-17T15:36:44Z done=5/157 worker=0 caught 4s (збірка 0s, найдовший тест 1s signature_generation) ratchet | ek лише в першому повідомленні ланцюга
+2026-11-17T15:36:44Z start worker=0 ratchet | ad не входить до AAD тіла
+2026-11-17T15:36:50Z done=6/157 worker=0 caught 6s (збірка 0s, найдовший тест 1s signature_generation) ratchet | ad не входить до AAD тіла
+2026-11-17T15:36:50Z start worker=0 ratchet | термін ключів не застосовується
+2026-11-17T15:36:56Z done=7/157 worker=0 caught 6s (збірка 1s, найдовший тест 1s state_survives_persistence_between_any_two_actions) ratchet | термін ключів не застосовується
+2026-11-17T15:36:56Z start worker=0 sync/command | контакти з карток не читаються
+2026-11-17T15:37:53Z прогрів worker=1 189s
+2026-11-17T15:37:53Z start worker=1 session | next_overhead без Initiation
+2026-11-17T15:37:53Z прогрів worker=2 189s
+2026-11-17T15:37:53Z start worker=2 session | чужий ключ у FirstMessage дає InvalidEncoding
+2026-11-17T15:37:55Z прогрів worker=4 191s
+2026-11-17T15:37:55Z start worker=4 ratchet | next_overhead без ek
+2026-11-17T15:37:55Z прогрів worker=3 189s
+2026-11-17T15:37:55Z start worker=3 ratchet | перелік довжин заголовка не перевіряється
+2026-11-17T15:37:55Z прогрів worker=5 189s
+2026-11-17T15:37:55Z start worker=5 ratchet | next_overhead без ct
+2026-11-17T15:38:01Z done=8/157 worker=1 caught 8s (збірка 2s, найдовший тест 1s state_survives_persistence_between_any_two_actions) session | next_overhead без Initiation
+2026-11-17T15:38:01Z start worker=1 session | node_id відповідача не входить до SK
+2026-11-17T15:38:01Z done=9/157 worker=2 caught 8s (збірка 2s, найдовший тест 1s skip_limit_is_enforced) session | чужий ключ у FirstMessage дає InvalidEncoding
+2026-11-17T15:38:01Z start worker=2 session | prekey_id не входить до SK
+2026-11-17T15:38:02Z done=10/157 worker=4 caught 7s (збірка 1s, найдовший тест 1s signature_generation) ratchet | next_overhead без ek
+2026-11-17T15:38:02Z start worker=4 session | K не входить до SK
+2026-11-17T15:38:02Z done=11/157 worker=3 survived 7s (збірка 1s, найдовший тест 1s state_survives_persistence_between_any_two_actions) ratchet | перелік довжин заголовка не перевіряється
+2026-11-17T15:38:02Z start worker=3 session | ct_1 не входить до SK
+2026-11-17T15:38:02Z done=12/157 worker=5 caught 7s (збірка 1s, найдовший тест 1s state_survives_persistence_between_any_two_actions) ratchet | next_overhead без ct
+2026-11-17T15:38:02Z start worker=5 session | dh_a не входить до SK
+2026-11-17T15:38:06Z done=13/157 worker=0 caught 70s (збірка 2s, найдовший тест 29s published_table_is_current) sync/command | контакти з карток не читаються
+2026-11-17T15:38:06Z start worker=0 sync/command | скан від найстаріших
+2026-11-17T15:38:08Z done=14/157 worker=1 caught 7s (збірка 1s, найдовший тест 1s state_survives_persistence_between_any_two_actions) session | node_id відповідача не входить до SK
+2026-11-17T15:38:08Z start worker=1 session | pre-key споживається до AEAD
+2026-11-17T15:38:08Z done=15/157 worker=2 caught 7s (збірка 1s, найдовший тест 1s ratchet::tests::state_does_not_contain_old_keys) session | prekey_id не входить до SK
+2026-11-17T15:38:08Z start worker=2 session | pre-key не споживається
+2026-11-17T15:38:09Z done=16/157 worker=4 caught 7s (збірка 1s, найдовший тест 2s model_k1) session | K не входить до SK
+2026-11-17T15:38:09Z start worker=4 session | ct_2 не входить до SK
+2026-11-17T15:38:09Z done=17/157 worker=5 caught 7s (збірка 1s, найдовший тест 2s model_k1) session | dh_a не входить до SK
+2026-11-17T15:38:09Z start worker=5 session | відповідач не входить до ключа запису про відправника
+2026-11-17T15:38:09Z done=18/157 worker=3 caught 7s (збірка 1s, найдовший тест 2s model_k4) session | ct_1 не входить до SK
+2026-11-17T15:38:09Z start worker=3 session | без перевірки AlreadyResponded
+2026-11-17T15:38:15Z done=19/157 worker=1 caught 7s (збірка 1s, найдовший тест 1s state_survives_persistence_between_any_two_actions) session | pre-key споживається до AEAD
+2026-11-17T15:38:15Z start worker=1 session | без політики K
+2026-11-17T15:38:15Z done=20/157 worker=2 caught 7s (збірка 1s, найдовший тест 1s state_survives_persistence_between_any_two_actions) session | pre-key не споживається
+2026-11-17T15:38:15Z start worker=2 session | межа політики K
+2026-11-17T15:38:15Z done=21/157 worker=4 caught 6s (збірка 1s, найдовший тест 2s model_k1) session | ct_2 не входить до SK
+2026-11-17T15:38:15Z start worker=4 session | чужі ключі під Node ID приймаються
+2026-11-17T15:38:16Z done=22/157 worker=5 caught 7s (збірка 1s, найдовший тест 2s model_k1) session | відповідач не входить до ключа запису про відправника
+2026-11-17T15:38:16Z start worker=5 session | Initiation із фіксованим nonce
+2026-11-17T15:38:16Z done=23/157 worker=3 caught 7s (збірка 1s, найдовший тест 1s signature_generation) session | без перевірки AlreadyResponded
+2026-11-17T15:38:16Z start worker=3 session | без абсолютної межі K у відповідача
+2026-11-17T15:38:21Z done=24/157 worker=2 caught 6s (збірка 1s, найдовший тест 1s overhead_by_k) session | межа політики K
+2026-11-17T15:38:21Z start worker=2 ratchet | encrypt не атомарний
+2026-11-17T15:38:22Z done=25/157 worker=1 caught 7s (збірка 1s, найдовший тест 1s signature_verification) session | без політики K
+2026-11-17T15:38:22Z start worker=1 ratchet | decrypt не атомарний
+2026-11-17T15:38:22Z done=26/157 worker=5 caught 6s (збірка 1s, найдовший тест 1s session_init_and_first_ratchet_step) session | Initiation із фіксованим nonce
+2026-11-17T15:38:22Z start worker=5 session | ініціатор зберігає невикористаний секрет
+2026-11-17T15:38:22Z done=27/157 worker=4 caught 7s (збірка 1s, найдовший тест 1s state_survives_persistence_between_any_two_actions) session | чужі ключі під Node ID приймаються
+2026-11-17T15:38:22Z start worker=4 session | ключі тегів напрямків переплутано
+2026-11-17T15:38:22Z done=28/157 worker=3 caught 6s (збірка 1s, найдовший тест 1s skip_limit_is_enforced) session | без абсолютної межі K у відповідача
+2026-11-17T15:38:22Z start worker=3 ratchet | PQ-крок не виконується при надсиланні
+2026-11-17T15:38:26Z done=29/157 worker=3 caught 4s (збірка 2s, найдовший тест 1s skip_limit_is_enforced) ratchet | PQ-крок не виконується при надсиланні
+2026-11-17T15:38:26Z start worker=3 ratchet | aad не входить до AEAD тіла
+2026-11-17T15:38:27Z done=30/157 worker=1 caught 5s (збірка 1s, найдовший тест 1s skipped_keys_are_evicted_at_the_total_limit) ratchet | decrypt не атомарний
+2026-11-17T15:38:27Z start worker=1 ratchet | секрет ML-KEM не стирається
+2026-11-17T15:38:28Z done=31/157 worker=2 caught 7s (збірка 1s, найдовший тест 1s state_survives_persistence_between_any_two_actions) ratchet | encrypt не атомарний
+2026-11-17T15:38:28Z start worker=2 ratchet | ключ пропущеного не стирається
+2026-11-17T15:38:29Z done=32/157 worker=5 caught 7s (збірка 1s, найдовший тест 1s signature_generation) session | ініціатор зберігає невикористаний секрет
+2026-11-17T15:38:29Z start worker=5 ratchet | ct лише в першому повідомленні ланцюга
+2026-11-17T15:38:29Z done=33/157 worker=4 caught 7s (збірка 1s, найдовший тест 1s state_survives_persistence_between_any_two_actions) session | ключі тегів напрямків переплутано
+2026-11-17T15:38:29Z start worker=4 ratchet | немає звіряння з розкладом
+2026-11-17T15:38:33Z done=34/157 worker=2 caught 5s (збірка 1s, найдовший тест 1s old_chain_messages_arrive_after_new_chains) ratchet | ключ пропущеного не стирається
+2026-11-17T15:38:33Z start worker=2 ratchet | max_skip не перевіряється
+2026-11-17T15:38:33Z done=35/157 worker=3 caught 7s (збірка 1s, найдовший тест 1s signature_generation) ratchet | aad не входить до AEAD тіла
+2026-11-17T15:38:33Z start worker=3 ratchet | межа max_skip
+2026-11-17T15:38:33Z done=36/157 worker=5 caught 4s (збірка 1s, найдовший тест 1s skip_limit_is_enforced) ratchet | ct лише в першому повідомленні ланцюга
+2026-11-17T15:38:33Z start worker=5 ratchet | заголовок не входить до AAD тіла
+2026-11-17T15:38:34Z done=37/157 worker=1 caught 7s (збірка 1s, найдовший тест 1s signature_generation) ratchet | секрет ML-KEM не стирається
+2026-11-17T15:38:34Z start worker=1 ratchet | Replay не перевіряється
+2026-11-17T15:38:35Z done=38/157 worker=4 caught 6s (збірка 1s, найдовший тест 2s model_k1) ratchet | немає звіряння з розкладом
+2026-11-17T15:38:35Z start worker=4 ratchet | довжина aad не кодується
+2026-11-17T15:38:37Z done=39/157 worker=0 caught 31s (збірка 2s, найдовший тест 12s sync_follows_the_model) sync/command | скан від найстаріших
+2026-11-17T15:38:37Z start worker=0 sync/command | великий вичерпує бюджет сканування
+2026-11-17T15:38:39Z done=40/157 worker=2 caught 6s (збірка 0s, найдовший тест 1s ratchet::tests::root_recovers_from_state_copy_within_k_steps_against_broken_x25519) ratchet | max_skip не перевіряється
+2026-11-17T15:38:39Z start worker=2 ratchet | ek співрозмовника не перевіряється
+2026-11-17T15:38:39Z done=41/157 worker=3 caught 6s (збірка 0s, найдовший тест 1s ratchet::tests::root_recovers_from_state_copy_within_k_steps_against_broken_x25519) ratchet | межа max_skip
+2026-11-17T15:38:39Z start worker=3 ratchet | використаний X25519 не стирається
+2026-11-17T15:38:40Z done=42/157 worker=5 caught 7s (збірка 1s, найдовший тест 2s model_k1) ratchet | заголовок не входить до AAD тіла
+2026-11-17T15:38:40Z start worker=5 ratchet | витісняються найновіші
+2026-11-17T15:38:41Z done=43/157 worker=1 caught 7s (збірка 1s, найдовший тест 2s model_k1) ratchet | Replay не перевіряється
+2026-11-17T15:38:41Z start worker=1 ratchet | новий ланцюг без нашої відповіді
+2026-11-17T15:38:42Z done=44/157 worker=4 caught 7s (збірка 1s, найдовший тест 1s skip_limit_is_enforced) ratchet | довжина aad не кодується
+2026-11-17T15:38:42Z start worker=4 ratchet | витіснення не працює
+2026-11-17T15:38:46Z done=45/157 worker=2 caught 7s (збірка 1s, найдовший тест 1s signature_generation) ratchet | ek співрозмовника не перевіряється
+2026-11-17T15:38:46Z start worker=2 sync/command | співрозмовники сесій не є контактами
+2026-11-17T15:38:46Z done=46/157 worker=3 caught 7s (збірка 1s, найдовший тест 1s state_survives_persistence_between_any_two_actions) ratchet | використаний X25519 не стирається
+2026-11-17T15:38:46Z start worker=3 sync/command | контакт дублюється
+2026-11-17T15:38:47Z done=47/157 worker=5 caught 7s (збірка 1s, найдовший тест 2s model_k1) ratchet | витісняються найновіші
+2026-11-17T15:38:47Z start worker=5 sync/command | seen без межі
+2026-11-17T15:38:48Z done=48/157 worker=1 survived 7s (збірка 0s, найдовший тест 1s state_survives_persistence_between_any_two_actions) ratchet | новий ланцюг без нашої відповіді
+2026-11-17T15:38:48Z start worker=1 sync/command | зустріч бере й сесії відкритих запитів
+2026-11-17T15:38:50Z done=49/157 worker=4 caught 8s (збірка 1s, найдовший тест 2s model_k1) ratchet | витіснення не працює
+2026-11-17T15:38:50Z start worker=4 ratchet | межа K у стані не перевіряється
+2026-11-17T15:38:56Z done=50/157 worker=4 caught 6s (збірка 1s, найдовший тест 2s model_k1) ratchet | межа K у стані не перевіряється
+2026-11-17T15:38:56Z start worker=4 sync/command | скан бере збіги
+2026-11-17T15:39:10Z done=51/157 worker=0 caught 33s (збірка 2s, найдовший тест 13s sync_follows_the_model) sync/command | великий вичерпує бюджет сканування
+2026-11-17T15:39:10Z start worker=0 sync/command | остання копія власного йде
+2026-11-17T15:39:10Z done=52/157 worker=4 caught 14s (збірка 2s, найдовший тест 8s published_table_is_current) sync/command | скан бере збіги
+2026-11-17T15:39:10Z start worker=4 sync/command | зустріч не пишеться у сховище
+2026-11-17T15:39:19Z done=53/157 worker=2 caught 33s (збірка 2s, найдовший тест 13s published_table_is_current) sync/command | співрозмовники сесій не є контактами
+2026-11-17T15:39:19Z start worker=2 sync/command | квота peer не перевіряється
+2026-11-17T15:39:19Z done=54/157 worker=3 caught 33s (збірка 2s, найдовший тест 13s published_table_is_current) sync/command | контакт дублюється
+2026-11-17T15:39:19Z start worker=3 sync/command | теги без фільтра
+2026-11-17T15:39:20Z done=55/157 worker=5 caught 33s (збірка 2s, найдовший тест 12s sync_follows_the_model) sync/command | seen без межі
+2026-11-17T15:39:20Z start worker=5 sync/command | докази застосовуються лише перші
+2026-11-17T15:39:21Z done=56/157 worker=1 caught 33s (збірка 2s, найдовший тест 13s sync_follows_the_model) sync/command | зустріч бере й сесії відкритих запитів
+2026-11-17T15:39:21Z start worker=1 sync/command | відомий не відхиляється
+2026-11-17T15:39:35Z done=57/157 worker=3 caught 16s (збірка 1s, найдовший тест 10s published_table_is_current) sync/command | теги без фільтра
+2026-11-17T15:39:35Z start worker=3 sync/command | збіг передається як копія
+2026-11-17T15:39:41Z done=58/157 worker=0 caught 31s (збірка 1s, найдовший тест 12s sync_follows_the_model) sync/command | остання копія власного йде
+2026-11-17T15:39:41Z start worker=0 sync/command | порядок не від політики
+2026-11-17T15:39:42Z done=59/157 worker=4 caught 32s (збірка 1s, найдовший тест 13s sync_follows_the_model) sync/command | зустріч не пишеться у сховище
+2026-11-17T15:39:42Z start worker=4 sync/command | скан лишає старші
+2026-11-17T15:39:51Z done=60/157 worker=2 caught 32s (збірка 1s, найдовший тест 12s sync_follows_the_model) sync/command | квота peer не перевіряється
+2026-11-17T15:39:51Z start worker=2 sync/command | збіг витрачає копії
+2026-11-17T15:39:53Z done=61/157 worker=5 caught 33s (збірка 2s, найдовший тест 13s sync_follows_the_model) sync/command | докази застосовуються лише перші
+2026-11-17T15:39:53Z start worker=5 sync/command | скан без межі
+2026-11-17T15:39:53Z done=62/157 worker=1 caught 32s (збірка 2s, найдовший тест 13s sync_follows_the_model) sync/command | відомий не відхиляється
+2026-11-17T15:39:53Z start worker=1 sync/command | клас 64 KiB витрачає бюджет сканування
+2026-11-17T15:40:06Z done=63/157 worker=3 caught 31s (збірка 1s, найдовший тест 14s sync_follows_the_model) sync/command | збіг передається як копія
+2026-11-17T15:40:06Z start worker=3 sync/command | контакт не доходить до політики
+2026-11-17T15:40:12Z done=64/157 worker=0 caught 31s (збірка 1s, найдовший тест 12s sync_follows_the_model) sync/command | порядок не від політики
+2026-11-17T15:40:12Z start worker=0 sync/command | контакт не доходить до пріоритету
+2026-11-17T15:40:13Z done=65/157 worker=4 caught 31s (збірка 1s, найдовший тест 13s sync_follows_the_model) sync/command | скан лишає старші
+2026-11-17T15:40:13Z start worker=4 sync/command | теги без межі кількості
+2026-11-17T15:40:23Z done=66/157 worker=2 caught 32s (збірка 1s, найдовший тест 13s sync_follows_the_model) sync/command | збіг витрачає копії
+2026-11-17T15:40:23Z start worker=2 sync/command | копії лишаються незмінними
+2026-11-17T15:40:25Z done=67/157 worker=5 caught 32s (збірка 1s, найдовший тест 13s sync_follows_the_model) sync/command | скан без межі
+2026-11-17T15:40:25Z start worker=5 sync/command | теги без межі байтів
+2026-11-17T15:40:25Z done=68/157 worker=1 caught 32s (збірка 2s, найдовший тест 13s sync_follows_the_model) sync/command | клас 64 KiB витрачає бюджет сканування
+2026-11-17T15:40:25Z start worker=1 sync/command | нуль копій передається
+2026-11-17T15:40:37Z done=69/157 worker=3 caught 31s (збірка 1s, найдовший тест 13s sync_follows_the_model) sync/command | контакт не доходить до політики
+2026-11-17T15:40:37Z start worker=3 sync/command | лінк не доходить до політики
+2026-11-17T15:40:43Z done=70/157 worker=0 caught 31s (збірка 2s, найдовший тест 12s sync_follows_the_model) sync/command | контакт не доходить до пріоритету
+2026-11-17T15:40:43Z start worker=0 sync/command | передача контакту не пише статистику
+2026-11-17T15:40:44Z done=71/157 worker=4 caught 31s (збірка 1s, найдовший тест 12s sync_follows_the_model) sync/command | теги без межі кількості
+2026-11-17T15:40:44Z start worker=4 sync/command | клас контакту як решта
+2026-11-17T15:40:54Z done=72/157 worker=2 caught 31s (збірка 1s, найдовший тест 13s sync_follows_the_model) sync/command | копії лишаються незмінними
+2026-11-17T15:40:54Z start worker=2 sync/command | власність не доходить до політики
+2026-11-17T15:40:56Z done=73/157 worker=1 caught 31s (збірка 1s, найдовший тест 13s sync_follows_the_model) sync/command | нуль копій передається
+2026-11-17T15:40:56Z start worker=1 sync/command | підказка не доходить до політики
+2026-11-17T15:40:56Z done=74/157 worker=5 caught 31s (збірка 1s, найдовший тест 13s sync_follows_the_model) sync/command | теги без межі байтів
+2026-11-17T15:40:56Z start worker=5 sync/command | політика не вирішує
+2026-11-17T15:41:08Z done=75/157 worker=3 caught 31s (збірка 1s, найдовший тест 13s sync_follows_the_model) sync/command | лінк не доходить до політики
+2026-11-17T15:41:08Z start worker=3 sync/command | пакет лише перший
+2026-11-17T15:41:14Z done=76/157 worker=0 caught 31s (збірка 1s, найдовший тест 12s sync_follows_the_model) sync/command | передача контакту не пише статистику
+2026-11-17T15:41:14Z start worker=0 core/node | L власних не з параметра
+2026-11-17T15:41:15Z done=77/157 worker=4 caught 31s (збірка 1s, найдовший тест 12s sync_follows_the_model) sync/command | клас контакту як решта
+2026-11-17T15:41:15Z start worker=4 sync/command | віддає більше, ніж є
+2026-11-17T15:41:22Z done=78/157 worker=3 caught 14s (збірка 1s, найдовший тест 8s published_table_is_current) sync/command | пакет лише перший
+2026-11-17T15:41:22Z start worker=3 core/node | TTL ACK не з параметра
+2026-11-17T15:41:25Z done=79/157 worker=2 caught 31s (збірка 1s, найдовший тест 13s sync_follows_the_model) sync/command | власність не доходить до політики
+2026-11-17T15:41:25Z start worker=2 sync/command | копії не записуються
+2026-11-17T15:41:27Z done=80/157 worker=1 caught 31s (збірка 2s, найдовший тест 12s sync_follows_the_model) sync/command | підказка не доходить до політики
+2026-11-17T15:41:27Z start worker=1 sync/command | доказ роботи без перевірки
+2026-11-17T15:41:27Z done=81/157 worker=5 caught 31s (збірка 2s, найдовший тест 13s sync_follows_the_model) sync/command | політика не вирішує
+2026-11-17T15:41:27Z start worker=5 sync/command | лишає більше, ніж є
+2026-11-17T15:41:45Z done=82/157 worker=4 caught 30s (збірка 1s, найдовший тест 12s sync_follows_the_model) sync/command | віддає більше, ніж є
+2026-11-17T15:41:45Z start worker=4 sync/command | лінк із команди не передається
+2026-11-17T15:41:54Z done=83/157 worker=2 caught 29s (збірка 1s, найдовший тест 11s sync_follows_the_model) sync/command | копії не записуються
+2026-11-17T15:41:54Z start worker=2 core/node | L ACK не з параметра
+2026-11-17T15:41:55Z done=84/157 worker=3 caught 33s (збірка 1s, найдовший тест 18s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | TTL ACK не з параметра
+2026-11-17T15:41:55Z start worker=3 core/node | тег сесії завжди
+2026-11-17T15:41:56Z done=85/157 worker=0 caught 42s (збірка 2s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | L власних не з параметра
+2026-11-17T15:41:56Z start worker=0 core/node | сесія без відповіді обирається
+2026-11-17T15:41:57Z done=86/157 worker=1 caught 30s (збірка 2s, найдовший тест 12s sync_follows_the_model) sync/command | доказ роботи без перевірки
+2026-11-17T15:41:57Z start worker=1 core/node | TTL власних не з параметра
+2026-11-17T15:41:57Z done=87/157 worker=5 caught 30s (збірка 2s, найдовший тест 12s sync_follows_the_model) sync/command | лишає більше, ніж є
+2026-11-17T15:41:57Z start worker=5 sync/command | пріоритет не від політики
+2026-11-17T15:42:14Z done=88/157 worker=4 caught 29s (збірка 1s, найдовший тест 11s sync_follows_the_model) sync/command | лінк із команди не передається
+2026-11-17T15:42:14Z start worker=4 sync/command | мітка peer не передається
+2026-11-17T15:42:25Z done=89/157 worker=5 caught 28s (збірка 2s, найдовший тест 11s sync_follows_the_model) sync/command | пріоритет не від політики
+2026-11-17T15:42:25Z start worker=5 core/node | γ обміну типове
+2026-11-17T15:42:27Z done=90/157 worker=2 caught 33s (збірка 2s, найдовший тест 17s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | L ACK не з параметра
+2026-11-17T15:42:27Z start worker=2 core/node | тег першого контакту завжди
+2026-11-17T15:42:30Z done=91/157 worker=1 caught 33s (збірка 2s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | TTL власних не з параметра
+2026-11-17T15:42:30Z start worker=1 core/node | старіша сесія
+2026-11-17T15:42:36Z done=92/157 worker=0 caught 40s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | сесія без відповіді обирається
+2026-11-17T15:42:36Z start worker=0 core/node | лише найбільший клас
+2026-11-17T15:42:42Z done=93/157 worker=4 caught 28s (збірка 1s, найдовший тест 12s sync_follows_the_model) sync/command | мітка peer не передається
+2026-11-17T15:42:42Z start worker=4 core/node | γ зустрічі типове
+2026-11-17T15:42:58Z done=94/157 worker=5 caught 33s (збірка 2s, найдовший тест 17s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | γ обміну типове
+2026-11-17T15:42:58Z start worker=5 core/node | пріоритет заголовка найнижчий
+2026-11-17T15:43:09Z done=95/157 worker=1 caught 39s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | старіша сесія
+2026-11-17T15:43:09Z start worker=1 core/node | прострочена картка дає ключ
+2026-11-17T15:43:13Z done=96/157 worker=4 caught 31s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | γ зустрічі типове
+2026-11-17T15:43:13Z start worker=4 core/node | без підказки
+2026-11-17T15:43:18Z done=97/157 worker=0 caught 42s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | лише найбільший клас
+2026-11-17T15:43:18Z start worker=0 core/node | sent_at з тексту ігнорується
+2026-11-17T15:43:24Z done=98/157 worker=2 caught 57s (збірка 1s, найдовший тест 45s new_outgoing_calls_at_once_and_simultaneous_calls_settle) core/node | тег першого контакту завжди
+2026-11-17T15:43:24Z start worker=2 core/node | підказки не оновлюються щодня
+2026-11-17T15:43:29Z done=99/157 worker=5 caught 31s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | пріоритет заголовка найнижчий
+2026-11-17T15:43:29Z start worker=5 core/node | lamport з тексту ігнорується
+2026-11-17T15:43:30Z done=100/157 worker=3 caught 95s (збірка 1s, найдовший тест 60s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | тег сесії завжди
+2026-11-17T15:43:30Z start worker=3 core/node | add_contact не скидає підказки
+2026-11-17T15:43:41Z done=101/157 worker=1 caught 32s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | прострочена картка дає ключ
+2026-11-17T15:43:41Z start worker=1 core/node | форма тексту не перевіряється
+2026-11-17T15:43:45Z done=102/157 worker=4 caught 32s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | без підказки
+2026-11-17T15:43:45Z start worker=4 core/node | ACK у напрямку себе
+2026-11-17T15:43:56Z done=103/157 worker=2 caught 32s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | підказки не оновлюються щодня
+2026-11-17T15:43:56Z start worker=2 core/node | невідомий текст валить зустріч
+2026-11-17T15:44:01Z done=104/157 worker=3 caught 31s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | add_contact не скидає підказки
+2026-11-17T15:44:01Z start worker=3 core/node | тег сесії навпаки
+2026-11-17T15:44:03Z done=105/157 worker=0 caught 45s (збірка 1s, найдовший тест 30s a_message_sent_through_core_is_delivered_and_acknowledged) core/node | sent_at з тексту ігнорується
+2026-11-17T15:44:03Z start worker=0 core/node | мітка з ключа лінка
+2026-11-17T15:44:09Z done=106/157 worker=5 caught 40s (збірка 1s, найдовший тест 23s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | lamport з тексту ігнорується
+2026-11-17T15:44:09Z start worker=5 core/node | тег за часом зустрічі
+2026-11-17T15:44:12Z done=107/157 worker=1 caught 31s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | форма тексту не перевіряється
+2026-11-17T15:44:12Z start worker=1 core/node | мітка без ротації
+2026-11-17T15:44:16Z done=108/157 worker=4 caught 31s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | ACK у напрямку себе
+2026-11-17T15:44:16Z start worker=4 core/node | тег першого контакту навпаки
+2026-11-17T15:44:35Z done=109/157 worker=2 caught 39s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | невідомий текст валить зустріч
+2026-11-17T15:44:35Z start worker=2 core/node | доставлене не в звіті
+2026-11-17T15:44:40Z done=110/157 worker=5 caught 31s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | тег за часом зустрічі
+2026-11-17T15:44:40Z start worker=5 core/node | бан не перевіряється
+2026-11-17T15:44:43Z done=111/157 worker=0 caught 40s (збірка 1s, найдовший тест 23s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | мітка з ключа лінка
+2026-11-17T15:44:43Z start worker=0 core/node | зустрічі одночасно
+2026-11-17T15:44:44Z done=112/157 worker=1 caught 32s (збірка 2s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | мітка без ротації
+2026-11-17T15:44:44Z start worker=1 core/node | зустріч не завершується
+2026-11-17T15:44:58Z done=113/157 worker=3 caught 57s (збірка 2s, найдовший тест 45s new_outgoing_calls_at_once_and_simultaneous_calls_settle) core/node | тег сесії навпаки
+2026-11-17T15:44:58Z start worker=3 core/node | межа бану нестрога
+2026-11-17T15:45:12Z done=114/157 worker=5 caught 32s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | бан не перевіряється
+2026-11-17T15:45:12Z start worker=5 core/node | залишок очищення чекає проміжку
+2026-11-17T15:45:13Z done=115/157 worker=0 caught 30s (збірка 1s, найдовший тест 15s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | зустрічі одночасно
+2026-11-17T15:45:13Z start worker=0 core/node | очищення під час зустрічі
+2026-11-17T15:45:17Z done=116/157 worker=1 caught 33s (збірка 1s, найдовший тест 30s a_courier_with_two_transports_carries_a_message_and_its_ack) core/node | зустріч не завершується
+2026-11-17T15:45:17Z start worker=1 core/node | очищення наприкінці зустрічі пропущено
+2026-11-17T15:45:37Z done=117/157 worker=3 caught 39s (збірка 1s, найдовший тест 23s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | межа бану нестрога
+2026-11-17T15:45:37Z start worker=3 core/node | межа ротації строга
+2026-11-17T15:45:43Z done=118/157 worker=5 caught 31s (збірка 1s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | залишок очищення чекає проміжку
+2026-11-17T15:45:43Z start worker=5 core/node | доказ ACK-bundle не в звіті
+2026-11-17T15:45:44Z done=119/157 worker=0 caught 31s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | очищення під час зустрічі
+2026-11-17T15:45:44Z start worker=0 core/node | видалене ACK-bundle не в звіті
+2026-11-17T15:45:48Z done=120/157 worker=1 caught 31s (збірка 1s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | очищення наприкінці зустрічі пропущено
+2026-11-17T15:45:48Z start worker=1 core/node | стратегія вузла не діє
+2026-11-17T15:45:49Z done=121/157 worker=4 caught 93s (збірка 1s, найдовший тест 60s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | тег першого контакту навпаки
+2026-11-17T15:45:49Z start worker=4 core/node | бан миттєвий
+2026-11-17T15:46:08Z done=122/157 worker=3 caught 31s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | межа ротації строга
+2026-11-17T15:46:08Z start worker=3 core/node | доказ ACK не в звіті
+2026-11-17T15:46:14Z done=123/157 worker=5 caught 31s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | доказ ACK-bundle не в звіті
+2026-11-17T15:46:14Z start worker=5 core/node | співрозмовник не в звіті
+2026-11-17T15:46:16Z done=124/157 worker=0 caught 32s (збірка 1s, найдовший тест 17s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | видалене ACK-bundle не в звіті
+2026-11-17T15:46:16Z start worker=0 core/node | межа оновлення за зустріччю строга
+2026-11-17T15:46:19Z done=125/157 worker=1 caught 31s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | стратегія вузла не діє
+2026-11-17T15:46:19Z start worker=1 core/node | оцінка за зустріччю не пишеться
+2026-11-17T15:46:23Z done=126/157 worker=2 caught 108s (збірка 1s, найдовший тест 60s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | доставлене не в звіті
+2026-11-17T15:46:23Z start worker=2 core/node | зустріч не позначається
+2026-11-17T15:46:28Z done=127/157 worker=4 caught 39s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | бан миттєвий
+2026-11-17T15:46:28Z start worker=4 core/node | ротація без нового ключа
+2026-11-17T15:46:28Z done=128/157 worker=4 nocompile 0s (збірка 0s, найдовший тест немає) core/node | ротація без нового ключа
+2026-11-17T15:46:28Z start worker=4 core/node | ACK адресата як повідомлення
+2026-11-17T15:46:46Z done=129/157 worker=5 caught 32s (збірка 1s, найдовший тест 17s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | співрозмовник не в звіті
+2026-11-17T15:46:46Z start worker=5 core/node | транзитивне від одиниці
+2026-11-17T15:46:47Z done=130/157 worker=0 caught 31s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | межа оновлення за зустріччю строга
+2026-11-17T15:46:47Z start worker=0 core/node | оцінки співрозмовника не діють
+2026-11-17T15:46:50Z done=131/157 worker=1 caught 31s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | оцінка за зустріччю не пишеться
+2026-11-17T15:46:50Z start worker=1 core/node | власні оцінки не оновлюються
+2026-11-17T15:46:54Z done=132/157 worker=2 caught 31s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | зустріч не позначається
+2026-11-17T15:46:54Z start worker=2 core/node | байти зустрічі не в звіті
+2026-11-17T15:46:59Z done=133/157 worker=4 caught 31s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | ACK адресата як повідомлення
+2026-11-17T15:46:59Z start worker=4 core/node | кінець сесії не в звіті
+2026-11-17T15:47:25Z done=134/157 worker=2 caught 31s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | байти зустрічі не в звіті
+2026-11-17T15:47:25Z start worker=2 core/node | типова стратегія вузла інша
+2026-11-17T15:47:27Z done=135/157 worker=5 caught 41s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | транзитивне від одиниці
+2026-11-17T15:47:27Z start worker=5 core/node | запиту можна надіслати
+2026-11-17T15:47:28Z done=136/157 worker=0 caught 41s (збірка 2s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | оцінки співрозмовника не діють
+2026-11-17T15:47:28Z start worker=0 core/node | приймається не запит
+2026-11-17T15:47:30Z done=137/157 worker=1 caught 40s (збірка 2s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | власні оцінки не оновлюються
+2026-11-17T15:47:30Z start worker=1 core/node | відхиляється не запит
+2026-11-17T15:47:30Z done=138/157 worker=4 caught 31s (збірка 1s, найдовший тест 15s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | кінець сесії не в звіті
+2026-11-17T15:47:30Z start worker=4 core/node | транзитивне не пишеться
+2026-11-17T15:47:57Z done=139/157 worker=2 caught 32s (збірка 1s, найдовший тест 17s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | типова стратегія вузла інша
+2026-11-17T15:47:57Z start worker=2 core/node | час зустрічі не запам'ятовується
+2026-11-17T15:47:57Z done=140/157 worker=3 caught 109s (збірка 1s, найдовший тест 60s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | доказ ACK не в звіті
+2026-11-17T15:47:57Z start worker=3 core/node | великі не лічаться
+2026-11-17T15:48:00Z done=141/157 worker=0 caught 32s (збірка 1s, найдовший тест 17s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | приймається не запит
+2026-11-17T15:48:00Z start worker=0 core/node | передача власних не лічиться
+2026-11-17T15:48:01Z done=142/157 worker=1 caught 31s (збірка 2s, найдовший тест 15s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | відхиляється не запит
+2026-11-17T15:48:01Z start worker=1 core/node | збережений режим ігнорується
+2026-11-17T15:48:07Z done=143/157 worker=5 caught 40s (збірка 0s, найдовший тест 23s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | запиту можна надіслати
+2026-11-17T15:48:07Z start worker=5 core/node | відкинуте перше повідомлення не пам'ятається
+2026-11-17T15:48:09Z done=144/157 worker=4 caught 39s (збірка 2s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | транзитивне не пишеться
+2026-11-17T15:48:09Z start worker=4 core/node | нерозкрите перше повідомлення не пам'ятається
+2026-11-17T15:48:31Z done=145/157 worker=2 caught 34s (збірка 2s, найдовший тест 17s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | час зустрічі не запам'ятовується
+2026-11-17T15:48:31Z start worker=2 core/node | підказки порожні
+2026-11-17T15:48:33Z done=146/157 worker=1 caught 32s (збірка 2s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | збережений режим ігнорується
+2026-11-17T15:48:38Z done=147/157 worker=3 caught 41s (збірка 2s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | великі не лічаться
+2026-11-17T15:48:38Z start worker=3 core/node | статистика контакта не діє
+2026-11-17T15:48:40Z done=148/157 worker=4 caught 31s (збірка 2s, найдовший тест 15s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | нерозкрите перше повідомлення не пам'ятається
+2026-11-17T15:48:40Z start worker=4 sync/command | ключі тегів у load_local виймаються з вектора
+2026-11-17T15:48:45Z done=149/157 worker=0 caught 45s (збірка 1s, найдовший тест 31s a_courier_with_two_transports_carries_a_message_and_its_ack) core/node | передача власних не лічиться
+2026-11-17T15:48:46Z done=150/157 worker=5 caught 39s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | відкинуте перше повідомлення не пам'ятається
+2026-11-17T15:49:09Z done=151/157 worker=3 caught 31s (збірка 1s, найдовший тест 16s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | статистика контакта не діє
+2026-11-17T15:49:09Z start worker=3 core/node | відмова запиту обриває зустріч
+2026-11-17T15:49:10Z done=152/157 worker=2 caught 39s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | підказки порожні
+2026-11-17T15:49:10Z start worker=2 core/node | відхиленому надсилається сплячою сесією
+2026-11-17T15:49:19Z done=153/157 worker=4 caught 39s (збірка 2s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) sync/command | ключі тегів у load_local виймаються з вектора
+2026-11-17T15:49:48Z done=154/157 worker=3 caught 39s (збірка 2s, найдовший тест 23s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | відмова запиту обриває зустріч
+2026-11-17T15:49:48Z start worker=3 core/node | сесії в deliver виймаються з вектора
+2026-11-17T15:49:48Z done=155/157 worker=2 caught 38s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | відхиленому надсилається сплячою сесією
+2026-11-17T15:49:48Z start worker=2 core/node | ключі тегів у deliver виймаються з вектора
+2026-11-17T15:50:18Z done=156/157 worker=3 caught 30s (збірка 1s, найдовший тест 15s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | сесії в deliver виймаються з вектора
+2026-11-17T15:50:26Z done=157/157 worker=2 caught 38s (збірка 2s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | ключі тегів у deliver виймаються з вектора
+2026-11-17T15:50:26Z finished найбільше_в_пам'яті=334МіБ

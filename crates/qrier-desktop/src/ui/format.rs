@@ -89,15 +89,16 @@ pub fn short_time_at(unix: u64, unix_offset: i32, now: u64, now_offset: i32) -> 
     }
 }
 
-/// Зсув місцевого часу від UTC у момент `unix`, секунд: часовий пояс ОС (`chrono`, фіча `clock`;
-/// рішення власника 2026-11-11). Якщо пояс не визначено, — UTC.
+/// Зсув місцевого часу від UTC у момент `unix`, секунд: часовий пояс ОС (`jiff`; рішення власника
+/// 2026-11-11 і 2026-11-17, ADR-0084). Якщо пояс не визначено, — UTC.
 #[must_use]
 pub fn local_offset(unix: u64) -> i32 {
-    use chrono::{Offset, TimeZone};
     i64::try_from(unix)
         .ok()
-        .and_then(|secs| chrono::Local.timestamp_opt(secs, 0).single())
-        .map_or(0, |time| time.offset().fix().local_minus_utc())
+        .and_then(|secs| jiff::Timestamp::from_second(secs).ok())
+        .map_or(0, |moment| {
+            jiff::tz::TimeZone::system().to_offset(moment).seconds()
+        })
 }
 
 /// Час Unix за місцевим часом машини.

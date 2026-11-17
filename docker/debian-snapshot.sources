@@ -1,17 +1,17 @@
 # Джерела apt для образів збірки (ADR-0089): знімок snapshot.debian.org з датою в адресі, а не дзеркало.
-# Дата та сама, що й у базового образу rust:1.99.1-bookworm (його /etc/apt/sources.list.d/debian.sources).
+# Дата та сама, що й у базового образу rust:1.100.0-bookworm (його /etc/apt/sources.list.d/debian.sources).
 # Підписи перевіряються (Signed-By); вимкнено лише строк дійсності Release, бо знімок за визначенням старий.
 # Змінювати дату лише разом із версіями пакетів у Dockerfile і docs/research/plots/Dockerfile.
 
 Types: deb
-URIs: http://snapshot.debian.org/archive/debian/20261027T000000Z
+URIs: http://snapshot.debian.org/archive/debian/20261104T212339Z
 Suites: bookworm bookworm-updates
 Components: main
 Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
 Check-Valid-Until: no
 
 Types: deb
-URIs: http://snapshot.debian.org/archive/debian-security/20261027T000000Z
+URIs: http://snapshot.debian.org/archive/debian-security/20261104T212339Z
 Suites: bookworm-security
 Components: main
 Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg

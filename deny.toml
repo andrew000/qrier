@@ -17,8 +17,6 @@ all-features = true
 ignore = [
     # review-by: 2027-02-01
     { id = "RUSTSEC-2026-0459", reason = "SQLite < 3.54 у SQLCipher (`-wal` з іншим розміром сторінки); виправлення є лише в libsqlite3-sys 0.40.0 через sqlcipher-src, перехід відкладено рішенням власника до ревізії 2027-02-01 (ADR-0024); власний `-wal` має той самий розмір сторінки, вектор вимагає права запису в каталог профілю, поза моделлю загроз; ADR-0066" },
-    # review-by: 2027-02-28
-    { id = "RUSTSEC-2026-0543", reason = "chrono (unmaintained, не вразливість; опубліковано 2026-11-17): лише місцевий час на екрані десктопа — зсув часового поясу ОС, фіча clock (ADR-0084); даних із мережі не розбирає; безпечного оновлення немає, заміна на jiff або time — на рішення власника; ADR-0066" },
     # review-by: 2027-05-31
     { id = "RUSTSEC-2026-0374", reason = "basic-toml (unmaintained, не вразливість): лише під час компіляції, у askama_derive ← askama ← uniffi_bindgen — генераторі Kotlin-прив'язок (qrier-ffi-bindgen), що читає власні шаблони UniFFI; у libqrier_ffi.so й застосунок не потрапляє (cargo tree -p qrier-ffi --target aarch64-linux-android); перегляд — з наступним випуском UniFFI; ADR-0090" },
     # review-by: 2027-05-31
