@@ -1,0 +1,4 @@
+# мутаційна перевірка
+# commit=ab85c2d2e6e98d091661f7a44bf4a667ddb55a5d змінених файлів у crates=0 rustc=rustc 1.100.0 (0ef1bc386 2026-11-09) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+982|core/node|caught|ротація без нового ключа|1|ephemeral_id_does_not_come_from_the_link_key
