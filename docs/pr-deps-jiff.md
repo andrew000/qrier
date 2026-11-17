@@ -54,7 +54,7 @@
 | `just check` | зелений (`cargo deny`: advisories, bans, licenses, sources — ok, без винятку `chrono`) |
 | `just ci` (`act`) | `Job succeeded` |
 | `just test-windows` | зелений |
-| знімки вікна (`just ui-shots`) | 18 знімків `docs/ui` побайтово ті самі (`git status` чистий) |
+| знімки вікна (`just ui-shots`) | 26 знімків `docs/ui` побайтово ті самі (`git status` чистий) |
 | `just build-repro` | збірки ідентичні, 17 артефактів; `qrier-cli` `9ea16ce1…80fc` — той самий, що на `master`; `qrier-desktop` `a23acc9b…2c7c` (на `master` `79e5f171…3c9e`: змінились `jiff` і каталог даних) |
 | `just build-windows` | зелений: `aesni_*`, `vpaes_*` у `libcrypto.lib`, AESENC у `qrier-desktop.exe`; `qrier-desktop.exe` `eab153ea51a7f5911de43ba72e0aeabd97f41d141106c3151f9fdc7f86a12a78`, `qrier-cli.exe` `631de3ede3e1a0e0ded126472f45fb0fdf709a579b63346a4b96704a5819364b` |
 
