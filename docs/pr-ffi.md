@@ -20,7 +20,9 @@
 - **`just boundaries`:**
   - ядро, десктоп і CLI не тягнуть UniFFI;
   - бібліотека під Android не тягне генератора прив'язок.
-- **`just build-repro`:** `qrier-ffi-bindgen` виключено зі збірки, як і симулятор. Без цього фіча `cli` UniFFI потрапляла б у `qrier-ffi` через об'єднання фіч, і `libqrier_ffi.rlib` та генератор між двома збірками різнилися (перший прогін).
+- **`just build-repro`:** робочий простір збирається без `qrier-ffi` і `qrier-ffi-bindgen`, як без симулятора; місток — окремою збіркою `-p qrier-ffi --lib`. Причини:
+  - з генератором фіча `cli` UniFFI потрапляла в `qrier-ffi` через об'єднання фіч, і `libqrier_ffi.rlib` та генератор між двома збірками різнилися (перший прогін);
+  - сам місток змінює фічі спільних із CLI й десктопом залежностей (`indexmap`, `serde_core`; порівняння `cargo tree` з містком і без), тож бінарники CLI й десктопа залежали б від того, чи зібрано поруч місток.
 
 **Нові залежності:**
 - Rust (окремий коміт `092c640`):
@@ -57,15 +59,21 @@
 
 | Перевірка | Результат |
 | --- | --- |
-| `just check` | зелений (зокрема `qrier-ffi` і тести журналу з фічею `debug-diagnostics`) |
-| `just ci` (`act`) | `Job succeeded` |
+| `just check` | зелений на кінцевому дереві: `qrier-ffi`, тести журналу й clippy з фічами `debug-diagnostics,test-support` |
+| `just ci` (`act`) | `Job succeeded` на `9966253`; після нього змінилися лише тест межі журналу, рецепт `build-repro`, clippy з фічами, виняток `chrono` і документи — на кінцевому дереві зелений `just check` |
 | `just test-windows` | зелений: 29 тестових бінарників, зокрема `qrier-keystore`, `qrier-core` (`tests/session.rs`), `qrier-desktop` (`tests/shots.rs`) |
 | S1 | побайтово як базова (`run-9966253-20261117T101503Z`) |
-| `just build-repro` | збірки ідентичні, 19 артефактів; `qrier-cli` `ae06a79b…10`, `qrier-desktop` `733d514d…120a`, `libqrier_ffi.so` (linux-x86_64) `bfc8b78d…b287`. Хеші десктопа й CLI відрізняються від `master`, бо змінився `qrier-keystore` (`Kind`) |
+| `just build-repro` | збірки ідентичні, 27 артефактів (місток окремою збіркою); `qrier-cli` `5975aafa…e346`, `qrier-desktop` `5f3083b3…eac1`, `libqrier_ffi.so` (linux-x86_64) `8d3a1135…e77e`. Хеші CLI й десктопа від містка не залежать і відрізняються від `master` лише через вихідний код: `Kind::AndroidKeystore` у `qrier-keystore` і гілку `match` десктопа. Версії в `Cargo.lock` не змінилися, змінилася лише мітка `nom` (тепер дві версії в дереві) |
 | `just android-repro` | збірки ідентичні, 6 артефактів; `libqrier_ffi.so`: arm64-v8a `57e74dfe…9d19`, x86_64 `bd5e2d8e…1b15` |
 | ELF `.so` | обидва ABI: LOAD 0x4000 (16 KB); `NEEDED` — лише `libdl`, `liblog`, `libm`, `libc`; OpenSSL 3.6.3 з асемблером; 43 експортовані функції містка; ні `diagnostics_persistent`, ні `for_tests` |
 | `just ffi-test` | 7 JVM-тестів зелені (`--offline`, суми перевірено) |
 | мутації `qrier-ffi` | 33, **виявлено всі** ([розділ](research/mutation-testing.md#гілка-ffi-етап-2)) |
+
+## Чого перевірки не покривають
+
+- **Реєстрацію аллокатора** в бібліотеці (`#[global_allocator]` у `lib.rs`) тести Rust не компілюють: усі вони з фічею `witness`. Тест доводить функцію затирання й код містка; те, що release-бібліотека справді ставить `ZeroizingAlloc`, видно лише з коду. Дешеве покриття — лічильник затирань під `test-support` і перевірка в JVM-тесті; пропоную в `android-app`.
+- **JVM-тести прив'язок** не входять у `just ci`: їм потрібен образ `android`.
+- **Проміжні коміти** (`092c640` — залежність із мінімальною бібліотекою) окремо `just check` не проходили; зелений — кінцевий стан гілки.
 
 ## На рішення власника
 
