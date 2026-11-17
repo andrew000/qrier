@@ -1,0 +1,36 @@
+[package]
+name = "qrier-ffi"
+description = "Місток Rust ↔ Kotlin для Android-застосунку Qrier: UniFFI над qrier-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# `cdylib` — libqrier_ffi.so для застосунку й JVM-тестів прив'язок; `lib` — тести Rust і uniffi-bindgen.
+crate-type = ["cdylib", "lib"]
+
+[features]
+# Журнал діагностики між запусками (відповідь власника 7, доповнення): лише для debug-збірки застосунку.
+# Release-бібліотека збирається без цієї фічі, тож коду журналу в ній немає (перевіряє tools/android-check-elf.sh).
+debug-diagnostics = []
+# Малі профілі й швидкий Argon2 для тестів і JVM-тестів прив'язок (`QrierNode.forTests`). Release без неї.
+test-support = ["qrier-core/test-support"]
+# Тести затирання: замість аллокатора містка ставлять власний аллокатор-свідок.
+witness = []
+
+[dependencies]
+# Без Secret Service: на Android і в JVM-тестах секрети тримає SecretVault (Android Keystore).
+qrier-core = { path = "../qrier-core", default-features = false }
+qrier-keystore = { path = "../qrier-keystore", default-features = false }
+tokio = { version = "=1.54.1", default-features = false, features = ["rt", "rt-multi-thread", "sync", "time"] }
+# Прив'язки Kotlin через proc-макроси (ADR-0090, docs/plan-ffi.md).
+uniffi = { version = "=0.32.2", default-features = false }
+zeroize = "=1.9.1"
+
+[dev-dependencies]
+qrier-core = { path = "../qrier-core", default-features = false, features = ["test-support"] }
+qrier-ffi = { path = ".", features = ["test-support", "witness"] }
+qrier-transport = { path = "../qrier-transport" }
+tokio = { version = "=1.54.1", default-features = false, features = ["rt", "rt-multi-thread", "sync", "time", "macros", "io-util"] }

@@ -1,0 +1,15 @@
+[package]
+name = "qrier-ffi-bindgen"
+description = "Генератор Kotlin-прив'язок qrier-ffi (uniffi-bindgen у режимі бібліотеки); лише для збірки"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/main.rs"
+
+[dependencies]
+uniffi = { version = "=0.32.2", features = ["cli"] }
