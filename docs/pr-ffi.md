@@ -57,17 +57,23 @@
 
 ## Перевірки
 
+Кінцевий стан після злиття `master` і відповідей власника 2026-11-17 (коміт `d11895f`, Rust 1.100.0):
+
 | Перевірка | Результат |
 | --- | --- |
-| `just check` | зелений на кінцевому дереві: `qrier-ffi`, тести журналу й clippy з фічами `debug-diagnostics,test-support` |
-| `just ci` (`act`) | `Job succeeded` на `9966253`; після нього змінилися лише тест межі журналу, рецепт `build-repro`, clippy з фічами, виняток `chrono` і документи — на кінцевому дереві зелений `just check` |
-| `just test-windows` | зелений: 29 тестових бінарників, зокрема `qrier-keystore`, `qrier-core` (`tests/session.rs`), `qrier-desktop` (`tests/shots.rs`) |
-| S1 | побайтово як базова (`run-9966253-20261117T101503Z`) |
-| `just build-repro` | збірки ідентичні, 27 артефактів (місток окремою збіркою); `qrier-cli` `5975aafa…e346`, `qrier-desktop` `5f3083b3…eac1`, `libqrier_ffi.so` (linux-x86_64) `8d3a1135…e77e`. Хеші CLI й десктопа від містка не залежать і відрізняються від `master` лише через вихідний код: `Kind::AndroidKeystore` у `qrier-keystore` і гілку `match` десктопа. Версії в `Cargo.lock` не змінилися, змінилася лише мітка `nom` (тепер дві версії в дереві) |
-| `just android-repro` | збірки ідентичні, 6 артефактів; `libqrier_ffi.so`: arm64-v8a `57e74dfe…9d19`, x86_64 `bd5e2d8e…1b15` |
-| ELF `.so` | обидва ABI: LOAD 0x4000 (16 KB); `NEEDED` — лише `libdl`, `liblog`, `libm`, `libc`; OpenSSL 3.6.3 з асемблером; 43 експортовані функції містка; ні `diagnostics_persistent`, ні `for_tests` |
-| `just ffi-test` | 7 JVM-тестів зелені (`--offline`, суми перевірено) |
-| мутації `qrier-ffi` | 33, **виявлено всі** ([розділ](research/mutation-testing.md#гілка-ffi-етап-2)) |
+| `just check` | зелений (зокрема clippy `qrier-ffi` з фічами `debug-diagnostics,test-support`, лінт невикористаних залежностей) |
+| `just ci` (`act`) | `Job succeeded` |
+| `just test-windows` | зелений, 30 тестових бінарників (на `9daae48`; далі — лише форматування прикладу) |
+| `just ffi-test` | 8 JVM-тестів зелені, зокрема `the library installs the zeroizing allocator`; пакет `io.github.qrier_dev.qrier.ffi` |
+| тест затирання містка | на спільному свідку; pepper і ключ першого контакту аллокатору не лишаються (0 блоків), PIN — 5 і 1 блоків копій UniFFI, усі затерті |
+| S1 | побайтово як базова (`run-d11895f-20261117T173753Z`) |
+| `just build-repro` | збірки ідентичні, 27 артефактів; `libqrier_ffi.so` (linux-x86_64) `c6f5b771…d322`, `qrier-cli` `a0bdb4f1…aed1e`, `qrier-desktop` `4fbf7ddb…59d6` |
+| `just android-repro` | збірки ідентичні, 6 артефактів; `libqrier_ffi.so`: arm64-v8a `0a5e4500…01e7`, x86_64 `b411b6f5…898b` |
+| ELF `.so` | обидва ABI: LOAD 0x4000; `NEEDED` лише `libdl`, `liblog`, `libm`, `libc`; OpenSSL 3.6.3 з асемблером; 43 експортовані функції містка; ні `diagnostics_persistent`, ні `for_tests`, ні `zeroized_blocks` |
+| ціна аллокатора | уповільнення понад 30 % немає; таблиця — ADR-0090, «Ціна аллокатора» |
+| мутації `qrier-ffi` | 33, виявлено всі (на `9966253`, до злиття; код містка після того змінився лише лічильником під `test-support`) |
+
+Попередні результати (до 2026-11-17) — в історії файлу.
 
 ## Чого перевірки не покривають
 
