@@ -13,7 +13,7 @@ $expected = [ordered]@{
     'Visual Studio (MSVC)' = '18.11.3, 18.12.0'
     'Windows SDK'          = '10.0.26100.0'
     'Perl'                 = 'v5.42.3'
-    'rustc'                = '1.99.1'
+    'rustc'                = '1.100.0'
 }
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8

@@ -41,8 +41,8 @@
 
 | Що | Версія | Як перевіряється |
 | --- | --- | --- |
-| база | `rust:1.99.1-bookworm@sha256:c915…`, та сама, що в основному образі | дайджест образу |
-| Rust | 1.99.1 (`rust-toolchain.toml`), цілі `aarch64-linux-android`, `x86_64-linux-android` | rustup |
+| база | `rust:1.100.0-bookworm@sha256:ade39a71…` (до 2026-11-17 — `rust:1.99.1-bookworm@sha256:c915…`; ADR-0091), та сама, що в основному образі | дайджест образу |
+| Rust | 1.100.0 (`rust-toolchain.toml`; до 2026-11-17 — 1.99.1), цілі `aarch64-linux-android`, `x86_64-linux-android` | rustup |
 | JDK | Eclipse Temurin 17.0.21+9, `OpenJDK17U-jdk_x64_linux_hotspot_17.0.21_9.tar.gz` (GitHub-реліз `adoptium/temurin17-binaries`) | **SHA-256** `8b9b611d…8711` з API Adoptium (`api.adoptium.net/v3/assets/latest/17/hotspot`) |
 | `unzip`, `python3` | з бази (`6.0-28+deb12u1`, `3.11.2-1+b1`) | дайджест бази; apt в образі не викликається |
 | `just`, `cargo-ndk` | 1.59.0, 4.1.2 | `cargo install --locked` |
