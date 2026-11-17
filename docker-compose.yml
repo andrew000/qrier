@@ -65,12 +65,15 @@ services:
     working_dir: /workspace
     environment:
       CARGO_TARGET_DIR: /android-target
+      GRADLE_USER_HOME: /gradle
       QRIER_DISK_PROBE: ${QRIER_DISK_PROBE:-}
     volumes:
       - .:/workspace
       - cargo-registry:/usr/local/cargo/registry
       - cargo-git:/usr/local/cargo/git
       - android-target:/android-target
+      # Кеш Gradle: залежності, перевірені за gradle/verification-metadata.xml (just ffi-deps).
+      - android-gradle:/gradle
       - ${QRIER_DISK_PROBE:-./dist}:/host-disk:ro
 
   # Чистий контейнер для just android-repro: код лише для читання, без спільних кешів.
@@ -216,3 +219,4 @@ volumes:
   profile-target:
   lan-data:
   android-target:
+  android-gradle:

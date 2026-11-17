@@ -80,10 +80,14 @@ report() {
 # Залежності оптимізовано лише тут: тести qrier-store стають на 40 % швидшими, а мутований крейт
 # збирається як і раніше (mutation-testing.md).
 build_tests() {
-    local status=0
+    local status=0 features=()
+    # Журнал діагностики між запусками qrier-ffi є лише з фічею debug-diagnostics: без неї його тести не збираються.
+    if [ "$1" = qrier-ffi ]; then
+        features=(--features debug-diagnostics)
+    fi
     # Шляхи тестів — із JSON-повідомлень Cargo (stdout), діагностика — у BUILD_LOG (stderr; ADR-0091).
     local json="$TEST_TMP.build.json"
-    BUILD_LOG="$(timeout "$BUILD_TIMEOUT" cargo test --config 'profile.dev.package."*".opt-level=2' -p "$1" --locked --lib --tests --no-run --message-format=json-render-diagnostics 2>&1 > "$json")" || status=$?
+    BUILD_LOG="$(timeout "$BUILD_TIMEOUT" cargo test --config 'profile.dev.package."*".opt-level=2' -p "$1" "${features[@]}" --locked --lib --tests --no-run --message-format=json-render-diagnostics 2>&1 > "$json")" || status=$?
     EXES="$(python3 tools/cargo-artifacts.py "$json" tests "$1" || true)"
     return "$status"
 }
@@ -131,7 +135,7 @@ mut() {
     if [ -n "${MUTATION_ONLY:-}" ] && ! [[ "$module|$name" =~ $MUTATION_ONLY ]]; then
         return 0
     fi
-    # Модулі `bundle/x`, `store/x`, `sync/x`, `router/x`, `cli/x`, `core/x`, `transport/x`, `lan/x` і `desktop/x` належать крейтам qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-cli, qrier-core, qrier-transport, qrier-transport-lan і qrier-desktop, решта qrier-crypto.
+    # Модулі `bundle/x`, `store/x`, `sync/x`, `router/x`, `cli/x`, `core/x`, `transport/x`, `lan/x`, `desktop/x` і `ffi/x` належать крейтам qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-cli, qrier-core, qrier-transport, qrier-transport-lan, qrier-desktop і qrier-ffi, решта qrier-crypto.
     local crate=qrier-crypto stem="$module"
     case "$module" in
         bundle/*)
@@ -173,6 +177,10 @@ mut() {
         desktop/*)
             crate=qrier-desktop
             stem="${module#desktop/}"
+            ;;
+        ffi/*)
+            crate=qrier-ffi
+            stem="${module#ffi/}"
             ;;
     esac
     local test_crate="${tests_of:-$crate}"
@@ -1428,6 +1436,40 @@ mutations() {
     mut core/session "стан без запасного файла" 's/                        return KeystoreState::Ready\(Kind::InsecureFile\);\n//'
     mut core/session "keystore ОС не розпізнається у стані" 's/                        Ok\(store\) => KeystoreState::Ready\(store\.kind\(\)\),/                        Ok(_) => KeystoreState::Ready(Kind::Dpapi),/'
     mut core/session "механізм відкритого профілю губиться" 's/            keystore: kind,\n            forward,/            keystore: Kind::Dpapi,\n            forward,/'
+    # Місток Android (гілка ffi, ADR-0090): аллокатор, межа секретів, події й журнал без даних, Keystore.
+    mut ffi/alloc "аллокатор не затирає" 's/    unsafe \{ wipe\(ptr, len\) \};\n//'
+    mut ffi/alloc "затирання порожнє" 's/\.zeroize\(\);/;/'
+    mut ffi/convert "PIN не UTF-8 приймається" 's/            error\.into_bytes\(\)\.zeroize\(\);\n            Err\(QrierError::WrongPin\)/            error.into_bytes().zeroize();\n            Ok(Zeroizing::new(String::new()))/'
+    mut ffi/convert "доставлено як строк минув" 's/SentState::Delivered => SentStatus::Delivered,/SentState::Delivered => SentStatus::Expired,/'
+    mut ffi/events "повідомлення без події" 's/CoreEvent::MessageReceived \{ \.\. \} => Some\(NodeEvent::MessageReceived\),/CoreEvent::MessageReceived { .. } => None,/'
+    mut ffi/events "доставлено як у кур.єрів" 's/            status: SentStatus::Delivered,/            status: SentStatus::WithCouriers,/'
+    mut ffi/diagnostics "кільце без межі" 's/        if ring\.len\(\) == RING \{\n            ring\.pop_front\(\);\n        \}\n//'
+    mut ffi/diagnostics "очищення кільця порожнє" 's/            \.unwrap_or_else\(PoisonError::into_inner\)\n            \.clear\(\);/            .unwrap_or_else(PoisonError::into_inner)\n            .len();/'
+    mut ffi/diagnostics "ефемерна мітка в записі збою з.єднання" 's/CoreEvent::ConnectFailed \{ transport_id, \.\. \} => \(\n            DiagnosticKind::ConnectFailed,\n            format!\("транспорт \{transport_id\}"\),/CoreEvent::ConnectFailed { transport_id, ephemeral } => (\n            DiagnosticKind::ConnectFailed,\n            format!("транспорт {transport_id} {ephemeral:?}"),/'
+    mut ffi/diagnostics "ефемерна мітка сусіда в журналі" 's/CoreEvent::PeerSeen \{ transport_id, \.\. \} => \(\n            DiagnosticKind::PeerSeen,\n            format!\("транспорт \{transport_id\}"\),/CoreEvent::PeerSeen { transport_id, ephemeral } => (\n            DiagnosticKind::PeerSeen,\n            format!("транспорт {transport_id} {ephemeral:?}"),/'
+    mut ffi/diagnostics "знищення лишає файл журналу" 's/        #\[cfg\(feature = "debug-diagnostics"\)\]\n        let _ = self\.file\.set_enabled\(false\);\n//'
+    mut ffi/diagnostics "вимкнення журналу створює файл" 's/            if enabled \{/            if true {/'
+    mut ffi/diagnostics "файл журналу без межі" 's/if \*lines >= 2 \* RING \{/if false {/'
+    mut ffi/diagnostics "перезапуск не читає журнал" 's/let ring = Mutex::new\(file\.read\(\)\.into_iter\(\)\.collect\(\)\);/let ring = Mutex::new(VecDeque::new());/'
+    mut ffi/vault "недоступний Keystore приймається" 's/if vault\.level\(\) == VaultLevel::Unavailable \{/if false {/'
+    mut ffi/vault "ключ Keystore не створюється" 's/        self\.vault\.create_key\(\)\.map_err\(keystore_error\)\?;\n//'
+    mut ffi/vault "файл загорнутих секретів лишається" 's/match fs::remove_file\(&self\.path\) \{/match Ok::<(), io::Error>(()) {/'
+    mut ffi/vault "ключ Keystore не знищується" 's/self\.vault\.destroy_key\(\)\.map_err\(keystore_error\)/Ok(())/'
+    mut ffi/node "блокування лишає кільце" 's/                shared\.journal\.clear\(\);\n//'
+    mut ffi/node "блокування лишає картки" 's/                shared\.forget_cards\(\);\n//'
+    mut ffi/node "знищення лишає журнал" 's/                shared\.journal\.wipe\(\);\n//'
+    mut ffi/node "невдача команди іншим видом" 's/kind: DiagnosticKind::Failed,/kind: DiagnosticKind::Stopped,/'
+    mut ffi/node "відкриття не в журналі" 's/kind: DiagnosticKind::Opened,/kind: DiagnosticKind::Locked,/'
+    mut ffi/node "рівень Keystore не з Kotlin" 's/KeystoreState::Ready\(Kind::AndroidKeystore\) => self\.vault_info\(\)\.await,/KeystoreState::Ready(Kind::AndroidKeystore) => VaultInfo {\n                level: VaultLevel::Tee,\n                note: None,\n            },/'
+    mut ffi/node "строк картки будь-який" 's/if !CARD_DAYS\.contains\(&days\) \{/if false {/'
+    mut ffi/node "позначка звірення губиться" 's/            if verified \{/            if false {/'
+    mut ffi/node "порожній текст надсилається" 's/if text\.trim\(\)\.is_empty\(\) \|\| text\.len\(\) > MAX_TEXT_BYTES \{/if text.len() > MAX_TEXT_BYTES {/'
+    mut ffi/node "пасивний режим навпаки" 's/let presence = if passive \{/let presence = if !passive {/'
+    mut ffi/node "вузли поруч без події" 's/                event_sink\.on_event\(NodeEvent::NearbyChanged\);\n//'
+    mut ffi/node "зупинка без події" 's/            stop_sink\.on_event\(NodeEvent::Stopped\);\n//'
+    mut ffi/node "подія ядра не пересилається" 's/            if let Some\(event\) = event_of\(event\) \{/            if let Some(event) = None::<NodeEvent> {/'
+    mut ffi/nearby "роль переставлено" 's/initiator: \*role == SyncRole::Initiator,/initiator: *role == SyncRole::Responder,/'
+    mut ffi/nearby "межа нещодавніх не діє" 's/        if self\.recent\.len\(\) > RECENT \{\n            self\.recent\.remove\(0\);\n        \}\n//'
     mut core/node "відхиленому надсилається сплячою сесією" 's/        if self\.store\.is_declined\(peer\)\? \{\n            return Err\(NodeError::NoContact\);\n        \}\n//'
 
     # qrier-cli: цикл LAN і сигнал рукостискання (ADR-0069).

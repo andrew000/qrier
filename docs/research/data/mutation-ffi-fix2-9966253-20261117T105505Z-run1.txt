@@ -1,0 +1,4 @@
+# мутаційна перевірка
+# commit=996625353d564560ba811f78bc35fdea5574dcdb змінених файлів у crates=1 rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+1104|ffi/diagnostics|caught|знищення лишає файл журналу|1|the_journal_survives_restarts_until_switched_off_or_nuked

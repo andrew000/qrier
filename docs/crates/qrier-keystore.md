@@ -16,6 +16,7 @@
 | Windows | `Dpapi` | `CryptProtectData` в області користувача з ентропією `qrier keystore v1`; блоб у файлі за шляхом поза профілем. Буфер, який повертає DPAPI, занулюється перед `LocalFree` |
 | Linux | `SecretService` | служба Secret Service [Ref 72] через D-Bus сеансу (gnome-keyring, KeePassXC, KWallet). Сеанс `plain`, без криптокрейтів. Один елемент з атрибутами `application = qrier` і `qrier-secrets = <абсолютний шлях>`, у типовій колекції. Файла за шляхом немає |
 | будь-яка | `InsecureFile` | запасний файл: 64 байти, права 0600, без перезапису; лише явно, з попередженням |
+| Android | `AndroidKeystore` | секрети загорнуті ключем AES-256-GCM в Android Keystore (StrongBox, де є). Реалізація — не в цьому крейті: адаптер `VaultStore` у `qrier-ffi` над `SecretVault`, який реалізує Kotlin ([ADR-0090](../decisions/ADR-0090-ffi-bridge.md)). Тут лише значення `Kind`; `system` на Android, як і раніше, відмовляє |
 
 **Secret Service.**
 - Замкнену колекцію чи елемент відмикає `Unlock`. Якщо служба повертає запит, викликається `Prompt` і чекається сигнал `Completed` (підписка — раніше за виклик), до 120 с.
@@ -31,7 +32,7 @@
 | `Secrets` | `new(pepper, first_contact)`, `from_bytes`, `pepper`, `first_contact`; `Debug` байтів не показує |
 | `system(path)` | keystore ОС: DPAPI під Windows, Secret Service під Linux; інакше чи без служби — `KeystoreError::Unavailable` з текстом про `--insecure-secrets-file` |
 | `insecure_file(path)` → `FileStore` | запасний файл |
-| `Kind` | `Dpapi`, `SecretService`, `InsecureFile`; `is_insecure()` |
+| `Kind` | `Dpapi`, `SecretService`, `AndroidKeystore` (гілка `ffi`), `InsecureFile`; `is_insecure()` |
 | `KeystoreError` | `Io`, `Unavailable`, `Corrupt`, `Exists`, `Missing` |
 
 ## Інваріанти

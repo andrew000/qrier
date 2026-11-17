@@ -1,0 +1,77 @@
+2026-11-17T10:39:30Z begin всього=33 commit=996625353d564560ba811f78bc35fdea5574dcdb змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-ffi-tmp.txt
+2026-11-17T10:40:26Z control start qrier-ffi
+2026-11-17T10:40:39Z control qrier-ffi збірка=13s
+2026-11-17T10:40:49Z control qrier-ffi тестів=20 разом=23s найповільніший=10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses
+2026-11-17T10:41:54Z прогрів worker=0 10s
+2026-11-17T10:41:54Z start worker=0 ffi/events | повідомлення без події
+2026-11-17T10:42:16Z прогрів worker=5 37s
+2026-11-17T10:42:16Z start worker=5 ffi/convert | доставлено як строк минув
+2026-11-17T10:42:16Z прогрів worker=1 37s
+2026-11-17T10:42:16Z start worker=1 ffi/events | доставлено як у кур.єрів
+2026-11-17T10:42:16Z прогрів worker=2 37s
+2026-11-17T10:42:16Z прогрів worker=3 37s
+2026-11-17T10:42:16Z start worker=2 ffi/alloc | аллокатор не затирає
+2026-11-17T10:42:16Z start worker=3 ffi/alloc | затирання порожнє
+2026-11-17T10:42:17Z прогрів worker=4 38s
+2026-11-17T10:42:17Z start worker=4 ffi/convert | PIN не UTF-8 приймається
+2026-11-17T10:42:29Z done=1/33 worker=5 caught 13s (збірка 2s, найдовший тест 10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/convert | доставлено як строк минув
+2026-11-17T10:42:29Z start worker=5 ffi/diagnostics | ефемерна мітка сусіда в журналі
+2026-11-17T10:42:29Z done=2/33 worker=1 caught 13s (збірка 3s, найдовший тест 10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/events | доставлено як у кур.єрів
+2026-11-17T10:42:29Z start worker=1 ffi/diagnostics | вимкнення журналу створює файл
+2026-11-17T10:42:29Z done=3/33 worker=2 caught 13s (збірка 3s, найдовший тест 10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/alloc | аллокатор не затирає
+2026-11-17T10:42:29Z start worker=2 ffi/diagnostics | кільце без межі
+2026-11-17T10:42:30Z done=4/33 worker=3 caught 14s (збірка 3s, найдовший тест 10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/alloc | затирання порожнє
+2026-11-17T10:42:30Z start worker=3 ffi/diagnostics | очищення кільця порожнє
+2026-11-17T10:42:30Z done=5/33 worker=4 caught 13s (збірка 2s, найдовший тест 11s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/convert | PIN не UTF-8 приймається
+2026-11-17T10:42:30Z start worker=4 ffi/diagnostics | ефемерна мітка в записі збою з.єднання
+2026-11-17T10:42:35Z done=6/33 worker=4 caught 5s (збірка 1s, найдовший тест 3s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side) ffi/diagnostics | ефемерна мітка в записі збою з.єднання
+2026-11-17T10:42:35Z start worker=4 ffi/vault | недоступний Keystore приймається
+2026-11-17T10:42:40Z done=7/33 worker=4 caught 5s (збірка 1s, найдовший тест 3s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side) ffi/vault | недоступний Keystore приймається
+2026-11-17T10:42:40Z start worker=4 ffi/node | знищення лишає журнал
+2026-11-17T10:42:42Z done=8/33 worker=5 caught 13s (збірка 2s, найдовший тест 11s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/diagnostics | ефемерна мітка сусіда в журналі
+2026-11-17T10:42:42Z start worker=5 ffi/vault | ключ Keystore не створюється
+2026-11-17T10:42:42Z done=9/33 worker=1 caught 13s (збірка 2s, найдовший тест 10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/diagnostics | вимкнення журналу створює файл
+2026-11-17T10:42:42Z start worker=1 ffi/vault | ключ Keystore не знищується
+2026-11-17T10:42:42Z done=10/33 worker=3 caught 12s (збірка 1s, найдовший тест 10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/diagnostics | очищення кільця порожнє
+2026-11-17T10:42:42Z start worker=3 ffi/diagnostics | перезапуск не читає журнал
+2026-11-17T10:42:43Z done=11/33 worker=2 caught 14s (збірка 3s, найдовший тест 10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/diagnostics | кільце без межі
+2026-11-17T10:42:43Z start worker=2 ffi/diagnostics | файл журналу без межі
+2026-11-17T10:42:44Z done=12/33 worker=5 caught 2s (збірка 1s, найдовший тест 1s an_unavailable_keystore_refuses_creation_and_a_lost_key_is_a_wrong_pin) ffi/vault | ключ Keystore не створюється
+2026-11-17T10:42:44Z start worker=5 ffi/node | невдача команди іншим видом
+2026-11-17T10:42:48Z done=13/33 worker=1 caught 6s (збірка 1s, найдовший тест 4s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side) ffi/vault | ключ Keystore не знищується
+2026-11-17T10:42:48Z start worker=1 ffi/node | рівень Keystore не з Kotlin
+2026-11-17T10:42:54Z done=14/33 worker=4 caught 14s (збірка 3s, найдовший тест 11s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/node | знищення лишає журнал
+2026-11-17T10:42:54Z start worker=4 ffi/node | порожній текст надсилається
+2026-11-17T10:42:55Z done=15/33 worker=3 caught 13s (збірка 2s, найдовший тест 10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/diagnostics | перезапуск не читає журнал
+2026-11-17T10:42:55Z start worker=3 ffi/node | блокування лишає картки
+2026-11-17T10:42:56Z done=16/33 worker=2 survived 13s (збірка 2s, найдовший тест 10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/diagnostics | файл журналу без межі
+2026-11-17T10:42:56Z start worker=2 ffi/node | блокування лишає кільце
+2026-11-17T10:42:56Z done=17/33 worker=5 caught 12s (збірка 2s, найдовший тест 10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/node | невдача команди іншим видом
+2026-11-17T10:42:56Z start worker=5 ffi/node | пасивний режим навпаки
+2026-11-17T10:43:01Z done=18/33 worker=0 caught 67s (збірка 5s, найдовший тест 60s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/events | повідомлення без події
+2026-11-17T10:43:01Z start worker=0 ffi/diagnostics | знищення лишає файл журналу
+2026-11-17T10:43:01Z done=19/33 worker=1 caught 13s (збірка 3s, найдовший тест 10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/node | рівень Keystore не з Kotlin
+2026-11-17T10:43:01Z start worker=1 ffi/node | зупинка без події
+2026-11-17T10:43:02Z done=20/33 worker=0 nocompile 1s (збірка 1s, найдовший тест немає) ffi/diagnostics | знищення лишає файл журналу
+2026-11-17T10:43:02Z start worker=0 ffi/vault | файл загорнутих секретів лишається
+2026-11-17T10:43:03Z done=21/33 worker=2 caught 7s (збірка 3s, найдовший тест 4s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side) ffi/node | блокування лишає кільце
+2026-11-17T10:43:03Z start worker=2 ffi/node | строк картки будь-який
+2026-11-17T10:43:07Z done=22/33 worker=4 caught 13s (збірка 2s, найдовший тест 10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/node | порожній текст надсилається
+2026-11-17T10:43:07Z start worker=4 ffi/nearby | межа нещодавніх не діє
+2026-11-17T10:43:09Z done=23/33 worker=2 caught 6s (збірка 3s, найдовший тест 3s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side) ffi/node | строк картки будь-який
+2026-11-17T10:43:09Z start worker=2 ffi/node | подія ядра не пересилається
+2026-11-17T10:43:09Z done=24/33 worker=3 caught 14s (збірка 3s, найдовший тест 10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/node | блокування лишає картки
+2026-11-17T10:43:09Z start worker=3 ffi/node | позначка звірення губиться
+2026-11-17T10:43:10Z done=25/33 worker=5 caught 14s (збірка 3s, найдовший тест 10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/node | пасивний режим навпаки
+2026-11-17T10:43:14Z done=26/33 worker=0 caught 12s (збірка 1s, найдовший тест 11s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/vault | файл загорнутих секретів лишається
+2026-11-17T10:43:14Z start worker=0 ffi/node | відкриття не в журналі
+2026-11-17T10:43:16Z done=27/33 worker=3 caught 7s (збірка 3s, найдовший тест 3s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side) ffi/node | позначка звірення губиться
+2026-11-17T10:43:16Z start worker=3 ffi/nearby | роль переставлено
+2026-11-17T10:43:20Z done=28/33 worker=4 caught 13s (збірка 2s, найдовший тест 10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/nearby | межа нещодавніх не діє
+2026-11-17T10:43:26Z done=29/33 worker=0 caught 12s (збірка 1s, найдовший тест 11s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/node | відкриття не в журналі
+2026-11-17T10:43:26Z start worker=0 ffi/node | вузли поруч без події
+2026-11-17T10:43:29Z done=30/33 worker=3 caught 13s (збірка 2s, найдовший тест 10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/nearby | роль переставлено
+2026-11-17T10:43:35Z done=31/33 worker=1 caught 34s (збірка 3s, найдовший тест 30s a_node_that_stops_by_itself_says_so) ffi/node | зупинка без події
+2026-11-17T10:43:39Z done=32/33 worker=0 caught 13s (збірка 3s, найдовший тест 10s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/node | вузли поруч без події
+2026-11-17T10:44:13Z done=33/33 worker=2 caught 64s (збірка 3s, найдовший тест 61s no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses) ffi/node | подія ядра не пересилається
+2026-11-17T10:44:13Z finished найбільше_в_пам'яті=130МіБ

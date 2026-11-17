@@ -18,6 +18,8 @@ ignore = [
     # review-by: 2027-02-01
     { id = "RUSTSEC-2026-0459", reason = "SQLite < 3.54 у SQLCipher (`-wal` з іншим розміром сторінки); виправлення є лише в libsqlite3-sys 0.40.0 через sqlcipher-src, перехід відкладено рішенням власника до ревізії 2027-02-01 (ADR-0024); власний `-wal` має той самий розмір сторінки, вектор вимагає права запису в каталог профілю, поза моделлю загроз; ADR-0066" },
     # review-by: 2027-05-31
+    { id = "RUSTSEC-2026-0374", reason = "basic-toml (unmaintained, не вразливість): лише під час компіляції, у askama_derive ← askama ← uniffi_bindgen — генераторі Kotlin-прив'язок (qrier-ffi-bindgen), що читає власні шаблони UniFFI; у libqrier_ffi.so й застосунок не потрапляє (cargo tree -p qrier-ffi --target aarch64-linux-android); перегляд — з наступним випуском UniFFI; ADR-0090" },
+    # review-by: 2027-05-31
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser (unmaintained, не вразливість): розбір шрифтів у fontdb ← cosmic-text ← iced; читає лише вбудований шрифт застосунку й системні шрифти машини, а не дані з мережі; виправленої версії немає, iced 0.14 іншого розбирача не має; перегляд — з наступним випуском iced; ADR-0084" },
 ]
 
@@ -53,6 +55,26 @@ exceptions = [
     # review-by: 2027-05-31
     # foldhash: Zlib; hashbrown ← naga, wgpu-hal (рендерер wgpu)
     { crate = "foldhash", allow = ["Zlib"] },
+    # MPL-2.0 — слабкий copyleft на рівні файлу, НЕ дозвільна ліцензія: на рішення власника (звіт гілки ffi,
+    # ADR-0090). UniFFI (місток Rust ↔ Kotlin, план ffi схвалено) інакше не ліцензується. Код UniFFI не
+    # змінюється; MPL-2.0 вимагає відкритості лише змінених файлів самої бібліотеки, сумісна з ліцензіями проєкту.
+    # review-by: 2027-05-31
+    { crate = "uniffi", allow = ["MPL-2.0"] },
+    # review-by: 2027-05-31
+    { crate = "uniffi_core", allow = ["MPL-2.0"] },
+    # review-by: 2027-05-31
+    { crate = "uniffi_macros", allow = ["MPL-2.0"] },
+    # review-by: 2027-05-31
+    { crate = "uniffi_internal_macros", allow = ["MPL-2.0"] },
+    # review-by: 2027-05-31
+    { crate = "uniffi_meta", allow = ["MPL-2.0"] },
+    # review-by: 2027-05-31
+    { crate = "uniffi_pipeline", allow = ["MPL-2.0"] },
+    # review-by: 2027-05-31
+    # лише генератор прив'язок (qrier-ffi-bindgen), у застосунок не потрапляють:
+    { crate = "uniffi_bindgen", allow = ["MPL-2.0"] },
+    # review-by: 2027-05-31
+    { crate = "uniffi_udl", allow = ["MPL-2.0"] },
 ]
 
 [licenses.private]
