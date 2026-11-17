@@ -26,7 +26,7 @@
 | `src/ui/state.rs` | стан інтерфейсу, `Message`, чистий `update` → `Vec<Effect>`; тести — `src/ui/state_tests.rs` |
 | `src/ui/view.rs` | `view`: дві панелі, бульбашки, значки статусів, форми |
 | `src/ui/theme.rs` | світла й темна палітри, стилі віджетів |
-| `src/ui/format.rs` | розміри, місцевий час (`chrono`, лише зсув поясу), відбиток, назва контакта, порядок статусів |
+| `src/ui/format.rs` | розміри, місцевий час (`jiff`, лише зсув поясу), відбиток, назва контакта, порядок статусів |
 | `src/ui/run.rs` | адаптер до iced: `Effect` → `Task` над `App`, підписки, діалоги `rfd`, закриття вікна |
 | `src/lib.rs` | каталог даних, LAN-транспорт з ознакою «чули mDNS», вбудовані шрифти, `run` |
 | `src/main.rs` | `qrier_desktop::run()`; помилка запуску — код виходу 1 |
@@ -109,9 +109,9 @@
   - значення в стані — `Zeroizing<String>`; після надсилання поле очищається, до ядра PIN іде в `Zeroizing`;
   - `Debug` не показує PIN (тест).
 - **Закриття вікна** спершу блокує профіль (сховище закривається штатно, ADR-0077), потім виходить.
-- **Каталог даних** — той самий, що в Tauri-версії:
-  - Windows: `%LOCALAPPDATA%\org.qrier.desktop`;
-  - Linux: `$XDG_DATA_HOME/org.qrier.desktop` чи `~/.local/share/org.qrier.desktop`;
+- **Каталог даних** — ідентифікатор застосунку `io.github.qrier_dev.qrier` (рішення власника 2026-11-17; той самий, що `applicationId` Android-застосунку; до того — `org.qrier.desktop`, міграції немає, ADR-0084):
+  - Windows: `%LOCALAPPDATA%\io.github.qrier_dev.qrier`;
+  - Linux: `$XDG_DATA_HOME/io.github.qrier_dev.qrier` чи `~/.local/share/io.github.qrier_dev.qrier`;
   - або змінна `QRIER_DESKTOP_DIR`.
 
   У ньому `profile/`, файл DPAPI `secrets` (Windows) і запасний `secrets.insecure`, якщо користувач його обрав. Інших файлів застосунок не пише: немає профілю браузера, кешів і журналів.

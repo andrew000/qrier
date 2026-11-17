@@ -120,13 +120,13 @@ QR відкладено, тож контакт додається файлом �
    - смуга «Обчислення ключа з PIN…», далі «Запис файлів: … з 4 ГіБ» до кінця;
    - потім головне вікно: ліворуч порожній список контактів і рядок «Вузли поруч: 0», праворуч «Оберіть контакт…»;
    - «Моя картка» (ліворуч унизу) показує «Мій відбиток»: шість англійських слів у два рядки.
-3. Відкрийте `%LOCALAPPDATA%\org.qrier.desktop`.
+3. Відкрийте `%LOCALAPPDATA%\io.github.qrier_dev.qrier`.
    **Очікування:**
    - каталог `profile` із двома файлами `*.qdb` по 2 ГіБ і `slots.bin`;
    - файл `secrets` (DPAPI) поза `profile`;
    - інших файлів і каталогів немає (ні кешів, ні журналів, ні профілю браузера).
 
-**Записати:** чи збіглося кожне очікування; скільки тривало створення (від «Створити профіль» до головного вікна); знімок головного вікна після створення; вміст каталогу даних (`Get-ChildItem -Recurse $env:LOCALAPPDATA\org.qrier.desktop | Select FullName,Length`).
+**Записати:** чи збіглося кожне очікування; скільки тривало створення (від «Створити профіль» до головного вікна); знімок головного вікна після створення; вміст каталогу даних (`Get-ChildItem -Recurse $env:LOCALAPPDATA\io.github.qrier_dev.qrier | Select FullName,Length`).
 
 ## 2. Створення профілю на Linux і Secret Service (L, мережа A)
 
@@ -142,7 +142,7 @@ QR відкладено, тож контакт додається файлом �
    secret-tool search --all application qrier
    ```
 
-   **Очікування:** один елемент; атрибути містять абсолютний шлях до `…/org.qrier.desktop/secrets`.
+   **Очікування:** один елемент; атрибути містять абсолютний шлях до `…/io.github.qrier_dev.qrier/secrets`.
 4. Закрийте застосунок, **вийдіть із сеансу й увійдіть знову** (keyring розблоковується паролем входу). Запустіть застосунок.
    **Очікування:** екран розблокування з одним полем PIN; правильний PIN відкриває головне вікно, і «Моя картка» показує той самий відбиток.
 5. **Заблокований keyring.**
@@ -274,12 +274,12 @@ QR відкладено, тож контакт додається файлом �
 3. Закрийте вікно хрестиком, поки профіль відкритий.
    **Очікування:**
    - вікно закривається за секунду-дві (спершу блокується профіль);
-   - W: у `%LOCALAPPDATA%\org.qrier.desktop` лише `profile` і `secrets`;
-   - L: у `~/.local/share/org.qrier.desktop` лише `profile` (і `secrets.insecure`, якщо обрано файл);
-   - L: `~/.cache/org.qrier.desktop` не існує — **запишіть, що знайдено, якщо щось є**.
+   - W: у `%LOCALAPPDATA%\io.github.qrier_dev.qrier` лише `profile` і `secrets`;
+   - L: у `~/.local/share/io.github.qrier_dev.qrier` лише `profile` (і `secrets.insecure`, якщо обрано файл);
+   - L: `~/.cache/io.github.qrier_dev.qrier` не існує — **запишіть, що знайдено, якщо щось є**.
 4. Час файлів після закриття:
-   - W: `Get-ChildItem $env:LOCALAPPDATA\org.qrier.desktop\profile | Select Name,LastWriteTime`;
-   - L: `stat -c '%y %n' ~/.local/share/org.qrier.desktop/profile/*`.
+   - W: `Get-ChildItem $env:LOCALAPPDATA\io.github.qrier_dev.qrier\profile | Select Name,LastWriteTime`;
+   - L: `stat -c '%y %n' ~/.local/share/io.github.qrier_dev.qrier/profile/*`.
 
    **Очікування:** два `*.qdb` і `slots.bin` мають **однаковий** час — момент створення профілю (ADR-0077), а не поточний; файлу `-wal` немає.
 
