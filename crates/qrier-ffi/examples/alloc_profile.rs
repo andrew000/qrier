@@ -191,7 +191,10 @@ fn receive(runs: usize) {
             < MESSAGES
         {
             meetings += 1;
-            assert!(meetings <= 200, "1000 повідомлень не дійшли за 200 зустрічей");
+            assert!(
+                meetings <= 200,
+                "1000 повідомлень не дійшли за 200 зустрічей"
+            );
             meet(&mut a, &mut b, NOW + meetings);
         }
         samples.push(start.elapsed().as_secs_f64() * 1e3);
