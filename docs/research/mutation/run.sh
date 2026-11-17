@@ -1300,7 +1300,7 @@ mutations() {
     mut core/node "зустріч не завершується" 's/self\.in_meeting = false;\n//'
     mut core/node "зустріч не позначається" 's/self\.in_meeting = true;\n//'
     mut core/node "межа ротації строга" 's/>= LINK_ROTATION_SECONDS/> LINK_ROTATION_SECONDS/'
-    mut core/node "ротація без нового ключа" 's/self\.link_key = LinkKey::generate\(rng\);\n//'
+    mut core/node "ротація без нового ключа" 's/\*self\.link_key = LinkKey::generate\(rng\);\n//'
     mut core/node "залишок очищення чекає проміжку" 's/if !result\.more \{/if true {/'
     mut core/node "очищення під час зустрічі" 's/gc_due\(self\.last_sweep, now, self\.in_meeting,/gc_due(self.last_sweep, now, false,/'
     mut core/node "очищення наприкінці зустрічі пропущено" 's/report\.own_expired = self\.maintain\(now\)\?;/report.own_expired = Vec::new();/'
