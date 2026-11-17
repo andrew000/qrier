@@ -144,6 +144,7 @@ just ci          # act workflow_dispatch -j check --var ACT=true (локальн
 - Workflow `check.yml` (лише для `act`): job `check` = `just check` у пінованому контейнері. На GitHub не виконується (див. §8).
 - Основна гілка — `master`. Локально перед злиттям гілки в `master`: `just ci` (через `act`). Злиття тільки з зеленим `just ci`.
 - Перед злиттям змін у `qrier-store`, `qrier-keystore`, `qrier-transport-lan`, `qrier-core` або `qrier-desktop` — ще й зелений `just test-windows` на Windows-хості (рішення власника 2026-11-13): контейнер Windows-шляхів цих крейтів не перевіряє.
+- Перед злиттям змін у `qrier-ffi` — ще й зелений `just ffi-test` (JVM-тести Kotlin-прив'язок, образ `android`; рішення власника 2026-11-17): `just ci` їх не запускає.
 - Образ runner'а для `act`: той самий Dockerfile, не `catthehacker/*`.
 
 ## 8. Процес роботи
