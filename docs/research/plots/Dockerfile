@@ -7,6 +7,10 @@ ENV SOURCE_DATE_EPOCH=1793750400 \
     LC_ALL=C.UTF-8 \
     MPLBACKEND=Agg
 
+# apt — лише зі знімка snapshot.debian.org із датою в адресі (ADR-0089): версії пакетів нижче не зникають
+# після оновлення Debian, а транзитивні залежності беруться з того самого знімка. Підписи перевіряються.
+COPY docker/debian-snapshot.sources /etc/apt/sources.list.d/debian.sources
+
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         python3=3.11.2-1+b1 \

@@ -152,3 +152,5 @@
 - **[Ref 102]** Android Developers. *Manifest.permission* (описи `INTERNET`, `CHANGE_WIFI_MULTICAST_STATE`, `ACCESS_LOCAL_NETWORK`). Відкрито 2026-11-15. <https://developer.android.com/reference/android/Manifest.permission>
 - **[Ref 103]** McCullough M. *Android 17 is Here.* Android Developers Blog, 2026-06-16. <https://developer.android.com/blog/posts/android-17-is-here>
 - **[Ref 104]** Mozilla. *UniFFI user guide: Async/Future support.* Відкрито 2026-11-15. <https://mozilla.github.io/uniffi-rs/latest/futures.html>
+- **[Ref 105]** Debian. *snapshot.debian.org* (опис архіву знімків і використання з apt: `check-valid-until=no`). Відкрито 2026-11-17. <https://snapshot.debian.org/>
+- **[Ref 106]** Debian. *sources.list(5)*, apt 2.6 (bookworm): параметр джерела `Check-Valid-Until`. Відкрито 2026-11-17. <https://manpages.debian.org/bookworm/apt/sources.list.5.en.html>
