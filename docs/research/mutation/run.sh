@@ -81,8 +81,10 @@ report() {
 # збирається як і раніше (mutation-testing.md).
 build_tests() {
     local status=0
-    BUILD_LOG="$(timeout "$BUILD_TIMEOUT" cargo test --config 'profile.dev.package."*".opt-level=2' -p "$1" --locked --lib --tests --no-run 2>&1)" || status=$?
-    EXES="$(echo "$BUILD_LOG" | sed -n 's/^ *Executable .*(\(.*\))$/\1/p')"
+    # Шляхи тестів — із JSON-повідомлень Cargo (stdout), діагностика — у BUILD_LOG (stderr; ADR-0091).
+    local json="$TEST_TMP.build.json"
+    BUILD_LOG="$(timeout "$BUILD_TIMEOUT" cargo test --config 'profile.dev.package."*".opt-level=2' -p "$1" --locked --lib --tests --no-run --message-format=json-render-diagnostics 2>&1 > "$json")" || status=$?
+    EXES="$(python3 tools/cargo-artifacts.py "$json" tests "$1" || true)"
     return "$status"
 }
 

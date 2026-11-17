@@ -3,16 +3,19 @@
 #   1) усі сегменти LOAD вирівняно на 16 KB (0x4000): пристрої Android 15+ зі сторінкою 16 KB;
 #   2) OpenSSL і SQLCipher злінковано статично: серед NEEDED немає libssl, libcrypto, libsqlite;
 #   3) яка версія OpenSSL усередині (має бути пінована openssl-src із Cargo.lock, а не системна).
-# Використання: android-check-elf.sh <CARGO_TARGET_DIR>. Код 1 — порушення.
+# Використання: android-check-elf.sh <JSON-повідомлення Cargo>. Шляхи артефактів і OUT_DIR openssl-sys
+# беруться з повідомлень (tools/cargo-artifacts.py), а не з розкладки каталогу збірки (ADR-0091). Код 1 — порушення.
 set -euo pipefail
 
-target_dir="$1"
+json="$1"
+artifacts="$(dirname "$0")/cargo-artifacts.py"
 bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 fail=0
 for triple in aarch64-linux-android x86_64-linux-android; do
-    for file in "$target_dir/$triple/release/qrier-cli" "$target_dir/$triple/release/examples/bench_reconcile"; do
-        if [ ! -f "$file" ]; then
-            echo "НЕМАЄ: $file" >&2
+    for name in qrier-cli bench_reconcile; do
+        file="$(python3 "$artifacts" "$json" exe "$name" "/$triple/" || true)"
+        if [ -z "$file" ] || [ ! -f "$file" ]; then
+            echo "НЕМАЄ: $triple $name" >&2
             fail=1
             continue
         fi
@@ -32,8 +35,9 @@ for triple in aarch64-linux-android x86_64-linux-android; do
     done
     # 4) OpenSSL з асемблером, як вимагає ADR-0086: табличний AES без constant-time заборонено.
     #    arm64 — aes_v8_ (ARMv8 Crypto Extensions) і vpaes_ (NEON); x86_64 — aesni_ і vpaes_.
-    lib="$(find "$target_dir/$triple/release/build" -path '*openssl-build/install/lib/libcrypto.a' | head -1)"
-    if [ -z "$lib" ]; then
+    out="$(python3 "$artifacts" "$json" out-dir openssl-sys "/$triple/" || true)"
+    lib="$out/openssl-build/install/lib/libcrypto.a"
+    if [ -z "$out" ] || [ ! -f "$lib" ]; then
         echo "ПОМИЛКА: $triple — немає libcrypto.a збірки openssl-src" >&2
         fail=1
         continue
