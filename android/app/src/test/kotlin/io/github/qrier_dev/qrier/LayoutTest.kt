@@ -26,6 +26,8 @@ import io.github.qrier_dev.qrier.ffi.VaultLevel
 import io.github.qrier_dev.qrier.ui.Actions
 import io.github.qrier_dev.qrier.ui.Clock
 import io.github.qrier_dev.qrier.ui.Local
+import io.github.qrier_dev.qrier.ui.PinFlow
+import io.github.qrier_dev.qrier.ui.PinFlowKind
 import io.github.qrier_dev.qrier.ui.QrierApp
 import io.github.qrier_dev.qrier.ui.QrierTheme
 import io.github.qrier_dev.qrier.ui.Screen
@@ -179,10 +181,16 @@ class LayoutTest {
         val outside = mutableListOf<String>()
         for (variant in VARIANTS + LANDSCAPE) {
             for (screens in listOf(arrayOf<Screen>(Screen.Unlock), arrayOf(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false)))) {
-                val base = if (screens.size == 1) UiState(phase = Phase.LOCKED, error = R.string.error_other) else full
+                val base = if (screens.size == 1) UiState(phase = Phase.LOCKED, error = R.string.error_other) else full.copy(pinFlow = PinFlow(PinFlowKind.DURESS, step = 3, message = R.string.new_pins_differ))
                 go(*screens, base = base)
                 show(variant)
                 val frame = compose.onNodeWithTag("phone-frame").getUnclippedBoundsInRoot()
+                // Крапки й рядок помилки — теж цілком на екрані, зокрема з «Крок N з 3» і найдовшою підказкою.
+                for (tag in listOf("pin-dots", "pin-error")) {
+                    val box = compose.onNodeWithTag(tag, useUnmergedTree = true).getUnclippedBoundsInRoot()
+                    val inside = box.left >= frame.left && box.right <= frame.right && box.top >= frame.top && box.bottom <= frame.bottom
+                    if (!inside) outside += "${variant.label} ${screens.last()}: $tag $box поза $frame"
+                }
                 for (key in keys) {
                     val box = compose.onNodeWithTag("pin-key-$key", useUnmergedTree = true).getUnclippedBoundsInRoot()
                     val inside = box.left >= frame.left && box.right <= frame.right && box.top >= frame.top && box.bottom <= frame.bottom - FakeInsets.of(variant.landscape).gestures
@@ -203,7 +211,7 @@ class LayoutTest {
         val cases: List<Pair<String, () -> Unit>> = listOf(
             "вступ" to { go(Screen.Intro, base = noProfile) },
             "створення" to { go(Screen.Intro, Screen.Create, base = noProfile) },
-            "створення, PIN" to { compose.onNode(hasText("Далі")).performScrollTo().performClick() },
+            "створення, PIN" to { go(Screen.Intro, Screen.Create, base = noProfile.copy(pinFlow = PinFlow(PinFlowKind.CREATE, step = 1, message = R.string.pins_differ))) },
             "розблокування" to { go(Screen.Unlock, base = locked.copy(vault = VaultInfo(VaultLevel.SOFTWARE, null))) },
             "розблокування, помилка" to { go(Screen.Unlock, base = locked.copy(error = R.string.error_other)) },
             "розмови, завантаження" to { go(Screen.Conversations, base = bare.copy(loading = true)) },
@@ -222,8 +230,9 @@ class LayoutTest {
             "запит" to { go(Screen.Conversations, Screen.Requests, Screen.Request(FakeBridge.STRANGER.nodeId)) },
             "налаштування, завантаження" to { go(Screen.Conversations, Screen.Settings, base = bare.copy(loading = true)) },
             "налаштування" to { go(Screen.Conversations, Screen.Settings) },
-            "PIN примусу" to { go(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false)) },
-            "PIN стирання" to { go(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = true)) },
+            "PIN примусу" to { go(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false), base = full.copy(pinFlow = PinFlow(PinFlowKind.DURESS, step = 2, message = R.string.new_pins_differ))) },
+            "PIN стирання" to { go(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = true), base = full.copy(pinFlow = PinFlow(PinFlowKind.NUKE, step = 1, message = R.string.extra_pin_failed))) },
+            "PIN: застосування" to { go(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = true), base = full.copy(pinFlow = PinFlow(PinFlowKind.NUKE, step = 3, applying = true))) },
             "діагностика, порожньо" to { go(Screen.Unlock, Screen.Diagnostics, base = locked) },
             "діагностика" to { go(Screen.Unlock, Screen.Diagnostics, base = locked.copy(diagnostics = FakeBridge().diagnostics())) },
             "ліцензії" to { go(Screen.Conversations, Screen.Settings, Screen.Licenses) },

@@ -20,7 +20,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppModelTest {
     private fun model(bridge: FakeBridge): AppModel =
-        AppModel(bridge, TestScope(UnconfinedTestDispatcher())).also { it.start() }
+        AppModel(bridge, TestScope(UnconfinedTestDispatcher()), awaitsArrival = false).also { it.start() }
 
     @Test
     fun `the first screen follows the phase`() {
@@ -66,6 +66,7 @@ class AppModelTest {
     fun `creating needs the same pin twice and wipes both`() {
         val bridge = FakeBridge(Phase.NO_PROFILE)
         val model = model(bridge)
+        model.open(Screen.Create)
         val first = "123456".toByteArray(Charsets.US_ASCII)
         val other = "654321".toByteArray(Charsets.US_ASCII)
         model.create(first, other, ProfileSizeChoice.M256)
@@ -100,6 +101,9 @@ class AppModelTest {
     @Test
     fun `nuking returns to the intro`() {
         val model = model(FakeBridge(Phase.UNLOCKED))
+        model.nuke()
+        assertEquals("лише з налаштувань", Screen.Conversations, model.state.value.screen)
+        model.open(Screen.Settings)
         model.nuke()
         assertEquals(ScreenStack.of(Screen.Intro), model.state.value.stack)
     }

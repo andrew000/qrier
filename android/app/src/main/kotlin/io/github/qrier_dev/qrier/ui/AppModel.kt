@@ -23,6 +23,27 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Майстер PIN: створення профілю (2 кроки) чи додатковий PIN (3 кроки). */
+enum class PinFlowKind { CREATE, DURESS, NUKE }
+
+/**
+ * Крок майстра PIN — стан моделі, а не композиції (знахідка №12): поворот, перемальовування й «наздогінні»
+ * натискання його не гублять і не перескакують. Самі PIN — у моделі ([AppModel]), поза станом Compose.
+ *
+ * @property step крок від 1 до [steps].
+ * @property applying останній PIN прийнято, операція йде: панелі немає, натискання нічого не роблять.
+ * @property message пояснення, чому майстер повернувся на цей крок.
+ */
+data class PinFlow(
+    val kind: PinFlowKind,
+    val step: Int = 1,
+    val applying: Boolean = false,
+    @StringRes val message: Int? = null,
+) {
+    val steps: Int get() = if (kind == PinFlowKind.CREATE) 2 else 3
+}
 
 /**
  * Стан інтерфейсу. Дані профілю (тексти, контакти, запити, картка) живуть лише тут і лише поки профіль
@@ -36,7 +57,12 @@ data class UiState(
     val minPin: Int = 6,
     val maxTextBytes: Int = 10 * 1024,
     val maxLabelChars: Int = 64,
+    /** Дія, що змінює профіль, у дорозі: введення заблоковане (див. [AppModel.claim]). */
     val busy: Boolean = false,
+    /** Наступний екран ще читає дані, перш ніж з'явитися: введення заблоковане. */
+    val navigating: Boolean = false,
+    /** Верхній екран змінився, а перехід до нього ще не завершився (`ScreenHost` повідомляє [AppModel.arrived]). */
+    val moving: Boolean = false,
     @StringRes val error: Int? = null,
     @StringRes val notice: Int? = null,
     val progress: Pair<ULong, ULong>? = null,
@@ -53,28 +79,83 @@ data class UiState(
     val previews: Map<String, HistoryEntry> = emptyMap(),
     /** Скільки разів PIN не підійшов: зміна значення — сигнал протрусити рядок крапок. */
     val pinFailures: Int = 0,
+    /** Майстер PIN, якщо він відкритий. */
+    val pinFlow: PinFlow? = null,
 ) {
     val screen: Screen get() = stack.top
+
+    /** Введення заблоковане: дія в дорозі, наступний екран читає дані або майстер PIN застосовує. */
+    val inputLocked: Boolean get() = busy || navigating || moving || pinFlow?.applying == true
+
+    /** «Назад» знімає екран зі стеку (тоді жест показує попередній екран), а не повертає крок майстра PIN. */
+    val backPops: Boolean get() = pinFlow.let { it == null || (it.step == 1 && it.kind != PinFlowKind.CREATE) }
 }
 
 /**
  * Логіка екранів над [Bridge]: переходи, виклики містка, помилки. Без Android: тести логіки йдуть на JVM над
  * фальшивим містком (`AppModelTest`).
+ *
+ * **Стійкість до подвійних і «наздогінних» натискань** (знахідка №12). Кожна дія, що змінює профіль, спершу
+ * синхронно, ще в обробнику натискання, займає модель ([claim]); поки дія в дорозі, повторний виклик тієї чи
+ * іншої дії нічого не робить (масиви PIN одразу затираються). Інтерфейс поверх цього не пропускає дотиків, поки
+ * модель зайнята і поки триває перехід між екранами (`ScreenHost`). Результат дії, що завершилася вже після
+ * блокування профілю, відкидається ([epoch]).
  */
-class AppModel(private val bridge: Bridge, private val scope: CoroutineScope) {
+class AppModel(
+    private val bridge: Bridge,
+    private val scope: CoroutineScope,
+    /** Чекати, доки інтерфейс повідомить про кінець переходу ([arrived]); у тестах логіки без інтерфейсу — ні. */
+    private val awaitsArrival: Boolean = true,
+) {
     private val mutable = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = mutable.asStateFlow()
     private var job: Job? = null
 
+    /** Покоління відкритого профілю: блокування й знищення його збільшують. */
+    private var epoch = 0L
+    private var locking = false
+
+    /** PIN, уже введені в майстрі; затираються, щойно стають непотрібні. */
+    private val entered = ArrayList<ByteArray>()
+    private var createSize = ProfileSizeChoice.M256
+
+    /**
+     * Зміна стану. Якщо змінився верхній екран — до кінця переходу введення заблоковане ([UiState.moving]):
+     * дві навігації поспіль без кадру між ними (подвійне «назад», два дотики в одному кадрі) не проходять.
+     * Запобіжник: якщо інтерфейс так і не повідомив про кінець переходу, блок знімається за [ARRIVAL_TIMEOUT_MS].
+     */
+    private fun update(transform: (UiState) -> UiState) {
+        var moved: Screen? = null
+        mutable.update { old ->
+            val new = transform(old)
+            if (awaitsArrival && new.stack.top != old.stack.top) {
+                moved = new.stack.top
+                new.copy(moving = true)
+            } else {
+                new
+            }
+        }
+        val target = moved ?: return
+        scope.launch {
+            kotlinx.coroutines.delay(ARRIVAL_TIMEOUT_MS)
+            arrived(target)
+        }
+    }
+
+    /** Перехід до [screen] завершився: введення знову дозволене. */
+    fun arrived(screen: Screen) {
+        mutable.update { if (it.moving && it.screen == screen) it.copy(moving = false) else it }
+    }
+
     /** Перше читання стану: вступ і створення, розблокування чи розмови. */
-    fun start() = launch {
+    fun start() = launch(quiet = true) {
         val node = bridge.state()
         val root = when (node.phase) {
             Phase.NO_PROFILE -> Screen.Intro
             Phase.LOCKED -> Screen.Unlock
             Phase.UNLOCKED -> Screen.Conversations
         }
-        mutable.update {
+        update {
             it.copy(
                 stack = ScreenStack.of(root),
                 phase = node.phase,
@@ -88,18 +169,46 @@ class AppModel(private val bridge: Bridge, private val scope: CoroutineScope) {
         if (node.phase == Phase.UNLOCKED) refresh()
     }
 
+    /**
+     * Відкриває екран. Поки модель зайнята — нічого. Екран із даними профілю спершу читає дані (до
+     * [PRELOAD_MS]) і лише тоді з'являється: перехід одразу показує вміст, а не порожній екран із заглушками.
+     */
     fun open(screen: Screen) {
-        mutable.update {
-            it.copy(
-                stack = it.stack.push(screen),
-                error = null,
-                notice = null,
-                preview = null,
-                loading = loads(screen, it.phase),
-                conversation = if (screen is Screen.Conversation || screen is Screen.Request) emptyList() else it.conversation,
-            )
+        val current = mutable.value
+        if (current.inputLocked || current.screen == screen) return
+        val flow = when (screen) {
+            is Screen.ExtraPin -> PinFlow(if (screen.nuke) PinFlowKind.NUKE else PinFlowKind.DURESS)
+            else -> null
         }
-        refresh()
+        if (flow != null) wipeEntered()
+        if (!loads(screen, current.phase)) {
+            update { it.copy(stack = it.stack.push(screen), error = null, notice = null, preview = null, pinFlow = flow) }
+            refresh()
+            return
+        }
+        update { it.copy(navigating = true) }
+        val started = epoch
+        scope.launch {
+            val loaded = try {
+                withTimeoutOrNull(PRELOAD_MS) { load(screen) }
+            } catch (_: QrierException) {
+                null
+            }
+            if (started != epoch) return@launch
+            update {
+                val pushed = it.copy(
+                    stack = it.stack.push(screen),
+                    navigating = false,
+                    error = null,
+                    notice = null,
+                    preview = null,
+                    loading = loaded == null,
+                    conversation = if (screen is Screen.Conversation || screen is Screen.Request) emptyList() else it.conversation,
+                )
+                loaded?.invoke(pushed) ?: pushed
+            }
+            if (loaded == null) refresh()
+        }
     }
 
     /** Чи читає екран дані з містка (тоді до кінця читання — заглушки). */
@@ -109,131 +218,279 @@ class AppModel(private val bridge: Bridge, private val scope: CoroutineScope) {
         else -> false
     }
 
-    /** Системна дія «Назад»: `false` — уже корінь. */
+    /**
+     * Системна дія «Назад». Поки модель зайнята — поглинається. У майстрі PIN на кроці 2–3 — попередній крок
+     * (уведене для нього затирається), на першому кроці створення — вибір розміру. `false` — уже корінь.
+     */
     fun back(): Boolean {
-        val popped = mutable.value.stack.pop() ?: return false
-        mutable.update { it.copy(stack = popped, error = null, notice = null, preview = null, loading = loads(popped.top, it.phase)) }
+        val current = mutable.value
+        if (current.inputLocked) return true
+        val flow = current.pinFlow
+        if (flow != null) {
+            if (flow.step > 1) {
+                entered.removeAt(entered.lastIndex).fill(0)
+                update { it.copy(pinFlow = flow.copy(step = flow.step - 1, message = null), error = null) }
+                return true
+            }
+            if (flow.kind == PinFlowKind.CREATE) {
+                wipeEntered()
+                update { it.copy(pinFlow = null, error = null) }
+                return true
+            }
+        }
+        val popped = current.stack.pop() ?: return false
+        wipeEntered()
+        update {
+            it.copy(stack = popped, error = null, notice = null, preview = null, pinFlow = null, loading = loads(popped.top, it.phase))
+        }
         refresh()
         return true
     }
 
-    fun dismissMessage() = mutable.update { it.copy(error = null, notice = null) }
+    fun dismissMessage() = update { it.copy(error = null, notice = null) }
+
+    // --- Майстер PIN -------------------------------------------------------------------------------------
+
+    /** Крок створення «PIN»: розмір обрано. */
+    fun startCreatePin(size: ProfileSizeChoice) {
+        if (mutable.value.inputLocked) return
+        wipeEntered()
+        createSize = size
+        update { it.copy(pinFlow = PinFlow(PinFlowKind.CREATE), error = null) }
+    }
+
+    /**
+     * Наступний PIN майстра. Масив переходить у власність моделі. Поза майстром, під час застосування чи
+     * поки модель зайнята — затирається й ігнорується.
+     */
+    fun submitPin(pin: ByteArray) {
+        val current = mutable.value
+        val flow = current.pinFlow
+        if (flow == null || current.inputLocked || pin.size < current.minPin) {
+            pin.fill(0)
+            return
+        }
+        entered += pin
+        if (entered.size < flow.steps) {
+            update { it.copy(pinFlow = flow.copy(step = entered.size + 1, message = null), error = null) }
+            return
+        }
+        when (flow.kind) {
+            PinFlowKind.CREATE -> {
+                val (first, repeat) = entered
+                if (!first.contentEquals(repeat)) {
+                    wipeEntered()
+                    update { it.copy(pinFlow = flow.copy(step = 1, message = R.string.pins_differ)) }
+                    return
+                }
+                entered.clear()
+                update { it.copy(pinFlow = flow.copy(applying = true, message = null)) }
+                create(first, repeat, createSize)
+            }
+            PinFlowKind.DURESS, PinFlowKind.NUKE -> {
+                val (normal, new, repeat) = entered
+                if (!new.contentEquals(repeat)) {
+                    // Розбіжність нового PIN: назад на крок 2, ваш PIN лишається.
+                    entered.removeAt(2).fill(0)
+                    entered.removeAt(1).fill(0)
+                    update { it.copy(pinFlow = flow.copy(step = 2, message = R.string.new_pins_differ)) }
+                    return
+                }
+                entered.clear()
+                update { it.copy(pinFlow = flow.copy(applying = true, message = null)) }
+                addPin(if (flow.kind == PinFlowKind.DURESS) PinKind.DURESS else PinKind.NUKE, normal, new, repeat)
+            }
+        }
+    }
+
+    private fun wipeEntered() {
+        entered.forEach { it.fill(0) }
+        entered.clear()
+    }
 
     // --- Профіль ---------------------------------------------------------------------------------------
 
     /** Створення. Обидва масиви PIN затираються тут, за будь-якого результату. */
-    fun create(pin: ByteArray, repeat: ByteArray, size: ProfileSizeChoice) = launch(wipe = listOf(pin, repeat)) {
+    fun create(pin: ByteArray, repeat: ByteArray, size: ProfileSizeChoice) = launch(wipe = listOf(pin, repeat), on = { it == Screen.Create }) { started ->
         if (!pin.contentEquals(repeat)) {
             fail(R.string.pins_differ)
+            update { it.copy(pinFlow = it.pinFlow?.copy(step = 1, applying = false, message = R.string.pins_differ)) }
             return@launch
         }
-        bridge.create(pin, size) { done, total -> mutable.update { it.copy(progress = done to total) } }
-        mutable.update { it.copy(stack = ScreenStack.of(Screen.Conversations), phase = Phase.UNLOCKED, loading = true, progress = null) }
+        try {
+            bridge.create(pin, size) { done, total -> update { it.copy(progress = done to total) } }
+        } catch (error: QrierException) {
+            update { it.copy(pinFlow = it.pinFlow?.copy(step = 1, applying = false, message = messageOf(error))) }
+            throw error
+        }
+        if (started != epoch) return@launch
+        update {
+            it.copy(stack = ScreenStack.of(Screen.Conversations), phase = Phase.UNLOCKED, loading = true, progress = null, pinFlow = null)
+        }
         refresh()
     }
 
-    fun unlock(pin: ByteArray) = launch(wipe = listOf(pin)) {
+    fun unlock(pin: ByteArray) = launch(wipe = listOf(pin), on = { it == Screen.Unlock }) { started ->
         bridge.unlock(pin)
-        mutable.update { it.copy(stack = ScreenStack.of(Screen.Conversations), phase = Phase.UNLOCKED, loading = true) }
+        if (started != epoch) return@launch
+        update { it.copy(stack = ScreenStack.of(Screen.Conversations), phase = Phase.UNLOCKED, loading = true) }
         refresh()
     }
 
-    /** Блокування: стек — лише розблокування, дані профілю — геть. */
-    fun lock() = launch {
-        if (mutable.value.phase == Phase.UNLOCKED) bridge.lock()
-        forget(Phase.LOCKED)
+    /**
+     * Блокування: стек — лише розблокування, дані профілю — геть. Діє й тоді, коли інша дія в дорозі (екран
+     * погас, автоблокування): місток виконає його після неї, а її результат буде відкинуто. Повторне
+     * блокування, поки перше не завершилося, нічого не робить.
+     */
+    fun lock() {
+        if (locking) return
+        locking = true
+        val current = mutable.value
+        // Розблокування чи створення, що ще в дорозі, відкриє профіль у містку пізніше: тоді місток теж
+        // блокується (після нього — місток виконує команди по черзі), а фаза береться з містка.
+        val ask = current.phase == Phase.UNLOCKED || current.busy || current.navigating
+        epoch += 1
+        scope.launch {
+            var phase = if (current.phase == Phase.NO_PROFILE) Phase.NO_PROFILE else Phase.LOCKED
+            try {
+                if (ask) {
+                    try {
+                        bridge.lock()
+                    } catch (_: QrierException) {
+                        // Нічого відкритого не було (`State`): фазу скаже місток.
+                    }
+                    phase = bridge.state().phase.takeIf { it == Phase.NO_PROFILE } ?: Phase.LOCKED
+                }
+            } catch (_: QrierException) {
+                // Профіль однаково забувається: краще показати екран PIN, ніж лишити дані на екрані.
+            } finally {
+                forget(phase)
+                locking = false
+            }
+        }
     }
 
     /** Знищення профілю (утримання 2 с). */
-    fun nuke() = launch {
+    fun nuke() = launch(on = { it == Screen.Settings }) {
         bridge.nuke()
+        epoch += 1
         forget(Phase.NO_PROFILE)
-        mutable.update { it.copy(stack = ScreenStack.of(Screen.Intro)) }
+        update { it.copy(stack = ScreenStack.of(Screen.Intro)) }
     }
 
+    /** Додатковий PIN. Усі три масиви затираються тут, за будь-якого результату. */
     fun addPin(kind: PinKind, normal: ByteArray, new: ByteArray, repeat: ByteArray) =
-        launch(wipe = listOf(normal, new, repeat)) {
+        launch(wipe = listOf(normal, new, repeat), on = { it is Screen.ExtraPin }) { started ->
             if (!new.contentEquals(repeat)) {
-                fail(R.string.pins_differ)
+                fail(R.string.new_pins_differ)
                 return@launch
             }
-            bridge.addPin(kind, normal, new)
-            mutable.update {
+            try {
+                bridge.addPin(kind, normal, new)
+            } catch (error: QrierException) {
+                // Чим саме не вдалося (неправильний ваш PIN, зайнятий новий), не розрізняється: у decoy так само.
+                update { it.copy(pinFlow = it.pinFlow?.copy(step = 1, applying = false, message = R.string.extra_pin_failed)) }
+                throw error
+            }
+            if (started != epoch) return@launch
+            update {
                 it.copy(
                     stack = it.stack.pop() ?: it.stack,
+                    pinFlow = null,
                     notice = if (kind == PinKind.DURESS) R.string.duress_added else R.string.nuke_added,
                 )
             }
+            refresh()
         }
 
     // --- Контакти й картки -----------------------------------------------------------------------------
 
     suspend fun exportCard(days: UInt): ByteArray? = guarded { bridge.exportCard(days) }
 
-    fun inspectCard(bytes: ByteArray) = launch {
+    fun inspectCard(bytes: ByteArray) = launch(on = { it == Screen.AddContact }) {
         val preview = bridge.inspectCard(bytes)
-        mutable.update { it.copy(preview = preview) }
+        update { it.copy(preview = preview) }
     }
 
-    fun addContact(mutual: Boolean, verified: Boolean, label: String) = launch {
+    fun addContact(mutual: Boolean, verified: Boolean, label: String) = launch(on = { it == Screen.AddContact }) { started ->
         val preview = mutable.value.preview ?: return@launch
         val node = bridge.addContact(preview.token, mutual, verified, label)
-        mutable.update { it.copy(stack = it.stack.replace(Screen.Conversation(node)), preview = null, conversation = emptyList(), loading = true) }
+        if (started != epoch) return@launch
+        update { it.copy(stack = it.stack.replace(Screen.Conversation(node)), preview = null, conversation = emptyList(), loading = true) }
         refresh()
     }
 
-    fun setLabel(node: String, label: String) = launch {
+    fun setLabel(node: String, label: String) = launch(on = { it == Screen.Label(node) }) { started ->
         bridge.setLabel(node, label)
-        mutable.update { it.copy(stack = it.stack.pop() ?: it.stack) }
+        if (started != epoch) return@launch
+        update { it.copy(stack = it.stack.pop() ?: it.stack) }
         refresh()
     }
 
-    fun verify(node: String) = launch {
+    /** Уже звірений контакт повторно не звіряється. */
+    fun verify(node: String) = launch(on = { top -> top == Screen.Conversation(node) && mutable.value.contacts.none { it.nodeId == node && it.verified } }) {
         bridge.verify(node)
         refresh()
     }
 
-    fun send(node: String, text: String) = launch {
-        bridge.send(node, text)
-        refresh()
+    /** Порожній текст не надсилається: другий дотик «Надіслати» бачить уже очищене поле. Решта дій — лише зі свого екрана. */
+    fun send(node: String, text: String) {
+        if (text.isBlank()) return
+        launch(on = { it == Screen.Conversation(node) }) {
+            bridge.send(node, text)
+            refresh()
+        }
     }
 
-    fun accept(node: String) = launch {
+    fun accept(node: String) = launch(on = { it == Screen.Request(node) }) { started ->
         bridge.acceptRequest(node)
-        mutable.update { it.copy(stack = it.stack.replace(Screen.Conversation(node)), conversation = emptyList(), loading = true) }
+        if (started != epoch) return@launch
+        update { it.copy(stack = it.stack.replace(Screen.Conversation(node)), conversation = emptyList(), loading = true) }
         refresh()
     }
 
-    fun decline(node: String) = launch {
+    fun decline(node: String) = launch(on = { it == Screen.Request(node) }) { started ->
         bridge.declineRequest(node)
-        mutable.update { it.copy(stack = it.stack.pop() ?: it.stack) }
+        if (started != epoch) return@launch
+        update { it.copy(stack = it.stack.pop() ?: it.stack) }
         refresh()
     }
 
-    fun setPassive(passive: Boolean) = launch {
+    fun setPassive(passive: Boolean) = launch(on = { it == Screen.Settings }) {
         bridge.setPresence(passive)
         refresh()
     }
 
-    fun refreshDiagnostics() = mutable.update { it.copy(diagnostics = bridge.diagnostics().asReversed()) }
+    fun refreshDiagnostics() = update { it.copy(diagnostics = bridge.diagnostics().asReversed()) }
 
     // --- Події ядра ------------------------------------------------------------------------------------
 
     fun onEvent(event: NodeEvent) {
         when (event) {
-            is NodeEvent.Stopped -> scope.launch { forget(Phase.LOCKED, R.string.stopped) }
+            is NodeEvent.Stopped -> scope.launch {
+                epoch += 1
+                forget(Phase.LOCKED, R.string.stopped)
+            }
             else -> refresh()
         }
     }
 
-    /** Перечитує дані поточного екрана. Кешу поза екраном немає (п. 7). */
-    fun refresh() = launch(quiet = true) {
+    /** Перечитує дані поточного екрана. Кешу поза екраном немає (п. 7). Застарілий результат відкидається. */
+    fun refresh() = launch(quiet = true) { started ->
         val state = mutable.value
         if (state.phase != Phase.UNLOCKED) {
             if (state.screen == Screen.Diagnostics) refreshDiagnostics()
             return@launch
         }
-        when (val screen = state.screen) {
+        val screen = state.screen
+        val loaded = load(screen)
+        if (started != epoch) return@launch
+        update { if (it.screen == screen) loaded(it).copy(loading = false) else it }
+    }
+
+    /** Читає дані екрана; повертає, як вписати їх у стан. */
+    private suspend fun load(screen: Screen): (UiState) -> UiState {
+        when (screen) {
             Screen.Conversations -> {
                 val contacts = bridge.contacts()
                 val requests = bridge.requests()
@@ -241,44 +498,47 @@ class AppModel(private val bridge: Bridge, private val scope: CoroutineScope) {
                 val previews = contacts.mapNotNull { contact ->
                     bridge.conversation(contact.nodeId).lastOrNull { it !is HistoryEntry.Waiting }?.let { contact.nodeId to it }
                 }.toMap()
-                mutable.update { it.copy(contacts = contacts, requests = requests, previews = previews) }
+                return { it.copy(contacts = contacts, requests = requests, previews = previews) }
             }
             is Screen.Conversation -> {
                 val history = bridge.conversation(screen.node)
                 val contacts = bridge.contacts()
-                mutable.update { it.copy(conversation = history, contacts = contacts) }
+                return { it.copy(conversation = history, contacts = contacts) }
             }
             Screen.Requests -> {
                 val requests = bridge.requests()
-                mutable.update { it.copy(requests = requests) }
+                return { it.copy(requests = requests) }
             }
             is Screen.Request -> {
                 val history = bridge.requestConversation(screen.node)
                 val requests = bridge.requests()
-                mutable.update { it.copy(conversation = history, requests = requests) }
+                return { it.copy(conversation = history, requests = requests) }
             }
             Screen.MyCard -> {
                 val words = bridge.myFingerprint()
-                mutable.update { it.copy(fingerprint = words) }
+                return { it.copy(fingerprint = words) }
             }
             Screen.Settings, Screen.About -> {
                 val status = bridge.status()
-                mutable.update { it.copy(status = status, vault = status.vault) }
+                return { it.copy(status = status, vault = status.vault) }
             }
-            Screen.Diagnostics -> refreshDiagnostics()
+            Screen.Diagnostics -> {
+                val entries = bridge.diagnostics().asReversed()
+                return { it.copy(diagnostics = entries) }
+            }
             is Screen.Label -> {
                 val contacts = bridge.contacts()
-                mutable.update { it.copy(contacts = contacts) }
+                return { it.copy(contacts = contacts) }
             }
-            else -> Unit
+            else -> return { it }
         }
-        mutable.update { it.copy(loading = false) }
     }
 
     // --- Службове --------------------------------------------------------------------------------------
 
     private fun forget(phase: Phase, @StringRes error: Int? = null) {
-        mutable.update {
+        wipeEntered()
+        update {
             UiState(
                 pinFailures = it.pinFailures,
                 stack = ScreenStack.of(if (phase == Phase.NO_PROFILE) Screen.Intro else Screen.Unlock),
@@ -292,7 +552,7 @@ class AppModel(private val bridge: Bridge, private val scope: CoroutineScope) {
         }
     }
 
-    private fun fail(@StringRes error: Int) = mutable.update { it.copy(error = error, busy = false, progress = null) }
+    private fun fail(@StringRes error: Int) = update { it.copy(error = error, busy = false, progress = null) }
 
     private suspend fun <T> guarded(block: suspend () -> T): T? =
         try {
@@ -302,25 +562,58 @@ class AppModel(private val bridge: Bridge, private val scope: CoroutineScope) {
             null
         }
 
+    /**
+     * Займає модель синхронно, ще до запуску корутини: друга дія в тому самому кадрі вже бачить `busy`.
+     * `false` — модель уже зайнята або верхній екран не той, для якого дія ([on]): «наздогінне» натискання,
+     * що прийшло вже після переходу, не діє на інший екран.
+     */
+    private fun claim(on: (Screen) -> Boolean): Boolean {
+        while (true) {
+            val current = mutable.value
+            if (current.busy || current.navigating || current.moving || locking || !on(current.screen)) return false
+            if (mutable.compareAndSet(current, current.copy(busy = true, error = null, notice = null))) return true
+        }
+    }
+
+    /**
+     * Дія над містком. Не тиха — спершу [claim]: якщо модель зайнята, масиви [wipe] затираються одразу, а дія
+     * не виконується. [block] отримує покоління профілю на початку дії.
+     */
     private fun launch(
         wipe: List<ByteArray> = emptyList(),
         quiet: Boolean = false,
-        block: suspend CoroutineScope.() -> Unit,
-    ): Job = scope.launch {
-        if (!quiet) mutable.update { it.copy(busy = true, error = null, notice = null) }
-        try {
-            block()
-        } catch (error: QrierException) {
-            fail(messageOf(error))
-            if (error is QrierException.WrongPin) mutable.update { it.copy(pinFailures = it.pinFailures + 1) }
-        } finally {
-            if (quiet) mutable.update { it.copy(loading = false) }
+        on: (Screen) -> Boolean = { true },
+        block: suspend CoroutineScope.(started: Long) -> Unit,
+    ): Job? {
+        if (!quiet && !claim(on)) {
             wipe.forEach { it.fill(0) }
-            if (!quiet) mutable.update { it.copy(busy = false) }
+            return null
         }
-    }.also { job = it }
+        val started = epoch
+        return scope.launch {
+            try {
+                block(started)
+            } catch (error: QrierException) {
+                if (started == epoch) {
+                    fail(messageOf(error))
+                    if (error is QrierException.WrongPin) update { it.copy(pinFailures = it.pinFailures + 1) }
+                }
+            } finally {
+                wipe.forEach { it.fill(0) }
+                if (started == epoch) {
+                    if (quiet) update { it.copy(loading = false) } else update { it.copy(busy = false) }
+                }
+            }
+        }.also { job = it }
+    }
 
     companion object {
+        /** Скільки екран із даними чекає на них, перш ніж з'явитися із заглушками. */
+        const val PRELOAD_MS = 150L
+
+        /** Запобіжник блоку введення на час переходу: перехід триває 250 мс. */
+        const val ARRIVAL_TIMEOUT_MS = 1_000L
+
         /** Текст для людини за кодом помилки; `detail` видно лише в «Діагностиці». Будь-яка відмова PIN — один текст. */
         @StringRes
         fun messageOf(error: QrierException): Int = when (error) {

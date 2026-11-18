@@ -23,15 +23,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
-import io.github.qrier_dev.qrier.ffi.PinKind
-import io.github.qrier_dev.qrier.ffi.ProfileSizeChoice
-import io.github.qrier_dev.qrier.ui.Actions
+import io.github.qrier_dev.qrier.ui.ModelActions
+import io.github.qrier_dev.qrier.ui.Platform
 import io.github.qrier_dev.qrier.ui.AppModel
 import io.github.qrier_dev.qrier.ui.Clock
 import io.github.qrier_dev.qrier.ui.Local
 import io.github.qrier_dev.qrier.ui.QrierApp
 import io.github.qrier_dev.qrier.ui.QrierTheme
-import io.github.qrier_dev.qrier.ui.Screen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -61,14 +59,23 @@ class MainActivity : ComponentActivity() {
         if (uri != null) pendingCard?.let { write(uri, it) }
         pendingCard?.fill(0)
         pendingCard = null
+        filing = false
     }
     private var pendingCard: ByteArray? = null
 
+    /**
+     * Системне вікно файлів (SAF) уже відкривається: подвійний дотик не відкриває другого (знахідка №12). Знімається,
+     * коли вікно повернуло результат.
+     */
+    private var filing = false
+
     private val openCard = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        filing = false
         if (uri != null) readCard(uri)?.let { viewModel.model.inspectCard(it) }
     }
 
     private val saveDiagnostics = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        filing = false
         if (uri != null) {
             val text = viewModel.model.state.value.diagnostics.joinToString("\n") { "${Clock.time(it.at)}\t${it.kind.name}\t${it.detail}" }
             write(uri, text.toByteArray(Charsets.UTF_8))
@@ -144,71 +151,45 @@ class MainActivity : ComponentActivity() {
         contentResolver.openInputStream(uri)?.use { it.readBytes() }
     }.getOrNull()
 
-    private val actions = object : Actions {
-        private val model get() = viewModel.model
-
-        override fun open(screen: Screen) = model.open(screen)
-        override fun back() {
-            if (!model.back()) finish()
-        }
-        override fun create(pin: ByteArray, repeat: ByteArray, size: ProfileSizeChoice) {
-            model.create(pin, repeat, size)
-        }
-        override fun unlock(pin: ByteArray) {
-            model.unlock(pin)
-        }
-        override fun lock() {
-            model.lock()
-        }
-        override fun nuke() {
-            model.nuke()
-        }
-        override fun addPin(kind: PinKind, normal: ByteArray, new: ByteArray, repeat: ByteArray) {
-            model.addPin(kind, normal, new, repeat)
-        }
-        override fun saveCard(days: UInt) {
-            lifecycleScope.launch {
-                pendingCard = model.exportCard(days) ?: return@launch
-                saveCard.launch("qrier.qrier-card")
+    /** Дії екранів: модель — спільна з тестами взаємодії, тут лише те, що вміє тільки активність. */
+    private val actions by lazy {
+        ModelActions(viewModel.model, object : Platform {
+            override fun finish() = this@MainActivity.finish()
+            override fun saveCard(days: UInt) {
+                if (filing) return
+                filing = true
+                lifecycleScope.launch {
+                    pendingCard = viewModel.model.exportCard(days) ?: run {
+                        filing = false
+                        return@launch
+                    }
+                    saveCard.launch("qrier.qrier-card")
+                }
             }
-        }
-        override fun pickCard() = openCard.launch(arrayOf("*/*"))
-        override fun addContact(mutual: Boolean, verified: Boolean, label: String) {
-            model.addContact(mutual, verified, label)
-        }
-        override fun setLabel(node: String, label: String) {
-            model.setLabel(node, label)
-        }
-        override fun verify(node: String) {
-            model.verify(node)
-        }
-        override fun send(node: String, text: String) {
-            model.send(node, text)
-        }
-        override fun accept(node: String) {
-            model.accept(node)
-        }
-        override fun decline(node: String) {
-            model.decline(node)
-        }
-        override fun setPassive(passive: Boolean) {
-            model.setPassive(passive)
-        }
-        override fun saveDiagnostics() = saveDiagnostics.launch("qrier-diagnostics.txt")
-        override fun setLockOnScreenOff(enabled: Boolean) {
-            viewModel.settings.setLockOnScreenOff(enabled)
-            local = local.copy(lockOnScreenOff = enabled)
-        }
-        override fun setAutolockMinutes(minutes: Int) {
-            viewModel.settings.setAutolockMinutes(minutes)
-            local = local.copy(autolockMinutes = minutes)
-        }
-        override fun setPersistentJournal(enabled: Boolean) {
-            val journal = (application as QrierApplication).bridge.persistentJournal ?: return
-            runCatching { journal.setEnabled(enabled) }
-            local = local.copy(persistentJournal = journal.enabled())
-        }
-        override fun dismissMessage() = model.dismissMessage()
+            override fun pickCard() {
+                if (filing) return
+                filing = true
+                openCard.launch(arrayOf("*/*"))
+            }
+            override fun saveDiagnostics() {
+                if (filing) return
+                filing = true
+                saveDiagnostics.launch("qrier-diagnostics.txt")
+            }
+            override fun setLockOnScreenOff(enabled: Boolean) {
+                viewModel.settings.setLockOnScreenOff(enabled)
+                local = local.copy(lockOnScreenOff = enabled)
+            }
+            override fun setAutolockMinutes(minutes: Int) {
+                viewModel.settings.setAutolockMinutes(minutes)
+                local = local.copy(autolockMinutes = minutes)
+            }
+            override fun setPersistentJournal(enabled: Boolean) {
+                val journal = (application as QrierApplication).bridge.persistentJournal ?: return
+                runCatching { journal.setEnabled(enabled) }
+                local = local.copy(persistentJournal = journal.enabled())
+            }
+        })
     }
 
     private companion object {

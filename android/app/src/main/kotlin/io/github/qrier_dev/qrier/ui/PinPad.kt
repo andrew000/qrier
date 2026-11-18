@@ -241,9 +241,10 @@ private fun Keypad(buffer: PinBuffer, minLength: Int, enabled: Boolean, onSubmit
                         }
                         Key(label, key, active, Modifier.testTag("pin-key-$label")) {
                             when (label) {
-                                "⌫" -> buffer.erase()
-                                "✓" -> onSubmit(buffer.take())
-                                else -> buffer.append(label.toInt())
+                                "⌫" -> if (enabled) buffer.erase()
+                                // Повторний «✓» у тому самому кадрі бачить уже порожній буфер — нічого не надсилає.
+                                "✓" -> if (enabled && buffer.length >= minLength) onSubmit(buffer.take())
+                                else -> if (enabled) buffer.append(label.toInt())
                             }
                         }
                     }

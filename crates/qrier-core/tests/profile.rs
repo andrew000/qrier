@@ -288,3 +288,80 @@ fn adding_a_pin_from_the_decoy_looks_like_a_wrong_pin() {
         "decoy {decoy:?}, неправильний PIN {wrong:?}"
     );
 }
+
+/// Байти файлу слотів і перелік файлів профілю: що `add_pin` нічого не змінив.
+fn snapshot(s: &Setup) -> (Vec<u8>, Vec<String>) {
+    let slots = std::fs::read(s.profile().join("slots.bin")).unwrap();
+    let mut names: Vec<String> = std::fs::read_dir(s.profile())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    (slots, names)
+}
+
+/// Знахідка №12 (2026-11-18): новий PIN, що вже відкриває будь-який слот — основний, примусу чи
+/// стирання, — відмовляється, і профіль не змінюється ні на байт. Основний PIN `add_pin` змінити не
+/// може: другий запис `Normal` створити не можна, а функції зміни PIN ядро не має.
+#[test]
+fn a_new_pin_that_already_opens_a_slot_is_refused_and_changes_nothing() {
+    let mut s = Setup::new("core pin in use");
+    let real = s.create("111111");
+    s.add_pin("111111", SlotKind::Duress, "999999").unwrap();
+    s.add_pin("111111", SlotKind::Nuke, "000000").unwrap();
+    let decoy = s.node_id("999999");
+    let before = snapshot(&s);
+    for (kind, taken) in [
+        (SlotKind::Duress, "111111"),
+        (SlotKind::Nuke, "111111"),
+        (SlotKind::Duress, "000000"),
+        (SlotKind::Nuke, "999999"),
+        (SlotKind::Duress, "999999"),
+        (SlotKind::Nuke, "000000"),
+    ] {
+        let result = s.add_pin("111111", kind, taken);
+        assert!(result.is_err(), "{kind:?} з {taken}: {result:?}");
+        assert_eq!(snapshot(&s), before, "{kind:?} з {taken}: профіль змінено");
+    }
+    assert!(
+        matches!(
+            s.add_pin("111111", SlotKind::Normal, "222222"),
+            Err(CoreError::Crypto(_))
+        ),
+        "другого основного PIN немає"
+    );
+    assert_eq!(snapshot(&s), before);
+    assert_eq!(
+        s.node_id("111111"),
+        real,
+        "основний PIN відкриває той самий профіль"
+    );
+    assert_eq!(s.node_id("999999"), decoy, "PIN примусу — той самий decoy");
+}
+
+/// Знахідка №12, побічна (2026-11-18): другий PIN примусу замінює decoy, а запис першого лишається в
+/// файлі слотів. Тепер перший PIN примусу відповідає не так, як неправильний PIN: `open` повертає помилку
+/// сховища (`NoProfile`), сесія — `Other`, застосунок — «Не вдалося», а не «PIN не підходить». Це
+/// розрізнення порушує ADR-0072. Тест описує вимогу, а не поточну поведінку; ядро не змінено до рішення
+/// власника.
+#[test]
+#[ignore = "знахідка №12: старий PIN примусу після другого відповідає помилкою сховища — чекає рішення власника"]
+fn a_replaced_duress_pin_answers_like_a_wrong_pin() {
+    let mut s = Setup::new("core second duress");
+    let real = s.create("111111");
+    s.add_pin("111111", SlotKind::Duress, "999999").unwrap();
+    let first = s.node_id("999999");
+    s.add_pin("111111", SlotKind::Duress, "888888").unwrap();
+    assert_ne!(
+        s.node_id("888888"),
+        first,
+        "другий PIN примусу відкриває новий decoy"
+    );
+    assert_eq!(s.node_id("111111"), real);
+    let old = s.open("999999");
+    assert!(
+        matches!(old, Err(CoreError::WrongPin)),
+        "старий PIN примусу: {:?}",
+        old.map(|opened| opened.node.node_id())
+    );
+}

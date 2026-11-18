@@ -58,7 +58,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,7 +79,6 @@ import io.github.qrier_dev.qrier.R
 import io.github.qrier_dev.qrier.ffi.Contact
 import io.github.qrier_dev.qrier.ffi.HistoryEntry
 import io.github.qrier_dev.qrier.ffi.Phase
-import io.github.qrier_dev.qrier.ffi.PinKind
 import io.github.qrier_dev.qrier.ffi.ProfileSizeChoice
 import io.github.qrier_dev.qrier.ffi.VaultLevel
 
@@ -88,11 +86,13 @@ import io.github.qrier_dev.qrier.ffi.VaultLevel
 interface Actions {
     fun open(screen: Screen) {}
     fun back() {}
-    fun create(pin: ByteArray, repeat: ByteArray, size: ProfileSizeChoice) {}
+    /** Перехід до [screen] завершився (з `ScreenHost`). */
+    fun arrived(screen: Screen) {}
+    fun startCreatePin(size: ProfileSizeChoice) {}
+    fun submitPin(pin: ByteArray) {}
     fun unlock(pin: ByteArray) {}
     fun lock() {}
     fun nuke() {}
-    fun addPin(kind: PinKind, normal: ByteArray, new: ByteArray, repeat: ByteArray) {}
     fun saveCard(days: UInt) {}
     fun pickCard() {}
     fun addContact(mutual: Boolean, verified: Boolean, label: String) {}
@@ -134,7 +134,7 @@ fun QrierApp(state: UiState, local: Local, actions: Actions) {
     // Surface задає і тло, і колір тексту: екрани без Scaffold (вступ, PIN) так само читаються в темній темі.
     Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground, modifier = Modifier.fillMaxSize()) {
         Box {
-            ScreenHost(state.stack, onBack = { actions.back() }) { screen ->
+            ScreenHost(state.stack, locked = state.inputLocked, backPops = state.backPops, onBack = { actions.back() }, onArrived = { actions.arrived(it) }) { screen ->
                 // Екран, що йде під час переходу (чи виглядає з-під жесту «назад»), показує свій останній стан, а не
                 // дані нового екрана. Профіль закрито — лише живий стан: даних профілю в ньому вже немає.
                 val last = remember(screen) { arrayOf(state) }
@@ -254,20 +254,19 @@ fun IntroScreen(actions: Actions) {
 }
 
 /**
- * Створення: крок 1 — розмір і сховище ключа (видно до вводу PIN); крок 2 — PIN двічі на панелі, прихованій від
- * служб доступності; далі — поступ запису.
+ * Створення: спершу розмір і сховище ключа (видно до вводу PIN); далі майстер PIN моделі — PIN двічі на панелі,
+ * прихованій від служб доступності; далі — поступ запису. Крок майстра живе в моделі ([PinFlow]), не тут.
  */
 @Composable
 fun CreateScreen(state: UiState, local: Local, actions: Actions) {
     var size by remember { mutableStateOf(ProfileSizeChoice.M256) }
-    var step by remember { mutableStateOf(0) }
-    var first by remember { mutableStateOf<ByteArray?>(null) }
     val buffer = remember { PinBuffer() }
-    // Перший PIN, уже введений, затирається, коли екран зникає (назад, блокування).
-    DisposableEffect(Unit) { onDispose { first?.fill(0) } }
+    val flow = state.pinFlow?.takeIf { it.kind == PinFlowKind.CREATE }
+    // Крок змінився (зокрема «назад» на попередній): цифри, набрані на панелі, не переходять на інший крок.
+    LaunchedEffect(flow?.step, flow?.applying) { buffer.wipe() }
     val progress = state.progress
     when {
-        progress != null || state.busy -> Column(
+        progress != null || flow?.applying == true -> Column(
             modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp).clearAndSetSemantics {},
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -284,7 +283,7 @@ fun CreateScreen(state: UiState, local: Local, actions: Actions) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
         }
-        step == 0 -> Page(topBar = { QTopBar(stringResource(R.string.create_title), onBack = { actions.back() }) }) { padding ->
+        flow == null -> Page(topBar = { QTopBar(stringResource(R.string.create_title), onBack = { actions.back() }) }) { padding ->
             ScrollBody(padding) {
                 Section(stringResource(R.string.vault_level)) {
                     Box(Modifier.padding(16.dp)) { VaultLine(state.vault.level) }
@@ -308,8 +307,8 @@ fun CreateScreen(state: UiState, local: Local, actions: Actions) {
                     )
                 }
                 Button(
-                    onClick = { step = 1 },
-                    enabled = state.vault.level != VaultLevel.UNAVAILABLE,
+                    onClick = { actions.startCreatePin(size) },
+                    enabled = state.vault.level != VaultLevel.UNAVAILABLE && !state.inputLocked,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) { Text(stringResource(R.string.next)) }
             }
@@ -317,23 +316,14 @@ fun CreateScreen(state: UiState, local: Local, actions: Actions) {
         else -> Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
             PinLayout(
                 title = stringResource(R.string.create_title),
-                prompt = stringResource(if (step == 1) R.string.create_pin else R.string.create_repeat, state.minPin),
+                prompt = stringResource(R.string.pin_step, flow.step, flow.steps) + "\n" +
+                    stringResource(if (flow.step == 1) R.string.create_pin else R.string.create_repeat, state.minPin),
                 buffer = buffer,
                 minLength = state.minPin,
-                enabled = true,
-                error = state.error?.let { stringResource(it) },
+                enabled = !state.inputLocked,
+                error = (flow.message ?: state.error)?.let { stringResource(it) },
                 failures = state.pinFailures,
-                onSubmit = { pin ->
-                    val saved = first
-                    if (saved == null) {
-                        first = pin
-                        step = 2
-                    } else {
-                        first = null
-                        step = 1
-                        actions.create(saved, pin, size)
-                    }
-                },
+                onSubmit = { pin -> actions.submitPin(pin) },
             )
         }
     }
@@ -349,7 +339,7 @@ fun UnlockScreen(state: UiState, actions: Actions) {
             prompt = stringResource(if (state.busy) R.string.pin_busy else R.string.pin_enter),
             buffer = buffer,
             minLength = state.minPin,
-            enabled = !state.busy,
+            enabled = !state.inputLocked,
             error = state.error?.let { stringResource(it) }
                 ?: if (state.vault.level == VaultLevel.SOFTWARE) stringResource(R.string.vault_software_short) else null,
             failures = state.pinFailures,
@@ -1013,33 +1003,44 @@ fun SettingsScreen(state: UiState, local: Local, actions: Actions) {
     }
 }
 
-/** Додатковий PIN: ваш PIN, новий, новий ще раз — та сама панель, прихована від служб доступності. */
+/**
+ * Додатковий PIN: ваш PIN, новий, новий ще раз — та сама панель, прихована від служб доступності. Крок — у
+ * моделі ([PinFlow]): видно «Крок N з 3»; після «✓» на третьому кроці панелі немає, доки PIN додається; при
+ * розбіжності нового PIN майстер повертає на крок 2 і каже про це; «назад» на кроці 2–3 — попередній крок.
+ */
 @Composable
 fun ExtraPinScreen(state: UiState, nuke: Boolean, actions: Actions) {
     val buffer = remember { PinBuffer() }
-    var entered by remember { mutableStateOf(listOf<ByteArray>()) }
-    DisposableEffect(Unit) { onDispose { entered.forEach { it.fill(0) } } }
+    val flow = state.pinFlow?.takeIf { it.kind == (if (nuke) PinFlowKind.NUKE else PinFlowKind.DURESS) }
+    // Крок змінився (зокрема «назад» на попередній): цифри, набрані на панелі, не переходять на інший крок.
+    LaunchedEffect(flow?.step, flow?.applying) { buffer.wipe() }
     val prompts = listOf(R.string.your_pin, R.string.new_pin, R.string.new_pin_repeat)
     Page(topBar = { QTopBar(stringResource(if (nuke) R.string.pin_nuke else R.string.pin_duress), onBack = { actions.back() }) }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).clearAndSetSemantics {}) {
-            PinLayout(
-                title = stringResource(prompts[entered.size.coerceAtMost(2)]),
-                prompt = stringResource(if (nuke) R.string.pin_nuke_note else R.string.pin_duress_note),
-                buffer = buffer,
-                minLength = state.minPin,
-                enabled = !state.busy,
-                error = state.error?.let { stringResource(it) },
-                failures = state.pinFailures,
-                onSubmit = { pin ->
-                    val all = entered + pin
-                    if (all.size == 3) {
-                        entered = emptyList()
-                        actions.addPin(if (nuke) PinKind.NUKE else PinKind.DURESS, all[0], all[1], all[2])
-                    } else {
-                        entered = all
-                    }
-                },
-            )
+            if (flow == null || flow.applying) {
+                // Застосування (або екран, що вже йде): без панелі — натискати нічого.
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(32.dp).testTag("pin-applying"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(stringResource(R.string.extra_pin_applying), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(16.dp))
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            } else {
+                PinLayout(
+                    title = stringResource(prompts[flow.step - 1]),
+                    prompt = stringResource(R.string.pin_step, flow.step, flow.steps) + "\n" +
+                        stringResource(if (nuke) R.string.pin_nuke_note else R.string.pin_duress_note),
+                    buffer = buffer,
+                    minLength = state.minPin,
+                    enabled = !state.inputLocked,
+                    error = (flow.message ?: state.error)?.let { stringResource(it) },
+                    failures = state.pinFailures,
+                    onSubmit = { pin -> actions.submitPin(pin) },
+                )
+            }
         }
     }
 }

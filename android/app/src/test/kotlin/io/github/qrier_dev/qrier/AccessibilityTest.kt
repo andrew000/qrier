@@ -16,6 +16,8 @@ import io.github.qrier_dev.qrier.ffi.VaultInfo
 import io.github.qrier_dev.qrier.ffi.VaultLevel
 import io.github.qrier_dev.qrier.ui.Actions
 import io.github.qrier_dev.qrier.ui.Local
+import io.github.qrier_dev.qrier.ui.PinFlow
+import io.github.qrier_dev.qrier.ui.PinFlowKind
 import io.github.qrier_dev.qrier.ui.QrierApp
 import io.github.qrier_dev.qrier.ui.QrierTheme
 import io.github.qrier_dev.qrier.ui.Screen
@@ -87,14 +89,13 @@ class AccessibilityTest {
 
     @Test
     fun `the create pin step has an empty semantics tree`() {
-        show(Screen.Intro, Screen.Create, state = UiState(phase = Phase.NO_PROFILE, vault = VaultInfo(VaultLevel.STRONG_BOX, null)))
-        compose.onNode(hasText("Далі")).performScrollTo().performClick()
+        show(Screen.Intro, Screen.Create, state = UiState(phase = Phase.NO_PROFILE, vault = VaultInfo(VaultLevel.STRONG_BOX, null), pinFlow = PinFlow(PinFlowKind.CREATE, step = 2, message = R.string.pins_differ)))
         assertSilent()
     }
 
     @Test
     fun `the extra pin screen hides the pin pad`() {
-        show(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false))
+        show(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false), state = full.copy(pinFlow = PinFlow(PinFlowKind.DURESS, step = 2, message = R.string.new_pins_differ)))
         val texts = meaningful().mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.joinToString() }
         // Лишається тільки верхня панель: «назад» і заголовок; ні цифр, ні крапок, ні підказок панелі.
         assertTrue("видно: $texts", texts.none { it.matches(Regex(".*[0-9⌫✓].*")) })

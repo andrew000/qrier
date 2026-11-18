@@ -16,6 +16,8 @@ import io.github.qrier_dev.qrier.ffi.VaultInfo
 import io.github.qrier_dev.qrier.ffi.VaultLevel
 import io.github.qrier_dev.qrier.ui.Clock
 import io.github.qrier_dev.qrier.ui.Local
+import io.github.qrier_dev.qrier.ui.PinFlow
+import io.github.qrier_dev.qrier.ui.PinFlowKind
 import io.github.qrier_dev.qrier.ui.Screen
 import io.github.qrier_dev.qrier.ui.ScreenStack
 import io.github.qrier_dev.qrier.ui.UiState
@@ -111,7 +113,7 @@ class ShotsTest {
     @Test fun intro() = shoot("01-intro", at(Screen.Intro, state = noProfile))
     @Test fun create() = shoot("02-create", at(Screen.Intro, Screen.Create, state = noProfile), Local(freeBytes = 40L shl 30))
     @Test fun createSoftware() = shoot("03-create-software-keystore", at(Screen.Intro, Screen.Create, state = noProfile.copy(vault = VaultInfo(VaultLevel.SOFTWARE, null))), Local(freeBytes = 600L shl 20))
-    @Test fun createPin() = shoot("04-create-pin", at(Screen.Intro, Screen.Create, state = noProfile)) { clickAll("Далі") }
+    @Test fun createPin() = shoot("04-create-pin", at(Screen.Intro, Screen.Create, state = noProfile.copy(pinFlow = PinFlow(PinFlowKind.CREATE, step = 2))))
     @Test fun unlock() = shoot("05-unlock", at(Screen.Unlock, state = locked))
     @Test fun unlockError() = shoot("06-unlock-error", at(Screen.Unlock, state = locked.copy(error = R.string.error_other, pinFailures = 1)))
     @Test fun conversationsLoading() = shoot("07-conversations-loading", at(Screen.Conversations, state = loading))
@@ -135,14 +137,15 @@ class ShotsTest {
     @Test fun request() = shoot("23-request", at(Screen.Conversations, Screen.Requests, Screen.Request(FakeBridge.STRANGER.nodeId)).copy(conversation = FakeBridge.HISTORY.take(1)))
     @Test fun settingsLoading() = shoot("24-settings-loading", at(Screen.Conversations, Screen.Settings, state = loading))
     @Test fun settings() = shoot("25-settings", at(Screen.Conversations, Screen.Settings).copy(status = status))
-    @Test fun extraPin() = shoot("26-extra-pin", at(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false)))
+    @Test fun extraPin() = shoot("26-extra-pin", at(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false)).copy(pinFlow = PinFlow(PinFlowKind.DURESS, step = 2, message = R.string.new_pins_differ)))
+    @Test fun extraPinApplying() = shoot("26a-extra-pin-applying", at(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false)).copy(pinFlow = PinFlow(PinFlowKind.DURESS, step = 3, applying = true)))
     @Test fun diagnosticsEmpty() = shoot("27-diagnostics-empty", at(Screen.Unlock, Screen.Diagnostics, state = locked), Local(persistentJournal = false))
     @Test fun diagnostics() = shoot("28-diagnostics", at(Screen.Unlock, Screen.Diagnostics, state = locked).copy(diagnostics = FakeBridge().diagnostics()), Local(persistentJournal = false))
     @Test fun licenses() = shoot("29-licenses", at(Screen.Conversations, Screen.Settings, Screen.Licenses), Local(licenses = "uniffi 0.32.2 — MPL-2.0\n\nMozilla Public License Version 2.0 …\n\njetpack compose — Apache-2.0"))
     @Test fun about() = shoot("30-about", at(Screen.Conversations, Screen.Settings, Screen.About).copy(status = status), Local(version = "0.2.0"))
 
     @Test fun landscapeUnlock() = shoot("31-landscape-unlock", at(Screen.Unlock, state = locked.copy(error = R.string.pin_wrong, pinFailures = 1)), variants = LANDSCAPE)
-    @Test fun landscapeExtraPin() = shoot("32-landscape-extra-pin", at(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = true)), variants = LANDSCAPE)
+    @Test fun landscapeExtraPin() = shoot("32-landscape-extra-pin", at(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = true)).copy(pinFlow = PinFlow(PinFlowKind.NUKE, step = 3)), variants = LANDSCAPE)
     @Test fun landscapeConversations() = shoot("33-landscape-conversations", at(Screen.Conversations), variants = LANDSCAPE)
     @Test fun landscapeConversationKeyboard() = shoot("34-landscape-conversation-keyboard", at(*chat), keyboard = true, variants = LANDSCAPE)
     @Test fun landscapeSettings() = shoot("35-landscape-settings", at(Screen.Conversations, Screen.Settings).copy(status = status), variants = LANDSCAPE)
