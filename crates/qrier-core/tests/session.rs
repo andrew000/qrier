@@ -481,11 +481,13 @@ async fn concurrent_add_pin_calls_are_serialized_and_never_touch_the_normal_pin(
     );
     duress.unwrap();
     nuke.unwrap();
-    for taken in ["111111", "999999", "000000"] {
-        let result = w
-            .session
-            .add_pin(SlotKind::Duress, pin("111111"), pin(taken))
-            .await;
+    // Той самий вид — заміна (ADR-0096), тож тут — основний і PIN іншого виду.
+    for (kind, taken) in [
+        (SlotKind::Duress, "111111"),
+        (SlotKind::Nuke, "999999"),
+        (SlotKind::Duress, "000000"),
+    ] {
+        let result = w.session.add_pin(kind, pin("111111"), pin(taken)).await;
         assert!(
             matches!(result, Err(SessionError::WrongPin)),
             "{taken}: {result:?}"

@@ -1058,6 +1058,15 @@ fn settings(ui: &Ui, c: Colors) -> El<'_> {
     if main.pin_kind == SlotKind::Duress {
         pin = pin.push(warning(text(strings::DURESS_WARNING).size(14), c));
     }
+    // Один нейтральний рядок, однаковий завжди: вікно не знає й не каже, чи є вже такий PIN.
+    pin = pin.push(muted(
+        if main.pin_kind == SlotKind::Duress {
+            strings::DURESS_REPLACE
+        } else {
+            strings::NUKE_REPLACE
+        },
+        c,
+    ));
     pin = pin
         .push(labeled(
             strings::YOUR_PIN,

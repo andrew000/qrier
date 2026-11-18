@@ -300,8 +300,8 @@ fn snapshot(s: &Setup) -> (Vec<u8>, Vec<String>) {
     (slots, names)
 }
 
-/// Знахідка №12 (2026-11-18): новий PIN, що вже відкриває будь-який слот — основний, примусу чи
-/// стирання, — відмовляється, і профіль не змінюється ні на байт. Основний PIN `add_pin` змінити не
+/// Знахідка №12 (2026-11-18): новий PIN, що вже відкриває слот іншого виду чи основний, відмовляється,
+/// і профіль не змінюється ні на байт. Основний PIN `add_pin` змінити не
 /// може: другий запис `Normal` створити не можна, а функції зміни PIN ядро не має.
 #[test]
 fn a_new_pin_that_already_opens_a_slot_is_refused_and_changes_nothing() {
@@ -311,13 +311,12 @@ fn a_new_pin_that_already_opens_a_slot_is_refused_and_changes_nothing() {
     s.add_pin("111111", SlotKind::Nuke, "000000").unwrap();
     let decoy = s.node_id("999999");
     let before = snapshot(&s);
+    // PIN того самого виду — це заміна (ADR-0096), тож тут лише чужі види й основний.
     for (kind, taken) in [
         (SlotKind::Duress, "111111"),
         (SlotKind::Nuke, "111111"),
         (SlotKind::Duress, "000000"),
         (SlotKind::Nuke, "999999"),
-        (SlotKind::Duress, "999999"),
-        (SlotKind::Nuke, "000000"),
     ] {
         let result = s.add_pin("111111", kind, taken);
         assert!(result.is_err(), "{kind:?} з {taken}: {result:?}");
@@ -340,12 +339,9 @@ fn a_new_pin_that_already_opens_a_slot_is_refused_and_changes_nothing() {
 }
 
 /// Знахідка №12, побічна (2026-11-18): другий PIN примусу замінює decoy, а запис першого лишається в
-/// файлі слотів. Тепер перший PIN примусу відповідає не так, як неправильний PIN: `open` повертає помилку
-/// сховища (`NoProfile`), сесія — `Other`, застосунок — «Не вдалося», а не «PIN не підходить». Це
-/// розрізнення порушує ADR-0072. Тест описує вимогу, а не поточну поведінку; ядро не змінено до рішення
-/// власника.
+/// файлі слотів. Перший PIN примусу відповідає так само, як неправильний PIN (ADR-0072; рішення власника
+/// 2026-11-18, п. 2), а не помилкою сховища.
 #[test]
-#[ignore = "знахідка №12: старий PIN примусу після другого відповідає помилкою сховища — чекає рішення власника"]
 fn a_replaced_duress_pin_answers_like_a_wrong_pin() {
     let mut s = Setup::new("core second duress");
     let real = s.create("111111");
@@ -364,4 +360,70 @@ fn a_replaced_duress_pin_answers_like_a_wrong_pin() {
         "старий PIN примусу: {:?}",
         old.map(|opened| opened.node.node_id())
     );
+}
+
+/// Вимір для п. 2 (рішення власника 2026-11-18): час відповіді на неправильний PIN і на PIN мертвого
+/// слоту за типових параметрів Argon2id. Запуск: `cargo test -p qrier-core --test profile -- --ignored
+/// --nocapture dead_slot_timing`.
+#[test]
+#[ignore = "вимір часу, не перевірка"]
+fn dead_slot_timing() {
+    let mut s = Setup::new("core dead slot timing");
+    let (path, secrets) = (s.profile(), s.secrets());
+    profile::create(
+        &path,
+        &secrets,
+        Size::Test(FILE_LEN),
+        SlotParams::default(),
+        b"111111",
+        NOW,
+        &mut s.rng,
+    )
+    .unwrap();
+    let add = |s: &mut Setup, pin: &str| {
+        let (path, secrets) = (s.profile(), s.secrets());
+        profile::add_pin(
+            &path,
+            &secrets,
+            b"111111",
+            SlotKind::Duress,
+            pin.as_bytes(),
+            &mut s.rng,
+        )
+        .unwrap();
+    };
+    add(&mut s, "999999");
+    add(&mut s, "888888");
+    let mut measure = |pin: &str| {
+        let mut times = Vec::new();
+        for _ in 0..15 {
+            let (path, secrets) = (s.profile(), s.secrets());
+            let start = std::time::Instant::now();
+            let result = profile::open(
+                &path,
+                &secrets,
+                pin.as_bytes(),
+                SlotParams::default(),
+                NodeParams::new(POW),
+                NOW,
+                &mut s.rng,
+            );
+            times.push(start.elapsed().as_secs_f64() * 1000.0);
+            assert!(matches!(result, Err(CoreError::WrongPin)));
+        }
+        times.sort_by(f64::total_cmp);
+        times
+    };
+    for _ in 0..2 {
+        let wrong = measure("123456");
+        let dead = measure("999999");
+        eprintln!(
+            "TIMING wrong  ms: min {:.1} median {:.1} max {:.1}",
+            wrong[0], wrong[7], wrong[14]
+        );
+        eprintln!(
+            "TIMING dead   ms: min {:.1} median {:.1} max {:.1}",
+            dead[0], dead[7], dead[14]
+        );
+    }
 }
