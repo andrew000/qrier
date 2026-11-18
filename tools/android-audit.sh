@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Гігієна APK (К5; docs/plan-android-app.md, п. 11). Запуск: `just android-audit` після `just android-apk`.
-#   1) злитий маніфест: єдиний uses-permission — <пакет>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION (androidx.core);
+#   1) злитий маніфест: uses-permission — рівно перелік ADR-0097, п. 6, плюс <пакет>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+#      (androidx.core);
 #      allowBackup=false, dataExtractionRules, fullBackupContent; одна активність, експортована лише лаунчером;
 #   2) у залежностях APK немає com.google.android.gms, firebase і мережевих клієнтів (okhttp, ktor, retrofit);
 #   3) .so в APK нестиснені й вирівняні на 16 KB (zipalign -c -P 16), ELF — tools/android-check-elf.sh-правила;
@@ -13,6 +14,17 @@ tools="$ANDROID_HOME/build-tools/36.0.0"
 commit=$(git -c safe.directory=/workspace rev-parse --short HEAD)
 debug="dist/android/qrier-$commit-debug.apk"
 release="dist/android/qrier-$commit-release-unsigned.apk"
+# Очікувані дозволи (ADR-0097, п. 6), відсортовані, як їх друкує `sort -u`.
+expected="$(printf '%s\n' \
+    android.permission.ACCESS_LOCAL_NETWORK \
+    android.permission.ACCESS_NETWORK_STATE \
+    android.permission.CHANGE_WIFI_MULTICAST_STATE \
+    android.permission.FOREGROUND_SERVICE \
+    android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE \
+    android.permission.INTERNET \
+    android.permission.POST_NOTIFICATIONS \
+    android.permission.WAKE_LOCK \
+    "$package.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" | sort -u)"
 fail=0
 bad() { echo "ПОМИЛКА: $*" >&2; fail=1; }
 
@@ -20,10 +32,12 @@ for apk in "$debug" "$release"; do
     [ -f "$apk" ] || { echo "немає $apk: спершу just android-apk" >&2; exit 1; }
     name=$(basename "$apk")
     perms="$("$tools/aapt2" dump permissions "$apk" | awk '/uses-permission/ { print $2 }' | sed "s/name='//; s/'//" | sort -u)"
-    echo "$name: uses-permission: ${perms:-немає}"
-    if [ "$perms" != "$package.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" ]; then
-        bad "$name: дозволи не за таблицею плану: $perms"
+    echo "$name: uses-permission: $(tr '\n' ' ' <<< "${perms:-немає}")"
+    if [ "$perms" != "$expected" ]; then
+        bad "$name: дозволи не за ADR-0097: $(diff <(echo "$expected") <(echo "$perms") | tr '\n' ' ')"
     fi
+    # Служба вузла — не експортована й типу connectedDevice.
+    grep -q 'E: service' <<< "$("$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk")" || bad "$name: немає служби вузла"
     manifest="$("$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk")"
     grep -q 'android:allowBackup.*=false' <<< "$manifest" || bad "$name: allowBackup не false"
     grep -q 'android:dataExtractionRules' <<< "$manifest" || bad "$name: немає dataExtractionRules"

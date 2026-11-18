@@ -14,6 +14,7 @@ LAN-транспорт: дискавері mDNS (`_qrier._tcp.local.`) і лін
 | --- | --- |
 | `LanTransport::new(presence, limits)` | запускає mDNS і перегляд служби |
 | `LanTransport::local_port`, `pending` | порт прослуховування; скільки вхідних чекає рукостискання |
+| `LanTransport::set_heard` | ознака «чули анонс» ззовні: ворота Wi-Fi на Android (ADR-0097) передають свою, спільну для всіх транспортів, які вони будують |
 | `LanTransport::heard` | ознака «демон mDNS чув хоч один анонс служби Qrier, включно з власним»; ставиться, коли вузол обробляє події транспорту, і не знімається. Десктоп показує за нею підказку про брандмауер (ADR-0084) |
 | `impl Transport for LanTransport` | анонс, події, з'єднання |
 | `Limits { pending, handshake_timeout, connect_timeout, open, per_addr_open, per_addr_per_minute }` | типово 4, 10 с, 5 с, 8, 1, 12 (ADR-0083) |

@@ -22,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import io.github.qrier_dev.qrier.ffi.CreateProgress
 import io.github.qrier_dev.qrier.ffi.zeroizedBlocks
 import io.github.qrier_dev.qrier.ffi.DiagnosticKind
+import io.github.qrier_dev.qrier.ffi.PlatformEvent
 import io.github.qrier_dev.qrier.ffi.EventSink
 import io.github.qrier_dev.qrier.ffi.HistoryEntry
 import io.github.qrier_dev.qrier.ffi.NodeConfig
@@ -247,6 +248,19 @@ class BindingsTest {
         val failed = node.diagnostics().single()
         assertEquals(DiagnosticKind.FAILED, failed.kind)
         assertEquals("unlock: wrongPin", failed.detail)
+        node.destroy()
+    }
+
+    @Test
+    fun `the network gate and platform events cross the bridge`() = runBlocking {
+        val node = node()
+        node.setNetwork(true)
+        node.setNetwork(false)
+        node.notePlatform(PlatformEvent.WIFI_LOST)
+        node.notePlatform(PlatformEvent.LOCAL_NETWORK_DENIED)
+        val entries = node.diagnostics()
+        assertEquals(listOf(DiagnosticKind.PLATFORM, DiagnosticKind.PLATFORM), entries.map { it.kind })
+        assertEquals(listOf("Wi-Fi немає", "дозволу на локальну мережу немає"), entries.map { it.detail })
         node.destroy()
     }
 

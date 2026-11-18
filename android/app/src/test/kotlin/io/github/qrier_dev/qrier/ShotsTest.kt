@@ -1,5 +1,9 @@
 package io.github.qrier_dev.qrier
 
+import io.github.qrier_dev.qrier.ui.PermissionKind
+import io.github.qrier_dev.qrier.ui.Device
+import io.github.qrier_dev.qrier.node.NetState
+import io.github.qrier_dev.qrier.ffi.Nearby
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.hasSetTextAction
@@ -70,7 +74,7 @@ class ShotsTest {
     private fun shoot(
         name: String,
         state: UiState,
-        local: Local = Local(version = "0.2.0"),
+        local: Local = Local(version = "0.2.0", device = ONLINE),
         keyboard: Boolean = false,
         variants: List<Variant> = VARIANTS,
         before: () -> Unit = {},
@@ -149,4 +153,28 @@ class ShotsTest {
     @Test fun landscapeConversations() = shoot("33-landscape-conversations", at(Screen.Conversations), variants = LANDSCAPE)
     @Test fun landscapeConversationKeyboard() = shoot("34-landscape-conversation-keyboard", at(*chat), keyboard = true, variants = LANDSCAPE)
     @Test fun landscapeSettings() = shoot("35-landscape-settings", at(Screen.Conversations, Screen.Settings).copy(status = status), variants = LANDSCAPE)
+
+    // Мережа (гілка android-lan, ADR-0097).
+    private val nearby = at(Screen.Conversations, Screen.Nearby).copy(nearby = FakeBridge.NEARBY, discovery = true)
+    @Test fun nearby() = shoot("36-nearby", nearby)
+    @Test fun nearbyDeaf() = shoot(
+        "37-nearby-deaf", nearby.copy(nearby = Nearby(emptyList(), emptyList(), 0u, 0u), discovery = false),
+        Local(device = ONLINE, elapsed = { 30_000L }),
+    ) { clickAll("Що перевірити") }
+    @Test fun nearbyNoPermission() = shoot(
+        "38-nearby-no-permission", nearby.copy(nearby = Nearby(emptyList(), emptyList(), 0u, 0u), discovery = false),
+        Local(device = Device(net = NetState(running = true, wifi = true, permitted = false))),
+    )
+    @Test fun conversationsNoWifi() = shoot("39-conversations-no-wifi", at(Screen.Conversations), Local(device = Device(net = NetState(running = true))))
+    @Test fun permissionNetwork() = shoot("40-permission-network", at(Screen.Conversations, Screen.Permission(PermissionKind.LOCAL_NETWORK)))
+    @Test fun permissionNotifications() = shoot("41-permission-notifications", at(Screen.Conversations, Screen.Permission(PermissionKind.NOTIFICATIONS)))
+    @Test fun settingsBackground() = shoot(
+        "42-settings-background", at(Screen.Conversations, Screen.Settings).copy(status = status),
+        Local(device = ONLINE.copy(notifications = false, batteryOptimized = true)),
+    )
+
+    private companion object {
+        /** Мережа працює: служба, Wi-Fi, дозвіл, ворота відчинено. */
+        val ONLINE = Device(net = NetState(running = true, wifi = true, open = true, openedAt = 0L))
+    }
 }

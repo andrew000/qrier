@@ -107,6 +107,14 @@ interface Actions {
     fun setAutolockMinutes(minutes: Int) {}
     fun setPersistentJournal(enabled: Boolean) {}
     fun dismissMessage() {}
+    /** Перечитати дані поточного екрана («Вузли поруч» — кожні 2 с). */
+    fun refresh() {}
+    /** Системний запит дозволу (після екрана пояснення чи з «Вузлів поруч»). */
+    fun requestPermission(kind: PermissionKind) {}
+    /** Екран пояснення дозволу закрито. */
+    fun permissionDone(kind: PermissionKind) {}
+    /** Налаштування застосунку в системі: дозволи, акумулятор. */
+    fun openSystemSettings() {}
 }
 
 /** Локальні налаштування поза профілем (лише вимикачі блокування) і що доступно в цій збірці. */
@@ -117,6 +125,10 @@ data class Local(
     val freeBytes: Long? = null,
     val licenses: String = "",
     val version: String = "",
+    /** Мережа, дозволи й обмеження у фоні (ADR-0097). */
+    val device: Device = Device(),
+    /** `SystemClock.elapsedRealtime()`: відлік 20 с до підказки «не чує власного оголошення». */
+    val elapsed: () -> Long = { 0L },
 )
 
 /** Корінь: стек екранів з переходами. Помилки й повідомлення — знизу поверх вмісту, нічого не зсувають. */
@@ -158,7 +170,7 @@ private fun ScreenContent(screen: Screen, state: UiState, local: Local, actions:
         Screen.Intro -> IntroScreen(actions)
         Screen.Create -> CreateScreen(state, local, actions)
         Screen.Unlock -> UnlockScreen(state, actions)
-        Screen.Conversations -> ConversationsScreen(state, actions)
+        Screen.Conversations -> ConversationsScreen(state, local, actions)
         is Screen.Conversation -> ConversationScreen(state, screen.node, actions)
         Screen.MyCard -> MyCardScreen(state, actions)
         Screen.AddContact -> AddContactScreen(state, actions)
@@ -170,12 +182,14 @@ private fun ScreenContent(screen: Screen, state: UiState, local: Local, actions:
         Screen.Diagnostics -> DiagnosticsScreen(state, local, actions)
         Screen.Licenses -> LicensesScreen(local, actions)
         Screen.About -> AboutScreen(state, local, actions)
+        Screen.Nearby -> NearbyScreen(state, local, actions)
+        is Screen.Permission -> PermissionScreen(screen.kind, actions)
     }
 }
 
 /** Екран із верхньою панеллю; відступи під системні панелі й виріз камери — від `Scaffold` (edge-to-edge). */
 @Composable
-private fun Page(
+internal fun Page(
     topBar: @Composable () -> Unit,
     fab: @Composable () -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
@@ -193,7 +207,7 @@ private fun Page(
 }
 
 @Composable
-private fun ScrollBody(padding: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
+internal fun ScrollBody(padding: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -357,7 +371,7 @@ fun contactName(contact: Contact): String =
 private val ROW_HEIGHT = 76.dp
 
 @Composable
-fun ConversationsScreen(state: UiState, actions: Actions) {
+fun ConversationsScreen(state: UiState, local: Local, actions: Actions) {
     var menu by remember { mutableStateOf(false) }
     Page(
         topBar = {
@@ -372,6 +386,10 @@ fun ConversationsScreen(state: UiState, actions: Actions) {
                             onDismissRequest = { menu = false },
                             properties = androidx.compose.ui.window.PopupProperties(focusable = true, securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
                         ) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.nearby_title)) }, leadingIcon = { Icon(QIcons.Wifi, null) }, onClick = {
+                                menu = false
+                                actions.open(Screen.Nearby)
+                            })
                             DropdownMenuItem(text = { Text(stringResource(R.string.settings)) }, leadingIcon = { Icon(QIcons.Settings, null) }, onClick = {
                                 menu = false
                                 actions.open(Screen.Settings)
@@ -391,11 +409,14 @@ fun ConversationsScreen(state: UiState, actions: Actions) {
             }
         },
     ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+        // Чого бракує мережі — над розмовами: застосунок працює як «блокнот» і каже це (ADR-0097).
+        NetBanner(local.device) { actions.open(Screen.Nearby) }
         when {
-            state.loading && state.contacts.isEmpty() && state.requests.isEmpty() -> LazyColumn(modifier = Modifier.fillMaxSize().padding(padding), userScrollEnabled = false) {
+            state.loading && state.contacts.isEmpty() && state.requests.isEmpty() -> LazyColumn(modifier = Modifier.fillMaxSize(), userScrollEnabled = false) {
                 items(SKELETON_ROWS) { SkeletonContactRow() }
             }
-            state.contacts.isEmpty() && state.requests.isEmpty() -> Box(Modifier.fillMaxSize().padding(padding)) {
+            state.contacts.isEmpty() && state.requests.isEmpty() -> Box(Modifier.fillMaxSize()) {
                 EmptyState(
                     icon = QIcons.Chat,
                     title = stringResource(R.string.empty_conversations_title),
@@ -405,7 +426,7 @@ fun ConversationsScreen(state: UiState, actions: Actions) {
                 )
             }
             else -> LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 88.dp),
             ) {
                 if (state.requests.isNotEmpty()) {
@@ -419,6 +440,7 @@ fun ConversationsScreen(state: UiState, actions: Actions) {
                     }
                 }
             }
+        }
         }
     }
 }
@@ -961,6 +983,35 @@ fun SettingsScreen(state: UiState, local: Local, actions: Actions) {
                     supportingContent = { VaultLine(state.vault.level) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
+            }
+            Section(stringResource(R.string.network_section)) {
+                LinkRow(stringResource(R.string.nearby_title), stringResource(netProblem(local.device) ?: R.string.net_status_open)) { actions.open(Screen.Nearby) }
+                SectionDivider()
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.background)) },
+                    supportingContent = {
+                        Text(
+                            stringResource(
+                                when {
+                                    local.device.backgroundRestricted -> R.string.background_restricted
+                                    local.device.batteryOptimized -> R.string.background_optimized
+                                    else -> R.string.background_ok
+                                },
+                            ),
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+                if (!local.device.notifications) {
+                    SectionDivider()
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.permission_notifications_title)) },
+                        supportingContent = { Text(stringResource(R.string.notifications_off)) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                }
+                SectionDivider()
+                LinkRow(stringResource(R.string.background_settings)) { actions.openSystemSettings() }
             }
             Section(stringResource(R.string.presence)) {
                 SwitchRow(stringResource(R.string.passive), stringResource(R.string.passive_note), state.status?.passive == true) { actions.setPassive(it) }

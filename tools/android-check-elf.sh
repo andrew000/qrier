@@ -5,7 +5,7 @@
 #   3) яка версія OpenSSL усередині (має бути пінована openssl-src із Cargo.lock, а не системна);
 #   5) libqrier_ffi.so (місток UniFFI, гілка ffi): є експортовані функції містка, але немає журналу
 #      діагностики між запусками (лише debug-збірка застосунку), тестового конструктора й лічильника
-#      затирань (фіча test-support).
+#      затирань (фіча test-support); і не імпортує функцій резолвера DNS (ADR-0097).
 # Використання: android-check-elf.sh <JSON-повідомлення Cargo>. Шляхи артефактів і OUT_DIR openssl-sys
 # беруться з повідомлень (tools/cargo-artifacts.py), а не з розкладки каталогу збірки (ADR-0091). Код 1 — порушення.
 set -euo pipefail
@@ -50,6 +50,13 @@ for triple in aarch64-linux-android x86_64-linux-android; do
                 fail=1
             fi
         done
+        # Без DNS-клієнта (рішення власника 2026-11-15, ADR-0097): бібліотека не імпортує функцій резолвера.
+        resolver="$("$bin/llvm-nm" -D --undefined-only "$so" | awk '{ print $NF }' | grep -E '^(getaddrinfo|gethostbyname2?|gethostbyaddr|android_getaddrinfofornetwork|res_[a-z]+|__res_[a-z]+)(@|$)' || true)"
+        echo "$triple libqrier_ffi.so: функцій резолвера DNS — $(printf '%s' "$resolver" | grep -c . || true)"
+        if [ -n "$resolver" ]; then
+            echo "ПОМИЛКА: $so — імпортує функції резолвера DNS: $resolver" >&2
+            fail=1
+        fi
         forbidden="$(printf '%s\n' "$exported" | grep -E 'diagnostics_persistent|for_tests|zeroized_blocks' || true)"
         if [ -n "$forbidden" ]; then
             echo "ПОМИЛКА: $so — у release-бібліотеці debug- чи тестовий код: $forbidden" >&2

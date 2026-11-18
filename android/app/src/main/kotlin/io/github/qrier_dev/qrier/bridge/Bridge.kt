@@ -5,8 +5,10 @@ import io.github.qrier_dev.qrier.ffi.Contact
 import io.github.qrier_dev.qrier.ffi.CreateProgress
 import io.github.qrier_dev.qrier.ffi.DiagnosticEntry
 import io.github.qrier_dev.qrier.ffi.HistoryEntry
+import io.github.qrier_dev.qrier.ffi.Nearby
 import io.github.qrier_dev.qrier.ffi.NodeState
 import io.github.qrier_dev.qrier.ffi.PinKind
+import io.github.qrier_dev.qrier.ffi.PlatformEvent
 import io.github.qrier_dev.qrier.ffi.ProfileSizeChoice
 import io.github.qrier_dev.qrier.ffi.QrierNode
 import io.github.qrier_dev.qrier.ffi.Request
@@ -42,6 +44,18 @@ interface Bridge {
     suspend fun setPresence(passive: Boolean)
     suspend fun status(): Status
     fun diagnostics(): List<DiagnosticEntry>
+
+    /** «Вузли поруч»: знімок без очікування. */
+    fun nearby(): Nearby
+
+    /** Чи чув транспорт хоч один анонс; `null` — профіль не відкривали. */
+    fun discovery(): Boolean?
+
+    /** Ворота Wi-Fi-транспорту (ADR-0097): є Wi-Fi і дозвіл — `true`. */
+    fun setNetwork(ready: Boolean)
+
+    /** Подія платформи в журнал діагностики. */
+    fun note(event: PlatformEvent)
 
     /** Вимикач журналу між запусками: лише debug-збірка (`null` у release, де коду немає). */
     val persistentJournal: PersistentJournal?
@@ -89,4 +103,8 @@ class NodeBridge(private val node: QrierNode, override val persistentJournal: Pe
     override suspend fun setPresence(passive: Boolean) = node.setPresence(passive)
     override suspend fun status(): Status = node.status()
     override fun diagnostics(): List<DiagnosticEntry> = node.diagnostics()
+    override fun nearby(): Nearby = node.nearby()
+    override fun discovery(): Boolean? = node.discovery()
+    override fun setNetwork(ready: Boolean) = node.setNetwork(ready)
+    override fun note(event: PlatformEvent) = node.notePlatform(event)
 }

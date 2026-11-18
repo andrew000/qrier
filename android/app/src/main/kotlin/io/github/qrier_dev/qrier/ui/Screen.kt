@@ -21,6 +21,10 @@ sealed interface Screen {
     data object Settings : Screen
     data class ExtraPin(val nuke: Boolean) : Screen
     data object Diagnostics : Screen
+    data object Nearby : Screen
+
+    /** Пояснення перед системним запитом дозволу (ADR-0097). */
+    data class Permission(val kind: PermissionKind) : Screen
     data object Licenses : Screen
     data object About : Screen
 }

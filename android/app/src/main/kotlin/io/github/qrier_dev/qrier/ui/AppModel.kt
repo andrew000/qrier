@@ -7,6 +7,7 @@ import io.github.qrier_dev.qrier.ffi.CardPreview
 import io.github.qrier_dev.qrier.ffi.Contact
 import io.github.qrier_dev.qrier.ffi.DiagnosticEntry
 import io.github.qrier_dev.qrier.ffi.HistoryEntry
+import io.github.qrier_dev.qrier.ffi.Nearby
 import io.github.qrier_dev.qrier.ffi.NodeEvent
 import io.github.qrier_dev.qrier.ffi.Phase
 import io.github.qrier_dev.qrier.ffi.PinKind
@@ -81,6 +82,10 @@ data class UiState(
     val pinFailures: Int = 0,
     /** Майстер PIN, якщо він відкритий. */
     val pinFlow: PinFlow? = null,
+    /** «Вузли поруч»: знімок містка. */
+    val nearby: Nearby? = null,
+    /** Чи чув транспорт хоч один анонс (`null` — транспорт ознаки не дає). */
+    val discovery: Boolean? = null,
 ) {
     val screen: Screen get() = stack.top
 
@@ -118,6 +123,10 @@ class AppModel(
     /** PIN, уже введені в майстрі; затираються, щойно стають непотрібні. */
     private val entered = ArrayList<ByteArray>()
     private var createSize = ProfileSizeChoice.M256
+
+    /** Дозволи, яких бракує (каже активність); про кожен — екран пояснення раз на запуск процесу (ADR-0097). */
+    private var missing: Set<PermissionKind> = emptySet()
+    private val offered = mutableSetOf<PermissionKind>()
 
     /**
      * Зміна стану. Якщо змінився верхній екран — до кінця переходу введення заблоковане ([UiState.moving]):
@@ -214,7 +223,7 @@ class AppModel(
     /** Чи читає екран дані з містка (тоді до кінця читання — заглушки). */
     private fun loads(screen: Screen, phase: Phase?): Boolean = when (screen) {
         Screen.Conversations, is Screen.Conversation, Screen.Requests, is Screen.Request, Screen.MyCard,
-        Screen.Settings, Screen.About, is Screen.Label -> phase == Phase.UNLOCKED
+        Screen.Settings, Screen.About, is Screen.Label, Screen.Nearby -> phase == Phase.UNLOCKED
         else -> false
     }
 
@@ -225,6 +234,10 @@ class AppModel(
     fun back(): Boolean {
         val current = mutable.value
         if (current.inputLocked) return true
+        (current.screen as? Screen.Permission)?.let {
+            permissionDone(it.kind)
+            return true
+        }
         val flow = current.pinFlow
         if (flow != null) {
             if (flow.step > 1) {
@@ -328,6 +341,7 @@ class AppModel(
             it.copy(stack = ScreenStack.of(Screen.Conversations), phase = Phase.UNLOCKED, loading = true, progress = null, pinFlow = null)
         }
         refresh()
+        offerPermission()
     }
 
     fun unlock(pin: ByteArray) = launch(wipe = listOf(pin), on = { it == Screen.Unlock }) { started ->
@@ -335,6 +349,7 @@ class AppModel(
         if (started != epoch) return@launch
         update { it.copy(stack = ScreenStack.of(Screen.Conversations), phase = Phase.UNLOCKED, loading = true) }
         refresh()
+        offerPermission()
     }
 
     /**
@@ -463,6 +478,32 @@ class AppModel(
 
     fun refreshDiagnostics() = update { it.copy(diagnostics = bridge.diagnostics().asReversed()) }
 
+    // --- Дозволи (ADR-0097) --------------------------------------------------------------------------------
+
+    /** Яких дозволів бракує зараз: активність каже це на кожному поверненні на екран. */
+    fun setMissing(kinds: Set<PermissionKind>) {
+        missing = kinds
+    }
+
+    /**
+     * Після розблокування: екран пояснення до першого дозволу, якого бракує і про який у цьому запуску ще не
+     * питали. Один за одним; «Не зараз» — наступний.
+     */
+    private fun offerPermission() {
+        val kind = PermissionKind.entries.firstOrNull { it in missing && it !in offered } ?: return
+        offered += kind
+        update { it.copy(stack = it.stack.push(Screen.Permission(kind))) }
+    }
+
+    /** Пояснення закрито: дозвіл дано, відмовлено чи «Не зараз». Діє лише з його екрана. */
+    fun permissionDone(kind: PermissionKind) {
+        val current = mutable.value
+        if (current.screen != Screen.Permission(kind) || current.busy || current.navigating) return
+        update { it.copy(stack = it.stack.pop() ?: ScreenStack.of(Screen.Conversations)) }
+        refresh()
+        offerPermission()
+    }
+
     // --- Події ядра ------------------------------------------------------------------------------------
 
     fun onEvent(event: NodeEvent) {
@@ -525,6 +566,11 @@ class AppModel(
             Screen.Diagnostics -> {
                 val entries = bridge.diagnostics().asReversed()
                 return { it.copy(diagnostics = entries) }
+            }
+            Screen.Nearby -> {
+                val nearby = bridge.nearby()
+                val discovery = bridge.discovery()
+                return { it.copy(nearby = nearby, discovery = discovery) }
             }
             is Screen.Label -> {
                 val contacts = bridge.contacts()

@@ -1,10 +1,15 @@
 package io.github.qrier_dev.qrier
 
+import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.os.Bundle
 import android.os.SystemClock
 import android.os.storage.StorageManager
@@ -18,12 +23,18 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
+import io.github.qrier_dev.qrier.ffi.Phase
+import io.github.qrier_dev.qrier.ffi.PlatformEvent
+import io.github.qrier_dev.qrier.node.NodeService
+import io.github.qrier_dev.qrier.ui.Device
 import io.github.qrier_dev.qrier.ui.ModelActions
+import io.github.qrier_dev.qrier.ui.PermissionKind
 import io.github.qrier_dev.qrier.ui.Platform
 import io.github.qrier_dev.qrier.ui.AppModel
 import io.github.qrier_dev.qrier.ui.Clock
@@ -31,6 +42,8 @@ import io.github.qrier_dev.qrier.ui.Local
 import io.github.qrier_dev.qrier.ui.QrierApp
 import io.github.qrier_dev.qrier.ui.QrierTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Модель застосунку на рівні активності: переживає поворот екрана, але не смерть процесу. */
@@ -42,6 +55,8 @@ class AppViewModel(application: android.app.Application) : AndroidViewModel(appl
     init {
         model.start()
         viewModelScope.launch { app.events.collect { model.onEvent(it) } }
+        // «Заблокувати» у сповіщенні служби: блокує модель, як кнопка в застосунку.
+        viewModelScope.launch { app.lockRequests.collect { model.lock() } }
     }
 }
 
@@ -82,6 +97,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Дозвіл, про який зараз питає система; результат іде моделі й воротам мережі. */
+    private var asking: PermissionKind? = null
+
+    /** Дозволи, яких система більше не запитує (відмова «назавжди»): кнопка відкриває налаштування застосунку. */
+    private val refused = mutableSetOf<PermissionKind>()
+
+    private val askPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val kind = asking ?: return@registerForActivityResult
+        asking = null
+        if (!granted && !shouldShowRequestPermissionRationale(permissionOf(kind) ?: "")) refused += kind
+        updateDevice()
+        viewModel.model.permissionDone(kind)
+    }
+
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_SCREEN_OFF && viewModel.settings.lockOnScreenOff) viewModel.model.lock()
@@ -102,8 +131,21 @@ class MainActivity : ComponentActivity() {
             freeBytes = freeBytes(),
             licenses = runCatching { assets.open("licenses.txt").use { it.readBytes().toString(Charsets.UTF_8) } }.getOrDefault(""),
             version = BuildConfig.VERSION_NAME,
+            elapsed = { SystemClock.elapsedRealtime() },
         )
         lifecycleScope.launch { autolock() }
+        val app = application as QrierApplication
+        lifecycleScope.launch { app.network.state.collect { net -> local = local.copy(device = local.device.copy(net = net)) } }
+        // Фонова служба — поки профіль відкрито (ADR-0097).
+        lifecycleScope.launch {
+            viewModel.model.state.map { it.phase }.distinctUntilChanged().collect { phase ->
+                if (phase == Phase.UNLOCKED) {
+                    if (!NodeService.start(this@MainActivity)) app.note(PlatformEvent.SERVICE_START_FAILED)
+                } else if (phase != null) {
+                    NodeService.stop(this@MainActivity)
+                }
+            }
+        }
         setContent {
             val state by viewModel.model.state.collectAsStateWithLifecycle()
             // «Назад» (кнопка, жест із попереднім переглядом) веде ScreenHost; з кореня — вихід системою.
@@ -111,6 +153,37 @@ class MainActivity : ComponentActivity() {
                 QrierApp(state, local, actions)
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateDevice()
+    }
+
+    /** Дозволи, сповіщення й обмеження у фоні — щоразу, як застосунок повертається на екран (їх змінюють у системі). */
+    private fun updateDevice() {
+        val app = application as QrierApplication
+        app.network.permission(app.localNetworkPermitted())
+        val restricted = getSystemService(ActivityManager::class.java)?.isBackgroundRestricted == true
+        if (restricted && !local.device.backgroundRestricted) app.note(PlatformEvent.BACKGROUND_RESTRICTED)
+        local = local.copy(
+            device = local.device.copy(
+                notifications = NotificationManagerCompat.from(this).areNotificationsEnabled(),
+                batteryOptimized = getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == false,
+                backgroundRestricted = restricted,
+            ),
+        )
+        viewModel.model.setMissing(PermissionKind.entries.filter { kind -> permissionOf(kind)?.let { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED } == true }.toSet())
+    }
+
+    /** Системна назва дозволу; `null` — на цій версії Android дозвіл не потрібен. */
+    private fun permissionOf(kind: PermissionKind): String? = when (kind) {
+        PermissionKind.NOTIFICATIONS -> QrierApplication.NOTIFICATIONS
+        PermissionKind.LOCAL_NETWORK -> QrierApplication.LOCAL_NETWORK.takeIf { Build.VERSION.SDK_INT >= QrierApplication.LOCAL_NETWORK_SDK }
+    }
+
+    private fun openAppSettings() {
+        runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) }
     }
 
     override fun onDestroy() {
@@ -184,6 +257,21 @@ class MainActivity : ComponentActivity() {
                 viewModel.settings.setAutolockMinutes(minutes)
                 local = local.copy(autolockMinutes = minutes)
             }
+            override fun requestPermission(kind: PermissionKind) {
+                val permission = permissionOf(kind)
+                when {
+                    permission == null || checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED -> {
+                        updateDevice()
+                        viewModel.model.permissionDone(kind)
+                    }
+                    kind in refused -> openAppSettings()
+                    asking == null -> {
+                        asking = kind
+                        askPermission.launch(permission)
+                    }
+                }
+            }
+            override fun openSystemSettings() = openAppSettings()
             override fun setPersistentJournal(enabled: Boolean) {
                 val journal = (application as QrierApplication).bridge.persistentJournal ?: return
                 runCatching { journal.setEnabled(enabled) }

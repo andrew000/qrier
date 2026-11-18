@@ -11,6 +11,8 @@ interface Platform {
     fun setLockOnScreenOff(enabled: Boolean) {}
     fun setAutolockMinutes(minutes: Int) {}
     fun setPersistentJournal(enabled: Boolean) {}
+    fun requestPermission(kind: PermissionKind) {}
+    fun openSystemSettings() {}
 }
 
 /**
@@ -62,4 +64,10 @@ class ModelActions(private val model: AppModel, private val platform: Platform =
     override fun setAutolockMinutes(minutes: Int) = platform.setAutolockMinutes(minutes)
     override fun setPersistentJournal(enabled: Boolean) = platform.setPersistentJournal(enabled)
     override fun dismissMessage() = model.dismissMessage()
+    override fun refresh() {
+        model.refresh()
+    }
+    override fun requestPermission(kind: PermissionKind) = platform.requestPermission(kind)
+    override fun permissionDone(kind: PermissionKind) = model.permissionDone(kind)
+    override fun openSystemSettings() = platform.openSystemSettings()
 }
