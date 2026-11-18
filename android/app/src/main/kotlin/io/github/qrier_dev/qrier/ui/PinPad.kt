@@ -123,31 +123,45 @@ fun PinLayout(
     // Активність зупинено (екран згорнуто чи погашено): введене стирається.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { buffer.wipe() }
     BoxWithConstraints(modifier = modifier.fillMaxSize().clearAndSetSemantics {}) {
+        val landscape = maxWidth > maxHeight
+        val promptText: @Composable () -> Unit = {
+            Text(
+                prompt,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        val dotsAndError: @Composable () -> Unit = {
+            Dots(buffer.length, failures)
+            // Рядок помилки займає місце завжди: поява тексту нічого не зсуває.
+            Box(modifier = Modifier.height(ERROR_HEIGHT).fillMaxWidth().testTag("pin-error"), contentAlignment = Alignment.Center) {
+                if (error != null) {
+                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                }
+            }
+        }
         val info: @Composable (Modifier) -> Unit = { infoModifier ->
             Column(
                 modifier = infoModifier.padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+                verticalArrangement = if (landscape) Arrangement.Top else Arrangement.Center,
             ) {
                 Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    prompt,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(24.dp))
-                Dots(buffer.length, failures)
-                // Рядок помилки займає місце завжди: поява тексту нічого не зсуває.
-                Box(modifier = Modifier.height(ERROR_HEIGHT).fillMaxWidth().testTag("pin-error"), contentAlignment = Alignment.Center) {
-                    if (error != null) {
-                        Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                    }
+                if (landscape) {
+                    // Альбомна: висоти мало, тож крапки й помилка — одразу під заголовком, завжди на екрані;
+                    // пояснення — під ними (його можна прокрутити).
+                    dotsAndError()
+                    promptText()
+                } else {
+                    promptText()
+                    Spacer(Modifier.height(24.dp))
+                    dotsAndError()
                 }
             }
         }
-        if (maxWidth > maxHeight) {
+        if (landscape) {
             Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                     info(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()))

@@ -130,6 +130,9 @@
     <string name="your_pin">Ваш PIN</string>
     <string name="new_pin">Новий PIN</string>
     <string name="new_pin_repeat">Новий PIN ще раз</string>
+    <!-- Заміна (ADR-0096): той самий текст завжди, чи є вже такий PIN, чи ні. -->
+    <string name="pin_duress_replace">Якщо PIN примусу вже є, його буде замінено, а його порожній профіль — знищено.</string>
+    <string name="pin_nuke_replace">Якщо PIN стирання вже є, його буде замінено.</string>
     <string name="pin_step">Крок %1$d з %2$d</string>
     <string name="new_pins_differ">Нові PIN не збігаються. Введіть новий PIN ще раз.</string>
     <string name="extra_pin_failed">Ваш PIN не підходить або новий уже зайнятий.</string>

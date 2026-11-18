@@ -73,6 +73,22 @@
 - **Ядро й місток:** код не змінено; додано тести (`qrier-core/tests/profile.rs`, `session.rs`, `qrier-ffi/tests/node.rs`). Перед злиттям потрібні `just test-windows` (зачеплено тести `qrier-core`) і `just ffi-test` (тести `qrier-ffi`).
 - **Побічна знахідка в ядрі — чекає на рішення власника:** після другого PIN примусу перший відповідає «Не вдалося», а не «PIN не підходить» (порушення ADR-0072). Тест-вимога — `#[ignore]`.
 
+## Злиття `core-pin-slots` (2026-11-18)
+
+`master` зі злитою гілкою `core-pin-slots` злито сюди. Опис — [pr-core-pin-slots.md](pr-core-pin-slots.md), [ADR-0096](decisions/ADR-0096-one-slot-per-kind.md).
+- **Ядро:**
+  - один PIN кожного виду, заміна на місці;
+  - стійка до збою заміна запасного файлу;
+  - особа decoy — під час додавання;
+  - запис без файлу профілю — як неправильний PIN;
+  - Л1 для профілів до зміни.
+- **Android:**
+  - нейтральний рядок на кроках майстра додаткового PIN (`pin_duress_replace`, `pin_nuke_replace`);
+  - у альбомній орієнтації крапки й рядок помилки — одразу під заголовком: довше пояснення виштовхувало їх за край на 360 dp з 1,3× (спіймав `LayoutTest`).
+- **Конфлікти злиття:** три файли тестів (`qrier-core/tests/profile.rs`, `session.rs`, `qrier-ffi/tests/node.rs`) взято з `master`. `core-pin-slots` почався з їхньої версії з `android-app` і лише доповнив її; після `0adfe7a` на `android-app` ці файли не змінювалися.
+- **Результати ручного приймання «без мережі»:** [acceptance-stage2-results.md](acceptance-stage2-results.md).
+- **Копія debug-ключа поза Docker:** [android-app.md](android-app.md), «Ключ підпису debug-збірки».
+
 ## Знахідки під час роботи
 
 1. **Прив'язки UniFFI падали б на Android 10–12.** Генератор використовує `java.lang.ref.Cleaner`, а він є лише з API 33; знайшов lint `NewApi`.

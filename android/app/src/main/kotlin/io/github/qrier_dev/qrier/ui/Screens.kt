@@ -1032,7 +1032,9 @@ fun ExtraPinScreen(state: UiState, nuke: Boolean, actions: Actions) {
                 PinLayout(
                     title = stringResource(prompts[flow.step - 1]),
                     prompt = stringResource(R.string.pin_step, flow.step, flow.steps) + "\n" +
-                        stringResource(if (nuke) R.string.pin_nuke_note else R.string.pin_duress_note),
+                        stringResource(if (nuke) R.string.pin_nuke_note else R.string.pin_duress_note) + "\n" +
+                        // Той самий рядок завжди, чи є вже такий PIN, чи ні (ADR-0096).
+                        stringResource(if (nuke) R.string.pin_nuke_replace else R.string.pin_duress_replace),
                     buffer = buffer,
                     minLength = state.minPin,
                     enabled = !state.inputLocked,
