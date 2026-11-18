@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -22,13 +23,16 @@ use qrier_core::session::{
 };
 use qrier_core::{LABEL_MAX_CHARS, PreKeyBundle, Presence, ProfileSize, SlotKind, SlotParams};
 use qrier_keystore::Kind;
+use qrier_transport::DynTransport;
+use qrier_transport_lan::LanTransport;
 use tokio::runtime::{Handle, Runtime};
 use tokio::sync::MappedMutexGuard;
 
 use crate::convert::{hex, history_of, node_of, pin, words};
-use crate::diagnostics::{DiagnosticEntry, DiagnosticKind, Journal, entry_of};
+use crate::diagnostics::{DiagnosticEntry, DiagnosticKind, Journal, PlatformEvent, entry_of};
 use crate::error::QrierError;
 use crate::events::{EventSink, NodeEvent, event_of};
+use crate::lan::{Factory, Gate, Gated};
 use crate::nearby::Projection;
 use crate::types::{
     CardPreview, Contact, HistoryEntry, Nearby, NodeState, Phase, PinKind, ProfileSizeChoice,
@@ -46,7 +50,7 @@ pub struct NodeConfig {
     pub data_dir: String,
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())
@@ -63,6 +67,8 @@ struct Shared {
     cards: Mutex<(u64, BTreeMap<u64, PreKeyBundle>)>,
     vault: Arc<dyn SecretVault>,
     journal: Arc<Journal>,
+    /// Ворота Wi-Fi-транспорту: стан мережі від Kotlin, один на процес (ADR-0097).
+    gate: Arc<Gate>,
 }
 
 /// Вузол Qrier для застосунку: один на процес, живе в об'єкті рівня `Application`.
@@ -102,6 +108,25 @@ impl QrierNode {
         size_override: Option<Size>,
         slot_params: SlotParams,
     ) -> Result<Arc<Self>, QrierError> {
+        Self::build(
+            config,
+            vault,
+            events,
+            |_, _| transports,
+            size_override,
+            slot_params,
+        )
+    }
+
+    /// Вузол, чиї транспорти будує `transports` із воріт і журналу вузла.
+    fn build(
+        config: NodeConfig,
+        vault: Arc<dyn SecretVault>,
+        events: Arc<dyn EventSink>,
+        transports: impl FnOnce(&Arc<Gate>, &Arc<Journal>) -> Transports,
+        size_override: Option<Size>,
+        slot_params: SlotParams,
+    ) -> Result<Arc<Self>, QrierError> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("qrier-node")
@@ -110,6 +135,8 @@ impl QrierNode {
             .map_err(QrierError::other)?;
         let dir = PathBuf::from(config.data_dir);
         let journal = Arc::new(Journal::new(&dir));
+        let gate = Arc::new(Gate::default());
+        let transports = transports(&gate, &journal);
         let nearby: Arc<Mutex<Projection>> = Arc::default();
         let hooks = hooks(&journal, &nearby, &events);
         let mut session_config = SessionConfig::new(dir, size_override, slot_params, transports);
@@ -122,6 +149,7 @@ impl QrierNode {
             cards: Mutex::new((0, BTreeMap::new())),
             vault,
             journal,
+            gate,
         });
         Ok(Arc::new(Self {
             shared,
@@ -143,6 +171,29 @@ impl QrierNode {
             .await
             .map_err(QrierError::other)?
     }
+}
+
+/// Wi-Fi-транспорт телефона (ADR-0097): на кожне розблокування — новий [`Gated`] над `LanTransport` за
+/// спільними воротами вузла. Правило «лише локальні адреси» (ADR-0088) — у самому `LanTransport`.
+fn wifi(gate: &Arc<Gate>, journal: &Arc<Journal>) -> Transports {
+    let (gate, journal) = (Arc::clone(gate), Arc::clone(journal));
+    let factory: Factory = Arc::new(|presence, heard| {
+        let mut lan = LanTransport::new(presence, qrier_transport_lan::Limits::default())?;
+        lan.set_heard(heard);
+        Ok(Box::new(lan) as Box<dyn DynTransport>)
+    });
+    Arc::new(move |presence: Presence| {
+        let heard = Arc::new(AtomicBool::new(false));
+        let gated = Gated::new(
+            Arc::clone(&gate),
+            Arc::clone(&factory),
+            Arc::clone(&journal),
+            qrier_transport_lan::TRANSPORT_ID,
+            presence,
+            Arc::clone(&heard),
+        );
+        Ok((vec![Box::new(gated) as Box<dyn DynTransport>], Some(heard)))
+    })
 }
 
 /// Гачки сесії: «вузли поруч», події для Kotlin, журнал діагностики.
@@ -251,8 +302,8 @@ impl Shared {
 
 #[uniffi::export]
 impl QrierNode {
-    /// Вузол застосунку: без транспортів (LAN на телефоні — гілка `android-lan`), справжні розміри й
-    /// Argon2id (ADR-0013).
+    /// Вузол застосунку: Wi-Fi-транспорт за воротами (ADR-0097; ворота відчиняє [`Self::set_network`]),
+    /// справжні розміри й Argon2id (ADR-0013).
     ///
     /// # Помилки
     ///
@@ -263,14 +314,23 @@ impl QrierNode {
         vault: Arc<dyn SecretVault>,
         events: Arc<dyn EventSink>,
     ) -> Result<Arc<Self>, QrierError> {
-        Self::with_transports(
-            config,
-            vault,
-            events,
-            Arc::new(|_| Ok((Vec::new(), None))),
-            None,
-            SlotParams::default(),
-        )
+        Self::build(config, vault, events, wifi, None, SlotParams::default())
+    }
+
+    /// Стан мережі від Kotlin (ADR-0097): `true` — є Wi-Fi і дозвіл, LAN-транспорт будується заново (нова
+    /// мережа — теж `true`); `false` — транспорт зупиняється, профіль працює як «блокнот». Діє й на
+    /// заблокованому профілі: наступне розблокування побачить той самий стан.
+    pub fn set_network(&self, ready: bool) {
+        self.shared.gate.set(ready);
+    }
+
+    /// Подія платформи в журнал діагностики: лише вид, без адрес і назв мереж.
+    pub fn note_platform(&self, event: PlatformEvent) {
+        self.shared.journal.push(DiagnosticEntry {
+            at: now(),
+            kind: DiagnosticKind::Platform,
+            detail: event.text().to_owned(),
+        });
     }
 
     /// Фаза, сховище секретів і межі вводу.
@@ -753,6 +813,31 @@ impl QrierNode {
             vault,
             events,
             Arc::new(|_| Ok((Vec::new(), None))),
+            Some(Size::Test(file_len)),
+            FAST,
+        )
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl QrierNode {
+    /// Вузол для тестів Rust із Wi-Fi-транспортом застосунку (ворота над справжнім `LanTransport`), малим
+    /// профілем і найменшим Argon2id. Kotlin його не бачить.
+    ///
+    /// # Помилки
+    ///
+    /// [`QrierError::Other`], якщо рантайм не запустився.
+    pub fn for_tests_with_wifi(
+        config: NodeConfig,
+        vault: Arc<dyn SecretVault>,
+        events: Arc<dyn EventSink>,
+        file_len: u64,
+    ) -> Result<Arc<Self>, QrierError> {
+        Self::build(
+            config,
+            vault,
+            events,
+            wifi,
             Some(Size::Test(file_len)),
             FAST,
         )
