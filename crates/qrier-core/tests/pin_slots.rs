@@ -452,21 +452,112 @@ fn a_crash_while_adding_the_first_duress_pin_leaves_none_or_the_new_one() {
     }
 }
 
+// --- Перше відкриття decoy нічого не пише (рішення власника 2026-11-18, третє, п. 4) -----------------
+
+/// Сторінки (4 КіБ) кожного файлу каталогу, що змінилися між двома знімками.
+fn changed_pages(
+    before: &[(String, Vec<u8>)],
+    after: &[(String, Vec<u8>)],
+) -> Vec<(String, usize)> {
+    let mut out = Vec::new();
+    for ((name, old), (name_after, new)) in before.iter().zip(after) {
+        assert_eq!(name, name_after, "склад каталогу змінився");
+        for (page, (a, b)) in old.chunks(4096).zip(new.chunks(4096)).enumerate() {
+            if a != b {
+                out.push((name.clone(), page));
+            }
+        }
+    }
+    out
+}
+
+fn raw(path: &Path) -> Vec<(String, Vec<u8>)> {
+    file_names(path)
+        .into_iter()
+        .map(|name| {
+            let bytes = std::fs::read(path.join(&name)).unwrap();
+            (name, bytes)
+        })
+        .collect()
+}
+
+/// Після `add_pin(Duress)` перше відкриття decoy пише в файли рівно те саме, що й повторне: особа й
+/// час створення вже записані під час додавання.
+#[test]
+fn the_first_decoy_unlock_writes_nothing_a_repeat_unlock_does_not() {
+    let mut p = Profile::create("first write");
+    p.add(SlotKind::Duress, "999999").unwrap();
+    // Час доступу тут змінюють самі знімки (читання файлів), тож порівнюються розмір і час зміни;
+    // час доступу без читання перевіряє `files_look_the_same_with_and_without_extra_pins`.
+    let shape = |path: &Path| -> Vec<(String, u64, SystemTime)> {
+        appearance(path)
+            .into_iter()
+            .map(|(name, len, modified, _)| (name, len, modified))
+            .collect()
+    };
+    let times_before = shape(&p.path());
+    let before = raw(&p.path());
+    p.open("999999").unwrap();
+    let after_first = raw(&p.path());
+    p.open("999999").unwrap();
+    let after_second = raw(&p.path());
+    let first = changed_pages(&before, &after_first);
+    let second = changed_pages(&after_first, &after_second);
+    assert_eq!(first, second, "перше відкриття пише інакше, ніж повторне");
+    assert_eq!(shape(&p.path()), times_before, "розміри й час зміни");
+}
+
+/// Те саме для decoy, що доробив перервану заміну: після доробки повторні відкриття однакові.
+#[test]
+fn after_finishing_an_interrupted_takeover_unlocks_write_the_same() {
+    let mut p = Profile::create("finished write");
+    crash_at(&p, "888888", "slots:after_rename");
+    p.open("888888").unwrap();
+    let before = raw(&p.path());
+    p.open("888888").unwrap();
+    let after_second = raw(&p.path());
+    p.open("888888").unwrap();
+    let after_third = raw(&p.path());
+    assert_eq!(
+        changed_pages(&before, &after_second),
+        changed_pages(&after_second, &after_third)
+    );
+}
+
 // --- Час доробки (п. 5 уточнень) ---------------------------------------------------------------------
 
-/// Вимір: перше відкриття PIN примусу після звичайного додавання проти першого відкриття, яке доробляє
-/// перервану заміну, за типових параметрів Argon2id. Запуск:
+/// Вимір (рішення власника 2026-11-18, третє, п. 1–2): чотири види відкриття, не менше 30 спроб
+/// кожного, порядок чергується. Запуск:
 /// `cargo test --release -p qrier-core --test pin_slots -- --ignored --nocapture takeover_timing`.
 #[test]
 #[ignore = "вимір часу, не перевірка"]
 fn takeover_timing() {
-    let rounds = 12;
-    let mut plain = Vec::new();
-    let mut finishing = Vec::new();
-    let mut normal = Vec::new();
-    let mut again = Vec::new();
-    for round in 0..2 * rounds {
-        let mut p = Profile::new(&format!("timing {round}"));
+    let rounds = 32;
+    let mut rows: [(&str, Vec<f64>); 4] = [
+        ("основним PIN", Vec::new()),
+        ("PIN примусу, повторне", Vec::new()),
+        ("PIN примусу, перше після додавання", Vec::new()),
+        ("PIN примусу, перше з доробкою", Vec::new()),
+    ];
+    let time = |p: &mut Profile, pin: &[u8]| {
+        let (path, secrets) = (p.path(), p.secrets());
+        let start = std::time::Instant::now();
+        let opened = profile::open(
+            &path,
+            &secrets,
+            pin,
+            SlotParams::default(),
+            NodeParams::new(POW),
+            NOW,
+            &mut p.rng,
+        )
+        .unwrap();
+        let ms = start.elapsed().as_secs_f64() * 1000.0;
+        opened.node.into_store().close(NOW).unwrap();
+        ms
+    };
+    let fresh = |label: String| {
+        let mut p = Profile::new(&label);
         let (path, secrets) = (p.path(), p.secrets());
         profile::create(
             &path,
@@ -478,69 +569,36 @@ fn takeover_timing() {
             &mut p.rng,
         )
         .unwrap();
-        let interrupted = round % 2 == 1;
-        if interrupted {
-            crash_at(&p, "888888", "slots:after_rename");
+        p
+    };
+    for round in 0..rounds {
+        let mut plain = fresh(format!("plain {round}"));
+        plain.add(SlotKind::Duress, "888888").unwrap();
+        let mut interrupted = fresh(format!("interrupted {round}"));
+        crash_at(&interrupted, "888888", "slots:after_rename");
+        // Порядок чергується: у парних раундах спершу перервана, у непарних — звичайна.
+        if round % 2 == 0 {
+            rows[3].1.push(time(&mut interrupted, b"888888"));
+            rows[2].1.push(time(&mut plain, b"888888"));
+            rows[1].1.push(time(&mut plain, b"888888"));
+            rows[0].1.push(time(&mut plain, b"111111"));
         } else {
-            p.add(SlotKind::Duress, "888888").unwrap();
+            rows[2].1.push(time(&mut plain, b"888888"));
+            rows[3].1.push(time(&mut interrupted, b"888888"));
+            rows[0].1.push(time(&mut plain, b"111111"));
+            rows[1].1.push(time(&mut plain, b"888888"));
         }
-        let start = std::time::Instant::now();
-        let opened = profile::open(
-            &path,
-            &secrets,
-            b"888888",
-            SlotParams::default(),
-            NodeParams::new(POW),
-            NOW,
-            &mut p.rng,
-        )
-        .unwrap();
-        let ms = start.elapsed().as_secs_f64() * 1000.0;
-        opened.node.into_store().close(NOW).unwrap();
-        if interrupted {
-            finishing.push(ms);
-        } else {
-            plain.push(ms);
-        }
-        // Для порівняння: повторне відкриття decoy і відкриття основним PIN.
-        let start = std::time::Instant::now();
-        let opened = profile::open(
-            &path,
-            &secrets,
-            b"888888",
-            SlotParams::default(),
-            NodeParams::new(POW),
-            NOW,
-            &mut p.rng,
-        )
-        .unwrap();
-        again.push(start.elapsed().as_secs_f64() * 1000.0);
-        opened.node.into_store().close(NOW).unwrap();
-        let start = std::time::Instant::now();
-        let opened = profile::open(
-            &path,
-            &secrets,
-            b"111111",
-            SlotParams::default(),
-            NodeParams::new(POW),
-            NOW,
-            &mut p.rng,
-        )
-        .unwrap();
-        normal.push(start.elapsed().as_secs_f64() * 1000.0);
-        opened.node.into_store().close(NOW).unwrap();
     }
-    for (name, mut times) in [
-        ("plain", plain),
-        ("finishing", finishing),
-        ("again", again),
-        ("normal", normal),
-    ] {
+    for (name, mut times) in rows {
         times.sort_by(f64::total_cmp);
+        let at = |q: f64| times[((times.len() - 1) as f64 * q).round() as usize];
         eprintln!(
-            "TIMING {name:9} ms: min {:.1} median {:.1} max {:.1}",
+            "TIMING {name}: n {} median {:.1} IQR {:.1}–{:.1} min {:.1} max {:.1}",
+            times.len(),
+            at(0.5),
+            at(0.25),
+            at(0.75),
             times[0],
-            times[times.len() / 2],
             times[times.len() - 1]
         );
     }
