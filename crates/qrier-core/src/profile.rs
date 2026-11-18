@@ -16,9 +16,9 @@
 use std::path::{Path, PathBuf};
 
 use qrier_crypto::kdf::derive_key;
-use qrier_crypto::{NodeId, ProfileKey, SlotFile, SlotKind, SlotParams, TagKey};
+use qrier_crypto::{NodeId, ProfileKey, SlotFile, SlotKind, SlotParams, TagKey, Unlocked};
 use qrier_keystore::{KeystoreError, SecretStore, Secrets};
-use qrier_store::{Limits, ProfileDir, ProfileSize, StoreError};
+use qrier_store::{Limits, ProfileDir, ProfileSize, Store, StoreError};
 use rand_core::CryptoRng;
 use zeroize::Zeroizing;
 
@@ -221,7 +221,7 @@ pub fn open<R: CryptoRng + ?Sized>(
         .map_err(|_| CoreError::WrongPin)?;
     let node = match session.kind() {
         SlotKind::Normal => {
-            let store = dir.open_store(session.profile_key(), Limits::default(), now)?;
+            let store = open_own(&dir, &session, now)?;
             Node::new(
                 store,
                 TagKey::from_bytes(keys.first_contact()),
@@ -231,7 +231,7 @@ pub fn open<R: CryptoRng + ?Sized>(
             )?
         }
         SlotKind::Duress => {
-            let mut store = dir.open_store(session.profile_key(), Limits::default(), now)?;
+            let mut store = open_own(&dir, &session, now)?;
             if store.identity()?.is_none() {
                 // Порожній decoy: перше відкриття робить його свіжою установкою.
                 provision(&mut store, rng)?;
@@ -257,6 +257,16 @@ pub fn open<R: CryptoRng + ?Sized>(
         node,
         path: path.to_path_buf(),
     })
+}
+
+/// Сховище слоту. Запис, для якого немає файлу профілю (старий PIN примусу після заміни decoy,
+/// втрачений файл), відповідає так само, як неправильний PIN: той самий код помилки, а час — та сама
+/// одна Argon2id і вісім спроб AEAD плюс одна перевірка імені файлу (ADR-0072, знахідка №12).
+fn open_own(dir: &ProfileDir, session: &Unlocked, now: u64) -> Result<Store, CoreError> {
+    match dir.open_store(session.profile_key(), Limits::default(), now) {
+        Err(StoreError::NoProfile) => Err(CoreError::WrongPin),
+        other => Ok(other?),
+    }
 }
 
 #[cfg(feature = "test-support")]
