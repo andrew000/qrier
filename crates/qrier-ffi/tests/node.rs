@@ -484,9 +484,14 @@ fn add_pin_never_touches_the_main_pin_and_overlapping_calls_are_serialized() {
         );
         duress.unwrap();
         nuke.unwrap();
-        for taken in [PIN, "777777", "888888"] {
+        // Той самий вид — заміна (ADR-0096), тож тут — основний і PIN іншого виду.
+        for (kind, taken) in [
+            (PinKind::Nuke, PIN),
+            (PinKind::Nuke, "777777"),
+            (PinKind::Duress, "888888"),
+        ] {
             assert!(
-                wrong_pin(node.add_pin(PinKind::Nuke, pin(PIN), pin(taken)).await),
+                wrong_pin(node.add_pin(kind, pin(PIN), pin(taken)).await),
                 "{taken}"
             );
         }

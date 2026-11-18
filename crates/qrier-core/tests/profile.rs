@@ -300,8 +300,8 @@ fn snapshot(s: &Setup) -> (Vec<u8>, Vec<String>) {
     (slots, names)
 }
 
-/// Знахідка №12 (2026-11-18): новий PIN, що вже відкриває будь-який слот — основний, примусу чи
-/// стирання, — відмовляється, і профіль не змінюється ні на байт. Основний PIN `add_pin` змінити не
+/// Знахідка №12 (2026-11-18): новий PIN, що вже відкриває слот іншого виду чи основний, відмовляється,
+/// і профіль не змінюється ні на байт. Основний PIN `add_pin` змінити не
 /// може: другий запис `Normal` створити не можна, а функції зміни PIN ядро не має.
 #[test]
 fn a_new_pin_that_already_opens_a_slot_is_refused_and_changes_nothing() {
@@ -311,13 +311,12 @@ fn a_new_pin_that_already_opens_a_slot_is_refused_and_changes_nothing() {
     s.add_pin("111111", SlotKind::Nuke, "000000").unwrap();
     let decoy = s.node_id("999999");
     let before = snapshot(&s);
+    // PIN того самого виду — це заміна (ADR-0096), тож тут лише чужі види й основний.
     for (kind, taken) in [
         (SlotKind::Duress, "111111"),
         (SlotKind::Nuke, "111111"),
         (SlotKind::Duress, "000000"),
         (SlotKind::Nuke, "999999"),
-        (SlotKind::Duress, "999999"),
-        (SlotKind::Nuke, "000000"),
     ] {
         let result = s.add_pin("111111", kind, taken);
         assert!(result.is_err(), "{kind:?} з {taken}: {result:?}");
