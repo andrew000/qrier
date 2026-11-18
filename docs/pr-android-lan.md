@@ -82,16 +82,16 @@
 
 | Перевірка | Результат |
 | --- | --- |
-| `just check` | зелений |
-| `just ci` | `Job succeeded` |
-| `just test-windows` | зелений, зокрема новий тест `qrier-transport-lan` на Windows |
-| `just lan-test` | зелений; «доставлено» за 10–20 с |
-| `just ffi-test` | 9 тестів (новий — ворота й події платформи через прив'язки), з `--rerun-tasks` |
-| `just android-check` | зелений: lint, `NetworkGateTest` 5, `NodeServiceTest` 3, `AppModelTest` 15, `LayoutTest` 8 та інші |
+| `just check` | зелений на кожному коміті |
+| `just ci` | `Job succeeded` на `22dbda5` і на `da9d21c` |
+| `just test-windows` | зелений на `22dbda5`, зокрема новий тест `qrier-transport-lan` на Windows; після нього крейти зі списку `test-windows` не змінювалися |
+| `just lan-test` | зелений на `22dbda5`; «доставлено» за 10–20 с. Після нього змінено лише `qrier-ffi`, якого CLI не використовує |
+| `just ffi-test` | 9 тестів (новий — ворота й події платформи через прив'язки), з `--rerun-tasks`; на `da9d21c` |
+| `just android-check` | зелений на `da9d21c`: lint, `NetworkGateTest` 6, `NodeServiceTest` 3, `AppModelTest` 16, `LayoutTest` 8 та інші |
 | `just android-native` | `libqrier_ffi.so` обох ABI: функцій резолвера DNS — 0; вирівнювання 16 KB |
 | аудит APK (`just android-audit`) | дозволи — рівно ADR-0097, п. 6; експортований компонент — один (лаунчер) |
-| мутації | 56 із 56 виявлено ([mutation-testing.md](research/mutation-testing.md), гілка `android-lan`) |
-| S1 | побайтово як базова (`run-22dbda5-20261118T192900Z`) |
+| мутації | 56 із 56 на `22dbda5`; повтор зміненого `qrier-ffi` на `da9d21c` — 38 із 38 ([mutation-testing.md](research/mutation-testing.md), гілка `android-lan`) |
+| S1 | побайтово як базова (`run-22dbda5-20261118T192900Z`). Після нього змінено лише `qrier-ffi`, від якого симулятор не залежить (`cargo tree -p qrier-sim`) |
 | `just android-apk-repro` | unsigned release-APK двох чистих збірок побайтово однаковий |
 
 **`liblog.so` у NEEDED** — від SQLCipher: він уміє писати в logcat, але сховище вимикає це (`PRAGMA cipher_log_level = NONE`, `qrier-store/src/conn.rs`); logcat на B (п. 10) записів застосунку не показав.
