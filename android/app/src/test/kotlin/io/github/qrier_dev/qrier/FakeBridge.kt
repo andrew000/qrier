@@ -1,0 +1,117 @@
+package io.github.qrier_dev.qrier
+
+import io.github.qrier_dev.qrier.bridge.Bridge
+import io.github.qrier_dev.qrier.bridge.PersistentJournal
+import io.github.qrier_dev.qrier.ffi.CardPreview
+import io.github.qrier_dev.qrier.ffi.Contact
+import io.github.qrier_dev.qrier.ffi.DiagnosticEntry
+import io.github.qrier_dev.qrier.ffi.DiagnosticKind
+import io.github.qrier_dev.qrier.ffi.HistoryEntry
+import io.github.qrier_dev.qrier.ffi.NodeState
+import io.github.qrier_dev.qrier.ffi.Phase
+import io.github.qrier_dev.qrier.ffi.PinKind
+import io.github.qrier_dev.qrier.ffi.ProfileSizeChoice
+import io.github.qrier_dev.qrier.ffi.QrierException
+import io.github.qrier_dev.qrier.ffi.Request
+import io.github.qrier_dev.qrier.ffi.Sent
+import io.github.qrier_dev.qrier.ffi.SentStatus
+import io.github.qrier_dev.qrier.ffi.Status
+import io.github.qrier_dev.qrier.ffi.VaultInfo
+import io.github.qrier_dev.qrier.ffi.VaultLevel
+
+/** Фальшивий місток для тестів логіки й знімків: прикладові дані, PIN `135792468`. */
+class FakeBridge(var phase: Phase = Phase.NO_PROFILE, var level: VaultLevel = VaultLevel.STRONG_BOX) : Bridge {
+    /** Що бачив місток: PIN-масиви, як їх передали (затерті після виклику — перевіряє тест). */
+    val seenPins = mutableListOf<ByteArray>()
+    var locks = 0
+
+    /** Скільки разів викликано кожну дію, що змінює профіль: тести «наздогінних» натискань. */
+    val calls = mutableMapOf<String, Int>()
+
+    /** Якщо задано, дія чекає на нього: так тест тримає операцію «в дорозі». */
+    var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    private suspend fun call(name: String) {
+        calls[name] = (calls[name] ?: 0) + 1
+        gate?.await()
+    }
+
+    override val persistentJournal: PersistentJournal? = null
+
+    override suspend fun state() = NodeState(phase, VaultInfo(level, null), 6u, 10_240u, 64u)
+
+    override suspend fun create(pin: ByteArray, size: ProfileSizeChoice, progress: (ULong, ULong) -> Unit) {
+        seenPins += pin
+        call("create")
+        progress(1uL, 2uL)
+        phase = Phase.UNLOCKED
+    }
+
+    override suspend fun unlock(pin: ByteArray) {
+        seenPins += pin
+        call("unlock")
+        if (!pin.contentEquals(PIN)) throw QrierException.WrongPin()
+        phase = Phase.UNLOCKED
+    }
+
+    override suspend fun lock() {
+        call("lock")
+        locks += 1
+        // Як сесія ядра: заблокувати можна лише відкритий профіль.
+        if (phase != Phase.UNLOCKED) throw QrierException.State()
+        phase = Phase.LOCKED
+    }
+
+    override suspend fun nuke() {
+        call("nuke")
+        phase = Phase.NO_PROFILE
+    }
+
+    override suspend fun addPin(kind: PinKind, normal: ByteArray, new: ByteArray) {
+        seenPins += normal
+        seenPins += new
+        call("addPin")
+    }
+
+    override suspend fun exportCard(days: UInt) = ByteArray(16) { 1 }
+    override suspend fun inspectCard(bytes: ByteArray) = PREVIEW
+    override suspend fun addContact(token: ULong, mutual: Boolean, verified: Boolean, label: String): String {
+        call("addContact")
+        return ALICE.nodeId
+    }
+    override suspend fun contacts() = if (phase == Phase.UNLOCKED) listOf(ALICE, BOB) else emptyList()
+    override suspend fun setLabel(node: String, label: String) = call("setLabel")
+    override suspend fun verify(node: String) = call("verify")
+    override suspend fun myFingerprint() = WORDS
+    override suspend fun conversation(node: String) = HISTORY
+    override suspend fun requests() = if (phase == Phase.UNLOCKED) listOf(STRANGER) else emptyList()
+    override suspend fun requestConversation(node: String) = listOf(HistoryEntry.Received(1uL, NOW - 600u, "Привіт, це Остап із семінару."))
+    override suspend fun acceptRequest(node: String) = call("accept")
+    override suspend fun declineRequest(node: String) = call("decline")
+    override suspend fun send(node: String, text: String): Sent {
+        call("send")
+        return Sent(9uL, "00".repeat(32))
+    }
+    override suspend fun setPresence(passive: Boolean) = Unit
+    override suspend fun status() = Status(31_457_280uL, 134_217_728uL, 23u, 536_870_912uL, false, VaultInfo(level, null))
+    override fun diagnostics() = listOf(
+        DiagnosticEntry(NOW - 120u, DiagnosticKind.OPENED, "Normal"),
+        DiagnosticEntry(NOW - 60u, DiagnosticKind.FAILED, "unlock: WrongPin"),
+    )
+
+    companion object {
+        val PIN = "135792468".toByteArray(Charsets.US_ASCII)
+        const val NOW: ULong = 1_800_000_000uL
+        val WORDS = listOf("abandon", "orbit", "velvet", "canyon", "lunar", "tiger")
+        val ALICE = Contact("aa".repeat(32), "Оля", listOf("brisk", "harbor", "maple", "quiet", "rocket", "sable"), true, true, true)
+        val BOB = Contact("bb".repeat(32), null, listOf("cobalt", "meadow", "pixel", "summit", "tunnel", "violet"), false, false, false)
+        val STRANGER = Request("cc".repeat(32), listOf("ember", "falcon", "glacier", "honey", "island", "jungle"), 1uL, NOW - 600u, NOW - 600u)
+        val PREVIEW = CardPreview(7uL, ALICE.nodeId, ALICE.fingerprint, NOW + 30u * 86_400u, false, false)
+        val HISTORY = listOf(
+            HistoryEntry.Received(1uL, NOW - 7_200u, "Привіт! Завтра о 10 на тому самому місці?"),
+            HistoryEntry.Sent(2uL, NOW - 7_000u, "Так, буду.", "01".repeat(32), SentStatus.DELIVERED, NOW - 6_000u),
+            HistoryEntry.Waiting(3uL, 4uL),
+            HistoryEntry.Sent(5uL, NOW - 60u, "Візьму карту.", "02".repeat(32), SentStatus.WITH_COURIERS, null),
+        )
+    }
+}

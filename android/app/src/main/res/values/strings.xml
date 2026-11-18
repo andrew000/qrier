@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Рядки інтерфейсу українською (docs/plan-android-app.md, п. 10): ті самі тексти й правила, що на десктопі
+     (crates/qrier-desktop/src/strings.rs). Англійська — пізніше, окремою гілкою (відповідь власника 5). -->
+<resources>
+    <string name="app_name">Qrier</string>
+    <string name="back">Назад</string>
+    <string name="menu">Ще</string>
+    <string name="next">Далі</string>
+
+    <!-- Вступ -->
+    <string name="intro_title">Qrier</string>
+    <string name="intro_text">Месенджер без інтернету, облікових записів і серверів. Повідомлення ходять від телефона до телефона й через тих, хто поруч, — зашифровані так, що кур\'єри не бачать ні тексту, ні адресата.</string>
+    <string name="intro_now">Поки що це лише профіль і картки: зв\'язок через Wi-Fi і Bluetooth з\'явиться в наступних версіях. Повідомлення стають у чергу й чекають.</string>
+    <string name="intro_no_cloud">Застосунок не має доступу до інтернету й нічого не надсилає ні нам, ні комусь іншому. Резервних копій немає: профіль живе лише на цьому телефоні.</string>
+    <string name="intro_next">Створити профіль</string>
+    <string name="intro_accessibility">Застосунок свідомо недоступний для екранних читачів: екран PIN, тексти й контакти приховано від служб спеціальних можливостей.</string>
+
+    <!-- Створення профілю -->
+    <string name="create_title">Новий профіль</string>
+    <string name="create_size">Розмір профілю</string>
+    <string name="create_size_note">На телефоні профіль займе %1$s одразу: два файли однакового розміру, щоб зовні не було видно, чи є профіль примусу. Розмір потім не змінюється.</string>
+    <string name="create_pin">Придумайте PIN — щонайменше %1$d цифр</string>
+    <string name="create_repeat">Введіть PIN ще раз</string>
+    <string name="create_deriving">Обчислення ключа з PIN…</string>
+    <string name="create_progress">Запис файлів: %1$s з %2$s</string>
+    <string name="pins_differ">PIN не збігаються. Почніть спочатку.</string>
+    <string name="size_256">256 МіБ</string>
+    <string name="size_512">512 МіБ</string>
+    <string name="size_1024">1 ГіБ</string>
+    <string name="create_size_no_room">Замало вільного місця на телефоні</string>
+
+    <!-- Keystore -->
+    <string name="vault_strongbox">Ключ профілю — в окремому захищеному чипі (StrongBox).</string>
+    <string name="vault_tee">Ключ профілю — в захищеному середовищі процесора (TEE).</string>
+    <string name="vault_software">УВАГА: на цьому телефоні немає апаратного сховища ключів. Ключ профілю захищає лише Android: хто має root або образ пам\'яті телефона, той може перебирати PIN поза телефоном.</string>
+    <string name="vault_unavailable">Android Keystore недоступний: профіль створити не можна.</string>
+    <string name="vault_software_short">Без апаратного сховища ключів</string>
+
+    <!-- PIN -->
+    <string name="pin_enter">Введіть PIN</string>
+    <string name="pin_busy">Відкриваємо…</string>
+    <string name="pin_wrong">PIN не підходить</string>
+    <string name="pin_short">PIN закороткий</string>
+    <string name="diagnostics_button">Діагностика</string>
+
+    <!-- Розмови -->
+    <string name="no_contacts">Контактів ще немає. Обміняйтеся картками: «Моя картка» — свою, «Додати контакт» — чужу.</string>
+    <string name="my_card">Моя картка</string>
+    <string name="add_contact">Додати контакт</string>
+    <string name="settings">Налаштування</string>
+    <string name="lock">Заблокувати</string>
+    <string name="verified">звірено</string>
+    <string name="requests_row">Запити · %1$d</string>
+    <string name="empty_conversations_title">Розмов ще немає</string>
+
+    <!-- Розмова -->
+    <string name="no_messages">Повідомлень ще немає.</string>
+    <string name="no_messages_short">Повідомлень ще немає</string>
+    <string name="no_messages_hint">Напишіть перше: воно стане в чергу й піде, щойно поруч з\'явиться зв\'язок.</string>
+    <string name="message_placeholder">Повідомлення</string>
+    <string name="send">Надіслати</string>
+    <string name="text_bytes">%1$d / %2$d байтів</string>
+    <string name="text_too_long">Повідомлення задовге</string>
+    <string name="status_queued">у черзі</string>
+    <string name="status_couriers">у кур\'єрів</string>
+    <string name="status_delivered">доставлено</string>
+    <string name="status_expired">строк минув</string>
+    <string name="waiting">Повідомлення ще в дорозі</string>
+    <string name="header_not_verified">відбиток не звірено</string>
+    <string name="label">Мітка</string>
+    <string name="label_edit">Змінити мітку</string>
+    <string name="mark_verified">Відбиток звірено</string>
+    <string name="save">Зберегти</string>
+    <string name="cancel">Скасувати</string>
+
+    <!-- Картки -->
+    <string name="my_fingerprint">Мій відбиток</string>
+    <string name="my_fingerprint_note">Співрозмовник має побачити ті самі шість слів у себе. Звіряйте їх вголос, а не через картку.</string>
+    <string name="card_days">Строк дії картки</string>
+    <string name="days_7">7 діб</string>
+    <string name="days_30">30 діб</string>
+    <string name="days_90">90 діб</string>
+    <string name="export_card">Зберегти мою картку у файл…</string>
+    <string name="import_card">Відкрити файл картки…</string>
+    <string name="card_known">Цей контакт уже є: картку буде оновлено.</string>
+    <string name="card_expired">Строк дії картки минув.</string>
+    <string name="card_expires">Діє до %1$s</string>
+    <string name="card_compare">Звірте ці шість слів із тими, що співрозмовник бачить у себе.</string>
+    <string name="card_verified">Відбиток звірено вголос — слова збігаються</string>
+    <string name="card_mutual">Ми обмінялися картками взаємно</string>
+    <string name="add">Додати</string>
+    <string name="bad_card">Це не картка Qrier або її пошкоджено</string>
+    <string name="add_contact_title">Картка співрозмовника</string>
+    <string name="add_contact_explain">Попросіть співрозмовника зберегти свою картку у файл і передати вам, потім відкрийте її тут.</string>
+    <string name="card_compare_short">Відбиток картки</string>
+    <string name="card_checks">Перевірки</string>
+    <string name="import_other_card">Відкрити іншу картку…</string>
+
+    <!-- Запити -->
+    <string name="requests_title">Запити від незнайомих</string>
+    <string name="requests_explain">Ці люди написали вам, але їх немає у ваших контактах. Відкрийте запит, щоб прочитати й вирішити.</string>
+    <string name="no_requests_title">Запитів немає</string>
+    <string name="request_title">Запит від незнайомого</string>
+    <string name="request_explain">Відправник надіслав вам свою картку разом із повідомленням. Прийміть, щоб відповісти, або відхиліть.</string>
+    <string name="request_fingerprint">Відбиток відправника</string>
+    <string name="accept">Прийняти</string>
+    <string name="decline">Відхилити</string>
+    <string name="decline_confirm">Відхилити запит? Повідомлення буде видалено, а наступні від цього вузла не прийматимуться.</string>
+    <string name="decline_forever">Відхилити назавжди</string>
+
+    <!-- Налаштування -->
+    <string name="storage">Сховище</string>
+    <string name="storage_profile">Профіль</string>
+    <string name="storage_used">Заповнено %1$d%% (%2$s з %3$s); на телефоні профіль займає %4$s</string>
+    <string name="presence">Присутність</string>
+    <string name="passive">Пасивний режим</string>
+    <string name="passive_note">Пасивний вузол не оголошує себе в мережі. Діятиме, коли з\'явиться зв\'язок.</string>
+    <string name="locking">Блокування</string>
+    <string name="locking_note">Блокування закриває профіль: ключі зникають із пам\'яті, тексти з екрана — теж.</string>
+    <string name="lock_now">Заблокувати зараз</string>
+    <string name="lock_screen_off">Блокувати, коли гасне екран</string>
+    <string name="autolock">Автоблокування без дій</string>
+    <string name="autolock_off">вимкнено</string>
+    <string name="autolock_minutes">%1$d хв</string>
+    <string name="extra_pin">Додатковий PIN</string>
+    <string name="pin_duress">PIN примусу</string>
+    <string name="pin_duress_note">Відкриває окремий порожній профіль.</string>
+    <string name="pin_nuke">PIN стирання</string>
+    <string name="pin_nuke_note">Знищує профіль і відкриває новий порожній.</string>
+    <string name="your_pin">Ваш PIN</string>
+    <string name="new_pin">Новий PIN</string>
+    <string name="new_pin_repeat">Новий PIN ще раз</string>
+    <!-- Заміна (ADR-0096): той самий текст завжди, чи є вже такий PIN, чи ні. -->
+    <string name="pin_duress_replace">Якщо PIN примусу вже є, його буде замінено, а його порожній профіль — знищено.</string>
+    <string name="pin_nuke_replace">Якщо PIN стирання вже є, його буде замінено.</string>
+    <string name="pin_step">Крок %1$d з %2$d</string>
+    <string name="new_pins_differ">Нові PIN не збігаються. Введіть новий PIN ще раз.</string>
+    <string name="extra_pin_failed">Ваш PIN не підходить або новий уже зайнятий.</string>
+    <string name="extra_pin_applying">Додаємо PIN…</string>
+    <string name="duress_added">PIN примусу додано.</string>
+    <string name="nuke_added">PIN стирання додано.</string>
+    <string name="nuke_title">Знищити профіль</string>
+    <string name="nuke_note">Спершу знищується ключ у Keystore, потім файли профілю. Повідомлення й контакти відновити буде неможливо.</string>
+    <string name="nuke_hold">Утримуйте 2 с, щоб знищити</string>
+    <string name="about">Про застосунок</string>
+    <string name="licenses">Ліцензії</string>
+    <string name="about_text">Qrier %1$s. Вільне програмне забезпечення за ліцензією MIT.</string>
+    <string name="about_network">Мережі цей застосунок не має: у маніфесті немає жодного дозволу. Гарантію дає код, а не ОС: дозволи можна перевірити в «Налаштування → Програми → Qrier → Дозволи».</string>
+    <string name="vault_level">Сховище ключа</string>
+
+    <!-- Діагностика -->
+    <string name="diagnostics_title">Діагностика</string>
+    <string name="diagnostics_note">Журнал роботи застосунку: лише події й коди помилок, без текстів, контактів і адрес. Очищується, коли профіль блокують.</string>
+    <string name="diagnostics_empty">Записів немає.</string>
+    <string name="diagnostics_empty_hint">Тут з\'являться події роботи застосунку: розблокування, помилки, зв\'язок.</string>
+    <string name="diagnostics_debug">Debug-збірка</string>
+    <string name="diagnostics_save">Зберегти у файл…</string>
+    <string name="diagnostics_persist">Зберігати журнал діагностики між запусками</string>
+    <string name="diagnostics_persist_note">Лише в debug-збірці. Файл лежить у приватному каталозі застосунку й зникає, коли вимикач вимкнено або профіль знищено.</string>
+
+    <!-- Помилки -->
+    <string name="error_state">Дія зараз недоступна</string>
+    <string name="error_vault">Сховище ключів відмовило</string>
+    <string name="error_label">Мітка задовга або порожня</string>
+    <string name="error_days">Строк дії картки: 7, 30 або 90 діб</string>
+    <string name="error_other">Не вдалося. Подробиці — у «Діагностиці».</string>
+    <string name="stopped">Вузол зупинився; розблокуйте профіль знову.</string>
+
+    <plurals name="messages_count">
+        <item quantity="one">%d повідомлення</item>
+        <item quantity="few">%d повідомлення</item>
+        <item quantity="many">%d повідомлень</item>
+        <item quantity="other">%d повідомлення</item>
+    </plurals>
+</resources>

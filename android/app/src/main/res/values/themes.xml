@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Без appcompat: системна тема лише для вікна до першого кадру Compose; решту малює Material 3. -->
+    <style name="Theme.Qrier" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/white</item>
+    </style>
+</resources>

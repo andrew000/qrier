@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Маніфест застосунку Qrier (docs/plan-android-app.md, пп. 2, 8, 9). Дозволів немає жодного: мережа, сповіщення
+  й фонова служба — гілка android-lan, камера — cards-v2. Єдиний uses-permission злитого маніфесту додає
+  androidx.core (DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION); тест маніфесту звіряє перелік.
+  Резервне копіювання вимкнено чотирма заходами (п. 9); усі файли — у noBackupFilesDir.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application
+        android:name=".QrierApplication"
+        android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:hasFragileUserData="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="false"
+        android:theme="@style/Theme.Qrier"
+        tools:targetApi="37">
+
+        <!-- configChanges: поворот, клавіатура, темна тема й щільність не перестворюють активність — Compose
+             перемальовує сам. Інакше поворот губив би чернетку, мітку й крок створення: стан Compose живе лише
+             в пам'яті (rememberSaveable заборонено, lint QrierSaveable). -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:excludeFromRecents="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Профілі продуктивності (androidx.profileinstaller) не потрібні, а їхній приймач експортований:
+             експортованим лишається лише лаунчер (docs/plan-android-app.md, п. 11). -->
+        <receiver
+            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+            tools:ignore="MissingClass"
+            tools:node="remove" />
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:ignore="MissingClass"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.profileinstaller.ProfileInstallerInitializer"
+                tools:node="remove" />
+        </provider>
+    </application>
+</manifest>

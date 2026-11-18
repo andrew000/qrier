@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Debug-варіант: androidx.compose.ui:ui-test-manifest додає порожню ComponentActivity для тестів Compose під
+  Robolectric, і вона експортована. Robolectric запускає її зсередини процесу, тож експорт не потрібен: інакше
+  будь-який застосунок на телефоні міг би її відкрити (docs/plan-android-app.md, п. 11).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <activity
+            android:name="androidx.activity.ComponentActivity"
+            android:exported="false"
+            tools:replace="android:exported" />
+    </application>
+</manifest>

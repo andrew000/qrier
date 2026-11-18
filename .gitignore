@@ -23,3 +23,8 @@
 android/bindings-test/build/
 android/bindings-test/.gradle/
 android/bindings-test/.kotlin/
+android/app/build/
+android/lint-rules/build/
+android/build/
+android/.gradle/
+android/.kotlin/

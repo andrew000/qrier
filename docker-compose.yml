@@ -74,6 +74,8 @@ services:
       - android-target:/android-target
       # Кеш Gradle: залежності, перевірені за gradle/verification-metadata.xml (just ffi-deps).
       - android-gradle:/gradle
+      # Сталий debug-ключ застосунку (just android-apk): створюється один раз, ніколи не в репозиторії й образі.
+      - android-keys:/android-keys
       - ${QRIER_DISK_PROBE:-./dist}:/host-disk:ro
 
   # Чистий контейнер для just android-repro: код лише для читання, без спільних кешів.
@@ -220,3 +222,4 @@ volumes:
   lan-data:
   android-target:
   android-gradle:
+  android-keys:
