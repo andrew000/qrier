@@ -78,4 +78,20 @@
 
 ## Перевірки
 
-Заповнюється після прогонів.
+Код — на `22dbda5`; наступний коміт змінює лише документацію.
+
+| Перевірка | Результат |
+| --- | --- |
+| `just check` | зелений |
+| `just ci` | `Job succeeded` |
+| `just test-windows` | зелений, зокрема новий тест `qrier-transport-lan` на Windows |
+| `just lan-test` | зелений; «доставлено» за 10–20 с |
+| `just ffi-test` | 9 тестів (новий — ворота й події платформи через прив'язки), з `--rerun-tasks` |
+| `just android-check` | зелений: lint, `NetworkGateTest` 5, `NodeServiceTest` 3, `AppModelTest` 15, `LayoutTest` 8 та інші |
+| `just android-native` | `libqrier_ffi.so` обох ABI: функцій резолвера DNS — 0; вирівнювання 16 KB |
+| аудит APK (`just android-audit`) | дозволи — рівно ADR-0097, п. 6; експортований компонент — один (лаунчер) |
+| мутації | 56 із 56 виявлено ([mutation-testing.md](research/mutation-testing.md), гілка `android-lan`) |
+| S1 | побайтово як базова (`run-22dbda5-20261118T192900Z`) |
+| `just android-apk-repro` | див. звіт гілки |
+
+**`liblog.so` у NEEDED** — від SQLCipher: він уміє писати в logcat, але сховище вимикає це (`PRAGMA cipher_log_level = NONE`, `qrier-store/src/conn.rs`); logcat на B (п. 10) записів застосунку не показав.
