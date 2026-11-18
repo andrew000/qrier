@@ -274,7 +274,14 @@ fn screens() -> Vec<(&'static str, Ui, f32)> {
     settings.update(Message::HoldPress);
     settings.update(Message::Tick(t0 + Duration::from_secs(1)));
     settings.update(Message::Tick(t0 + Duration::from_millis(1800)));
-    shots.push(("8-settings", settings, 1640.0));
+    shots.push(("8-settings", settings, 1690.0));
+
+    // Той самий нейтральний рядок для PIN стирання (ADR-0096).
+    let mut nuke = main_window(t0);
+    nuke.update(Message::Open(Pane::Settings));
+    nuke.update(Message::Status(Ok(status(false))));
+    nuke.update(Message::PinKind(SlotKind::Nuke));
+    shots.push(("8a-settings-nuke", nuke, 1690.0));
 
     let mut nearby = main_window(t0);
     nearby.update(Message::Open(Pane::Nearby));

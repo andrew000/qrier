@@ -230,9 +230,9 @@ fn align_times(path: &Path, other: Option<&Path>, created_at: u64) -> Result<(),
     let time = SystemTime::UNIX_EPOCH + Duration::from_secs(created_at);
     let times = FileTimes::new().set_modified(time).set_accessed(time);
     File::options().write(true).open(path)?.set_times(times)?;
-    // Доданий під час роботи PIN примусу перейменовує другий файл за ключем decoy (ADR-0025), тож
-    // старого імені вже немає. Перейменований файл заморожений раніше: `prepare_duress` ставить йому час
-    // першого файлу до перейменування.
+    // Доданий під час роботи PIN примусу перейменовує другий файл за ключем decoy (ADR-0025, ADR-0096),
+    // тож старого імені вже немає. Перейменований файл заморожений раніше: `take_spare` лишає йому той
+    // самий час.
     if let Some(other) = other
         && other.exists()
     {

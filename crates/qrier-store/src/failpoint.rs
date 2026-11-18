@@ -38,8 +38,12 @@ pub const FAILPOINTS: &[&str] = &[
     "contact:after_card",
     "sweep:before_commit",
     "sweep:after_commit",
-    "duress:after_head",
-    "duress:after_rename",
+    "slots:before_rename",
+    "slots:after_rename",
+    "takeover:mid_scrub",
+    "takeover:after_scrub",
+    "takeover:after_head",
+    "takeover:after_rename",
 ];
 
 #[cfg(feature = "test-support")]

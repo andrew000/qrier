@@ -412,11 +412,16 @@ fn send_interrupted_after_commit_does_not_reuse_the_message_key() {
 
 #[test]
 fn every_failpoint_is_exercised_by_some_test() {
-    // Міграції перевіряє migrate.rs, а файл другого профілю deniable.rs.
+    // Міграції перевіряє migrate.rs, заміну запасного файлу — deniable.rs, а запис файлу слотів —
+    // `qrier-core/tests/pin_crash.rs` (там відомо, що в ньому).
     let elsewhere = [
         "migrate:before_commit",
-        "duress:after_head",
-        "duress:after_rename",
+        "slots:before_rename",
+        "slots:after_rename",
+        "takeover:mid_scrub",
+        "takeover:after_scrub",
+        "takeover:after_head",
+        "takeover:after_rename",
     ];
     for point in FAILPOINTS {
         let covered = elsewhere.contains(point) || CASES.iter().any(|case| case.1 == *point);

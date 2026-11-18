@@ -36,6 +36,12 @@ fn other_of(dir: &ProfileDir, key: &[u8; 32]) -> PathBuf {
         .clone()
 }
 
+/// Забирає запасний файл під ключ `KEY_B`, як після запису нового PIN примусу (ADR-0096).
+fn take_duress(dir: &mut ProfileDir, rng: &mut TestRng) -> Result<(), StoreError> {
+    let spare = dir.spare_name_raw(&KEY_A)?;
+    dir.take_spare_raw(&spare, &KEY_B, rng)
+}
+
 fn side(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(suffix);
@@ -171,8 +177,7 @@ fn files_keep_the_frozen_creation_time() {
     all_frozen(&dir, created);
 
     // Duress: заголовок у другому файлі й нова база не змінюють часу.
-    dir.prepare_duress_raw(&KEY_A, &KEY_B, &mut TestRng::new(b"times duress"))
-        .unwrap();
+    take_duress(&mut dir, &mut TestRng::new(b"times duress")).unwrap();
     all_frozen(&dir, created);
     let store = dir
         .open_store_raw(&KEY_B, Limits::default(), NOW + 3_000)
@@ -281,7 +286,7 @@ fn crash_in_profile_child() {
 fn opening_one_profile_does_not_touch_the_crashed_file_of_the_other() {
     let (_temp, path, mut dir) = create("crashOther");
     let mut rng = TestRng::new(b"duress");
-    dir.prepare_duress_raw(&KEY_A, &KEY_B, &mut rng).unwrap();
+    take_duress(&mut dir, &mut rng).unwrap();
     {
         let mut store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
         exercise(&mut store, 1_000);
@@ -574,32 +579,39 @@ fn directory_contents_are_checked() {
     );
 }
 
-/// Дочірній процес: падає під час форматування другого файлу.
+/// Дочірній процес: падає під час заміни запасного файлу на decoy.
 #[test]
-fn prepare_duress_child() {
+fn take_spare_child() {
     let Ok(path) = std::env::var("QRIER_TEST_DURESS") else {
         return;
     };
     let mut dir = ProfileDir::open(Path::new(&path), &mut TestRng::new(b"child")).unwrap();
-    dir.prepare_duress_raw(&KEY_A, &KEY_B, &mut TestRng::new(b"format"))
-        .unwrap();
+    take_duress(&mut dir, &mut TestRng::new(b"format")).unwrap();
     panic!("точка падіння не спрацювала");
 }
 
+/// Збій на будь-якому кроці заміни безпечний і повторюваний: справжній файл не змінено, а повторний
+/// виклик із тією самою підказкою доводить decoy до ладу (так робить сесія `Duress` під час відкриття).
 #[test]
-fn crash_while_preparing_the_second_file_is_safe_and_repeatable() {
-    for point in ["duress:after_head", "duress:after_rename"] {
+fn crash_while_taking_the_spare_file_is_safe_and_repeatable() {
+    for point in [
+        "takeover:mid_scrub",
+        "takeover:after_scrub",
+        "takeover:after_head",
+        "takeover:after_rename",
+    ] {
         let (_temp, path, dir) = create(point);
         {
             let mut store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
             exercise(&mut store, 1_000);
             store.close(NOW).unwrap();
         }
+        let spare = dir.spare_name_raw(&KEY_A).unwrap();
         let active = dir.path_of(&KEY_A);
         let main_before = std::fs::read(&active).unwrap();
 
         let status = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "prepare_duress_child", "--nocapture"])
+            .args(["--exact", "take_spare_child", "--nocapture"])
             .env("QRIER_TEST_DURESS", &path)
             .env("QRIER_STORE_FAILPOINT", point)
             .output()
@@ -614,7 +626,7 @@ fn crash_while_preparing_the_second_file_is_safe_and_repeatable() {
         let mut dir = ProfileDir::open(&path, &mut TestRng::new(b"after")).unwrap();
         assert_eq!(dir.file_len().unwrap(), FILE_LEN);
 
-        dir.prepare_duress_raw(&KEY_A, &KEY_B, &mut TestRng::new(b"redo"))
+        dir.take_spare_raw(&spare, &KEY_B, &mut TestRng::new(b"redo"))
             .unwrap();
         let store = dir.open_store_raw(&KEY_B, Limits::default(), NOW).unwrap();
         assert_eq!(store.check_invariants().unwrap(), None);
@@ -629,10 +641,88 @@ fn crash_while_preparing_the_second_file_is_safe_and_repeatable() {
 }
 
 #[test]
-fn prepare_duress_needs_a_real_active_profile() {
+fn taking_the_spare_needs_a_real_profile_and_a_real_spare() {
     let (_temp, _path, mut dir) = create("activeKey");
-    let result = dir.prepare_duress_raw(&[9u8; 32], &KEY_B, &mut TestRng::new(b"x"));
+    assert!(matches!(
+        dir.spare_name_raw(&[9u8; 32]),
+        Err(StoreError::NoProfile)
+    ));
+    let result = dir.take_spare_raw(&[7u8; 16], &KEY_B, &mut TestRng::new(b"x"));
     assert!(matches!(result, Err(StoreError::NoProfile)));
+    // Справжній файл — не запасний: його ім'я підказкою не прийнято б, але й сам виклик не відкриє його.
+    let spare = dir.spare_name_raw(&KEY_A).unwrap();
+    assert_ne!(dir.path_of(&KEY_A), dir.files()[0].with_file_name("x"));
+    dir.take_spare_raw(&spare, &KEY_B, &mut TestRng::new(b"y"))
+        .unwrap();
+    // Повторний виклик — нічого: файл ключа `KEY_B` уже є.
+    dir.take_spare_raw(&spare, &KEY_B, &mut TestRng::new(b"z"))
+        .unwrap();
+}
+
+/// Запасний файл, яким позначено «старий decoy»: перший МіБ — повторюваний маркер.
+fn mark_spare(dir: &ProfileDir) -> PathBuf {
+    let spare = dir
+        .files()
+        .iter()
+        .find(|file| **file != dir.path_of(&KEY_A))
+        .unwrap()
+        .clone();
+    let mut bytes = std::fs::read(&spare).unwrap();
+    for (index, byte) in bytes.iter_mut().take(1024 * 1024).enumerate() {
+        *byte = b"OLD-DECOY-"[index % 10];
+    }
+    std::fs::write(&spare, &bytes).unwrap();
+    spare
+}
+
+/// Перший МіБ без маркера старого decoy і без нульових сторінок; байти за базою виглядають випадковими.
+fn assert_scrubbed(file: &Path, label: &str) {
+    let bytes = std::fs::read(file).unwrap();
+    let head = &bytes[..1024 * 1024];
+    assert!(
+        !contains(head, b"OLD-DECOY-"),
+        "{label}: маркер старого decoy лишився"
+    );
+    for (page, chunk) in head.chunks(4096).enumerate() {
+        assert!(
+            chunk.iter().any(|byte| *byte != 0),
+            "{label}: нульова сторінка {page}"
+        );
+    }
+    // Друга половина МіБ лежить за порожньою базою: це затерті байти, вони мають бути рівномірними.
+    let tail = &head[512 * 1024..];
+    assert!(chi2(tail) < 400.0, "{label}: χ² {}", chi2(tail));
+}
+
+/// `take_spare` затирає весь перший МіБ старого decoy випадковими байтами; `scrub_spare` — так само і ще
+/// й дає файлу нове випадкове ім'я. Розмір і час зміни — ті самі (ADR-0096, ADR-0077).
+#[test]
+fn taking_or_scrubbing_the_spare_leaves_nothing_of_the_old_head() {
+    let (_temp, _path, mut dir) = create("scrub take");
+    let spare = mark_spare(&dir);
+    let before = modified_accessed(&spare);
+    take_duress(&mut dir, &mut TestRng::new(b"take")).unwrap();
+    let decoy = dir.path_of(&KEY_B);
+    assert_scrubbed(&decoy, "take_spare");
+    assert_eq!(modified_accessed(&decoy).0, before.0, "час зміни");
+    assert_eq!(std::fs::metadata(&decoy).unwrap().len(), FILE_LEN);
+
+    let (_temp, _path, mut dir) = create("scrub only");
+    let spare = mark_spare(&dir);
+    let before = modified_accessed(&spare);
+    dir.scrub_spare_raw(&KEY_A, &mut TestRng::new(b"scrub"))
+        .unwrap();
+    assert!(!spare.exists(), "старе ім'я лишилося");
+    let renamed = dir
+        .files()
+        .iter()
+        .find(|file| **file != dir.path_of(&KEY_A))
+        .unwrap()
+        .clone();
+    assert_ne!(renamed, spare);
+    assert_scrubbed(&renamed, "scrub_spare");
+    assert_eq!(modified_accessed(&renamed).0, before.0, "час зміни");
+    assert_eq!(std::fs::metadata(&renamed).unwrap().len(), FILE_LEN);
 }
 
 #[test]
@@ -704,15 +794,29 @@ fn full_path_with_pin_slots_and_a_real_size() {
     store.close(NOW).unwrap();
     let modified = |file: &Path| std::fs::metadata(file).unwrap().modified().unwrap();
 
-    // Порядок із документації: спершу другий файл, потім файл слотів.
+    // Порядок із документації (ADR-0096): спершу файл слотів, потім запасний файл.
+    let spare = dir.spare_name(session.profile_key()).unwrap();
     let duress = slots
-        .add_slot(&session, b"654321", &pepper, SlotKind::Duress, &mut rng)
-        .unwrap();
-    dir.prepare_duress(session.profile_key(), &duress, &mut fast)
+        .set_slot(
+            &session,
+            b"654321",
+            &pepper,
+            SlotKind::Duress,
+            &spare,
+            &mut rng,
+        )
         .unwrap();
     dir.write_slots(&slots, &mut rng).unwrap();
+    dir.take_spare(&spare, duress.key(), &mut fast).unwrap();
     let nuke = slots
-        .add_slot(&session, b"000000", &pepper, SlotKind::Nuke, &mut rng)
+        .set_slot(
+            &session,
+            b"000000",
+            &pepper,
+            SlotKind::Nuke,
+            &spare,
+            &mut rng,
+        )
         .unwrap();
     dir.write_slots(&slots, &mut rng).unwrap();
     // Додавання PIN не видає себе часом файлів навіть до наступного відкриття (ADR-0077).
@@ -738,7 +842,7 @@ fn full_path_with_pin_slots_and_a_real_size() {
 
     // Ключ `Nuke` не відкриває жодного файлу, а виконання дії належить викликачу.
     assert!(matches!(
-        dir.open_store(&nuke, Limits::default(), NOW),
+        dir.open_store(nuke.key(), Limits::default(), NOW),
         Err(StoreError::NoProfile)
     ));
     let [first, second] = dir.files();
@@ -793,9 +897,7 @@ fn closing_after_a_duress_pin_added_meanwhile_freezes_the_renamed_file() {
         .unwrap();
     let created = store.created_at();
     let mut again = ProfileDir::open(&path, &mut TestRng::new(b"meanwhile open")).unwrap();
-    again
-        .prepare_duress_raw(&KEY_A, &KEY_B, &mut TestRng::new(b"meanwhile"))
-        .unwrap();
+    take_duress(&mut again, &mut TestRng::new(b"meanwhile")).unwrap();
     assert_ne!(again.files(), dir.files(), "другий файл перейменовано");
     store.close(NOW + 20).unwrap();
     for file in again.files().iter().chain([&path.join("slots.bin")]) {

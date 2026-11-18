@@ -7,7 +7,7 @@
 use std::error::Error;
 use std::fs;
 
-use qrier_crypto::pin_slots::MIN_MEM_KIB;
+use qrier_crypto::pin_slots::{MIN_MEM_KIB, SPARE_LEN};
 use qrier_crypto::{
     AckSecret, DestTag, Epoch, FirstMessage, HybridKemSecretKey, IdentityKeys, PowParams,
     PreKeyBundle, PreKeyPool, RouteHint, SenderForm, SenderKeyChain, Session, SessionConfig,
@@ -184,24 +184,38 @@ fn pin_slots_case(case: u32) -> Result<Value, Box<dyn Error>> {
         iterations: 1,
         parallelism: 1,
     };
+    // Випадок 3 — заміна: другий PIN примусу займає місце першого (ADR-0096).
     let extra: &[(&str, SlotKind)] = match case {
         0 => &[],
         1 => &[("duress pin 1", SlotKind::Duress)],
-        _ => &[
+        2 => &[
             ("duress pin 2", SlotKind::Duress),
             ("nuke pin 2", SlotKind::Nuke),
         ],
+        _ => &[
+            ("duress pin 3a", SlotKind::Duress),
+            ("nuke pin 3", SlotKind::Nuke),
+            ("duress pin 3b", SlotKind::Duress),
+        ],
     };
+    let dead: &[&str] = if case == 3 { &["duress pin 3a"] } else { &[] };
     let normal_pin = format!("normal pin {case}");
+    let spare: [u8; 32] = seed(&format!("pin spare {case}"));
+    let spare: [u8; SPARE_LEN] = spare[..SPARE_LEN].try_into()?;
 
     let mut rng = TestRng::new(rng_seed.as_bytes());
     let (mut file, session) = SlotFile::create(normal_pin.as_bytes(), &pepper, params, &mut rng)?;
     for (pin, kind) in extra {
-        file.add_slot(&session, pin.as_bytes(), &pepper, *kind, &mut rng)?;
+        file.set_slot(&session, pin.as_bytes(), &pepper, *kind, &spare, &mut rng)?;
     }
 
     let mut pins = vec![normal_pin.as_str()];
-    pins.extend(extra.iter().map(|(pin, _)| *pin));
+    pins.extend(
+        extra
+            .iter()
+            .map(|(pin, _)| *pin)
+            .filter(|pin| !dead.contains(pin)),
+    );
     let mut records = Vec::new();
     for pin in pins {
         let opened = file.unlock(pin.as_bytes(), &pepper)?;
@@ -218,7 +232,9 @@ fn pin_slots_case(case: u32) -> Result<Value, Box<dyn Error>> {
         "mem_kib": params.mem_kib,
         "iterations": params.iterations,
         "parallelism": params.parallelism,
+        "spare": hex::encode(spare),
         "records": records,
+        "dead": dead.iter().map(hex::encode).collect::<Vec<_>>(),
         "file": hex::encode(file.to_bytes()),
     }))
 }
@@ -226,9 +242,11 @@ fn pin_slots_case(case: u32) -> Result<Value, Box<dyn Error>> {
 fn main() -> Result<(), Box<dyn Error>> {
     let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
 
-    let pin_slots = (0..3).map(pin_slots_case).collect::<Result<Vec<_>, _>>()?;
+    // `qrier-pin-slots-v1.json` заморожено: його записав код до ADR-0096 (резерв нульовий, вид інших
+    // записів невідомий). Тест перевіряє, що такі файли й далі відкриваються. Нові записи — у `-r2`.
+    let pin_slots = (0..4).map(pin_slots_case).collect::<Result<Vec<_>, _>>()?;
     fs::write(
-        format!("{directory}/qrier-pin-slots-v1.json"),
+        format!("{directory}/qrier-pin-slots-v1-r2.json"),
         serde_json::to_string_pretty(&pin_slots)? + "\n",
     )?;
 

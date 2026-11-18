@@ -16,9 +16,9 @@
 use std::path::{Path, PathBuf};
 
 use qrier_crypto::kdf::derive_key;
-use qrier_crypto::{NodeId, ProfileKey, SlotFile, SlotKind, SlotParams, TagKey};
+use qrier_crypto::{NodeId, ProfileKey, SlotFile, SlotKind, SlotParams, TagKey, Unlocked};
 use qrier_keystore::{KeystoreError, SecretStore, Secrets};
-use qrier_store::{Limits, ProfileDir, ProfileSize, StoreError};
+use qrier_store::{Limits, ProfileDir, ProfileSize, Store, StoreError};
 use rand_core::CryptoRng;
 use zeroize::Zeroizing;
 
@@ -214,14 +214,14 @@ pub fn open<R: CryptoRng + ?Sized>(
 ) -> Result<Opened, CoreError> {
     check_pin(pin)?;
     let keys = secrets.load().map_err(|_| CoreError::WrongPin)?;
-    let dir = ProfileDir::open(path, rng).map_err(|_| CoreError::WrongPin)?;
+    let mut dir = ProfileDir::open(path, rng).map_err(|_| CoreError::WrongPin)?;
     let slots = dir.read_slots().map_err(|_| CoreError::WrongPin)?;
     let session = slots
         .unlock(pin, keys.pepper())
         .map_err(|_| CoreError::WrongPin)?;
     let node = match session.kind() {
         SlotKind::Normal => {
-            let store = dir.open_store(session.profile_key(), Limits::default(), now)?;
+            let store = open_own(&dir, &session, now)?;
             Node::new(
                 store,
                 TagKey::from_bytes(keys.first_contact()),
@@ -231,7 +231,14 @@ pub fn open<R: CryptoRng + ?Sized>(
             )?
         }
         SlotKind::Duress => {
-            let mut store = dir.open_store(session.profile_key(), Limits::default(), now)?;
+            // Заміну PIN примусу перервав збій після точки фіксації: decoy ще на запасному файлі.
+            if let Some(spare) = session.spare() {
+                match dir.take_spare(spare, session.profile_key(), rng) {
+                    Ok(()) | Err(StoreError::NoProfile) => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            let mut store = open_own(&dir, &session, now)?;
             if store.identity()?.is_none() {
                 // Порожній decoy: перше відкриття робить його свіжою установкою.
                 provision(&mut store, rng)?;
@@ -259,6 +266,16 @@ pub fn open<R: CryptoRng + ?Sized>(
     })
 }
 
+/// Сховище слоту. Запис, для якого немає файлу профілю (старий PIN примусу після заміни decoy,
+/// втрачений файл), відповідає так само, як неправильний PIN: той самий код помилки, а час — та сама
+/// одна Argon2id і вісім спроб AEAD плюс одна перевірка імені файлу (ADR-0072, знахідка №12).
+fn open_own(dir: &ProfileDir, session: &Unlocked, now: u64) -> Result<Store, CoreError> {
+    match dir.open_store(session.profile_key(), Limits::default(), now) {
+        Err(StoreError::NoProfile) => Err(CoreError::WrongPin),
+        other => Ok(other?),
+    }
+}
+
 #[cfg(feature = "test-support")]
 fn test_size(file_len: u64) -> Size {
     Size::Test(file_len)
@@ -269,14 +286,21 @@ fn test_size(_file_len: u64) -> Size {
     Size::Standard(ProfileSize::PHONE)
 }
 
-/// Додає PIN `Duress` або `Nuke` до профілю, відкритого PIN `Normal`. Порядок за ADR-0025: `add_slot`,
-/// `prepare_duress` для `Duress`, `write_slots` останнім. `Duress` лише один: другий знищує
-/// попередній decoy (вимога 6).
+/// Записує PIN `Duress` або `Nuke` профілю, відкритого PIN `Normal` (ADR-0096). Кожного виду — один:
+/// новий займає місце старого, а старий PIN більше нічого не відкриває.
+///
+/// Порядок:
+/// 1. новий запис у файлі слотів — **точка фіксації**: до неї діє старий PIN, після неї — лише новий;
+/// 2. для `Duress` — запасний файл забирається під новий decoy (початок затирається, нова порожня
+///    база, нове ім'я), і в decoy одразу створюється особа. Якщо збій перервав цей крок, його доробить
+///    перше відкриття PIN примусу;
+/// 3. якщо файл слотів створено до ADR-0096, перший новий PIN звільняє **всі** старі додаткові PIN
+///    (рішення власника, Л1), а для `Nuke` — ще й затирає запасний файл.
 ///
 /// # Помилки
 ///
 /// [`CoreError::WrongPin`], якщо `normal_pin` не відкриває слот `Normal`; помилки криптографії
-/// (зокрема зайнятий PIN чи немає вільних слотів) і сховища.
+/// (зокрема новий PIN уже відкриває інший запис) і сховища.
 pub fn add_pin<R: CryptoRng + ?Sized>(
     path: &Path,
     secrets: &dyn SecretStore,
@@ -295,11 +319,23 @@ pub fn add_pin<R: CryptoRng + ?Sized>(
     if session.kind() != SlotKind::Normal {
         return Err(CoreError::WrongPin);
     }
-    let key = slots.add_slot(&session, new_pin, keys.pepper(), kind, rng)?;
-    if kind == SlotKind::Duress {
-        dir.prepare_duress(session.profile_key(), &key, rng)?;
-    }
+    let spare = dir.spare_name(session.profile_key())?;
+    let added = slots.set_slot(&session, new_pin, keys.pepper(), kind, &spare, rng)?;
     dir.write_slots(&slots, rng)?;
+    if kind == SlotKind::Duress {
+        dir.take_spare(&spare, added.key(), rng)?;
+        // Особа decoy і рядок часу створення — зараз, а не при першому відкритті PIN примусу: перше
+        // відкриття тоді нічого не пише й за часом таке саме, як повторне (рішення власника 2026-11-18).
+        // Час файлів не змінюється: момент створення decoy — час запасного файлу, а він той самий, що в
+        // справжнього (ADR-0077). `now` на сховище не впливає.
+        let mut store = dir.open_store(added.key(), Limits::default(), 0)?;
+        if store.identity()?.is_none() {
+            provision(&mut store, rng)?;
+        }
+        store.close(0)?;
+    } else if added.cleared() {
+        dir.scrub_spare(session.profile_key(), rng)?;
+    }
     Ok(())
 }
 

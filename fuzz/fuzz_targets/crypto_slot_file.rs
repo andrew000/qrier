@@ -32,7 +32,7 @@ fuzz_target!(|data: &[u8]| {
             parallelism: 1,
         };
         let (mut file, session) = SlotFile::create(PIN, &PEPPER, params, &mut rng).unwrap();
-        file.add_slot(&session, b"duress", &PEPPER, SlotKind::Duress, &mut rng)
+        file.set_slot(&session, b"duress", &PEPPER, SlotKind::Duress, &[7u8; 16], &mut rng)
             .unwrap();
         Fixture {
             file: file.to_bytes().to_vec(),
@@ -57,7 +57,7 @@ fuzz_target!(|data: &[u8]| {
             assert_eq!(session.kind(), SlotKind::Normal);
             let mut rng = TestRng::new(data);
             let before = file.to_bytes();
-            match file.add_slot(&session, b"another", &PEPPER, SlotKind::Nuke, &mut rng) {
+            match file.set_slot(&session, b"another", &PEPPER, SlotKind::Nuke, &[7u8; 16], &mut rng) {
                 Ok(_) => assert!(file.unlock(PIN, &PEPPER).is_ok()),
                 Err(_) => assert_eq!(file.to_bytes(), before, "помилка змінила файл"),
             }

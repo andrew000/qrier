@@ -464,3 +464,54 @@ async fn core_events_and_the_end_of_the_node_reach_the_hooks() {
     assert_eq!(stopped.load(Ordering::SeqCst), 1, "цикл закінчився сам");
     session.lock().await.unwrap();
 }
+
+/// Знахідка №12 (2026-11-18): два `add_pin` поспіль без очікування першого серіалізуються замком сесії
+/// — обидва слоти записано, жоден не затер іншого; основний PIN відкриває той самий профіль. Новий PIN,
+/// що вже відкриває слот (зокрема основний), — та сама відповідь, що й неправильний PIN.
+#[tokio::test(flavor = "current_thread")]
+async fn concurrent_add_pin_calls_are_serialized_and_never_touch_the_normal_pin() {
+    let w = world("session concurrent add pin", false);
+    create(&w, true).await.unwrap();
+    let real = w.session.unlocked().await.unwrap().core.my_fingerprint();
+    let (duress, nuke) = tokio::join!(
+        w.session
+            .add_pin(SlotKind::Duress, pin("111111"), pin("999999")),
+        w.session
+            .add_pin(SlotKind::Nuke, pin("111111"), pin("000000")),
+    );
+    duress.unwrap();
+    nuke.unwrap();
+    // Той самий вид — заміна (ADR-0096), тож тут — основний і PIN іншого виду.
+    for (kind, taken) in [
+        (SlotKind::Duress, "111111"),
+        (SlotKind::Nuke, "999999"),
+        (SlotKind::Duress, "000000"),
+    ] {
+        let result = w.session.add_pin(kind, pin("111111"), pin(taken)).await;
+        assert!(
+            matches!(result, Err(SessionError::WrongPin)),
+            "{taken}: {result:?}"
+        );
+    }
+    w.session.lock().await.unwrap();
+    w.session.unlock(pin("999999")).await.unwrap();
+    let decoy = w.session.unlocked().await.unwrap().core.my_fingerprint();
+    assert_ne!(decoy, real, "PIN примусу відкриває decoy");
+    w.session.lock().await.unwrap();
+    w.session.unlock(pin("111111")).await.unwrap();
+    assert_eq!(
+        w.session.unlocked().await.unwrap().core.my_fingerprint(),
+        real,
+        "основний PIN — той самий профіль"
+    );
+    w.session.lock().await.unwrap();
+    // PIN стирання записано: він знищує профіль і відкриває новий.
+    w.session.unlock(pin("000000")).await.unwrap();
+    let fresh = w.session.unlocked().await.unwrap().core.my_fingerprint();
+    assert_ne!(fresh, real);
+    w.session.lock().await.unwrap();
+    assert!(matches!(
+        w.session.unlock(pin("111111")).await,
+        Err(SessionError::WrongPin)
+    ));
+}

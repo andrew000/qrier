@@ -17,7 +17,7 @@
 
 | Тип | Призначення |
 | --- | --- |
-| `ProfileDir` | каталог профілів: `create`, `open`, `read_slots`, `write_slots`, `prepare_duress`, `open_store`, `wipe` |
+| `ProfileDir` | каталог профілів: `create`, `open`, `read_slots`, `write_slots`, `spare_name`, `take_spare`, `scrub_spare`, `open_store`, `wipe` |
 | `ProfileSize` | допустимі значення `S`: 256 МіБ, 512 МіБ, 1 ГіБ, 2 ГіБ, 4 ГіБ |
 | `Limits` | частка `S` для чужих, частина квоти на peer, спільна межа рядків `seen` і `acked`: типово 10 % `S` (ADR-0033) |
 | `Store`, ретрансляція | `accept`, `accept_batch`, `queue_own`, `apply_ack`, `apply_acks`, `accept_own_ack`, `acked_proofs`, `summary`, `for_each_relay`, `for_each_tag`, `for_each_seen_newest`, `bundle`, `bundle_by_rid`, `has_seen`, `copies_left`, `relay_meta`, `set_copies`, `set_copies_batch`, `touch_peer`, `peer_cursor`, `set_peer_cursor`, `peer_has_room`, `sweep`, `close` |
@@ -57,17 +57,20 @@
 ```text
 Перший запуск     файл Normal: заголовок бази + випадковий хвіст
                   другий файл: випадкові байти, випадкове ім'я
-add_slot(Duress)  prepare_duress: заголовок на початок другого файлу, перейменування
-                  write_slots: файл слотів останнім
+set_slot(Duress)  write_slots: файл слотів — точка фіксації (ADR-0096)
+                  take_spare: 1 МіБ випадкових байтів, порожня база, перейменування за ключем;
+                  повторюваний — перерване доробляє перше відкриття PIN примусу
+Л1 + Nuke         scrub_spare: 1 МіБ випадкових байтів і випадкове ім'я другого файлу
 Закриття          контрольна точка WAL; обом файлам і файлу слотів — заморожений момент створення (ADR-0077)
-Зміна S           wipe, create, новий add_slot; дані не переносяться
+Зміна S           wipe, create, новий set_slot; дані не переносяться
 ```
 
 ## Інваріанти
 
 - `#![forbid(unsafe_code)]`, `#![deny(missing_docs)]`.
 - Довжина обох файлів незмінна від створення; `VACUUM` і `auto_vacuum` не використовуються.
-- Час зміни й доступу обох файлів і файлу слотів — заморожений момент створення профілю (`Store::created_at`, таблиця `profile_meta`); `now` у `open`/`close` на нього не впливає. Його ставлять відкриття, закриття, `prepare_duress` і `write_slots` (ADR-0077). Якщо поки сховище відкрите, додано PIN примусу й другий файл перейменовано, закриття пропускає старе ім'я: перейменований файл уже має заморожений час від `prepare_duress`.
+- Час зміни й доступу обох файлів і файлу слотів — заморожений момент створення профілю (`Store::created_at`, таблиця `profile_meta`); `now` у `open`/`close` на нього не впливає. Його ставлять відкриття, закриття, `take_spare`, `scrub_spare` (лишають час файлу тим самим) і `write_slots` (ADR-0077). Якщо поки сховище відкрите, додано PIN примусу й другий файл перейменовано, закриття пропускає старе ім'я: перейменований файл уже має заморожений час.
+- Точки падіння: `slots:before_rename`, `slots:after_rename`, `takeover:mid_scrub`, `takeover:after_scrub`, `takeover:after_head`, `takeover:after_rename` (ADR-0096); перевіряють `tests/deniable.rs` і `qrier-core/tests/pin_slots.rs`.
 - Жодна операція не змінює файл іншого профілю, навіть після падіння.
 - Значення `PRAGMA` читаються назад, а розбіжність дає помилку; порядок наведено в `src/conn.rs`.
 - `usage`, `held_bytes`, `tombstones` оновлюють лише тригери, тому вони завжди дорівнюють `SUM` і `count`.

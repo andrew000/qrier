@@ -454,3 +454,62 @@ fn a_node_that_stops_by_itself_says_so() {
         );
     });
 }
+
+/// Знахідка №12 (2026-11-18), місток: новий PIN, що вже відкриває слот (основний, примусу, стирання), —
+/// та сама відповідь, що й неправильний PIN; два `add_pin`, викликані до завершення першого,
+/// серіалізуються; основний PIN після всього відкриває той самий профіль. Функції зміни основного PIN
+/// місток не має (у `QrierNode` немає жодного методу, що переписує слот `Normal`).
+#[test]
+fn add_pin_never_touches_the_main_pin_and_overlapping_calls_are_serialized() {
+    runtime().block_on(async {
+        let temp = TempDir::new("add pin race");
+        let vault = FakeVault::new(VaultLevel::Tee);
+        let (node, _events) = node(&temp, vault);
+        node.create(
+            pin(PIN),
+            ProfileSizeChoice::M256,
+            Arc::new(Progress::default()),
+        )
+        .await
+        .unwrap();
+        let real = node.my_fingerprint().await.unwrap();
+
+        assert!(
+            wrong_pin(node.add_pin(PinKind::Duress, pin(PIN), pin(PIN)).await),
+            "новий PIN = основний"
+        );
+        let (duress, nuke) = tokio::join!(
+            node.add_pin(PinKind::Duress, pin(PIN), pin("777777")),
+            node.add_pin(PinKind::Nuke, pin(PIN), pin("888888")),
+        );
+        duress.unwrap();
+        nuke.unwrap();
+        // Той самий вид — заміна (ADR-0096), тож тут — основний і PIN іншого виду.
+        for (kind, taken) in [
+            (PinKind::Nuke, PIN),
+            (PinKind::Nuke, "777777"),
+            (PinKind::Duress, "888888"),
+        ] {
+            assert!(
+                wrong_pin(node.add_pin(kind, pin(PIN), pin(taken)).await),
+                "{taken}"
+            );
+        }
+
+        node.lock().await.unwrap();
+        node.unlock(pin("777777")).await.unwrap();
+        assert_ne!(
+            node.my_fingerprint().await.unwrap(),
+            real,
+            "PIN примусу — decoy"
+        );
+        node.lock().await.unwrap();
+        node.unlock(pin(PIN)).await.unwrap();
+        assert_eq!(
+            node.my_fingerprint().await.unwrap(),
+            real,
+            "основний PIN — той самий профіль"
+        );
+        node.lock().await.unwrap();
+    });
+}

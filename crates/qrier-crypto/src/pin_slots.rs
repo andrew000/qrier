@@ -8,8 +8,17 @@
 //! master := Argon2id(PIN, salt, secret = pepper, m, t, p)
 //! key_i  := BLAKE3-derive_key("qrier 2026-11-04 pin-slot v1", master ‖ i)
 //! slot_i := nonce (24) ‖ XChaCha20-Poly1305(key_i, nonce, header ‖ i, record)
-//! record := kind (1) ‖ occupied_mask (1) ‖ резерв (30) ‖ profile_key (32)
+//! record := kind (1) ‖ occupied_mask (1) ‖ extra (30) ‖ profile_key (32)
+//! extra(Normal) := duress_at (1) ‖ nuke_at (1) ‖ нулі (28)     ; індекс + 1, 0 — немає
+//! extra(Duress) := spare (16) ‖ нулі (14)                       ; ім'я запасного файлу профілю
+//! extra(Nuke)   := нулі (30)
 //! ```
+//!
+//! **Один запис кожного виду** (рішення власника 2026-11-18, ADR-0096). Позиції записів `Duress` і
+//! `Nuke` знає лише запис `Normal`; [`SlotFile::set_slot`] пише новий запис на місце старого того самого
+//! виду. Записи, яких запис `Normal` не знає (файли, створені до цієї зміни, де резерв нульовий), перше ж
+//! `set_slot` звільняє всі разом. Запис `Duress` несе 16 байтів імені запасного файлу профілю, на місці
+//! якого має з'явитися decoy: так перервану заміну доробляє сама сесія `Duress`.
 //!
 //! **Крейт не виконує дій.** Він повертає [`SlotKind`], а стирання для `Nuke` виконує викликач.
 //! Мінімальну довжину PIN перевіряє `qrier-core`. Обмеження схеми описано в
@@ -27,12 +36,14 @@
 //! let params = SlotParams { mem_kib: MIN_MEM_KIB, iterations: 1, parallelism: 1 };
 //!
 //! let (mut file, session) = SlotFile::create(b"123456", &pepper, params, &mut rng)?;
-//! let duress_key = file.add_slot(&session, b"654321", &pepper, SlotKind::Duress, &mut rng)?;
+//! let spare = [5u8; 16]; // ім'я запасного файлу профілю
+//! let duress = file.set_slot(&session, b"654321", &pepper, SlotKind::Duress, &spare, &mut rng)?;
 //!
 //! let file = SlotFile::from_bytes(&file.to_bytes())?;
 //! let opened = file.unlock(b"654321", &pepper)?;
 //! assert_eq!(opened.kind(), SlotKind::Duress);
-//! assert_eq!(opened.profile_key().as_bytes(), duress_key.as_bytes());
+//! assert_eq!(opened.profile_key().as_bytes(), duress.key().as_bytes());
+//! assert_eq!(opened.spare(), Some(&spare));
 //! # Ok::<(), qrier_crypto::CryptoError>(())
 //! ```
 //!
@@ -83,10 +94,18 @@ const SEALED_LEN: usize = RECORD_LEN + aead::TAG_LEN;
 const KIND_OFFSET: usize = 0;
 const MASK_OFFSET: usize = 1;
 const KEY_OFFSET: usize = RECORD_LEN - KEY_LEN;
+/// Запис `Normal`: індекс запису `Duress` + 1 (0 — немає).
+const DURESS_AT_OFFSET: usize = 2;
+/// Запис `Normal`: індекс запису `Nuke` + 1 (0 — немає).
+const NUKE_AT_OFFSET: usize = 3;
+/// Запис `Duress`: ім'я запасного файлу профілю.
+const SPARE_OFFSET: usize = 2;
 const ALL_OCCUPIED: u8 = u8::MAX;
 
 /// Кількість записів у файлі.
 pub const SLOT_COUNT: usize = 8;
+/// Довжина підказки «який файл забрати» в записі `Duress`: 16 байтів імені файлу профілю.
+pub const SPARE_LEN: usize = 16;
 /// Довжина одного запису: `nonce ‖ ciphertext ‖ tag`.
 pub const SLOT_LEN: usize = NONCE_LEN + SEALED_LEN;
 
@@ -210,6 +229,7 @@ pub struct Unlocked {
     slot: u8,
     profile_key: ProfileKey,
     slot_key: Key,
+    spare: [u8; SPARE_LEN],
 }
 
 impl Unlocked {
@@ -230,6 +250,56 @@ impl Unlocked {
     pub const fn profile_key(&self) -> &ProfileKey {
         &self.profile_key
     }
+
+    /// Для `Duress`: ім'я запасного файлу профілю, на місці якого має бути decoy. `None` для інших
+    /// видів і для записів `Duress`, створених до ADR-0096 (нульовий резерв).
+    #[must_use]
+    pub fn spare(&self) -> Option<&[u8; SPARE_LEN]> {
+        (self.kind == SlotKind::Duress && self.spare != [0u8; SPARE_LEN]).then_some(&self.spare)
+    }
+}
+
+/// Результат [`SlotFile::set_slot`].
+pub struct Added {
+    key: ProfileKey,
+    cleared: bool,
+}
+
+impl Added {
+    /// Ключ бази нового профілю (для `Duress`; для `Nuke` файлу немає).
+    #[must_use]
+    pub const fn key(&self) -> &ProfileKey {
+        &self.key
+    }
+
+    /// Записи, яких не знав запис `Normal` (файл, створений до ADR-0096), звільнено. Викликач має
+    /// затерти запасний файл профілю: decoy старого запису `Duress` став недосяжним.
+    #[must_use]
+    pub const fn cleared(&self) -> bool {
+        self.cleared
+    }
+}
+
+impl fmt::Debug for Added {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Added")
+            .field("cleared", &self.cleared)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Позиція з байта запису `Normal`: індекс + 1, 0 — немає. Неможливе значення — теж «немає».
+fn position(byte: u8) -> Option<u8> {
+    byte.checked_sub(1)
+        .filter(|index| usize::from(*index) < SLOT_COUNT)
+}
+
+fn encode(position: Option<u8>) -> u8 {
+    position.map_or(0, |index| index + 1)
+}
+
+fn bit_of(position: Option<u8>) -> u8 {
+    position.map_or(0, |index| 1 << index)
 }
 
 impl fmt::Debug for Unlocked {
@@ -322,6 +392,7 @@ impl SlotFile {
                 slot: index,
                 profile_key: ProfileKey(profile_key),
                 slot_key: key,
+                spare: [0u8; SPARE_LEN],
             },
         ))
     }
@@ -397,35 +468,78 @@ impl SlotFile {
             slot: attempt.index,
             profile_key: ProfileKey(profile_key),
             slot_key: attempt.key,
+            spare: attempt.record[SPARE_OFFSET..SPARE_OFFSET + SPARE_LEN]
+                .try_into()
+                .map_err(|_| CryptoError::InvalidEncoding)?,
         })
     }
 
-    /// Додає запис на випадкову незайняту позицію. Лише для сесії `Normal`: сесія `Duress` не знає,
-    /// які записи зайняті, і не повинна цього дізнатися. Другий запис `Normal` створити не можна.
-    /// `pepper` має бути тим самим, що й під час створення файлу. У разі помилки файл не змінюється.
+    /// Записує PIN `Duress` чи `Nuke`. Лише для сесії `Normal`: сесія `Duress` не знає, які записи
+    /// зайняті, і не повинна цього дізнатися. Другий запис `Normal` створити не можна. `pepper` має
+    /// бути тим самим, що й під час створення файлу. У разі помилки файл не змінюється.
+    ///
+    /// **Один запис кожного виду** (ADR-0096): якщо запис цього виду вже є, новий займає його місце, а
+    /// старий PIN більше нічого не відкриває. Інакше — випадкова незайнята позиція. Записи, яких
+    /// запис `Normal` не знає (файл, створений до ADR-0096), звільняються всі разом ([`Added::cleared`]).
+    /// Запис `Normal` переписується щоразу, тож перше додавання й заміна змінюють той самий обсяг файлу.
+    ///
+    /// [`spare`](SPARE_LEN) — ім'я запасного файлу профілю; зберігається лише в записі `Duress`.
     ///
     /// # Помилки
     ///
     /// [`CryptoError::SlotDenied`] для сесії не `Normal`, застарілої або з іншого файлу та для
-    /// `kind = Normal`; [`CryptoError::SlotsFull`], якщо вільних записів немає;
-    /// [`CryptoError::PinInUse`], якщо цей PIN уже відкриває інший запис.
-    pub fn add_slot<R: CryptoRng + ?Sized>(
+    /// `kind = Normal`; [`CryptoError::PinInUse`], якщо цей PIN уже відкриває інший запис (крім того,
+    /// який замінюється).
+    pub fn set_slot<R: CryptoRng + ?Sized>(
         &mut self,
         session: &Unlocked,
         pin: &[u8],
         pepper: &[u8; 32],
         kind: SlotKind,
+        spare: &[u8; SPARE_LEN],
         rng: &mut R,
-    ) -> Result<ProfileKey, CryptoError> {
+    ) -> Result<Added, CryptoError> {
         if session.kind != SlotKind::Normal || kind == SlotKind::Normal {
             return Err(CryptoError::SlotDenied);
         }
         let own = self.open_own(session)?;
-        let mask = own[MASK_OFFSET];
-        let index = random_free_index(mask, rng)?;
+        let own_bit = 1u8 << session.slot;
+        let mut mask = own[MASK_OFFSET];
+        let mut duress_at = position(own[DURESS_AT_OFFSET]);
+        let mut nuke_at = position(own[NUKE_AT_OFFSET]);
 
-        let master = self.derive_master(pin, pepper)?;
-        if bool::from(self.try_all_slots(&master).found) {
+        // Зміни — у копії: у разі помилки файл лишається незмінним.
+        let mut next = Self {
+            params: self.params,
+            salt: self.salt,
+            slots: self.slots,
+        };
+        let cleared = mask & !(own_bit | bit_of(duress_at) | bit_of(nuke_at)) != 0;
+        if cleared {
+            // Файл, створений до ADR-0096: види інших записів невідомі, тож звільняються всі.
+            for index in 0..SLOT_COUNT as u8 {
+                if index != session.slot && mask & (1 << index) != 0 {
+                    rng.fill_bytes(&mut next.slots[usize::from(index)]);
+                }
+            }
+            mask = own_bit;
+            duress_at = None;
+            nuke_at = None;
+        }
+        let replaced = if kind == SlotKind::Duress {
+            duress_at
+        } else {
+            nuke_at
+        };
+        let index = match replaced {
+            Some(index) => index,
+            None => random_free_index(mask, rng)?,
+        };
+
+        let master = next.derive_master(pin, pepper)?;
+        let taken = next.try_all_slots(&master);
+        // Позиції записів сесії `Normal` відомі, тож порівняння індексу нічого не розкриває.
+        if bool::from(taken.found) && Some(taken.index) != replaced {
             return Err(CryptoError::PinInUse);
         }
 
@@ -433,16 +547,33 @@ impl SlotFile {
         rng.fill_bytes(&mut profile_key[..]);
         let bit = 1u8 << index;
         // Новий запис знає лише про себе: сесія під примусом нічого не дізнається про інші.
-        let record = build_record(kind, bit, &profile_key);
-        let new_slot = self.seal_slot(&slot_key(&master, index), index, &record, rng)?;
+        let mut record = build_record(kind, bit, &profile_key);
+        if kind == SlotKind::Duress {
+            record[SPARE_OFFSET..SPARE_OFFSET + SPARE_LEN].copy_from_slice(spare);
+        }
+        let new_slot = next.seal_slot(&slot_key(&master, index), index, &record, rng)?;
 
         let mut updated = own;
         updated[MASK_OFFSET] = mask | bit;
-        let own_slot = self.seal_slot(&session.slot_key, session.slot, &updated, rng)?;
+        updated[DURESS_AT_OFFSET] = encode(if kind == SlotKind::Duress {
+            Some(index)
+        } else {
+            duress_at
+        });
+        updated[NUKE_AT_OFFSET] = encode(if kind == SlotKind::Nuke {
+            Some(index)
+        } else {
+            nuke_at
+        });
+        let own_slot = next.seal_slot(&session.slot_key, session.slot, &updated, rng)?;
 
-        self.slots[usize::from(index)] = new_slot;
-        self.slots[usize::from(session.slot)] = own_slot;
-        Ok(ProfileKey(profile_key))
+        next.slots[usize::from(index)] = new_slot;
+        next.slots[usize::from(session.slot)] = own_slot;
+        self.slots = next.slots;
+        Ok(Added {
+            key: ProfileKey(profile_key),
+            cleared,
+        })
     }
 
     /// Змінює PIN запису цієї сесії. Переписує лише власний запис, зберігаючи його вміст; решта
@@ -612,6 +743,36 @@ mod tests {
         )
     }
 
+    const SPARE: [u8; SPARE_LEN] = [0x5a; SPARE_LEN];
+
+    /// Додавання як до ADR-0096: випадкова незайнята позиція, нульовий резерв, запис `Normal` не знає
+    /// видів. Так виглядають файли, створені старим кодом.
+    fn legacy_add(
+        file: &mut SlotFile,
+        session: &Unlocked,
+        pin: &[u8],
+        kind: SlotKind,
+        rng: &mut TestRng,
+    ) {
+        let own = file.open_own(session).unwrap();
+        let mask = own[MASK_OFFSET];
+        let index = random_free_index(mask, rng).unwrap();
+        let master = file.derive_master(pin, &PEPPER).unwrap();
+        let mut key = [0u8; KEY_LEN];
+        rng.fill_bytes(&mut key);
+        let record = build_record(kind, 1 << index, &key);
+        let new_slot = file
+            .seal_slot(&slot_key(&master, index), index, &record, rng)
+            .unwrap();
+        let mut updated = own;
+        updated[MASK_OFFSET] = mask | (1 << index);
+        let own_slot = file
+            .seal_slot(&session.slot_key, session.slot, &updated, rng)
+            .unwrap();
+        file.slots[usize::from(index)] = new_slot;
+        file.slots[usize::from(session.slot)] = own_slot;
+    }
+
     fn slot_bytes(file: &SlotFile, index: u8) -> [u8; SLOT_LEN] {
         file.slots[usize::from(index)]
     }
@@ -678,9 +839,7 @@ mod tests {
             } else {
                 SlotKind::Duress
             };
-            eight
-                .add_slot(&session, pin.as_bytes(), &PEPPER, kind, &mut rng)
-                .unwrap();
+            legacy_add(&mut eight, &session, pin.as_bytes(), kind, &mut rng);
         }
         assert_eq!(SlotFile::LEN, 874);
         assert_eq!(one.to_bytes().len(), eight.to_bytes().len());
@@ -711,11 +870,20 @@ mod tests {
     fn duress_and_nuke_pins_open_their_records() {
         let (mut file, session, mut rng) = create(b"kinds");
         let duress = file
-            .add_slot(&session, b"duress", &PEPPER, SlotKind::Duress, &mut rng)
+            .set_slot(
+                &session,
+                b"duress",
+                &PEPPER,
+                SlotKind::Duress,
+                &SPARE,
+                &mut rng,
+            )
             .unwrap();
         let nuke = file
-            .add_slot(&session, b"nuke", &PEPPER, SlotKind::Nuke, &mut rng)
+            .set_slot(&session, b"nuke", &PEPPER, SlotKind::Nuke, &SPARE, &mut rng)
             .unwrap();
+        assert!(!duress.cleared() && !nuke.cleared());
+        let (duress, nuke) = (duress.key, nuke.key);
         let file = SlotFile::from_bytes(&file.to_bytes()).unwrap();
 
         let opened = file.unlock(b"duress", &PEPPER).unwrap();
@@ -738,16 +906,31 @@ mod tests {
     #[test]
     fn only_a_normal_session_can_add_records() {
         let (mut file, session, mut rng) = create(b"denied");
-        file.add_slot(&session, b"duress", &PEPPER, SlotKind::Duress, &mut rng)
-            .unwrap();
-        file.add_slot(&session, b"nuke", &PEPPER, SlotKind::Nuke, &mut rng)
+        file.set_slot(
+            &session,
+            b"duress",
+            &PEPPER,
+            SlotKind::Duress,
+            &SPARE,
+            &mut rng,
+        )
+        .unwrap();
+        file.set_slot(&session, b"nuke", &PEPPER, SlotKind::Nuke, &SPARE, &mut rng)
             .unwrap();
         let before = file.to_bytes();
 
         for pin in [&b"duress"[..], &b"nuke"[..]] {
             let denied = file.unlock(pin, &PEPPER).unwrap();
-            let (result, attempts, calls) =
-                counted(|| file.add_slot(&denied, b"another", &PEPPER, SlotKind::Duress, &mut rng));
+            let (result, attempts, calls) = counted(|| {
+                file.set_slot(
+                    &denied,
+                    b"another",
+                    &PEPPER,
+                    SlotKind::Duress,
+                    &SPARE,
+                    &mut rng,
+                )
+            });
             assert_eq!(result.unwrap_err(), CryptoError::SlotDenied);
             assert_eq!(
                 (attempts, calls),
@@ -758,40 +941,91 @@ mod tests {
         }
 
         // Другого запису `Normal` не буває навіть у сесії `Normal`.
-        let result = file.add_slot(&session, b"another", &PEPPER, SlotKind::Normal, &mut rng);
+        let result = file.set_slot(
+            &session,
+            b"another",
+            &PEPPER,
+            SlotKind::Normal,
+            &SPARE,
+            &mut rng,
+        );
         assert_eq!(result.unwrap_err(), CryptoError::SlotDenied);
         assert_eq!(file.to_bytes(), before);
     }
 
-    /// Запис під примусом не знає про інші записи: маска містить лише його індекс.
+    /// Рішення власника 2026-11-18, п. 4: позиції записів `Duress` і `Nuke` лежать лише всередині
+    /// зашифрованого запису `Normal`. Запис під примусом знає лише себе й ім'я запасного файлу; запис
+    /// стирання — лише себе.
     #[test]
-    fn only_the_normal_record_knows_the_occupied_slots() {
+    fn only_the_normal_record_knows_where_the_others_are() {
         let (mut file, session, mut rng) = create(b"mask");
-        file.add_slot(&session, b"duress", &PEPPER, SlotKind::Duress, &mut rng)
-            .unwrap();
-        file.add_slot(&session, b"nuke", &PEPPER, SlotKind::Nuke, &mut rng)
+        file.set_slot(
+            &session,
+            b"duress",
+            &PEPPER,
+            SlotKind::Duress,
+            &SPARE,
+            &mut rng,
+        )
+        .unwrap();
+        file.set_slot(&session, b"nuke", &PEPPER, SlotKind::Nuke, &SPARE, &mut rng)
             .unwrap();
         let duress = file.unlock(b"duress", &PEPPER).unwrap();
         let nuke = file.unlock(b"nuke", &PEPPER).unwrap();
 
         let record = file.open_own(&duress).unwrap();
         assert_eq!(record[MASK_OFFSET], 1 << duress.slot());
+        assert_eq!(record[SPARE_OFFSET..SPARE_OFFSET + SPARE_LEN], SPARE);
+        assert_eq!(
+            record[SPARE_OFFSET + SPARE_LEN..KEY_OFFSET],
+            [0u8; 14],
+            "решта резерву нульова"
+        );
+        assert_eq!(duress.spare(), Some(&SPARE));
+
         let record = file.open_own(&nuke).unwrap();
         assert_eq!(record[MASK_OFFSET], 1 << nuke.slot());
+        assert_eq!(record[2..KEY_OFFSET], [0u8; 30], "резерв нульовий");
+        assert_eq!(nuke.spare(), None);
+
         let record = file.open_own(&session).unwrap();
         assert_eq!(
             record[MASK_OFFSET],
             (1 << session.slot()) | (1 << duress.slot()) | (1 << nuke.slot())
         );
-        assert_eq!(record[2..KEY_OFFSET], [0u8; 30], "резерв нульовий");
+        assert_eq!(record[DURESS_AT_OFFSET], duress.slot() + 1);
+        assert_eq!(record[NUKE_AT_OFFSET], nuke.slot() + 1);
+        assert_eq!(record[4..KEY_OFFSET], [0u8; 28], "решта резерву нульова");
+        assert_eq!(session.spare(), None);
+        // Сесія `Normal` із файлу: у її резерві позиції, а не підказка.
+        assert_eq!(file.unlock(PIN, &PEPPER).unwrap().spare(), None);
+    }
+
+    /// Позиція з байта запису `Normal`: 0 — немає, неможливе значення — теж немає.
+    #[test]
+    fn positions_outside_the_file_are_none() {
+        assert_eq!(position(0), None);
+        assert_eq!(position(1), Some(0));
+        assert_eq!(position(8), Some(7));
+        for byte in [9u8, 200, 255] {
+            assert_eq!(position(byte), None, "{byte}");
+        }
+        assert_eq!(bit_of(position(9)), 0);
     }
 
     #[test]
-    fn add_slot_touches_only_the_new_and_the_normal_record() {
+    fn set_slot_touches_only_the_new_and_the_normal_record() {
         let (mut file, session, mut rng) = create(b"touches");
         let before = file.slots;
-        file.add_slot(&session, b"duress", &PEPPER, SlotKind::Duress, &mut rng)
-            .unwrap();
+        file.set_slot(
+            &session,
+            b"duress",
+            &PEPPER,
+            SlotKind::Duress,
+            &SPARE,
+            &mut rng,
+        )
+        .unwrap();
         let duress = file.unlock(b"duress", &PEPPER).unwrap();
         for index in 0..SLOT_COUNT as u8 {
             let changed = before[usize::from(index)] != file.slots[usize::from(index)];
@@ -801,50 +1035,168 @@ mod tests {
                 "запис {index}"
             );
         }
+        // Заміна змінює ті самі два записи: зовні її не відрізнити від першого додавання.
+        let before = file.slots;
+        file.set_slot(
+            &session,
+            b"again",
+            &PEPPER,
+            SlotKind::Duress,
+            &SPARE,
+            &mut rng,
+        )
+        .unwrap();
+        let again = file.unlock(b"again", &PEPPER).unwrap();
+        assert_eq!(again.slot(), duress.slot(), "той самий індекс");
+        for index in 0..SLOT_COUNT as u8 {
+            let changed = before[usize::from(index)] != file.slots[usize::from(index)];
+            assert_eq!(
+                changed,
+                index == session.slot() || index == duress.slot(),
+                "запис {index}"
+            );
+        }
+        assert_eq!(
+            file.unlock(b"duress", &PEPPER).unwrap_err(),
+            CryptoError::WrongPin
+        );
     }
 
+    /// Один запис кожного виду: заміна займає те саме місце, тож місця ніколи не бракує.
     #[test]
-    fn full_file_rejects_new_records() {
-        let (mut file, session, mut rng) = create(b"full");
-        for number in 0..7 {
-            let pin = format!("pin {number}");
-            file.add_slot(
-                &session,
-                pin.as_bytes(),
-                &PEPPER,
-                SlotKind::Duress,
-                &mut rng,
-            )
-            .unwrap();
+    fn records_never_run_out() {
+        let (mut file, session, mut rng) = create(b"never full");
+        for number in 0..20 {
+            let kind = if number % 2 == 0 {
+                SlotKind::Duress
+            } else {
+                SlotKind::Nuke
+            };
+            let added = file
+                .set_slot(
+                    &session,
+                    format!("pin {number}").as_bytes(),
+                    &PEPPER,
+                    kind,
+                    &SPARE,
+                    &mut rng,
+                )
+                .unwrap();
+            assert!(!added.cleared());
         }
-        let before = file.to_bytes();
-        let result = file.add_slot(&session, b"extra", &PEPPER, SlotKind::Duress, &mut rng);
-        assert_eq!(result.unwrap_err(), CryptoError::SlotsFull);
-        assert_eq!(file.to_bytes(), before);
+        let own = file.open_own(&session).unwrap();
+        assert_eq!(own[MASK_OFFSET].count_ones(), 3, "зайнято рівно три записи");
+        // Діють лише останні два додаткові PIN і основний.
+        file.unlock(b"pin 18", &PEPPER).unwrap();
+        file.unlock(b"pin 19", &PEPPER).unwrap();
+        file.unlock(PIN, &PEPPER).unwrap();
+        for number in 0..18 {
+            let result = file.unlock(format!("pin {number}").as_bytes(), &PEPPER);
+            assert_eq!(result.unwrap_err(), CryptoError::WrongPin, "pin {number}");
+        }
+    }
 
-        // Усі вісім PIN працюють: жоден запис не затер іншого.
-        let mut seen = [false; SLOT_COUNT];
-        seen[usize::from(file.unlock(PIN, &PEPPER).unwrap().slot())] = true;
+    /// Файл до ADR-0096 (усі вісім записів зайняті, види невідомі): перше `set_slot` звільняє всі
+    /// старі додаткові записи, і відтоді діють лише основний і новий PIN (рішення власника, Л1).
+    #[test]
+    fn a_legacy_file_is_cleared_by_the_first_new_record() {
+        let (mut file, session, mut rng) = create(b"legacy full");
         for number in 0..7 {
-            let pin = format!("pin {number}");
-            seen[usize::from(file.unlock(pin.as_bytes(), &PEPPER).unwrap().slot())] = true;
+            let kind = if number == 0 {
+                SlotKind::Nuke
+            } else {
+                SlotKind::Duress
+            };
+            legacy_add(
+                &mut file,
+                &session,
+                format!("old {number}").as_bytes(),
+                kind,
+                &mut rng,
+            );
         }
-        assert_eq!(seen, [true; SLOT_COUNT]);
+        for number in 0..7 {
+            file.unlock(format!("old {number}").as_bytes(), &PEPPER)
+                .unwrap();
+        }
+        let added = file
+            .set_slot(&session, b"new", &PEPPER, SlotKind::Nuke, &SPARE, &mut rng)
+            .unwrap();
+        assert!(added.cleared());
+        for number in 0..7 {
+            let result = file.unlock(format!("old {number}").as_bytes(), &PEPPER);
+            assert_eq!(result.unwrap_err(), CryptoError::WrongPin, "old {number}");
+        }
+        assert_eq!(file.unlock(b"new", &PEPPER).unwrap().kind(), SlotKind::Nuke);
+        assert_eq!(file.unlock(PIN, &PEPPER).unwrap().kind(), SlotKind::Normal);
+        let own = file.open_own(&session).unwrap();
+        assert_eq!(own[MASK_OFFSET].count_ones(), 2);
+        // Старий PIN після очищення можна взяти знову.
+        file.set_slot(
+            &session,
+            b"old 1",
+            &PEPPER,
+            SlotKind::Duress,
+            &SPARE,
+            &mut rng,
+        )
+        .unwrap();
+        assert!(
+            !file
+                .set_slot(
+                    &session,
+                    b"old 2",
+                    &PEPPER,
+                    SlotKind::Duress,
+                    &SPARE,
+                    &mut rng
+                )
+                .unwrap()
+                .cleared()
+        );
     }
 
     #[test]
     fn existing_pin_cannot_be_reused() {
         let (mut file, mut session, mut rng) = create(b"reuse");
-        file.add_slot(&session, b"duress", &PEPPER, SlotKind::Duress, &mut rng)
+        file.set_slot(
+            &session,
+            b"duress",
+            &PEPPER,
+            SlotKind::Duress,
+            &SPARE,
+            &mut rng,
+        )
+        .unwrap();
+        file.set_slot(&session, b"nuke", &PEPPER, SlotKind::Nuke, &SPARE, &mut rng)
             .unwrap();
         let before = file.to_bytes();
-        for pin in [PIN, &b"duress"[..]] {
-            let result = file.add_slot(&session, pin, &PEPPER, SlotKind::Nuke, &mut rng);
+        // Основний PIN і PIN іншого виду зайняті для будь-якого виду.
+        for (pin, kind) in [
+            (PIN, SlotKind::Duress),
+            (PIN, SlotKind::Nuke),
+            (&b"nuke"[..], SlotKind::Duress),
+            (&b"duress"[..], SlotKind::Nuke),
+        ] {
+            let result = file.set_slot(&session, pin, &PEPPER, kind, &SPARE, &mut rng);
             assert_eq!(result.unwrap_err(), CryptoError::PinInUse);
+            assert_eq!(file.to_bytes(), before);
+        }
+        for pin in [PIN, &b"duress"[..]] {
             let result = file.change_pin(&mut session, pin, &PEPPER, &mut rng);
             assert_eq!(result.unwrap_err(), CryptoError::PinInUse);
             assert_eq!(file.to_bytes(), before);
         }
+        // Той самий PIN того самого виду — заміна (новий decoy), не відмова.
+        file.set_slot(
+            &session,
+            b"duress",
+            &PEPPER,
+            SlotKind::Duress,
+            &SPARE,
+            &mut rng,
+        )
+        .unwrap();
     }
 
     /// Обов'язкова вимога: `change_pin` переписує лише власний запис.
@@ -852,9 +1204,16 @@ mod tests {
     fn change_pin_rewrites_only_its_own_record() {
         for (own_pin, kind) in [(PIN, SlotKind::Normal), (&b"duress"[..], SlotKind::Duress)] {
             let (mut file, normal, mut rng) = create(b"change");
-            file.add_slot(&normal, b"duress", &PEPPER, SlotKind::Duress, &mut rng)
-                .unwrap();
-            file.add_slot(&normal, b"nuke", &PEPPER, SlotKind::Nuke, &mut rng)
+            file.set_slot(
+                &normal,
+                b"duress",
+                &PEPPER,
+                SlotKind::Duress,
+                &SPARE,
+                &mut rng,
+            )
+            .unwrap();
+            file.set_slot(&normal, b"nuke", &PEPPER, SlotKind::Nuke, &SPARE, &mut rng)
                 .unwrap();
             let mut session = file.unlock(own_pin, &PEPPER).unwrap();
             let profile = *session.profile_key().as_bytes();
@@ -890,12 +1249,26 @@ mod tests {
     #[test]
     fn session_stays_valid_after_changing_the_pin() {
         let (mut file, mut session, mut rng) = create(b"after change");
-        file.add_slot(&session, b"first", &PEPPER, SlotKind::Duress, &mut rng)
-            .unwrap();
+        file.set_slot(
+            &session,
+            b"first",
+            &PEPPER,
+            SlotKind::Duress,
+            &SPARE,
+            &mut rng,
+        )
+        .unwrap();
         file.change_pin(&mut session, b"new pin", &PEPPER, &mut rng)
             .unwrap();
-        file.add_slot(&session, b"second", &PEPPER, SlotKind::Duress, &mut rng)
-            .unwrap();
+        file.set_slot(
+            &session,
+            b"second",
+            &PEPPER,
+            SlotKind::Nuke,
+            &SPARE,
+            &mut rng,
+        )
+        .unwrap();
         file.unlock(b"first", &PEPPER).unwrap();
         file.unlock(b"second", &PEPPER).unwrap();
         file.unlock(b"new pin", &PEPPER).unwrap();
@@ -908,38 +1281,59 @@ mod tests {
         file.change_pin(&mut session, b"new pin", &PEPPER, &mut rng)
             .unwrap();
         let before = file.to_bytes();
-        let result = file.add_slot(&stale, b"x", &PEPPER, SlotKind::Duress, &mut rng);
+        let result = file.set_slot(&stale, b"x", &PEPPER, SlotKind::Duress, &SPARE, &mut rng);
         assert_eq!(result.unwrap_err(), CryptoError::SlotDenied);
         let result = file.change_pin(&mut stale, b"y", &PEPPER, &mut rng);
         assert_eq!(result.unwrap_err(), CryptoError::SlotDenied);
 
         let (_, mut foreign, _) = create(b"foreign file");
-        let result = file.add_slot(&foreign, b"x", &PEPPER, SlotKind::Duress, &mut rng);
+        let result = file.set_slot(&foreign, b"x", &PEPPER, SlotKind::Duress, &SPARE, &mut rng);
         assert_eq!(result.unwrap_err(), CryptoError::SlotDenied);
         let result = file.change_pin(&mut foreign, b"y", &PEPPER, &mut rng);
         assert_eq!(result.unwrap_err(), CryptoError::SlotDenied);
         assert_eq!(file.to_bytes(), before);
     }
 
-    /// Дві сесії того самого PIN: друга бачить зайнятий запис із файлу, а не зі своєї копії.
+    /// Дві сесії того самого PIN: друга бачить позиції з файлу, а не зі своєї копії, тож не займає
+    /// новий запис поруч зі старим того самого виду.
     #[test]
-    fn second_session_does_not_overwrite_new_records() {
+    fn second_session_sees_the_records_of_the_first() {
         let (mut file, first, mut rng) = create(b"two sessions");
         let second = file.unlock(PIN, &PEPPER).unwrap();
-        for number in 0..3 {
-            let pin = format!("first {number}");
-            file.add_slot(&first, pin.as_bytes(), &PEPPER, SlotKind::Duress, &mut rng)
-                .unwrap();
-            let pin = format!("second {number}");
-            file.add_slot(&second, pin.as_bytes(), &PEPPER, SlotKind::Duress, &mut rng)
-                .unwrap();
-        }
-        for number in 0..3 {
-            file.unlock(format!("first {number}").as_bytes(), &PEPPER)
-                .unwrap();
-            file.unlock(format!("second {number}").as_bytes(), &PEPPER)
-                .unwrap();
-        }
+        file.set_slot(
+            &first,
+            b"first duress",
+            &PEPPER,
+            SlotKind::Duress,
+            &SPARE,
+            &mut rng,
+        )
+        .unwrap();
+        file.set_slot(
+            &second,
+            b"second nuke",
+            &PEPPER,
+            SlotKind::Nuke,
+            &SPARE,
+            &mut rng,
+        )
+        .unwrap();
+        file.set_slot(
+            &second,
+            b"second duress",
+            &PEPPER,
+            SlotKind::Duress,
+            &SPARE,
+            &mut rng,
+        )
+        .unwrap();
+        assert_eq!(
+            file.unlock(b"first duress", &PEPPER).unwrap_err(),
+            CryptoError::WrongPin
+        );
+        file.unlock(b"second duress", &PEPPER).unwrap();
+        file.unlock(b"second nuke", &PEPPER).unwrap();
+        assert_eq!(file.open_own(&first).unwrap()[MASK_OFFSET].count_ones(), 3);
     }
 
     /// Запис прив'язаний до заголовка та індексу.
