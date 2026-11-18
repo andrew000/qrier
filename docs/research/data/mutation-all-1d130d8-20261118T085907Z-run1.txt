@@ -1,0 +1,9 @@
+# мутаційна перевірка
+# commit=1d130d8f1cb2b5336c4845b144839160b8382a45 змінених файлів у crates=0 rustc=rustc 1.100.0 (0ef1bc386 2026-11-09) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+282|pin_slots|caught|spare видно для будь-якого виду|2|only_the_normal_record_knows_where_the_others_are pin_slots
+283|pin_slots|caught|позиція з неможливого байта|1|positions_outside_the_file_are_none
+285|pin_slots|caught|новий запис знає всю маску|2|only_the_normal_record_knows_where_the_others_are pin_slots
+489|store/profile|caught|затирання нулями|1|taking_or_scrubbing_the_spare_leaves_nothing_of_the_old_head
+490|store/profile|caught|затирання лише половини|1|taking_or_scrubbing_the_spare_leaves_nothing_of_the_old_head
+491|store/profile|caught|очищення без нового імені|1|taking_or_scrubbing_the_spare_leaves_nothing_of_the_old_head

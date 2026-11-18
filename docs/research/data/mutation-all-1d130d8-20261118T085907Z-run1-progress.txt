@@ -1,0 +1,26 @@
+2026-11-18T08:59:07Z begin всього=6 commit=1d130d8f1cb2b5336c4845b144839160b8382a45 змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-core-pin-slots-rerun.txt
+2026-11-18T09:00:25Z control start qrier-crypto
+2026-11-18T09:00:27Z control qrier-crypto збірка=2s
+2026-11-18T09:00:32Z control qrier-crypto тестів=224 разом=7s найповільніший=1s signature_generation
+2026-11-18T09:00:32Z control start qrier-store
+2026-11-18T09:00:33Z control qrier-store збірка=1s
+2026-11-18T09:00:50Z control qrier-store тестів=180 разом=18s найповільніший=6s a_card_wakes_the_session_up_to_the_skip_limit
+2026-11-18T09:02:06Z прогрів worker=2 5s
+2026-11-18T09:02:06Z прогрів worker=3 5s
+2026-11-18T09:02:06Z start worker=3 pin_slots | новий запис знає всю маску
+2026-11-18T09:02:06Z прогрів worker=1 5s
+2026-11-18T09:02:06Z start worker=1 pin_slots | позиція з неможливого байта
+2026-11-18T09:02:10Z прогрів worker=4 6s
+2026-11-18T09:02:10Z start worker=4 store/profile | затирання лише половини
+2026-11-18T09:02:13Z done=1/6 worker=3 caught 7s (збірка 1s, найдовший тест 2s model_k1) pin_slots | новий запис знає всю маску
+2026-11-18T09:02:13Z прогрів worker=5 6s
+2026-11-18T09:02:13Z start worker=3 store/profile | затирання нулями
+2026-11-18T09:02:13Z done=2/6 worker=1 caught 7s (збірка 1s, найдовший тест 1s signature_verification) pin_slots | позиція з неможливого байта
+2026-11-18T09:02:13Z start worker=5 store/profile | очищення без нового імені
+2026-11-18T09:02:14Z прогрів worker=0 2s
+2026-11-18T09:02:14Z start worker=0 pin_slots | spare видно для будь-якого виду
+2026-11-18T09:02:20Z done=3/6 worker=0 caught 6s (збірка 0s, найдовший тест 1s signature_verification) pin_slots | spare видно для будь-якого виду
+2026-11-18T09:02:30Z done=4/6 worker=4 caught 20s (збірка 0s, найдовший тест 7s store_follows_the_model_with_tight_row_limits) store/profile | затирання лише половини
+2026-11-18T09:02:33Z done=5/6 worker=5 caught 20s (збірка 1s, найдовший тест 6s store_follows_the_model_with_tight_row_limits) store/profile | очищення без нового імені
+2026-11-18T09:02:33Z done=6/6 worker=3 caught 20s (збірка 1s, найдовший тест 6s store_follows_the_model_with_tight_row_limits) store/profile | затирання нулями
+2026-11-18T09:02:33Z finished найбільше_в_пам'яті=122МіБ
