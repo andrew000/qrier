@@ -997,6 +997,20 @@ mod tests {
         assert_eq!(record[NUKE_AT_OFFSET], nuke.slot() + 1);
         assert_eq!(record[4..KEY_OFFSET], [0u8; 28], "решта резерву нульова");
         assert_eq!(session.spare(), None);
+        // Сесія `Normal` із файлу: у її резерві позиції, а не підказка.
+        assert_eq!(file.unlock(PIN, &PEPPER).unwrap().spare(), None);
+    }
+
+    /// Позиція з байта запису `Normal`: 0 — немає, неможливе значення — теж немає.
+    #[test]
+    fn positions_outside_the_file_are_none() {
+        assert_eq!(position(0), None);
+        assert_eq!(position(1), Some(0));
+        assert_eq!(position(8), Some(7));
+        for byte in [9u8, 200, 255] {
+            assert_eq!(position(byte), None, "{byte}");
+        }
+        assert_eq!(bit_of(position(9)), 0);
     }
 
     #[test]

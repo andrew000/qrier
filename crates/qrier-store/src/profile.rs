@@ -523,7 +523,15 @@ impl ProfileDir {
         active: &ProfileKey,
         rng: &mut R,
     ) -> Result<(), StoreError> {
-        let source = self.other_file(active.as_bytes())?.to_path_buf();
+        self.scrub_spare_inner(active.as_bytes(), rng)
+    }
+
+    fn scrub_spare_inner<R: CryptoRng + ?Sized>(
+        &mut self,
+        active: &[u8; 32],
+        rng: &mut R,
+    ) -> Result<(), StoreError> {
+        let source = self.other_file(active)?.to_path_buf();
         let times = times_of(&source)?;
         let mut file = File::options().write(true).open(&source)?;
         scrub_head(&mut file, rng)?;
@@ -664,6 +672,19 @@ impl ProfileDir {
         rng: &mut R,
     ) -> Result<(), StoreError> {
         self.take_spare_inner(spare, duress, rng)
+    }
+
+    /// Те саме, що [`Self::scrub_spare`], із сирим ключем.
+    ///
+    /// # Помилки
+    ///
+    /// Як [`Self::scrub_spare`].
+    pub fn scrub_spare_raw<R: CryptoRng + ?Sized>(
+        &mut self,
+        active: &[u8; 32],
+        rng: &mut R,
+    ) -> Result<(), StoreError> {
+        self.scrub_spare_inner(active, rng)
     }
 
     /// Те саме, що [`Self::spare_name`], із сирим ключем.

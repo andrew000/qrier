@@ -659,6 +659,72 @@ fn taking_the_spare_needs_a_real_profile_and_a_real_spare() {
         .unwrap();
 }
 
+/// Запасний файл, яким позначено «старий decoy»: перший МіБ — повторюваний маркер.
+fn mark_spare(dir: &ProfileDir) -> PathBuf {
+    let spare = dir
+        .files()
+        .iter()
+        .find(|file| **file != dir.path_of(&KEY_A))
+        .unwrap()
+        .clone();
+    let mut bytes = std::fs::read(&spare).unwrap();
+    for (index, byte) in bytes.iter_mut().take(1024 * 1024).enumerate() {
+        *byte = b"OLD-DECOY-"[index % 10];
+    }
+    std::fs::write(&spare, &bytes).unwrap();
+    spare
+}
+
+/// Перший МіБ без маркера старого decoy і без нульових сторінок; байти за базою виглядають випадковими.
+fn assert_scrubbed(file: &Path, label: &str) {
+    let bytes = std::fs::read(file).unwrap();
+    let head = &bytes[..1024 * 1024];
+    assert!(
+        !contains(head, b"OLD-DECOY-"),
+        "{label}: маркер старого decoy лишився"
+    );
+    for (page, chunk) in head.chunks(4096).enumerate() {
+        assert!(
+            chunk.iter().any(|byte| *byte != 0),
+            "{label}: нульова сторінка {page}"
+        );
+    }
+    // Друга половина МіБ лежить за порожньою базою: це затерті байти, вони мають бути рівномірними.
+    let tail = &head[512 * 1024..];
+    assert!(chi2(tail) < 400.0, "{label}: χ² {}", chi2(tail));
+}
+
+/// `take_spare` затирає весь перший МіБ старого decoy випадковими байтами; `scrub_spare` — так само і ще
+/// й дає файлу нове випадкове ім'я. Розмір і час зміни — ті самі (ADR-0096, ADR-0077).
+#[test]
+fn taking_or_scrubbing_the_spare_leaves_nothing_of_the_old_head() {
+    let (_temp, _path, mut dir) = create("scrub take");
+    let spare = mark_spare(&dir);
+    let before = modified_accessed(&spare);
+    take_duress(&mut dir, &mut TestRng::new(b"take")).unwrap();
+    let decoy = dir.path_of(&KEY_B);
+    assert_scrubbed(&decoy, "take_spare");
+    assert_eq!(modified_accessed(&decoy).0, before.0, "час зміни");
+    assert_eq!(std::fs::metadata(&decoy).unwrap().len(), FILE_LEN);
+
+    let (_temp, _path, mut dir) = create("scrub only");
+    let spare = mark_spare(&dir);
+    let before = modified_accessed(&spare);
+    dir.scrub_spare_raw(&KEY_A, &mut TestRng::new(b"scrub"))
+        .unwrap();
+    assert!(!spare.exists(), "старе ім'я лишилося");
+    let renamed = dir
+        .files()
+        .iter()
+        .find(|file| **file != dir.path_of(&KEY_A))
+        .unwrap()
+        .clone();
+    assert_ne!(renamed, spare);
+    assert_scrubbed(&renamed, "scrub_spare");
+    assert_eq!(modified_accessed(&renamed).0, before.0, "час зміни");
+    assert_eq!(std::fs::metadata(&renamed).unwrap().len(), FILE_LEN);
+}
+
 #[test]
 fn wipe_removes_everything() {
     let (_temp, path, dir) = create("wipe");
