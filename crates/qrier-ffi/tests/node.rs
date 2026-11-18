@@ -440,6 +440,10 @@ fn platform_events_go_to_the_journal_as_fixed_words() {
         PlatformEvent::ServiceStopped,
         PlatformEvent::ServiceStartFailed,
         PlatformEvent::BackgroundRestricted,
+        PlatformEvent::ProcessBound,
+        PlatformEvent::ProcessBindFailed,
+        PlatformEvent::OwnAnnounceHeard,
+        PlatformEvent::OwnAnnounceNotHeard,
     ] {
         node.note_platform(event);
         let last = node.diagnostics().pop().unwrap();
@@ -451,7 +455,7 @@ fn platform_events_go_to_the_journal_as_fixed_words() {
         .into_iter()
         .map(|entry| entry.detail)
         .collect();
-    assert_eq!(texts.len(), 10, "кожна подія — свій текст");
+    assert_eq!(texts.len(), 14, "кожна подія — свій текст");
     assert!(
         texts
             .iter()

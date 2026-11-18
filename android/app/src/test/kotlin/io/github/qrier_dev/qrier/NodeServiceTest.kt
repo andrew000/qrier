@@ -26,7 +26,7 @@ class ServiceTestApp : Application(), NodeHost {
     val bridge = FakeBridge()
     var locks = 0
     override val network = NetworkGate(object : NetworkSystem {
-        override fun bind(network: Any?) = Unit
+        override fun bind(network: Any?) = true
         override fun acquireMulticast() = true
         override fun releaseMulticast() = Unit
     }, bridge) { 0L }
@@ -35,6 +35,7 @@ class ServiceTestApp : Application(), NodeHost {
         locks += 1
     }
     override fun note(event: PlatformEvent) = bridge.note(event)
+    override fun discovery() = bridge.discovery()
 }
 
 /** Фонова служба (ADR-0097): сповіщення без тексту й без імен, «Заблокувати», ворота мережі. */

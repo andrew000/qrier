@@ -124,6 +124,8 @@ class QrierApplication : Application(), NodeHost {
         runCatching { bridge.note(event) }
     }
 
+    override fun discovery(): Boolean? = runCatching { bridge.discovery() }.getOrNull()
+
     companion object {
         /** Android 17: дозвіл на локальну мережу для target 37 (план етапу 2, п. 0.2). */
         const val LOCAL_NETWORK_SDK = 37

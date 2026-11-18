@@ -21,6 +21,15 @@ import androidx.core.content.ContextCompat
 import io.github.qrier_dev.qrier.MainActivity
 import io.github.qrier_dev.qrier.R
 import io.github.qrier_dev.qrier.ffi.PlatformEvent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
  * Те, що служба бере в застосунку: ворота мережі, блокування й журнал. Окремий інтерфейс — щоб тести служби
@@ -36,6 +45,9 @@ interface NodeHost {
     fun requestLock()
 
     fun note(event: PlatformEvent)
+
+    /** Чи чув транспорт хоч один анонс (`null` — профіль не відкрито). */
+    fun discovery(): Boolean?
 }
 
 /**
@@ -48,11 +60,23 @@ interface NodeHost {
 class NodeService : Service() {
     private val host: NodeHost get() = application as NodeHost
     private var watching: ConnectivityManager.NetworkCallback? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var failed = false
 
     override fun onCreate() {
         super.onCreate()
         Notifier.channels(this)
-        ServiceCompat.startForeground(this, Notifier.SERVICE_ID, Notifier.service(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        // Система може відмовити (Android 14+: передумови типу служби, обмеження фону). Тоді — запис у журнал і
+        // зупинка служби, а не падіння процесу з відкритим профілем і стеком у logcat.
+        val started = runCatching {
+            ServiceCompat.startForeground(this, Notifier.SERVICE_ID, Notifier.service(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        }
+        if (started.isFailure) {
+            host.note(PlatformEvent.SERVICE_START_FAILED)
+            failed = true
+            stopSelf()
+            return
+        }
         host.note(PlatformEvent.SERVICE_STARTED)
         host.network.start(host.localNetworkPermitted())
         val callback = object : ConnectivityManager.NetworkCallback() {
@@ -66,6 +90,21 @@ class NodeService : Service() {
             .build()
         runCatching { getSystemService(ConnectivityManager::class.java).registerNetworkCallback(request, callback) }
             .onSuccess { watching = callback }
+        // Чи чує транспорт власний анонс після кожного відчинення воріт — у журнал: на телефоні без adb це
+        // єдиний спосіб відрізнити заблокований multicast від порожньої мережі.
+        scope.launch {
+            host.network.state.map { it.openedAt }.distinctUntilChanged().collectLatest { opened ->
+                if (opened == null) return@collectLatest
+                repeat(HEARD_CHECKS) {
+                    delay(HEARD_STEP_MS)
+                    if (host.discovery() == true) {
+                        host.note(PlatformEvent.OWN_ANNOUNCE_HEARD)
+                        return@collectLatest
+                    }
+                }
+                host.note(PlatformEvent.OWN_ANNOUNCE_NOT_HEARD)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -74,6 +113,11 @@ class NodeService : Service() {
     }
 
     override fun onDestroy() {
+        scope.cancel()
+        if (failed) {
+            super.onDestroy()
+            return
+        }
         watching?.let { callback -> runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback) } }
         watching = null
         host.network.stop()
@@ -86,6 +130,10 @@ class NodeService : Service() {
 
     companion object {
         const val ACTION_LOCK = "io.github.qrier_dev.qrier.LOCK"
+
+        /** Власний анонс чекається 20 с (як підказка на десктопі, ADR-0084): 10 перевірок по 2 с. */
+        private const val HEARD_CHECKS = 10
+        private const val HEARD_STEP_MS = 2_000L
 
         /** Стартує службу; `false` — система не дала (застосунок не на передньому плані). */
         fun start(context: Context): Boolean = runCatching {
@@ -105,9 +153,8 @@ class AndroidNetworkSystem(context: Context) : NetworkSystem {
         .createMulticastLock("qrier")
         .apply { setReferenceCounted(false) }
 
-    override fun bind(network: Any?) {
-        runCatching { connectivity.bindProcessToNetwork(network as Network?) }
-    }
+    override fun bind(network: Any?): Boolean =
+        runCatching { connectivity.bindProcessToNetwork(network as Network?) }.getOrDefault(false)
 
     override fun acquireMulticast(): Boolean = runCatching { multicast.acquire() }.isSuccess
 

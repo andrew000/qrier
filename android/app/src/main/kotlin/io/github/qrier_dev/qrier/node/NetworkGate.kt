@@ -8,8 +8,11 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** Системні дії воріт мережі: у застосунку — Android ([AndroidNetworkSystem]), у тестах — фальшиві. */
 interface NetworkSystem {
-    /** Прив'язує процес до мережі Wi-Fi (`null` — відв'язує): сокети йдуть у Wi-Fi, навіть коли мережею за замовчуванням є мобільна. */
-    fun bind(network: Any?)
+    /**
+     * Прив'язує процес до мережі Wi-Fi (`null` — відв'язує): сокети йдуть у Wi-Fi, навіть коли мережею за
+     * замовчуванням є мобільна. `false` — система відмовила.
+     */
+    fun bind(network: Any?): Boolean
 
     /** MulticastLock: без нього фільтр Wi-Fi може відкидати mDNS. `false` — не вдалося. */
     fun acquireMulticast(): Boolean
@@ -58,6 +61,8 @@ class NetworkGate(private val system: NetworkSystem, private val bridge: Bridge,
     fun start(permitted: Boolean) {
         running = true
         this.permitted = permitted
+        // Відмова від самого початку теж у журналі: інакше з журналу не видно, чому ворота зачинені.
+        if (!permitted) bridge.note(PlatformEvent.LOCAL_NETWORK_DENIED)
         apply()
     }
 
@@ -107,7 +112,7 @@ class NetworkGate(private val system: NetworkSystem, private val bridge: Bridge,
     }
 
     private fun open(target: Any) {
-        system.bind(target)
+        bridge.note(if (system.bind(target)) PlatformEvent.PROCESS_BOUND else PlatformEvent.PROCESS_BIND_FAILED)
         held = system.acquireMulticast()
         bridge.note(if (held) PlatformEvent.MULTICAST_HELD else PlatformEvent.MULTICAST_FAILED)
         openFor = target

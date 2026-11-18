@@ -80,6 +80,14 @@ pub enum PlatformEvent {
     ServiceStartFailed,
     /// Система обмежує застосунок у фоні.
     BackgroundRestricted,
+    /// Процес прив'язано до мережі Wi-Fi.
+    ProcessBound,
+    /// Прив'язати процес до мережі Wi-Fi не вдалося.
+    ProcessBindFailed,
+    /// Після відчинення воріт транспорт почув власний анонс.
+    OwnAnnounceHeard,
+    /// За 20 с після відчинення воріт транспорт не почув власного анонсу.
+    OwnAnnounceNotHeard,
 }
 
 impl PlatformEvent {
@@ -97,6 +105,10 @@ impl PlatformEvent {
             Self::ServiceStopped => "служба зупинилася",
             Self::ServiceStartFailed => "служба не стартувала",
             Self::BackgroundRestricted => "система обмежує у фоні",
+            Self::ProcessBound => "процес прив'язано до Wi-Fi",
+            Self::ProcessBindFailed => "прив'язати процес до Wi-Fi не вдалося",
+            Self::OwnAnnounceHeard => "власний анонс почуто",
+            Self::OwnAnnounceNotHeard => "власного анонсу не чути",
         }
     }
 }

@@ -14,8 +14,10 @@ class NetworkGateTest {
     private class System : NetworkSystem {
         val calls = mutableListOf<String>()
         var multicastWorks = true
-        override fun bind(network: Any?) {
+        var bindWorks = true
+        override fun bind(network: Any?): Boolean {
             calls += "bind ${network ?: "-"}"
+            return bindWorks
         }
         override fun acquireMulticast(): Boolean {
             calls += "lock"
@@ -95,7 +97,7 @@ class NetworkGateTest {
         gate.stop()
         assertEquals(listOf("bind wifi-1", "lock", "bind -"), system.calls)
         assertEquals(
-            listOf(PlatformEvent.WIFI_AVAILABLE, PlatformEvent.MULTICAST_FAILED),
+            listOf(PlatformEvent.WIFI_AVAILABLE, PlatformEvent.PROCESS_BOUND, PlatformEvent.MULTICAST_FAILED),
             bridge.notes,
         )
     }
@@ -107,8 +109,20 @@ class NetworkGateTest {
         gate.permission(true)
         gate.lost("wifi-1")
         assertEquals(
-            listOf(PlatformEvent.WIFI_AVAILABLE, PlatformEvent.LOCAL_NETWORK_GRANTED, PlatformEvent.MULTICAST_HELD, PlatformEvent.WIFI_LOST),
+            listOf(
+                PlatformEvent.LOCAL_NETWORK_DENIED, PlatformEvent.WIFI_AVAILABLE, PlatformEvent.LOCAL_NETWORK_GRANTED,
+                PlatformEvent.PROCESS_BOUND, PlatformEvent.MULTICAST_HELD, PlatformEvent.WIFI_LOST,
+            ),
             bridge.notes,
         )
+    }
+
+    @Test
+    fun `a refused process binding is logged and the gate still opens`() {
+        system.bindWorks = false
+        gate.start(permitted = true)
+        gate.available("wifi-1")
+        assertTrue(gate.state.value.open)
+        assertEquals(listOf(PlatformEvent.WIFI_AVAILABLE, PlatformEvent.PROCESS_BIND_FAILED, PlatformEvent.MULTICAST_HELD), bridge.notes)
     }
 }

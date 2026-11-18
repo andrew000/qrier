@@ -150,6 +150,17 @@ class AppModelTest {
     }
 
     @Test
+    fun `a double tap on «not now» closes one explanation, not two screens`() {
+        val model = model(FakeBridge(Phase.LOCKED))
+        model.setMissing(setOf(PermissionKind.NOTIFICATIONS))
+        model.unlock(FakeBridge.PIN.copyOf())
+        assertEquals(Screen.Permission(PermissionKind.NOTIFICATIONS), model.state.value.screen)
+        model.permissionDone(PermissionKind.NOTIFICATIONS)
+        model.permissionDone(PermissionKind.NOTIFICATIONS)
+        assertEquals(ScreenStack.of(Screen.Conversations), model.state.value.stack)
+    }
+
+    @Test
     fun `nothing missing means no explanation screens`() {
         val model = model(FakeBridge(Phase.LOCKED))
         model.setMissing(emptySet())
