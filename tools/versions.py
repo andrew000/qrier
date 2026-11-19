@@ -10,6 +10,9 @@
 відставав: (1) кожен запис знаходить свою версію в усіх своїх місцях; (2) сканери перебирають файли й
 знаходять закріплені версії самі — версія без запису є помилкою.
 
+Коди виходу `outdated`: 0 — усе відповіло; 2 — якийсь хост недоступний (AGENTS.md §4, перелік у звіті);
+3 — відповіді 4xx/5xx (ліміт запитів тощо), дані частини рядків неповні; 1 — змінився стан репозиторію.
+
 Лише стандартна бібліотека Python 3.11+ (tomllib): жодних нових залежностей.
 """
 
@@ -261,6 +264,10 @@ def cmd_check() -> int:
     reg = load_registry()
     pins = reg["pin"]
     errors: list[str] = []
+    # Охолодження реєстру й Cargo — одне число (ADR-0092): інакше звіт і cargo розійдуться.
+    cargo_age = tomllib.loads(read(ROOT / ".cargo/config.toml")).get("registry", {}).get("global-min-publish-age")
+    if cargo_age != f"{reg.get('cooling_days')} days":
+        errors.append(f"cooling_days = {reg.get('cooling_days')}, а .cargo/config.toml: global-min-publish-age = {cargo_age!r}")
     ids = [p["id"] for p in pins]
     for dup in sorted({i for i in ids if ids.count(i) > 1}):
         errors.append(f"повторений id {dup}")

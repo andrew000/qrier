@@ -345,7 +345,7 @@ docker compose run --rm dev bash tools/disk-guard.sh "перевірка"
 just versions-check
 ```
 
-Без мережі, входить у `just check`: кожен запис справді стоїть у своїх місцях, а в Dockerfile-ах, файлах Gradle, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `justfile`, `deny.toml` і workflow немає закріпленої версії без запису.
+Без мережі, входить у `just check`: кожен запис справді стоїть у своїх місцях, а в Dockerfile-ах, файлах Gradle, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `justfile`, `deny.toml` і workflow немає закріпленої версії без запису; так само `tools/build-windows-report.ps1` (інструменти хоста) і шляхи `build-tools/` у `tools/*.sh`. Поза перевіркою — `spikes/`.
 
 ```powershell
 just versions-outdated
@@ -353,7 +353,7 @@ just versions-outdated
 
 З мережею, близько двох хвилин. Для кожного запису — найновіша версія, дата публікації, чи минуло 14 днів охолодження (ADR-0092), що можна взяти зараз, політика (`hold-until`, `security-exception`) і чинні попередження OSV; плюс `cargo update --dry-run` і `cargo deny check advisories`, строки перегляду винятків і, якщо щось недоступне, перелік адрес для брандмауера. Звіт — `dist/versions-outdated-<дата>.md`; у репозиторії рецепт нічого не змінює. Обидва рецепти однаково працюють із PowerShell, Git Bash і контейнера (`docker compose run --rm dev just versions-outdated`); на хості потрібен Python 3.11+ («Збірка під Windows»).
 
-Адреси, до яких іде `versions-outdated` (HTTPS, порт 443): `crates.io`, `index.crates.io` (crates.io і `cargo update`), `github.com` (база RUSTSEC для `cargo deny`), `api.github.com` (релізи OpenSSL, SQLCipher, Inter, `act`, Git for Windows, `actions/checkout`), `api.osv.dev` (попередження), `hub.docker.com` (образ `rust`), `sources.debian.org` (пакети bookworm), `repo1.maven.org` і `dl.google.com` (Maven Central, Google Maven, репозиторій Android SDK), `services.gradle.org`, `static.rust-lang.org` (stable і nightly), `api.adoptium.net` (JDK). На кожен хост — одна повторна спроба; далі хост у звіті як недоступний, і рецепт завершується кодом 2 (AGENTS.md §4).
+Адреси, до яких іде `versions-outdated` (HTTPS, порт 443): `crates.io`, `index.crates.io` (crates.io і `cargo update`), `github.com` (база RUSTSEC для `cargo deny`), `api.github.com` (релізи OpenSSL, SQLCipher, Inter, `act`, Git for Windows, `actions/checkout`), `api.osv.dev` (попередження), `hub.docker.com` (образ `rust`), `sources.debian.org` (пакети bookworm), `repo1.maven.org` і `dl.google.com` (Maven Central, Google Maven, репозиторій Android SDK), `services.gradle.org`, `static.rust-lang.org` (stable і nightly), `api.adoptium.net` (JDK). На кожен хост — одна повторна спроба; далі хост у звіті як недоступний, і рецепт завершується кодом 2 (AGENTS.md §4). Відповідь 4xx/5xx (наприклад, ліміт запитів `api.github.com` без входу — 60 на годину) — окремий розділ звіту й код 3: дані таких рядків неповні.
 
 ### Рецепти
 

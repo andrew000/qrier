@@ -44,10 +44,14 @@
 | Git Bash (хост) | 0 | 1 хв 44 с (з паузою 1 с між запитами до crates.io) |
 | Windows PowerShell 5.1 (хост) | 0 | 71 с (до паузи) |
 | PowerShell 7 (хост) | 0 | 65 с (до паузи) |
-| контейнер `dev` | 0 | близько хвилини (до паузи) |
+| контейнер `dev` | 0 | 2 хв 33 с (остаточний код) |
 | контейнер без мережі (`docker run --network none`) | 2 | 47 с: 12 адрес у розділі «Недоступні адреси», `cargo update` і `cargo deny` пропущено з поясненням |
 
 Незалежна від сканерів перевірка повноти (пошук версій і `sha256` у `docker-compose.yml`, `android/gradle.properties`, `settings.gradle.kts`, `tools/*.ps1|sh|py`, `tests/lan`, завантаженнях `curl` у Dockerfile-ах) знайшла одне незареєстроване місце: `tools/android-audit.sh` — шлях `build-tools/36.0.0`. Додано місце в запис і сканер шляхів `build-tools/` у `tools/*.sh`; негативний прогін (36.0.1 у скрипті) — код 1. Інших версій поза реєстром не знайдено.
+
+Контроль попереджень Maven (той самий `osv_query`, разовий прогін поза реєстром): `junit:junit` 4.12 → GHSA-269g-pwp5-87pp, `com.fasterxml.jackson.core:jackson-databind` 2.9.8 → 60 GHSA, закріплений `junit:junit` 4.13.2 → нічого. Отже «—» у рядках Maven означає «попереджень немає», а не «запит не спрацював». Для crates.io те саме видно на RUSTSEC-2026-0459, для Debian — на переліках CVE.
+
+`versions-check` також звіряє `cooling_days` реєстру з `global-min-publish-age` у `.cargo/config.toml`.
 
 Звіт `outdated` не мовчить про збої: відповіді 4xx/5xx (крім 404) ідуть у розділ «Відповіді з помилкою HTTP» і дають код 3; переліки OSV, обрізані сторінкою (понад 1000 записів), позначено «≥».
 
