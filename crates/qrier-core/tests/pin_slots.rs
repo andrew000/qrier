@@ -297,6 +297,35 @@ fn no_claim_points_at_an_existing_file() {
     }
 }
 
+/// Файлу профілю немає (перейменовано, неповна копія): його PIN відповідає так само, як неправильний, а не помилкою
+/// сховища, — і з X, і з Y (ADR-0096, п. 5).
+#[test]
+fn a_profile_whose_file_is_gone_answers_like_a_wrong_pin() {
+    for (own, other) in SIDES {
+        let mut p = Profile::twins(&format!("gone {own}"));
+        let key = {
+            let dir = ProfileDir::open(&p.path(), &mut TestRng::new(b"gone")).unwrap();
+            let slots = dir.read_slots().unwrap();
+            *slots
+                .unlock(own.as_bytes(), &p.pepper())
+                .unwrap()
+                .profile_key()
+                .as_bytes()
+        };
+        let file = ProfileDir::open(&p.path(), &mut TestRng::new(b"gone"))
+            .unwrap()
+            .path_of(&key);
+        // Файлів лишається два (інакше каталог не відкривається взагалі), але файлу за ключем цього профілю немає.
+        std::fs::rename(
+            &file,
+            file.with_file_name(format!("{}.qdb", "ab".repeat(16))),
+        )
+        .unwrap();
+        assert!(wrong(p.open(own)), "{own}");
+        assert!(p.open(other).is_ok(), "{own}: інший профіль відкривається");
+    }
+}
+
 /// Ключ тегів першого контакту обох профілів виводиться однаково з pepper і ключа бази й не дорівнює
 /// другій половині секретів keystore (ADR-0098).
 #[test]

@@ -550,15 +550,15 @@ impl SlotFile {
         Ok(())
     }
 
-    /// Позиції з власного запису сесії `Profile`. Джерело істини — запис у файлі, а не копія в сесії.
+    /// Позиції з власного запису сесії `Profile`. Джерело істини — запис у файлі, а не копія в сесії. Вид
+    /// запису сесія взяла з того самого запису, а змінити його не може жодна операція, тож вид у файлі не
+    /// перевіряється вдруге. Перевірка версії дублює AAD (заголовок іншої версії не відкриє запис), але робить
+    /// заборону змінювати файл іншої версії явною.
     fn own_positions(&self, session: &Unlocked) -> Result<(u8, u8), CryptoError> {
         if session.kind != SlotKind::Profile || self.version != VERSION {
             return Err(CryptoError::SlotDenied);
         }
         let own = self.open_own(session)?;
-        if SlotKind::from_byte(own[KIND_OFFSET]) != Some(SlotKind::Profile) {
-            return Err(CryptoError::SlotDenied);
-        }
         positions(&own, session.slot).map_err(|_| CryptoError::SlotDenied)
     }
 
@@ -892,6 +892,30 @@ mod tests {
             );
         }
         assert_eq!(seen, [[true; SLOT_COUNT]; 3], "кожна позиція буває всюди");
+    }
+
+    /// Позиції другого профілю й стирання не виводяться з позиції першого: за тієї самої власної позиції
+    /// трапляються різні.
+    #[test]
+    fn other_positions_do_not_follow_the_own_one() {
+        let mut by_own = [[false; SLOT_COUNT]; SLOT_COUNT];
+        let mut nuke_by_own = [[false; SLOT_COUNT]; SLOT_COUNT];
+        for seed in 0u32..200 {
+            let (file, x, _) = create(&seed.to_le_bytes());
+            let (peer_at, nuke_at) = positions(&record_of(&file, &x), x.slot()).unwrap();
+            by_own[usize::from(x.slot())][usize::from(peer_at)] = true;
+            nuke_by_own[usize::from(x.slot())][usize::from(nuke_at)] = true;
+        }
+        for own in 0..SLOT_COUNT {
+            assert!(
+                by_own[own].iter().filter(|seen| **seen).count() > 1,
+                "{own}"
+            );
+            assert!(
+                nuke_by_own[own].iter().filter(|seen| **seen).count() > 1,
+                "{own}"
+            );
+        }
     }
 
     /// Профілі рівноправні: X і Y мають той самий вид і ті самі поля; кожен знає позицію іншого.
