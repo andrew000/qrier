@@ -36,7 +36,7 @@ use qrier_core::run::RunConfig;
 use qrier_core::{NodeParams, Presence, Zeroizing};
 use qrier_crypto::kdf::derive_key;
 use qrier_crypto::pin_slots::MIN_MEM_KIB;
-use qrier_crypto::{SenderForm, SlotKind, SlotParams};
+use qrier_crypto::{SenderForm, SlotParams};
 use qrier_keystore::{FileStore, KeystoreError, Kind, SecretStore, Secrets, insecure_file};
 use qrier_store::ProfileDir;
 
@@ -52,7 +52,7 @@ const FAST: SlotParams = SlotParams {
 
 /// PIN довгі й незвичні: випадково в купі вони не трапляються, а 16-байтові вікна мають ≥ 8 різних цифр.
 const PIN: &str = "58392017461583920174";
-const DURESS_PIN: &str = "90817263544536271809";
+const SECOND_PIN: &str = "90817263544536271809";
 /// Тексти повідомлень: по одному на кожен шлях (контакт туди й назад, два запити).
 const TEXTS: [&[u8]; 4] = [
     b"witness text one: 7f3a9c2e1b5d8064",
@@ -60,19 +60,19 @@ const TEXTS: [&[u8]; 4] = [
     b"witness text three: 2b8e6f1d9c0a7354",
     b"witness text four: e5093d7a1f6c8b42",
 ];
-/// Контекст KDF ключа першого контакту decoy (`qrier-core`, `profile.rs`).
-const CONTEXT_DURESS_FIRST_CONTACT: &str = "qrier 2026-11-10 duress first-contact tag key v1";
+/// Контекст KDF ключа першого контакту обох профілів (`qrier-core`, `profile.rs`, ADR-0098).
+const CONTEXT_FIRST_CONTACT: &str = "qrier 2026-11-19 first-contact tag key v2";
 
 // Мітки секретів.
 const L_PIN: u16 = 0;
-const L_DURESS_PIN: u16 = 1;
+const L_SECOND_PIN: u16 = 1;
 const L_PEPPER: u16 = 2;
 const L_FIRST_CONTACT: u16 = 3;
 const L_PROFILE_KEY: u16 = 4;
-const L_DECOY_PROFILE_KEY: u16 = 5;
-const L_DECOY_FIRST_CONTACT: u16 = 6;
+const L_SECOND_PROFILE_KEY: u16 = 5;
+const L_SECOND_FIRST_CONTACT: u16 = 6;
 const L_IDENTITY: u16 = 7;
-const L_DECOY_IDENTITY: u16 = 8;
+const L_SECOND_IDENTITY: u16 = 8;
 const L_POOL: u16 = 9;
 const L_SESSIONS: u16 = 10;
 const L_TEXT: u16 = 11;
@@ -81,14 +81,14 @@ const L_TAG_KEYS: u16 = 12;
 const L_PUBLIC: u16 = 13;
 const LABELS: [&str; 14] = [
     "PIN",
-    "PIN примусу",
+    "PIN другого профілю",
     "pepper",
     "ключ першого контакту",
     "ключ профілю",
-    "ключ профілю decoy",
-    "ключ першого контакту decoy",
+    "ключ другого профілю",
+    "ключ першого контакту другого профілю",
     "seed ідентичності",
-    "seed ідентичності decoy",
+    "seed ідентичності другого профілю",
     "seed pre-key",
     "ключі сесій (ratchet)",
     "текст повідомлення",
@@ -100,17 +100,17 @@ const LABELS: [&str; 14] = [
 /// контакту (він у картці A, яку мають B, C і D). Їх перевірено лише в кінці.
 const OWN: [u16; 6] = [
     L_PIN,
-    L_DURESS_PIN,
+    L_SECOND_PIN,
     L_PEPPER,
     L_PROFILE_KEY,
-    L_DECOY_PROFILE_KEY,
+    L_SECOND_PROFILE_KEY,
     L_IDENTITY,
 ];
 
 const STEPS: [&str; 13] = [
     "—",
     "створення профілю",
-    "add_pin (примус)",
+    "заміна другого профілю",
     "розблокування",
     "експорт картки",
     "додавання картки",
@@ -119,7 +119,7 @@ const STEPS: [&str; 13] = [
     "запити",
     "прийняття й відхилення",
     "блокування",
-    "розблокування PIN примусу",
+    "розблокування другого профілю",
     "знищення",
 ];
 
@@ -283,26 +283,27 @@ fn snapshot(collected: &mut Collected, node: &qrier_core::Node) {
     });
 }
 
-/// Ключі профілю й decoy: розблокування слотів тим самим PIN і pepper, окремим потоком випадковості,
+/// Ключі обох профілів: розблокування слотів тим самим PIN і pepper, окремим потоком випадковості,
 /// щоб не зсунути основний.
 fn profile_keys(collected: &mut Collected, path: &Path, pepper: &[u8; 32]) {
     witness::quiet(|| {
         let mut rng = TestRng::new(b"witness extraction");
         let dir = ProfileDir::open(path, &mut rng).unwrap();
         let slots = dir.read_slots().unwrap();
-        for (pin, label) in [(PIN, L_PROFILE_KEY), (DURESS_PIN, L_DECOY_PROFILE_KEY)] {
+        for (pin, key_label, first_label) in [
+            (PIN, L_PROFILE_KEY, L_FIRST_CONTACT),
+            (SECOND_PIN, L_SECOND_PROFILE_KEY, L_SECOND_FIRST_CONTACT),
+        ] {
             let unlocked = slots.unlock(pin.as_bytes(), pepper).unwrap();
             collected.push((
-                label,
+                key_label,
                 Zeroizing::new(unlocked.profile_key().as_bytes().to_vec()),
             ));
-            if label == L_DECOY_PROFILE_KEY {
-                let first = derive_key(
-                    CONTEXT_DURESS_FIRST_CONTACT,
-                    &[pepper, unlocked.profile_key().as_bytes()],
-                );
-                collected.push((L_DECOY_FIRST_CONTACT, Zeroizing::new(first.to_vec())));
-            }
+            let first = derive_key(
+                CONTEXT_FIRST_CONTACT,
+                &[pepper, unlocked.profile_key().as_bytes()],
+            );
+            collected.push((first_label, Zeroizing::new(first.to_vec())));
         }
     });
 }
@@ -386,9 +387,8 @@ fn lifecycle(pass: &str, collect: bool) -> (Collected, u64) {
     let pepper = Zeroizing::new(pepper);
     if collect {
         add(&mut collected, L_PEPPER, &saved[..32]);
-        add(&mut collected, L_FIRST_CONTACT, &saved[32..]);
         add(&mut collected, L_PIN, PIN.as_bytes());
-        add(&mut collected, L_DURESS_PIN, DURESS_PIN.as_bytes());
+        add(&mut collected, L_SECOND_PIN, SECOND_PIN.as_bytes());
         for text in TEXTS {
             add(&mut collected, L_TEXT, text);
         }
@@ -396,12 +396,12 @@ fn lifecycle(pass: &str, collect: bool) -> (Collected, u64) {
     witness::quiet(|| drop(saved));
 
     witness::step(2);
-    profile::add_pin(
+    profile::replace_other(
         &path,
         &secrets,
+        None,
         PIN.as_bytes(),
-        SlotKind::Duress,
-        DURESS_PIN.as_bytes(),
+        SECOND_PIN.as_bytes(),
         &mut rng,
     )
     .unwrap();
@@ -519,11 +519,11 @@ fn lifecycle(pass: &str, collect: bool) -> (Collected, u64) {
     }
 
     witness::step(11);
-    let mut rng = TestRng::new(b"witness a decoy");
-    let decoy = profile::open(
+    let mut rng = TestRng::new(b"witness a second profile");
+    let second = profile::open(
         &path,
         &secrets,
-        DURESS_PIN.as_bytes(),
+        SECOND_PIN.as_bytes(),
         FAST,
         params(),
         NOW,
@@ -531,9 +531,9 @@ fn lifecycle(pass: &str, collect: bool) -> (Collected, u64) {
     )
     .unwrap();
     if collect {
-        identity(&mut collected, L_DECOY_IDENTITY, &decoy.node);
+        identity(&mut collected, L_SECOND_IDENTITY, &second.node);
     }
-    decoy.node.into_store().close(NOW + 7).unwrap();
+    second.node.into_store().close(NOW + 7).unwrap();
 
     witness::step(12);
     profile::wipe(&path, &secrets, &mut rng).unwrap();

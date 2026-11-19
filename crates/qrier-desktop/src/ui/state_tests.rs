@@ -716,12 +716,12 @@ fn extra_pin_checks_the_repeat_and_reports_by_kind() {
     ui.update(Message::PinAdded(SlotKind::Nuke, Ok(())));
     assert_eq!(ui.main.notice.as_deref(), Some(strings::NUKE_ADDED));
     ui.update(Message::SubmitAddPin);
-    ui.update(Message::PinAdded(SlotKind::Duress, Ok(())));
+    ui.update(Message::PinAdded(SlotKind::Profile, Ok(())));
     assert_eq!(ui.main.notice.as_deref(), Some(strings::DURESS_ADDED));
     ui.update(Message::SubmitAddPin);
     assert_eq!(
         ui.update(Message::PinAdded(
-            SlotKind::Duress,
+            SlotKind::Profile,
             Err(failure("wrongPin", strings::WRONG_PIN))
         )),
         Vec::new()

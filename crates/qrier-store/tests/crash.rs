@@ -422,6 +422,7 @@ fn every_failpoint_is_exercised_by_some_test() {
         "takeover:after_scrub",
         "takeover:after_head",
         "takeover:after_rename",
+        "provision:before_close",
     ];
     for point in FAILPOINTS {
         let covered = elsewhere.contains(point) || CASES.iter().any(|case| case.1 == *point);

@@ -11,7 +11,7 @@ use qrier_core::profile::{self, Size};
 use qrier_core::run::{HistoryItem, RunConfig};
 use qrier_core::{MeetingReport, NodeError, NodeParams, Presence};
 use qrier_crypto::pin_slots::MIN_MEM_KIB;
-use qrier_crypto::{Epoch, NodeId, SenderForm, SlotKind, SlotParams};
+use qrier_crypto::{Epoch, NodeId, SenderForm, SlotParams};
 use qrier_keystore::insecure_file;
 use qrier_store::{ContactMarks, ContactStats, StoreError};
 use qrier_sync::Outcome;
@@ -310,7 +310,7 @@ const FAST: SlotParams = SlotParams {
     parallelism: 1,
 };
 
-/// Що видно про запити: у справжньому профілі й у decoy це має бути однаково.
+/// Що видно про запити: в обох профілях це має бути однаково (ADR-0098).
 fn observed(receiver: &mut Party, tag: &str) -> Vec<String> {
     let mut stranger = party(&format!("duress stranger {tag}"));
     one_way(&mut stranger, receiver);
@@ -375,11 +375,11 @@ fn sync_view(when: &str, s: &MeetingReport, r: &MeetingReport) -> String {
     )
 }
 
-/// Профіль примусу поводиться із запитами так само, як справжній: та сама схема, ті самі межі, ті самі
+/// Другий профіль поводиться із запитами так само, як перший: та сама схема, ті самі межі, ті самі
 /// відповіді API, той самий вплив на синхронізацію (відкритий запит не розкривається, прийнятий — з
 /// наступної зустрічі). Розрізнити профілі за запитами нема за чим.
 #[test]
-fn requests_behave_the_same_in_the_decoy_profile() {
+fn requests_behave_the_same_in_both_profiles() {
     let temp = TempDir::new("duress requests");
     let path = temp.path().join("profile");
     let secrets = insecure_file(&temp.path().join("secrets"));
@@ -394,15 +394,7 @@ fn requests_behave_the_same_in_the_decoy_profile() {
         &mut rng,
     )
     .unwrap();
-    profile::add_pin(
-        &path,
-        &secrets,
-        b"111111",
-        SlotKind::Duress,
-        b"999999",
-        &mut rng,
-    )
-    .unwrap();
+    profile::replace_other(&path, &secrets, None, b"111111", b"999999", &mut rng).unwrap();
     let mut results = Vec::new();
     for pin in [&b"111111"[..], b"999999"] {
         let opened = profile::open(

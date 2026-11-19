@@ -2,7 +2,7 @@
 //!
 //! База займає початок файлу, а решта є випадковими байтами: SQLite не використовує байти за
 //! кількістю сторінок із заголовка бази [Ref 47], а нові сторінки їх перезаписують. Файл другого
-//! профілю існує завжди: до появи duress-PIN він складається лише з випадкових байтів.
+//! профілю існує завжди: до появи другого профілю він складається лише з випадкових байтів (ADR-0098).
 //!
 //! Ім'я файлу виводиться з ключа, тому інший файл ніколи не відкривається цим ключем. Спроба чужим
 //! ключем на файлі після падіння змінила б його, бо SQLite відновлює базу до перевірки ключа
@@ -16,7 +16,7 @@ use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use qrier_crypto::kdf::derive_key;
-use qrier_crypto::{ProfileKey, SPARE_LEN, SlotFile};
+use qrier_crypto::{CLAIM_LEN, ProfileKey, SlotFile};
 use rand_core::CryptoRng;
 
 use crate::conn::{self, PAGE_LEN, push_hex};
@@ -93,14 +93,14 @@ fn file_name(key: &[u8; 32]) -> String {
 }
 
 fn random_name<R: CryptoRng + ?Sized>(rng: &mut R, extension: &str) -> String {
-    let mut bytes = [0u8; SPARE_LEN];
+    let mut bytes = [0u8; CLAIM_LEN];
     rng.fill_bytes(&mut bytes);
     name_of(&bytes, extension)
 }
 
 /// Ім'я файлу з 16 байтів: 32 шістнадцяткові цифри й розширення.
-fn name_of(bytes: &[u8; SPARE_LEN], extension: &str) -> String {
-    let mut name = String::with_capacity(2 * SPARE_LEN + 1 + extension.len());
+fn name_of(bytes: &[u8; CLAIM_LEN], extension: &str) -> String {
+    let mut name = String::with_capacity(2 * CLAIM_LEN + 1 + extension.len());
     push_hex(&mut name, bytes);
     name.push('.');
     name.push_str(extension);
@@ -108,15 +108,15 @@ fn name_of(bytes: &[u8; SPARE_LEN], extension: &str) -> String {
 }
 
 /// 16 байтів імені файлу профілю (обернене до [`name_of`]).
-fn name_bytes(path: &Path) -> Result<[u8; SPARE_LEN], StoreError> {
+fn name_bytes(path: &Path) -> Result<[u8; CLAIM_LEN], StoreError> {
     let stem = path
         .file_stem()
         .and_then(|stem| stem.to_str())
         .ok_or(StoreError::BadDirectory)?;
-    if stem.len() != 2 * SPARE_LEN {
+    if stem.len() != 2 * CLAIM_LEN {
         return Err(StoreError::BadDirectory);
     }
-    let mut bytes = [0u8; SPARE_LEN];
+    let mut bytes = [0u8; CLAIM_LEN];
     for (index, byte) in bytes.iter_mut().enumerate() {
         *byte = u8::from_str_radix(
             stem.get(2 * index..2 * index + 2)
@@ -443,52 +443,52 @@ impl ProfileDir {
         }
     }
 
-    /// Ім'я запасного файлу — того, що не відкривається ключем `active`: 16 байтів, які запис `Duress`
-    /// зберігає як підказку (ADR-0096).
+    /// Ім'я іншого файлу — того, що не відкривається ключем `active`: 16 байтів, які новий профільний
+    /// запис зберігає як `claim` (ADR-0096, ADR-0098).
     ///
     /// # Помилки
     ///
     /// [`StoreError::NoProfile`], якщо `active` не відкриває жодного файлу каталогу;
     /// [`StoreError::BadDirectory`], якщо ім'я файлу не має очікуваного вигляду.
-    pub fn spare_name(&self, active: &ProfileKey) -> Result<[u8; SPARE_LEN], StoreError> {
+    pub fn spare_name(&self, active: &ProfileKey) -> Result<[u8; CLAIM_LEN], StoreError> {
         name_bytes(self.other_file(active.as_bytes())?)
     }
 
-    /// Забирає запасний файл під профіль `Duress` (ADR-0096). Викликається після того, як файл слотів
-    /// із новим записом записано (точка фіксації), — сесією `Normal` одразу, або сесією `Duress` під
-    /// час відкриття, якщо збій перервав заміну. Кроки:
-    /// 1. початок файлу (1 МіБ) затирається випадковими байтами: старий decoy, якщо був,
+    /// Забирає інший файл під новий профіль `key` (ADR-0096, ADR-0098). Викликається після того, як файл
+    /// слотів із новим записом записано (точка фіксації), — з профілю, що замінює інший, одразу, або новим
+    /// профілем під час відкриття, якщо збій перервав заміну. Кроки:
+    /// 1. початок файлу (1 МіБ) затирається випадковими байтами: старий профіль, якщо був,
     ///    знищено, а зовні файл виглядає як і раніше;
-    /// 2. на початок пишеться порожня база під ключем `duress`;
-    /// 3. файл перейменовується за ключем `duress`.
+    /// 2. на початок пишеться порожня база під ключем `key`;
+    /// 3. файл перейменовується за ключем `key`.
     ///
     /// Час файлу лишається тим самим (ADR-0077). Повторний виклик після збою на будь-якому кроці
-    /// безпечний: поки ім'я не змінене, кроки 1–2 повторюються спочатку. Якщо файл із ключем `duress`
+    /// безпечний: поки ім'я не змінене, кроки 1–2 повторюються спочатку. Якщо файл із ключем `key`
     /// уже є, нічого не робить.
     ///
     /// # Помилки
     ///
-    /// [`StoreError::NoProfile`], якщо немає ні файлу ключа `duress`, ні файлу з іменем `spare`.
+    /// [`StoreError::NoProfile`], якщо немає ні файлу ключа `key`, ні файлу з іменем `claim`.
     pub fn take_spare<R: CryptoRng + ?Sized>(
         &mut self,
-        spare: &[u8; SPARE_LEN],
-        duress: &ProfileKey,
+        claim: &[u8; CLAIM_LEN],
+        key: &ProfileKey,
         rng: &mut R,
     ) -> Result<(), StoreError> {
-        self.take_spare_inner(spare, duress.as_bytes(), rng)
+        self.take_spare_inner(claim, key.as_bytes(), rng)
     }
 
     fn take_spare_inner<R: CryptoRng + ?Sized>(
         &mut self,
-        spare: &[u8; SPARE_LEN],
-        duress: &[u8; 32],
+        claim: &[u8; CLAIM_LEN],
+        key: &[u8; 32],
         rng: &mut R,
     ) -> Result<(), StoreError> {
-        let target = self.path.join(file_name(duress));
+        let target = self.path.join(file_name(key));
         if self.files.contains(&target) {
             return Ok(());
         }
-        let source = self.path.join(name_of(spare, EXTENSION));
+        let source = self.path.join(name_of(claim, EXTENSION));
         let position = self.files.iter().position(|file| *file == source);
         let position = position.ok_or(StoreError::NoProfile)?;
 
@@ -496,7 +496,7 @@ impl ProfileDir {
         let mut file = File::options().write(true).open(&source)?;
         scrub_head(&mut file, rng)?;
         failpoint::hit("takeover:after_scrub");
-        let head = build_head(&self.path, duress, rng)?;
+        let head = build_head(&self.path, key, rng)?;
         file.seek(SeekFrom::Start(0))?;
         file.write_all(&head)?;
         file.sync_all()?;
@@ -508,40 +508,6 @@ impl ProfileDir {
         sync_dir(&self.path)?;
         failpoint::hit("takeover:after_rename");
         self.files[position] = target;
-        Ok(())
-    }
-
-    /// Затирає запасний файл, як у щойно створеному профілі: початок — випадковими байтами, ім'я —
-    /// випадкове. Так звільняється decoy записів `Duress`, яких запис `Normal` не знав (файл слотів до
-    /// ADR-0096), коли перший новий додатковий PIN — `Nuke`. Час файлу лишається тим самим.
-    ///
-    /// # Помилки
-    ///
-    /// [`StoreError::NoProfile`], якщо `active` не відкриває жодного файлу каталогу.
-    pub fn scrub_spare<R: CryptoRng + ?Sized>(
-        &mut self,
-        active: &ProfileKey,
-        rng: &mut R,
-    ) -> Result<(), StoreError> {
-        self.scrub_spare_inner(active.as_bytes(), rng)
-    }
-
-    fn scrub_spare_inner<R: CryptoRng + ?Sized>(
-        &mut self,
-        active: &[u8; 32],
-        rng: &mut R,
-    ) -> Result<(), StoreError> {
-        let source = self.other_file(active)?.to_path_buf();
-        let times = times_of(&source)?;
-        let mut file = File::options().write(true).open(&source)?;
-        scrub_head(&mut file, rng)?;
-        file.set_times(times)?;
-        drop(file);
-        let target = self.path.join(random_name(rng, EXTENSION));
-        fs::rename(&source, &target)?;
-        sync_dir(&self.path)?;
-        let position = self.files.iter().position(|file| *file == source);
-        self.files[position.ok_or(StoreError::BadDirectory)?] = target;
         Ok(())
     }
 
@@ -667,24 +633,11 @@ impl ProfileDir {
     /// Як [`Self::take_spare`].
     pub fn take_spare_raw<R: CryptoRng + ?Sized>(
         &mut self,
-        spare: &[u8; SPARE_LEN],
-        duress: &[u8; 32],
+        claim: &[u8; CLAIM_LEN],
+        key: &[u8; 32],
         rng: &mut R,
     ) -> Result<(), StoreError> {
-        self.take_spare_inner(spare, duress, rng)
-    }
-
-    /// Те саме, що [`Self::scrub_spare`], із сирим ключем.
-    ///
-    /// # Помилки
-    ///
-    /// Як [`Self::scrub_spare`].
-    pub fn scrub_spare_raw<R: CryptoRng + ?Sized>(
-        &mut self,
-        active: &[u8; 32],
-        rng: &mut R,
-    ) -> Result<(), StoreError> {
-        self.scrub_spare_inner(active, rng)
+        self.take_spare_inner(claim, key, rng)
     }
 
     /// Те саме, що [`Self::spare_name`], із сирим ключем.
@@ -692,7 +645,7 @@ impl ProfileDir {
     /// # Помилки
     ///
     /// Як [`Self::spare_name`].
-    pub fn spare_name_raw(&self, active: &[u8; 32]) -> Result<[u8; SPARE_LEN], StoreError> {
+    pub fn spare_name_raw(&self, active: &[u8; 32]) -> Result<[u8; CLAIM_LEN], StoreError> {
         name_bytes(self.other_file(active)?)
     }
 

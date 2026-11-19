@@ -44,6 +44,7 @@ pub const FAILPOINTS: &[&str] = &[
     "takeover:after_scrub",
     "takeover:after_head",
     "takeover:after_rename",
+    "provision:before_close",
 ];
 
 #[cfg(feature = "test-support")]
@@ -57,3 +58,10 @@ pub(crate) fn hit(name: &'static str) {
 #[cfg(not(feature = "test-support"))]
 #[inline(always)]
 pub(crate) const fn hit(_name: &'static str) {}
+
+/// Точка падіння в коді викликача (`qrier-core`: особа нового профілю записана, база ще не закрита,
+/// ADR-0098). Без фічі `test-support` не робить нічого.
+#[inline]
+pub fn external(name: &'static str) {
+    hit(name);
+}

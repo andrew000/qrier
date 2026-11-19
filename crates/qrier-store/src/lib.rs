@@ -6,7 +6,7 @@
 //!
 //! Каталог профілів ([`ProfileDir`]) завжди містить рівно два файли однакової сталої довжини `S`:
 //! база займає початок файлу, а решта є випадковими байтами. Файл другого профілю існує навіть
-//! тоді, коли duress-PIN немає. Ім'я файлу виводиться з ключа, тому чужий файл ніколи не
+//! тоді, коли другого профілю немає (ADR-0098). Ім'я файлу виводиться з ключа, тому чужий файл ніколи не
 //! відкривається: спроба чужим ключем на файлі після падіння змінила б його (ADR-0026).
 //!
 //! Повний опис наведено в `docs/plan-store.md` і `docs/crates/qrier-store.md`.
@@ -66,6 +66,7 @@ pub use conn::set_memory_security;
 pub use error::StoreError;
 #[cfg(feature = "test-support")]
 pub use failpoint::FAILPOINTS;
+pub use failpoint::external as failpoint;
 pub use handoff::{ContactStats, HANDOFF_PERCENT, HANDOFF_RETENTION_SECONDS, HANDOFF_ROW_BYTES};
 pub use history::{ContactMarks, OUTBOX_PERCENT, OUTBOX_ROW_BYTES, OutboxEntry};
 pub use inbox::{InboxEntry, InboxItem, MAX_LAMPORT};

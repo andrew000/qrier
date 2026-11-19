@@ -205,51 +205,58 @@ async fn nuke_and_lock_without_an_open_profile_keep_the_phase() {
     assert_eq!(w.session.state().await.phase, Phase::Locked);
 }
 
-/// Додати PIN із decoy — та сама відповідь, що й неправильний PIN (ADR-0072).
+/// ADR-0098: дії з PIN однакові з обох профілів, лише з відкритого профілю і лише з PIN саме відкритого
+/// профілю: PIN іншого профілю — та сама відповідь, що й неправильний PIN.
 #[tokio::test(flavor = "current_thread")]
-async fn adding_a_pin_from_the_decoy_is_indistinguishable_from_a_wrong_pin() {
-    let w = world("session decoy", false);
+async fn pin_actions_are_the_same_from_both_profiles_and_bound_to_the_open_one() {
+    let w = world("session twins", false);
     create(&w, true).await.unwrap();
     assert!(matches!(
         w.session
-            .add_pin(SlotKind::Normal, pin("111111"), pin("999999"))
-            .await,
-        Err(SessionError::State)
-    ));
-    assert!(matches!(
-        w.session
-            .add_pin(SlotKind::Duress, pin("111111"), pin("99"))
+            .set_pin(SlotKind::Profile, pin("111111"), pin("99"))
             .await,
         Err(SessionError::ShortPin)
     ));
     assert!(matches!(
         w.session
-            .add_pin(SlotKind::Duress, pin("000000"), pin("999999"))
+            .set_pin(SlotKind::Profile, pin("000000"), pin("999999"))
             .await,
         Err(SessionError::WrongPin)
     ));
     w.session
-        .add_pin(SlotKind::Duress, pin("111111"), pin("999999"))
+        .set_pin(SlotKind::Profile, pin("111111"), pin("999999"))
         .await
         .unwrap();
     w.session.lock().await.unwrap();
     assert!(
         matches!(
             w.session
-                .add_pin(SlotKind::Duress, pin("111111"), pin("888888"))
+                .set_pin(SlotKind::Profile, pin("111111"), pin("888888"))
                 .await,
             Err(SessionError::State)
         ),
         "лише з відкритого профілю"
     );
-    w.session.unlock(pin("999999")).await.unwrap();
-    // У decoy користувач вводить свій (decoy) PIN — і чує те саме, що на неправильний.
-    let decoy = w
-        .session
-        .add_pin(SlotKind::Nuke, pin("999999"), pin("777777"))
-        .await;
-    assert!(matches!(decoy, Err(SessionError::WrongPin)), "{decoy:?}");
-    w.session.lock().await.unwrap();
+    for (own, other) in [("111111", "999999"), ("999999", "111111")] {
+        w.session.unlock(pin(own)).await.unwrap();
+        for kind in [SlotKind::Profile, SlotKind::Nuke] {
+            let by_other = w.session.set_pin(kind, pin(other), pin("777777")).await;
+            assert!(
+                matches!(by_other, Err(SessionError::WrongPin)),
+                "{own}: {by_other:?}"
+            );
+        }
+        w.session
+            .set_pin(SlotKind::Nuke, pin(own), pin("777777"))
+            .await
+            .unwrap();
+        w.session.lock().await.unwrap();
+    }
+    // Обидва профілі лишилися й відкриваються своїми PIN.
+    for own in ["111111", "999999"] {
+        w.session.unlock(pin(own)).await.unwrap();
+        w.session.lock().await.unwrap();
+    }
 }
 
 /// Секрети, що лишилися від невдалого створення, не блокують нового профілю.
@@ -465,29 +472,29 @@ async fn core_events_and_the_end_of_the_node_reach_the_hooks() {
     session.lock().await.unwrap();
 }
 
-/// Знахідка №12 (2026-11-18): два `add_pin` поспіль без очікування першого серіалізуються замком сесії
-/// — обидва слоти записано, жоден не затер іншого; основний PIN відкриває той самий профіль. Новий PIN,
-/// що вже відкриває слот (зокрема основний), — та сама відповідь, що й неправильний PIN.
+/// Знахідка №12 (2026-11-18): два `set_pin` поспіль без очікування першого серіалізуються замком сесії
+/// — обидва записи є, жоден не затер іншого; PIN відкритого профілю відкриває той самий профіль. Новий PIN,
+/// що вже відкриває запис (зокрема цей профіль), — та сама відповідь, що й неправильний PIN.
 #[tokio::test(flavor = "current_thread")]
-async fn concurrent_add_pin_calls_are_serialized_and_never_touch_the_normal_pin() {
+async fn concurrent_set_pin_calls_are_serialized_and_never_touch_the_open_profile() {
     let w = world("session concurrent add pin", false);
     create(&w, true).await.unwrap();
     let real = w.session.unlocked().await.unwrap().core.my_fingerprint();
-    let (duress, nuke) = tokio::join!(
+    let (second, nuke) = tokio::join!(
         w.session
-            .add_pin(SlotKind::Duress, pin("111111"), pin("999999")),
+            .set_pin(SlotKind::Profile, pin("111111"), pin("999999")),
         w.session
-            .add_pin(SlotKind::Nuke, pin("111111"), pin("000000")),
+            .set_pin(SlotKind::Nuke, pin("111111"), pin("000000")),
     );
-    duress.unwrap();
+    second.unwrap();
     nuke.unwrap();
-    // Той самий вид — заміна (ADR-0096), тож тут — основний і PIN іншого виду.
+    // Той самий вид — заміна (ADR-0096), тож тут — PIN цього профілю й PIN іншого виду.
     for (kind, taken) in [
-        (SlotKind::Duress, "111111"),
+        (SlotKind::Profile, "111111"),
         (SlotKind::Nuke, "999999"),
-        (SlotKind::Duress, "000000"),
+        (SlotKind::Profile, "000000"),
     ] {
-        let result = w.session.add_pin(kind, pin("111111"), pin(taken)).await;
+        let result = w.session.set_pin(kind, pin("111111"), pin(taken)).await;
         assert!(
             matches!(result, Err(SessionError::WrongPin)),
             "{taken}: {result:?}"
@@ -495,14 +502,14 @@ async fn concurrent_add_pin_calls_are_serialized_and_never_touch_the_normal_pin(
     }
     w.session.lock().await.unwrap();
     w.session.unlock(pin("999999")).await.unwrap();
-    let decoy = w.session.unlocked().await.unwrap().core.my_fingerprint();
-    assert_ne!(decoy, real, "PIN примусу відкриває decoy");
+    let second = w.session.unlocked().await.unwrap().core.my_fingerprint();
+    assert_ne!(second, real, "PIN другого профілю відкриває інший профіль");
     w.session.lock().await.unwrap();
     w.session.unlock(pin("111111")).await.unwrap();
     assert_eq!(
         w.session.unlocked().await.unwrap().core.my_fingerprint(),
         real,
-        "основний PIN — той самий профіль"
+        "PIN першого профілю — той самий профіль"
     );
     w.session.lock().await.unwrap();
     // PIN стирання записано: він знищує профіль і відкриває новий.

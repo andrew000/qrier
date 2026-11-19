@@ -269,7 +269,7 @@ fn screens() -> Vec<(&'static str, Ui, f32)> {
     let mut settings = main_window(t0);
     settings.update(Message::Open(Pane::Settings));
     settings.update(Message::Status(Ok(status(false))));
-    settings.update(Message::PinKind(SlotKind::Duress));
+    settings.update(Message::PinKind(SlotKind::Profile));
     settings.update(Message::Tick(t0 + Duration::from_secs(1)));
     settings.update(Message::HoldPress);
     settings.update(Message::Tick(t0 + Duration::from_secs(1)));

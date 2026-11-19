@@ -125,7 +125,7 @@ impl Shell {
             Effect::AddPin { kind, normal, new } => Task::perform(
                 async move {
                     reply(
-                        app.add_pin(kind, normal.into_inner(), new.into_inner())
+                        app.set_pin(kind, normal.into_inner(), new.into_inner())
                             .await,
                     )
                 },

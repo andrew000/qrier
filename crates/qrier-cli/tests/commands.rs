@@ -502,7 +502,7 @@ fn pin_prompt_goes_only_to_the_prompt_stream() {
             "PIN: ",
         ),
         (
-            command("pin", &["--duress"]),
+            command("pin", &["--second-profile"]),
             &b"666666\n777777\n"[..],
             "PIN: Новий PIN: ",
         ),

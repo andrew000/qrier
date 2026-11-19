@@ -451,7 +451,7 @@ impl Default for Main {
             editing_label: None,
             status: None,
             nearby: dto::Nearby::default(),
-            pin_kind: SlotKind::Duress,
+            pin_kind: SlotKind::Profile,
             normal_pin: Zeroizing::default(),
             new_pin: Zeroizing::default(),
             repeat_pin: Zeroizing::default(),
@@ -930,7 +930,7 @@ impl Ui {
                 match result {
                     Ok(()) => {
                         self.main.notice = Some(
-                            if kind == SlotKind::Duress {
+                            if kind == SlotKind::Profile {
                                 strings::DURESS_ADDED
                             } else {
                                 strings::NUKE_ADDED

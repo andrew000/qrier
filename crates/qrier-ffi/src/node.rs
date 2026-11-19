@@ -235,6 +235,9 @@ fn hooks(
                 kind: DiagnosticKind::Stopped,
                 detail: String::new(),
             });
+            // Як на блокуванні: наступним може відкритися інший профіль, і він не має бачити подій цього
+            // (рішення власника 2026-11-19, ADR-0098, п. 7). Запис вище лишається лише у файлі debug-збірки.
+            stop_journal.clear();
             stop_sink.on_event(NodeEvent::Stopped);
         }),
     }
@@ -434,29 +437,31 @@ impl QrierNode {
         .await
     }
 
-    /// Додає PIN примусу чи стирання. У decoy відповідь та сама, що на неправильний PIN.
+    /// Замінює другий профіль або записує PIN стирання з відкритого профілю (ADR-0098): однаково з
+    /// будь-якого профілю. `current_pin` має відкривати саме відкритий профіль; інакше — та сама відповідь,
+    /// що й на неправильний PIN.
     ///
     /// # Помилки
     ///
     /// [`QrierError::WrongPin`]; [`QrierError::ShortPin`] для нового PIN; [`QrierError::State`].
-    pub async fn add_pin(
+    pub async fn set_pin(
         &self,
         kind: PinKind,
-        normal_pin: Vec<u8>,
+        current_pin: Vec<u8>,
         new_pin: Vec<u8>,
     ) -> Result<(), QrierError> {
-        let (normal, new) = (pin(normal_pin)?, pin(new_pin)?);
+        let (current, new) = (pin(current_pin)?, pin(new_pin)?);
         let kind = match kind {
-            PinKind::Duress => SlotKind::Duress,
+            PinKind::SecondProfile => SlotKind::Profile,
             PinKind::Nuke => SlotKind::Nuke,
         };
         self.run(move |shared| async move {
             let result = shared
                 .session
-                .add_pin(kind, normal, new)
+                .set_pin(kind, current, new)
                 .await
                 .map_err(QrierError::from);
-            shared.note("addPin", &result);
+            shared.note("setPin", &result);
             result
         })
         .await

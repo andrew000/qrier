@@ -43,7 +43,7 @@
 | `unlock(pin)` | `profile::open` → `Core::spawn` | — або `WrongPin` |
 | `lock` | `Core::close` | — |
 | `nuke` | `Core::close` → `profile::wipe` | — ; далі екран створення |
-| `add_pin(kind, normal, new)` | `profile::add_pin` | — або `WrongPin` (і в decoy) |
+| `set_pin(kind, current, new)` | `Session::set_pin` → `profile::replace_other` чи `set_nuke` | — або `WrongPin` (однаково з обох профілів; PIN іншого профілю — теж `WrongPin`) |
 | `export_card(days)` | `Core::my_card` → `card::encode` | байти файлу; діалог збереження — в адаптері |
 | `inspect_card(bytes)` | `card::decode` | токен, відбиток, строк дії, «вже контакт» |
 | `add_contact(token, mutual, verified, label)` | `Core::add_contact` (+ `verify`, `set_label`) | `node_id` |
@@ -54,7 +54,7 @@
 | `nearby` | проєкція | знайдені вузли й останні зустрічі |
 | `discovery` | ознака `LanTransport::heard` | чи чув транспорт хоч один анонс mDNS (`None` — профіль закрито) |
 
-**Помилки** — `dto::Failure { code, message }`. Будь-яка відмова PIN має код `wrongPin` і текст «PIN не підходить»: і для неправильного PIN, і для «додати PIN» у decoy (відповідь власника 6).
+**Помилки** — `dto::Failure { code, message }`. Будь-яка відмова PIN має код `wrongPin` і текст «PIN не підходить»: і для неправильного PIN, і для PIN іншого профілю в дії з PIN (ADR-0098).
 
 **Події** — `dto::Event`: `MessageReceived`, `StatusChanged` (у кур'єрів, доставлено, строк минув), `NearbyChanged`, `StorageWarning` (заповнення від 90 %), `Stopped` (цикл вузла закінчився сам). Ідуть каналом у підписку iced.
 
@@ -130,7 +130,8 @@
 
 - **`tests/app.rs`** — логіка команд на малих профілях, рантайм tokio на весь процес:
   - створення з поступом, блокування й розблокування, перезапуск, знищення й нове створення;
-  - нерозрізненність «додати PIN» у decoy і неправильного PIN (текст і затримка в межах ×3);
+  - той самий сценарій дій із PIN з X і з Y дає ті самі відповіді, а час відмов — у межах ×3 (ADR-0098);
+  - профіль версії 1 не відкривається жодним PIN, а після видалення каталогу за `upgrade-notes.md` створюється новий;
   - картки й токени, мітки, звірення;
   - межі тексту;
   - режим і мітки після блокування;

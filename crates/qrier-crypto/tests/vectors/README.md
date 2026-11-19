@@ -23,4 +23,6 @@
 
 ## Власні
 
-`qrier-hybrid-kem-v1.json`, `qrier-hybrid-sig-v1.json`, `qrier-session-init-v1.json`, `qrier-ratchet-v1.json`, `qrier-tags-v1.json`, `qrier-sender-key-v1.json`, `qrier-pow-v1.json` і `qrier-pin-slots-v1.json` створює [`examples/gen_qrier_kats.rs`](../../examples/gen_qrier_kats.rs). Вони фіксують формат власних конструкцій і **не є незалежною перевіркою правильності**, бо створені цим самим кодом. Правило змін (рішення власника): **до v0.1.0 KAT перегенеруються без зміни версії контексту; після цього лише з новою версією контексту KDF і записом в ADR.**
+`qrier-hybrid-kem-v1.json`, `qrier-hybrid-sig-v1.json`, `qrier-session-init-v1.json`, `qrier-ratchet-v1.json`, `qrier-tags-v1.json`, `qrier-sender-key-v1.json`, `qrier-pow-v1.json` і `qrier-pin-slots-v2.json` створює [`examples/gen_qrier_kats.rs`](../../examples/gen_qrier_kats.rs). Вони фіксують формат власних конструкцій і **не є незалежною перевіркою правильності**, бо створені цим самим кодом. Правило змін (рішення власника): **до v0.1.0 KAT перегенеруються без зміни версії контексту; після цього лише з новою версією контексту KDF і записом в ADR.**
+
+`qrier-pin-slots-v1.json` і `qrier-pin-slots-v1-r2.json` заморожено: це файли слотів версії 1 (до ADR-0096 і після). Тест `version_1_files_open_with_no_pin` перевіряє, що новий код не відкриває їх жодним PIN (ADR-0098). Версію 2 з новим контекстом KDF (`qrier 2026-11-19 pin-slot v2`) фіксує `qrier-pin-slots-v2.json`.

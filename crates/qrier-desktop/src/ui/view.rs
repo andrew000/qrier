@@ -73,7 +73,7 @@ struct KindOption(SlotKind);
 
 impl fmt::Display for KindOption {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(if self.0 == SlotKind::Duress {
+        f.write_str(if self.0 == SlotKind::Profile {
             strings::PIN_DURESS
         } else {
             strings::PIN_NUKE
@@ -1046,7 +1046,7 @@ fn settings(ui: &Ui, c: Colors) -> El<'_> {
         c,
     ));
 
-    let kinds = vec![KindOption(SlotKind::Duress), KindOption(SlotKind::Nuke)];
+    let kinds = vec![KindOption(SlotKind::Profile), KindOption(SlotKind::Nuke)];
     let mut pin = column![
         title(strings::EXTRA_PIN),
         pick_list(kinds, Some(KindOption(main.pin_kind)), |k: KindOption| {
@@ -1055,12 +1055,12 @@ fn settings(ui: &Ui, c: Colors) -> El<'_> {
         .padding(6)
     ]
     .spacing(10);
-    if main.pin_kind == SlotKind::Duress {
+    if main.pin_kind == SlotKind::Profile {
         pin = pin.push(warning(text(strings::DURESS_WARNING).size(14), c));
     }
     // Один нейтральний рядок, однаковий завжди: вікно не знає й не каже, чи є вже такий PIN.
     pin = pin.push(muted(
-        if main.pin_kind == SlotKind::Duress {
+        if main.pin_kind == SlotKind::Profile {
             strings::DURESS_REPLACE
         } else {
             strings::NUKE_REPLACE

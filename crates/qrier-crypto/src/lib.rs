@@ -51,7 +51,7 @@ pub use kem::{HybridCiphertext, HybridKemPublicKey, HybridKemSecretKey, SharedSe
 pub use noise::{
     InitiatorPattern, LinkKey, NoiseHandshake, NoisePrologue, NoiseTransport, ResponderPattern,
 };
-pub use pin_slots::{Added, ProfileKey, SPARE_LEN, SlotFile, SlotKind, SlotParams, Unlocked};
+pub use pin_slots::{CLAIM_LEN, ProfileKey, SlotFile, SlotKind, SlotParams, Unlocked};
 pub use pow::{PowParams, pow_solve, pow_verify};
 pub use prekey::{
     ContactCommitment, PreKeyBundle, PreKeyId, PreKeyKind, PreKeyPool, PreKeyPublic,

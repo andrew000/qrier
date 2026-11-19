@@ -1,5 +1,6 @@
-//! Один запис кожного виду, заміна PIN примусу й стирання (рішення власника 2026-11-18, гілка
-//! `core-pin-slots`, ADR-0096): профілі старого формату, збій посеред заміни, вигляд файлів зовні.
+//! Два рівноправні профілі (рішення власника 2026-11-19, гілка `twin-profiles`, ADR-0098): заміна другого
+//! профілю й PIN стирання з будь-якого боку, збій посеред заміни, вигляд файлів зовні, перше відкриття,
+//! файл слотів версії 1. Кожен сценарій — з профілю X і з профілю Y.
 
 mod common;
 
@@ -10,6 +11,7 @@ use std::time::SystemTime;
 use common::{NOW, POW, TempDir, TestRng};
 use qrier_core::NodeParams;
 use qrier_core::profile::{self, CoreError, Size};
+use qrier_crypto::kdf::derive_key;
 use qrier_crypto::pin_slots::MIN_MEM_KIB;
 use qrier_crypto::{NodeId, SlotKind, SlotParams};
 use qrier_keystore::{FileStore, SecretStore, insecure_file};
@@ -21,6 +23,9 @@ const FAST: SlotParams = SlotParams {
     parallelism: 1,
 };
 const LEN: u64 = 1024 * 1024;
+/// PIN профілю, створеного разом із каталогом (X), і першого другого профілю (Y).
+const X: &str = "111111";
+const Y: &str = "999999";
 
 /// Профіль у тимчасовому каталозі.
 struct Profile {
@@ -41,14 +46,18 @@ impl Profile {
     }
 
     fn create(label: &str) -> Self {
+        Self::create_with(label, FAST)
+    }
+
+    fn create_with(label: &str, params: SlotParams) -> Self {
         let mut p = Self::new(label);
         let (path, secrets) = (p.path(), p.secrets());
         profile::create(
             &path,
             &secrets,
             Size::Test(LEN),
-            FAST,
-            b"111111",
+            params,
+            X.as_bytes(),
             NOW,
             &mut p.rng,
         )
@@ -56,7 +65,14 @@ impl Profile {
         p
     }
 
-    /// Копія фікстури старого формату (`tests/fixtures/legacy-slots`).
+    /// X і Y: Y — заміною з X.
+    fn twins(label: &str) -> Self {
+        let mut p = Self::create(label);
+        p.set(X, SlotKind::Profile, Y).unwrap();
+        p
+    }
+
+    /// Копія фікстури версії 1 (`tests/fixtures/legacy-slots`).
     fn legacy(label: &str) -> Self {
         let p = Self::new(label);
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy-slots");
@@ -77,53 +93,82 @@ impl Profile {
         insecure_file(&self.root.join("secrets"))
     }
 
-    fn add(&mut self, kind: SlotKind, pin: &str) -> Result<(), CoreError> {
+    /// Дія з PIN без відкритого профілю: з того профілю, який відкриває `current`.
+    fn set(&mut self, current: &str, kind: SlotKind, pin: &str) -> Result<(), CoreError> {
+        self.set_from(None, current, kind, pin)
+    }
+
+    fn set_from(
+        &mut self,
+        open_slot: Option<u8>,
+        current: &str,
+        kind: SlotKind,
+        pin: &str,
+    ) -> Result<(), CoreError> {
         let (path, secrets) = (self.path(), self.secrets());
-        profile::add_pin(
+        let action = match kind {
+            SlotKind::Profile => profile::replace_other,
+            SlotKind::Nuke => profile::set_nuke,
+        };
+        action(
             &path,
             &secrets,
-            b"111111",
-            kind,
+            open_slot,
+            current.as_bytes(),
             pin.as_bytes(),
             &mut self.rng,
         )
     }
 
-    fn open(&mut self, pin: &str) -> Result<NodeId, CoreError> {
+    fn open_with(&mut self, pin: &str, params: SlotParams) -> Result<profile::Opened, CoreError> {
         let (path, secrets) = (self.path(), self.secrets());
-        let opened = profile::open(
+        profile::open(
             &path,
             &secrets,
             pin.as_bytes(),
-            FAST,
+            params,
             NodeParams::new(POW),
             NOW,
             &mut self.rng,
-        )?;
+        )
+    }
+
+    fn open(&mut self, pin: &str) -> Result<NodeId, CoreError> {
+        let opened = self.open_with(pin, FAST)?;
         let id = opened.node.node_id();
         opened.node.into_store().close(NOW).unwrap();
         Ok(id)
     }
 
+    fn slot(&mut self, pin: &str) -> u8 {
+        let opened = self.open_with(pin, FAST).unwrap();
+        let slot = opened.slot;
+        opened.node.into_store().close(NOW).unwrap();
+        slot
+    }
+
+    fn pepper(&self) -> [u8; 32] {
+        *self.secrets().load().unwrap().pepper()
+    }
+
     /// Вид запису, який відкриває PIN, — без дії (стирання не запускається).
     fn kind_of(&self, pin: &str) -> Option<SlotKind> {
-        let pepper = *self.secrets().load().unwrap().pepper();
         let dir = ProfileDir::open(&self.path(), &mut TestRng::new(b"kind")).unwrap();
         dir.read_slots()
             .unwrap()
-            .unlock(pin.as_bytes(), &pepper)
+            .unlock(pin.as_bytes(), &self.pepper())
             .ok()
             .map(|opened| opened.kind())
     }
 
-    /// Чи PIN стирання справді стирає: на копії каталогу.
-    fn nukes(&self, pin: &str) -> bool {
+    /// Чи PIN стирання справді стирає: на копії каталогу. `alive` — PIN профілю, що до того відкривався.
+    fn nukes(&self, pin: &str, alive: &str) -> bool {
         let mut copy = Profile::new("nuke copy");
         copy_dir(&self.path(), &copy.path());
         std::fs::copy(self.root.join("secrets"), copy.root.join("secrets")).unwrap();
-        let before = copy.open("111111");
+        let before = copy.open(alive);
         let fresh = copy.open(pin);
-        fresh.is_ok() && copy.open("111111").is_err() && before.is_ok()
+        fresh.is_ok() && copy.open(alive).is_err() && before.is_ok()
     }
 }
 
@@ -139,142 +184,168 @@ fn wrong(result: Result<NodeId, CoreError>) -> bool {
     matches!(result, Err(CoreError::WrongPin))
 }
 
-// --- Профіль старого формату (п. 3, Л1) ---------------------------------------------------------------
+/// Обидва порядки: з X (Y — інший) і з Y (X — інший).
+const SIDES: [(&str, &str); 2] = [(X, Y), (Y, X)];
 
-/// Профіль, створений до ADR-0096 (два PIN примусу, перший мертвий, і PIN стирання): новий код
-/// відкриває його як раніше; перший новий додатковий PIN скасовує **всі** старі, зокрема PIN стирання.
+// --- Файл слотів версії 1 (рішення власника 2026-11-19) ----------------------------------------------
+
+/// Профіль версії 1 (фікстура: основний, мертвий PIN примусу, живий PIN примусу, PIN стирання): жоден PIN
+/// нічого не відкриває, відповідь — як на неправильний PIN, і нічого не пишеться; старий PIN стирання
+/// більше не стирає.
 #[test]
-fn a_legacy_profile_keeps_working_until_the_first_new_extra_pin_cancels_all_old_ones() {
-    let mut p = Profile::legacy("legacy duress");
-    let real = p.open("111111").unwrap();
-    let decoy = p.open("888888").unwrap();
-    assert_ne!(decoy, real);
-    assert!(
-        wrong(p.open("999999")),
-        "мертвий старий PIN примусу — як неправильний"
-    );
-    assert!(wrong(p.open("123456")));
-    assert_eq!(p.kind_of("000000"), Some(SlotKind::Nuke));
-    assert!(p.nukes("000000"), "старий PIN стирання до оновлення стирає");
-
-    p.add(SlotKind::Duress, "777777").unwrap();
-
-    for old in ["999999", "888888", "000000"] {
-        assert!(
-            wrong(p.open(old)),
-            "{old} після першого нового PIN — як неправильний"
-        );
-    }
-    assert_eq!(
-        p.open("111111").unwrap(),
-        real,
-        "основний PIN — той самий профіль"
-    );
-    let fresh = p.open("777777").unwrap();
-    assert_ne!(fresh, decoy, "новий decoy, а не старий");
-    assert_ne!(fresh, real);
-}
-
-/// Те саме, коли перший новий PIN — PIN стирання: старий decoy знищується разом із записом.
-#[test]
-fn a_legacy_profile_first_new_nuke_pin_cancels_the_old_duress_too() {
-    let mut p = Profile::legacy("legacy nuke");
-    let real = p.open("111111").unwrap();
-    let names_before = file_names(&p.path());
-    p.add(SlotKind::Nuke, "555555").unwrap();
-    for old in ["999999", "888888", "000000"] {
-        assert!(wrong(p.open(old)), "{old}");
-    }
-    assert_eq!(p.open("111111").unwrap(), real);
-    assert_eq!(p.kind_of("555555"), Some(SlotKind::Nuke));
-    let names_after = file_names(&p.path());
-    assert_eq!(names_before.len(), names_after.len());
-    assert_ne!(
-        names_before, names_after,
-        "старий decoy перейменовано на випадкове ім'я"
-    );
-}
-
-// --- Заміна ------------------------------------------------------------------------------------------
-
-#[test]
-fn a_second_pin_of_a_kind_replaces_the_first() {
-    let mut p = Profile::create("replace");
-    let real = p.open("111111").unwrap();
-    p.add(SlotKind::Duress, "999999").unwrap();
-    p.add(SlotKind::Nuke, "000000").unwrap();
-    let first = p.open("999999").unwrap();
-    p.add(SlotKind::Duress, "888888").unwrap();
-    p.add(SlotKind::Nuke, "555555").unwrap();
-    assert!(wrong(p.open("999999")));
-    assert_eq!(
-        p.kind_of("000000"),
-        None,
-        "старий PIN стирання нічого не відкриває"
-    );
-    let second = p.open("888888").unwrap();
-    assert_ne!(second, first, "замінений decoy знищено, новий — інший");
-    assert_eq!(p.open("111111").unwrap(), real);
-    assert!(p.nukes("555555"));
-    // Слотів не бракує ніколи.
-    for round in 0..10 {
-        p.add(SlotKind::Duress, &format!("{round}00000")).unwrap();
-        p.add(SlotKind::Nuke, &format!("{round}22222")).unwrap();
-    }
-    assert_eq!(p.open("111111").unwrap(), real);
-    assert!(p.open("900000").is_ok());
-}
-
-/// П. 4: запис decoy не вказує ні на справжній профіль, ні на PIN стирання. Його підказка — ім'я
-/// запасного файлу до заміни — після заміни не збігається з жодним файлом каталогу.
-#[test]
-fn the_decoy_record_points_at_nothing_that_exists() {
-    let mut p = Profile::create("hint");
-    p.add(SlotKind::Nuke, "000000").unwrap();
-    p.add(SlotKind::Duress, "999999").unwrap();
-    p.add(SlotKind::Duress, "888888").unwrap();
-    let pepper = *p.secrets().load().unwrap().pepper();
-    let dir = ProfileDir::open(&p.path(), &mut TestRng::new(b"hint")).unwrap();
-    let opened = dir
-        .read_slots()
-        .unwrap()
-        .unlock(b"888888", &pepper)
-        .unwrap();
-    let spare = opened.spare().copied().unwrap();
-    let hex: String = spare.iter().map(|byte| format!("{byte:02x}")).collect();
-    for name in file_names(&p.path()) {
-        assert!(
-            !name.starts_with(&hex),
-            "підказка decoy збігається з файлом {name}"
-        );
-    }
-}
-
-/// П. 6: з decoy `add_pin` відповідає як неправильний PIN — і нічого не змінює.
-#[test]
-fn adding_a_pin_from_the_decoy_answers_like_a_wrong_pin_and_changes_nothing() {
-    let mut p = Profile::create("from decoy");
-    p.add(SlotKind::Duress, "999999").unwrap();
-    p.add(SlotKind::Nuke, "000000").unwrap();
-    let before = snapshot(&p.path());
-    for kind in [SlotKind::Duress, SlotKind::Nuke] {
-        for new in ["777777", "111111", "000000", "999999"] {
-            let (path, secrets) = (p.path(), p.secrets());
-            let result =
-                profile::add_pin(&path, &secrets, b"999999", kind, new.as_bytes(), &mut p.rng);
+fn a_version_1_profile_opens_with_no_pin_and_writes_nothing() {
+    let mut p = Profile::legacy("version 1");
+    let before = raw(&p.path());
+    for pin in ["111111", "999999", "888888", "000000", "123456"] {
+        assert!(wrong(p.open(pin)), "{pin}");
+        for kind in [SlotKind::Profile, SlotKind::Nuke] {
             assert!(
-                matches!(result, Err(CoreError::WrongPin)),
-                "{kind:?} {new}: {result:?}"
+                matches!(p.set(pin, kind, "777777"), Err(CoreError::WrongPin)),
+                "{pin} {kind:?}"
             );
-            let wrong =
-                profile::add_pin(&path, &secrets, b"424242", kind, new.as_bytes(), &mut p.rng);
-            assert!(matches!(wrong, Err(CoreError::WrongPin)));
         }
     }
-    assert_eq!(snapshot(&p.path()), before);
+    assert_eq!(raw(&p.path()), before, "версія 1 не змінилась");
+    assert!(p.secrets().load().is_ok(), "секрети не знищено");
 }
 
-// --- Вигляд файлів зовні (п. 6 уточнень) -------------------------------------------------------------
+// --- Заміна й PIN стирання з обох боків ----------------------------------------------------------------
+
+/// Заміна другого профілю з X і з Y: інший профіль — новий, свій — той самий, старий PIN іншого — як
+/// неправильний; повторна заміна — так само.
+#[test]
+fn the_other_profile_is_replaced_the_same_way_from_either_side() {
+    let mut p = Profile::create("replace");
+    let x = p.open(X).unwrap();
+    assert!(wrong(p.open(Y)), "Y ще немає");
+    p.set(X, SlotKind::Profile, Y).unwrap();
+    let mut ids = [x, p.open(Y).unwrap()];
+    assert_ne!(ids[0], ids[1]);
+    let mut pins = [X.to_owned(), Y.to_owned()];
+    for round in 0..4 {
+        let (me, other) = (round % 2, 1 - round % 2);
+        let new = format!("{round}33333");
+        p.set(&pins[me].clone(), SlotKind::Profile, &new).unwrap();
+        assert!(
+            wrong(p.open(&pins[other])),
+            "раунд {round}: старий PIN іншого"
+        );
+        let fresh = p.open(&new).unwrap();
+        assert_ne!(fresh, ids[other], "раунд {round}: інший профіль новий");
+        assert_eq!(
+            p.open(&pins[me]).unwrap(),
+            ids[me],
+            "раунд {round}: свій той самий"
+        );
+        pins[other] = new;
+        ids[other] = fresh;
+    }
+}
+
+/// PIN стирання з X і з Y: стирає обидва профілі; новий PIN стирання займає місце старого.
+#[test]
+fn the_nuke_pin_is_set_the_same_way_from_either_side() {
+    for (own, other) in SIDES {
+        let mut p = Profile::twins(&format!("nuke {own}"));
+        p.set(own, SlotKind::Nuke, "000000").unwrap();
+        assert_eq!(p.kind_of("000000"), Some(SlotKind::Nuke));
+        assert!(p.nukes("000000", own), "{own}");
+        assert!(p.nukes("000000", other), "{own}: стирає й інший");
+        p.set(other, SlotKind::Nuke, "555555").unwrap();
+        assert_eq!(p.kind_of("000000"), None, "{own}: старий PIN стирання");
+        assert_eq!(p.kind_of("555555"), Some(SlotKind::Nuke));
+    }
+}
+
+/// Позиція відкритого профілю: дія з PIN іншого профілю відповідає як неправильний PIN і нічого не
+/// змінює (інакше заміна з X знищила б сам X).
+#[test]
+fn an_action_is_bound_to_the_open_profile() {
+    let mut p = Profile::twins("bound");
+    let before = raw(&p.path());
+    for (own, other) in SIDES {
+        let open_slot = Some(p.slot(own));
+        for kind in [SlotKind::Profile, SlotKind::Nuke] {
+            assert!(
+                matches!(
+                    p.set_from(open_slot, other, kind, "777777"),
+                    Err(CoreError::WrongPin)
+                ),
+                "{own} {kind:?}"
+            );
+        }
+    }
+    assert_eq!(raw(&p.path()), before);
+}
+
+/// Запис кожного профілю після завершеної заміни не вказує на жоден файл каталогу: його `claim` — ім'я
+/// файлу, який він забрав, а того імені вже немає. Профіль, створений разом із каталогом, має випадковий
+/// `claim`. Зовні два варіанти не розрізнити.
+#[test]
+fn no_claim_points_at_an_existing_file() {
+    let mut p = Profile::twins("claim");
+    p.set(Y, SlotKind::Profile, "222222").unwrap();
+    let names = file_names(&p.path());
+    let dir = ProfileDir::open(&p.path(), &mut TestRng::new(b"claim")).unwrap();
+    let slots = dir.read_slots().unwrap();
+    for pin in [Y, "222222"] {
+        let opened = slots.unlock(pin.as_bytes(), &p.pepper()).unwrap();
+        let hex: String = opened.claim().iter().map(|b| format!("{b:02x}")).collect();
+        for name in &names {
+            assert!(!name.starts_with(&hex), "{pin}: claim збігається з {name}");
+        }
+    }
+}
+
+/// Ключ тегів першого контакту обох профілів виводиться однаково з pepper і ключа бази й не дорівнює
+/// другій половині секретів keystore (ADR-0098).
+#[test]
+fn both_first_contact_keys_are_derived_the_same_way() {
+    let mut p = Profile::twins("first contact");
+    let secrets = p.secrets().load().unwrap();
+    let dir = ProfileDir::open(&p.path(), &mut TestRng::new(b"fc")).unwrap();
+    let slots = dir.read_slots().unwrap();
+    let mut keys = Vec::new();
+    for pin in [X, Y] {
+        let unlocked = slots.unlock(pin.as_bytes(), secrets.pepper()).unwrap();
+        let expected = derive_key(
+            "qrier 2026-11-19 first-contact tag key v2",
+            &[secrets.pepper(), unlocked.profile_key().as_bytes()],
+        );
+        let opened = p.open_with(pin, FAST).unwrap();
+        let card = opened
+            .node
+            .card(NOW + 86_400, &mut TestRng::new(b"card"))
+            .unwrap()
+            .verify(NOW)
+            .unwrap();
+        let key = *card.first_contact_tag_key().as_bytes();
+        opened.node.into_store().close(NOW).unwrap();
+        assert_eq!(key, *expected, "{pin}");
+        assert_ne!(&key[..], &secrets.first_contact()[..], "{pin}");
+        keys.push(key);
+    }
+    assert_ne!(keys[0], keys[1]);
+}
+
+/// Час створення в базі (`profile_meta.created_at`) у X і в Y однаковий: обидва беруть час файлу.
+#[test]
+fn both_profiles_have_the_same_creation_time() {
+    let mut p = Profile::twins("created at");
+    let times: Vec<u64> = [X, Y]
+        .iter()
+        .map(|pin| {
+            let opened = p.open_with(pin, FAST).unwrap();
+            let store = opened.node.into_store();
+            let at = store.created_at();
+            store.close(NOW).unwrap();
+            at
+        })
+        .collect();
+    assert_eq!(times[0], times[1]);
+}
+
+// --- Вигляд файлів зовні -------------------------------------------------------------------------------
 
 fn file_names(path: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(path)
@@ -283,14 +354,6 @@ fn file_names(path: &Path) -> Vec<String> {
         .collect();
     names.sort();
     names
-}
-
-/// Імена, вміст файлу слотів.
-fn snapshot(path: &Path) -> (Vec<String>, Vec<u8>) {
-    (
-        file_names(path),
-        std::fs::read(path.join("slots.bin")).unwrap(),
-    )
 }
 
 /// Розмір, час зміни й доступу кожного файлу; імена — лише за розширенням (самі імена — випадкові
@@ -322,27 +385,31 @@ fn appearance(path: &Path) -> Vec<(String, u64, SystemTime, SystemTime)> {
     out
 }
 
-/// Чотири стани — без додаткових PIN, з duress, після заміни duress, з duress і nuke — зовні однакові:
-/// той самий склад файлів, ті самі розміри й мітки часу. Відрізняється лише вміст.
+/// Стани — один профіль, два, після заміни з X, після заміни з Y, із PIN стирання — зовні однакові: той
+/// самий склад файлів, ті самі розміри й мітки часу. Відрізняється лише вміст.
 #[test]
-fn files_look_the_same_with_and_without_extra_pins() {
+fn files_look_the_same_in_every_state() {
     let mut p = Profile::create("appearance");
-    let none = appearance(&p.path());
-    p.add(SlotKind::Duress, "999999").unwrap();
-    let duress = appearance(&p.path());
-    p.add(SlotKind::Duress, "888888").unwrap();
-    let replaced = appearance(&p.path());
-    p.add(SlotKind::Nuke, "000000").unwrap();
-    let both = appearance(&p.path());
-    assert_eq!(none, duress, "без додаткових PIN — з duress");
-    assert_eq!(duress, replaced, "з duress — після заміни");
-    assert_eq!(replaced, both, "після заміни — з duress і nuke");
-    assert_eq!(none.len(), 3, "два файли профілю й файл слотів: {none:?}");
+    let one = appearance(&p.path());
+    p.set(X, SlotKind::Profile, Y).unwrap();
+    let two = appearance(&p.path());
+    p.set(X, SlotKind::Profile, "888888").unwrap();
+    let from_x = appearance(&p.path());
+    p.set("888888", SlotKind::Profile, "222222").unwrap();
+    let from_y = appearance(&p.path());
+    p.set("888888", SlotKind::Nuke, "000000").unwrap();
+    let nuke = appearance(&p.path());
+    assert_eq!(one, two, "один — два");
+    assert_eq!(two, from_x, "два — після заміни з X");
+    assert_eq!(from_x, from_y, "після заміни з X — з Y");
+    assert_eq!(from_y, nuke, "із PIN стирання");
+    assert_eq!(one.len(), 3, "два файли профілю й файл слотів: {one:?}");
 }
 
-// --- Збій посеред заміни (п. 5 уточнень) -------------------------------------------------------------
+// --- Збій посеред заміни -------------------------------------------------------------------------------
 
-/// Дочірній процес: записує новий PIN примусу й падає в заданій точці.
+/// Дочірній процес: з профілю, який відкриває `QRIER_TEST_PIN_CURRENT`, замінює інший профіль новим PIN і
+/// падає в заданій точці.
 #[test]
 fn replace_child() {
     let Ok(root) = std::env::var("QRIER_TEST_PIN_ROOT") else {
@@ -353,15 +420,17 @@ fn replace_child() {
         root: PathBuf::from(root),
         rng: TestRng::new(b"child"),
     };
+    let current = std::env::var("QRIER_TEST_PIN_CURRENT").unwrap();
     let pin = std::env::var("QRIER_TEST_PIN_NEW").unwrap();
-    p.add(SlotKind::Duress, &pin).unwrap();
+    p.set(&current, SlotKind::Profile, &pin).unwrap();
     panic!("точка падіння не спрацювала");
 }
 
-fn crash_at(p: &Profile, pin: &str, point: &str) {
+fn crash_at(p: &Profile, current: &str, pin: &str, point: &str) {
     let status = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "replace_child", "--nocapture"])
         .env("QRIER_TEST_PIN_ROOT", &p.root)
+        .env("QRIER_TEST_PIN_CURRENT", current)
         .env("QRIER_TEST_PIN_NEW", pin)
         .env("QRIER_STORE_FAILPOINT", point)
         .output()
@@ -384,75 +453,74 @@ fn aborted(status: &std::process::ExitStatus) -> bool {
     }
 }
 
-const POINTS: [(&str, bool); 6] = [
+/// Точки падіння й чи пройдено точку фіксації (запис файлу слотів).
+const POINTS: [(&str, bool); 7] = [
     ("slots:before_rename", false),
     ("slots:after_rename", true),
     ("takeover:mid_scrub", true),
     ("takeover:after_scrub", true),
     ("takeover:after_head", true),
     ("takeover:after_rename", true),
+    ("provision:before_close", true),
 ];
 
-/// Заміна PIN примусу, перервана в кожній точці: рівно один робочий PIN примусу — старий до точки
-/// фіксації (запис файлу слотів), новий після; основний PIN і PIN стирання неушкоджені.
+/// Заміна, перервана в кожній точці, з X і з Y: PIN профілю, з якого замінювали, відкриває той самий
+/// профіль; з іншого рівно один PIN робочий — старий до точки фіксації, новий після; PIN стирання
+/// неушкоджений. Після доробки ще одна заміна проходить.
 #[test]
-fn a_crash_while_replacing_the_duress_pin_leaves_exactly_one() {
+fn a_crash_while_replacing_leaves_exactly_one_pin_of_the_other_profile() {
     for (point, committed) in POINTS {
-        let mut p = Profile::create(point);
-        let real = p.open("111111").unwrap();
-        p.add(SlotKind::Duress, "999999").unwrap();
-        p.add(SlotKind::Nuke, "000000").unwrap();
-        let old = p.open("999999").unwrap();
+        for (own, other) in SIDES {
+            let label = format!("{point} {own}");
+            let mut p = Profile::twins(&label);
+            p.set(X, SlotKind::Nuke, "000000").unwrap();
+            let mine = p.open(own).unwrap();
+            let old = p.open(other).unwrap();
 
-        crash_at(&p, "888888", point);
+            crash_at(&p, own, "888888", point);
 
-        let (old_works, new_works) = (p.open("999999"), p.open("888888"));
-        if committed {
-            assert!(wrong(old_works), "{point}: старий PIN примусу");
-            let new =
-                new_works.unwrap_or_else(|error| panic!("{point}: новий PIN примусу: {error:?}"));
-            assert_ne!(new, old, "{point}: новий decoy");
-            assert_ne!(new, real);
-        } else {
-            assert_eq!(
-                old_works.unwrap(),
-                old,
-                "{point}: старий PIN примусу, той самий decoy"
-            );
-            assert!(wrong(new_works), "{point}: новий PIN примусу");
+            let (old_works, new_works) = (p.open(other), p.open("888888"));
+            if committed {
+                assert!(wrong(old_works), "{label}: старий PIN іншого");
+                let new = new_works.unwrap_or_else(|error| panic!("{label}: новий PIN: {error:?}"));
+                assert_ne!(new, old, "{label}: новий профіль");
+                assert_ne!(new, mine);
+            } else {
+                assert_eq!(
+                    old_works.unwrap(),
+                    old,
+                    "{label}: старий PIN, той самий профіль"
+                );
+                assert!(wrong(new_works), "{label}: новий PIN");
+            }
+            assert_eq!(p.open(own).unwrap(), mine, "{label}: свій PIN");
+            assert_eq!(p.kind_of("000000"), Some(SlotKind::Nuke), "{label}");
+            assert!(p.nukes("000000", own), "{label}: PIN стирання стирає");
+            p.set(own, SlotKind::Profile, "777777").unwrap();
+            assert!(p.open("777777").is_ok(), "{label}");
         }
-        assert_eq!(p.open("111111").unwrap(), real, "{point}: основний PIN");
-        assert_eq!(
-            p.kind_of("000000"),
-            Some(SlotKind::Nuke),
-            "{point}: PIN стирання"
-        );
-        assert!(p.nukes("000000"), "{point}: PIN стирання стирає");
-        // Після доробки все звичайно: ще одна заміна проходить.
-        p.add(SlotKind::Duress, "777777").unwrap();
-        assert!(p.open("777777").is_ok(), "{point}");
     }
 }
 
-/// Перше додавання PIN примусу, перерване в кожній точці: до фіксації — PIN примусу ще немає, після —
-/// він працює.
+/// Перше створення другого профілю, перерване в кожній точці: до фіксації — другого профілю ще немає,
+/// після — він працює.
 #[test]
-fn a_crash_while_adding_the_first_duress_pin_leaves_none_or_the_new_one() {
+fn a_crash_while_creating_the_second_profile_leaves_none_or_the_new_one() {
     for (point, committed) in POINTS {
         let mut p = Profile::create(&format!("first {point}"));
-        let real = p.open("111111").unwrap();
-        crash_at(&p, "888888", point);
+        let x = p.open(X).unwrap();
+        crash_at(&p, X, "888888", point);
         let new = p.open("888888");
         if committed {
-            assert_ne!(new.unwrap(), real, "{point}");
+            assert_ne!(new.unwrap(), x, "{point}");
         } else {
             assert!(wrong(new), "{point}");
         }
-        assert_eq!(p.open("111111").unwrap(), real, "{point}");
+        assert_eq!(p.open(X).unwrap(), x, "{point}");
     }
 }
 
-// --- Перше відкриття decoy нічого не пише (рішення власника 2026-11-18, третє, п. 4) -----------------
+// --- Перше відкриття нічого не пише понад повторне ------------------------------------------------------
 
 /// Сторінки (4 КіБ) кожного файлу каталогу, що змінилися між двома знімками.
 fn changed_pages(
@@ -481,125 +549,292 @@ fn raw(path: &Path) -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
-/// Після `add_pin(Duress)` перше відкриття decoy пише в файли рівно те саме, що й повторне: особа й
-/// час створення вже записані під час додавання.
+/// Після заміни з X і з Y перше відкриття нового профілю пише в файли рівно те саме, що й повторне: особа
+/// й час створення вже записані під час заміни.
 #[test]
-fn the_first_decoy_unlock_writes_nothing_a_repeat_unlock_does_not() {
-    let mut p = Profile::create("first write");
-    p.add(SlotKind::Duress, "999999").unwrap();
-    // Час доступу тут змінюють самі знімки (читання файлів), тож порівнюються розмір і час зміни;
-    // час доступу без читання перевіряє `files_look_the_same_with_and_without_extra_pins`.
-    let shape = |path: &Path| -> Vec<(String, u64, SystemTime)> {
-        appearance(path)
-            .into_iter()
-            .map(|(name, len, modified, _)| (name, len, modified))
-            .collect()
-    };
-    let times_before = shape(&p.path());
-    let before = raw(&p.path());
-    p.open("999999").unwrap();
-    let after_first = raw(&p.path());
-    p.open("999999").unwrap();
-    let after_second = raw(&p.path());
-    let first = changed_pages(&before, &after_first);
-    let second = changed_pages(&after_first, &after_second);
-    assert_eq!(first, second, "перше відкриття пише інакше, ніж повторне");
-    assert_eq!(shape(&p.path()), times_before, "розміри й час зміни");
+fn the_first_unlock_of_a_new_profile_writes_what_a_repeat_unlock_does() {
+    for (own, _) in SIDES {
+        let mut p = Profile::twins(&format!("first write {own}"));
+        p.set(own, SlotKind::Profile, "888888").unwrap();
+        let shape = |path: &Path| -> Vec<(String, u64, SystemTime)> {
+            appearance(path)
+                .into_iter()
+                .map(|(name, len, modified, _)| (name, len, modified))
+                .collect()
+        };
+        let times_before = shape(&p.path());
+        let before = raw(&p.path());
+        p.open("888888").unwrap();
+        let after_first = raw(&p.path());
+        p.open("888888").unwrap();
+        let after_second = raw(&p.path());
+        let first = changed_pages(&before, &after_first);
+        let second = changed_pages(&after_first, &after_second);
+        assert_eq!(
+            first, second,
+            "{own}: перше відкриття пише інакше, ніж повторне"
+        );
+        assert_eq!(shape(&p.path()), times_before, "{own}: розміри й час зміни");
+    }
 }
 
-/// Те саме для decoy, що доробив перервану заміну: після доробки повторні відкриття однакові.
+/// Те саме для профілю, що доробив перервану заміну: після доробки повторні відкриття однакові.
 #[test]
 fn after_finishing_an_interrupted_takeover_unlocks_write_the_same() {
-    let mut p = Profile::create("finished write");
-    crash_at(&p, "888888", "slots:after_rename");
-    p.open("888888").unwrap();
-    let before = raw(&p.path());
-    p.open("888888").unwrap();
-    let after_second = raw(&p.path());
-    p.open("888888").unwrap();
-    let after_third = raw(&p.path());
-    assert_eq!(
-        changed_pages(&before, &after_second),
-        changed_pages(&after_second, &after_third)
+    for (own, _) in SIDES {
+        let mut p = Profile::twins(&format!("finished write {own}"));
+        crash_at(&p, own, "888888", "slots:after_rename");
+        p.open("888888").unwrap();
+        let before = raw(&p.path());
+        p.open("888888").unwrap();
+        let after_second = raw(&p.path());
+        p.open("888888").unwrap();
+        let after_third = raw(&p.path());
+        assert_eq!(
+            changed_pages(&before, &after_second),
+            changed_pages(&after_second, &after_third),
+            "{own}"
+        );
+    }
+}
+
+/// Заміна з X і з Y змінює ті самі файли тим самим обсягом: файл слотів (один запис) і інший файл
+/// профілю; свій файл не змінюється.
+#[test]
+fn replacing_from_either_side_writes_the_same_amount() {
+    let mut writes = Vec::new();
+    for (own, _) in SIDES {
+        let mut p = Profile::twins(&format!("amount {own}"));
+        let own_file = ProfileDir::open(&p.path(), &mut TestRng::new(b"own"))
+            .unwrap()
+            .path_of(&{
+                let dir = ProfileDir::open(&p.path(), &mut TestRng::new(b"key")).unwrap();
+                let slots = dir.read_slots().unwrap();
+                *slots
+                    .unlock(own.as_bytes(), &p.pepper())
+                    .unwrap()
+                    .profile_key()
+                    .as_bytes()
+            });
+        let own_name = own_file.file_name().unwrap().to_string_lossy().into_owned();
+        let before = raw(&p.path());
+        p.set(own, SlotKind::Profile, "888888").unwrap();
+        let after = raw(&p.path());
+        let own_before = before.iter().find(|(name, _)| *name == own_name).unwrap();
+        let own_after = after.iter().find(|(name, _)| *name == own_name).unwrap();
+        assert_eq!(own_before.1, own_after.1, "{own}: свій файл змінено");
+        let slots_pages =
+            changed_pages(&before[before.len() - 1..], &after[after.len() - 1..]).len();
+        writes.push((before.len(), after.len(), slots_pages));
+    }
+    assert_eq!(writes[0], writes[1], "обсяг записів з X і з Y");
+}
+
+// --- Час (план, розділ 11) -----------------------------------------------------------------------------
+
+/// Дія рядка виміру.
+type Action<'a> = Box<dyn FnMut() + 'a>;
+
+/// Медіана й міжквартильний розмах.
+fn stats(times: &mut [f64]) -> (f64, f64, f64) {
+    times.sort_by(f64::total_cmp);
+    let at = |q: f64| times[((times.len() - 1) as f64 * q).round() as usize];
+    (at(0.5), at(0.25), at(0.75))
+}
+
+/// Вимір (рішення власника 2026-11-19, план `twin-profiles`, розділ 11): release, типові параметри
+/// Argon2id, не менше 30 раундів на рядок. Кожен рядок раунду — над своїм профілем, підготовленим поза
+/// виміром, тож рядки незалежні, а їхній порядок чергується (прямий і зворотний). Групи: розблокування;
+/// заміна; PIN стирання; відмова. Правило зупинки: різниця медіан рядків однієї групи більша за
+/// найбільший IQR групи. Запуск:
+/// `cargo test --release -p qrier-core --features test-support --test pin_slots -- --ignored --nocapture twin_timing`.
+#[test]
+#[ignore = "вимір часу, не перевірка"]
+fn twin_timing() {
+    let rounds = 32;
+    let params = SlotParams::default();
+    let groups: [&[&str]; 4] = [
+        &[
+            "розблокування X",
+            "розблокування Y, повторне",
+            "розблокування Y, перше після заміни",
+            "розблокування Y, перше з доробкою",
+        ],
+        &[
+            "заміна з X, перше створення Y",
+            "заміна з X, повторна",
+            "заміна з Y, повторна",
+        ],
+        &[
+            "PIN стирання з X, перший",
+            "PIN стирання з Y, перший",
+            "PIN стирання з X, заміна",
+            "PIN стирання з Y, заміна",
+        ],
+        &[
+            "відмова заміни з X",
+            "відмова заміни з Y",
+            "відмова PIN стирання з X",
+            "відмова PIN стирання з Y",
+        ],
+    ];
+    let mut rows: Vec<(&str, Vec<f64>)> = groups
+        .iter()
+        .flat_map(|group| group.iter().map(|name| (*name, Vec::new())))
+        .collect();
+    for round in 0..rounds {
+        let twins = |label: &str| {
+            let mut p = Profile::create_with(&format!("timing {label} {round}"), params);
+            p.set(X, SlotKind::Profile, Y).unwrap();
+            p
+        };
+        let with_nuke = |label: &str| {
+            let mut p = twins(label);
+            p.set(X, SlotKind::Nuke, "000000").unwrap();
+            p
+        };
+        // Профілі рядків; усе, крім самої дії, — поза виміром.
+        let mut repeat = twins("repeat");
+        repeat
+            .open_with(Y, params)
+            .unwrap()
+            .node
+            .into_store()
+            .close(NOW)
+            .unwrap();
+        let mut plain = twins("plain");
+        let mut replaced = twins("replaced");
+        let mut interrupted = Profile::create_with(&format!("timing crash {round}"), params);
+        crash_at(&interrupted, X, Y, "slots:after_rename");
+        let mut fresh = Profile::create_with(&format!("timing fresh {round}"), params);
+        let (mut from_x, mut from_y) = (twins("from x"), twins("from y"));
+        let (mut nuke_x, mut nuke_y) = (twins("nuke x"), twins("nuke y"));
+        let (mut again_x, mut again_y) = (with_nuke("again x"), with_nuke("again y"));
+        let mut refusal = twins("refusal");
+        let (slot_x, slot_y) = (refusal.slot(X), refusal.slot(Y));
+
+        let unlock = |p: &mut Profile, pin: &str| {
+            let opened = p.open_with(pin, params).unwrap();
+            opened.node.into_store().close(NOW).unwrap();
+        };
+        let mut actions: Vec<(&str, Action<'_>)> = vec![
+            ("розблокування X", Box::new(|| unlock(&mut plain, X))),
+            (
+                "розблокування Y, повторне",
+                Box::new(|| unlock(&mut repeat, Y)),
+            ),
+            (
+                "розблокування Y, перше після заміни",
+                Box::new(|| unlock(&mut replaced, Y)),
+            ),
+            (
+                "розблокування Y, перше з доробкою",
+                Box::new(|| unlock(&mut interrupted, Y)),
+            ),
+            (
+                "заміна з X, перше створення Y",
+                Box::new(|| fresh.set(X, SlotKind::Profile, Y).unwrap()),
+            ),
+            (
+                "заміна з X, повторна",
+                Box::new(|| from_x.set(X, SlotKind::Profile, "888888").unwrap()),
+            ),
+            (
+                "заміна з Y, повторна",
+                Box::new(|| from_y.set(Y, SlotKind::Profile, "888888").unwrap()),
+            ),
+            (
+                "PIN стирання з X, перший",
+                Box::new(|| nuke_x.set(X, SlotKind::Nuke, "000001").unwrap()),
+            ),
+            (
+                "PIN стирання з Y, перший",
+                Box::new(|| nuke_y.set(Y, SlotKind::Nuke, "000001").unwrap()),
+            ),
+            (
+                "PIN стирання з X, заміна",
+                Box::new(|| again_x.set(X, SlotKind::Nuke, "000001").unwrap()),
+            ),
+            (
+                "PIN стирання з Y, заміна",
+                Box::new(|| again_y.set(Y, SlotKind::Nuke, "000001").unwrap()),
+            ),
+        ];
+        if round % 2 == 1 {
+            actions.reverse();
+        }
+        let mut measured: Vec<(&str, f64)> = Vec::new();
+        for (name, mut action) in actions {
+            let start = std::time::Instant::now();
+            action();
+            measured.push((name, start.elapsed().as_secs_f64() * 1000.0));
+        }
+        let mut refusals = [
+            ("відмова заміни з X", slot_x, SlotKind::Profile),
+            ("відмова заміни з Y", slot_y, SlotKind::Profile),
+            ("відмова PIN стирання з X", slot_x, SlotKind::Nuke),
+            ("відмова PIN стирання з Y", slot_y, SlotKind::Nuke),
+        ];
+        if round % 2 == 1 {
+            refusals.reverse();
+        }
+        for (name, slot, kind) in refusals {
+            let start = std::time::Instant::now();
+            let result = refusal.set_from(Some(slot), "424242", kind, "555555");
+            measured.push((name, start.elapsed().as_secs_f64() * 1000.0));
+            assert!(matches!(result, Err(CoreError::WrongPin)));
+        }
+        for (name, ms) in measured {
+            let at = rows.iter().position(|(row, _)| *row == name).unwrap();
+            rows[at].1.push(ms);
+        }
+    }
+    let mut stop = false;
+    for group in groups {
+        let mut medians = Vec::new();
+        for name in group {
+            let at = rows.iter().position(|(row, _)| row == name).unwrap();
+            let times = &mut rows[at].1;
+            let (median, q1, q3) = stats(times);
+            eprintln!(
+                "TIMING {name}: n {} median {median:.1} IQR {q1:.1}–{q3:.1} min {:.1} max {:.1}",
+                times.len(),
+                times[0],
+                times[times.len() - 1]
+            );
+            medians.push((median, q3 - q1));
+        }
+        let high = medians.iter().map(|m| m.0).fold(f64::MIN, f64::max);
+        let low = medians.iter().map(|m| m.0).fold(f64::MAX, f64::min);
+        let iqr = medians.iter().map(|m| m.1).fold(f64::MIN, f64::max);
+        let verdict = if high - low > iqr {
+            "ЗУПИНКА"
+        } else {
+            "в межах"
+        };
+        stop |= high - low > iqr;
+        eprintln!(
+            "TIMING група: різниця медіан {:.1} мс, найбільший IQR {iqr:.1} мс — {verdict}",
+            high - low
+        );
+    }
+    eprintln!(
+        "TIMING підсумок: {}",
+        if stop {
+            "ЗУПИНКА"
+        } else {
+            "усі групи в межах"
+        }
     );
 }
 
-// --- Час доробки (п. 5 уточнень) ---------------------------------------------------------------------
-
-/// Вимір (рішення власника 2026-11-18, третє, п. 1–2): чотири види відкриття, не менше 30 спроб
-/// кожного, порядок чергується. Запуск:
-/// `cargo test --release -p qrier-core --test pin_slots -- --ignored --nocapture takeover_timing`.
 #[test]
-#[ignore = "вимір часу, не перевірка"]
-fn takeover_timing() {
-    let rounds = 32;
-    let mut rows: [(&str, Vec<f64>); 4] = [
-        ("основним PIN", Vec::new()),
-        ("PIN примусу, повторне", Vec::new()),
-        ("PIN примусу, перше після додавання", Vec::new()),
-        ("PIN примусу, перше з доробкою", Vec::new()),
-    ];
-    let time = |p: &mut Profile, pin: &[u8]| {
-        let (path, secrets) = (p.path(), p.secrets());
-        let start = std::time::Instant::now();
-        let opened = profile::open(
-            &path,
-            &secrets,
-            pin,
-            SlotParams::default(),
-            NodeParams::new(POW),
-            NOW,
-            &mut p.rng,
-        )
-        .unwrap();
-        let ms = start.elapsed().as_secs_f64() * 1000.0;
-        opened.node.into_store().close(NOW).unwrap();
-        ms
-    };
-    let fresh = |label: String| {
-        let mut p = Profile::new(&label);
-        let (path, secrets) = (p.path(), p.secrets());
-        profile::create(
-            &path,
-            &secrets,
-            Size::Test(LEN),
-            SlotParams::default(),
-            b"111111",
-            NOW,
-            &mut p.rng,
-        )
-        .unwrap();
-        p
-    };
-    for round in 0..rounds {
-        let mut plain = fresh(format!("plain {round}"));
-        plain.add(SlotKind::Duress, "888888").unwrap();
-        let mut interrupted = fresh(format!("interrupted {round}"));
-        crash_at(&interrupted, "888888", "slots:after_rename");
-        // Порядок чергується: у парних раундах спершу перервана, у непарних — звичайна.
-        if round % 2 == 0 {
-            rows[3].1.push(time(&mut interrupted, b"888888"));
-            rows[2].1.push(time(&mut plain, b"888888"));
-            rows[1].1.push(time(&mut plain, b"888888"));
-            rows[0].1.push(time(&mut plain, b"111111"));
-        } else {
-            rows[2].1.push(time(&mut plain, b"888888"));
-            rows[3].1.push(time(&mut interrupted, b"888888"));
-            rows[0].1.push(time(&mut plain, b"111111"));
-            rows[1].1.push(time(&mut plain, b"888888"));
-        }
-    }
-    for (name, mut times) in rows {
-        times.sort_by(f64::total_cmp);
-        let at = |q: f64| times[((times.len() - 1) as f64 * q).round() as usize];
-        eprintln!(
-            "TIMING {name}: n {} median {:.1} IQR {:.1}–{:.1} min {:.1} max {:.1}",
-            times.len(),
-            at(0.5),
-            at(0.25),
-            at(0.75),
-            times[0],
-            times[times.len() - 1]
-        );
-    }
+fn opened_profile_reports_its_slot() {
+    let mut p = Profile::twins("slot");
+    let (x, y) = (p.slot(X), p.slot(Y));
+    assert_ne!(x, y);
+    let dir = ProfileDir::open(&p.path(), &mut TestRng::new(b"slot")).unwrap();
+    let slots = dir.read_slots().unwrap();
+    assert_eq!(slots.unlock(X.as_bytes(), &p.pepper()).unwrap().slot(), x);
+    assert_eq!(slots.unlock(Y.as_bytes(), &p.pepper()).unwrap().slot(), y);
 }

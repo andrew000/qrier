@@ -295,8 +295,8 @@ impl App {
             .await?)
     }
 
-    /// Розблоковує профіль. `Duress` відкриває decoy, `Nuke` — стирає й відкриває новий; зовні все
-    /// однаково (ADR-0072).
+    /// Розблоковує профіль. Обидва профілі відкриваються однаково, `Nuke` — стирає й відкриває новий; зовні
+    /// все однаково (ADR-0072, ADR-0098).
     ///
     /// # Помилки
     ///
@@ -325,19 +325,20 @@ impl App {
         Ok(self.session.nuke().await?)
     }
 
-    /// Додає PIN примусу чи стирання (відповідь власника 6). У decoy відповідь та сама, що на неправильний
-    /// PIN: `add_pin` приймає лише сесію `Normal`.
+    /// Замінює другий профіль (`SlotKind::Profile`) або записує PIN стирання (`SlotKind::Nuke`) з
+    /// відкритого профілю (ADR-0098). Однаково з будь-якого профілю; `current_pin` має відкривати саме
+    /// відкритий профіль.
     ///
     /// # Помилки
     ///
     /// [`Failure::WrongPin`]; [`Failure::ShortPin`] для нового PIN; [`Failure::State`].
-    pub async fn add_pin(
+    pub async fn set_pin(
         &self,
         kind: SlotKind,
-        normal_pin: Zeroizing<String>,
+        current_pin: Zeroizing<String>,
         new_pin: Zeroizing<String>,
     ) -> Result<(), Failure> {
-        Ok(self.session.add_pin(kind, normal_pin, new_pin).await?)
+        Ok(self.session.set_pin(kind, current_pin, new_pin).await?)
     }
 
     /// Відкритий вузол; інакше [`Failure::State`].
