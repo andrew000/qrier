@@ -1,0 +1,13 @@
+# мутаційна перевірка
+# commit=bef8c266d3e8b58a27da534d37bc048ece6436ea змінених файлів у crates=0 rustc=rustc 1.100.0 (0ef1bc386 2026-11-09) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+1222|core/session|survived|зміна PIN не заморожує|0|
+1223|store/times|survived|повторне заморожування пропускає файли|0|
+1228|core/run|caught|причина: тайм-аут як відмова|1|connect_failures_keep_the_reason_and_drop_the_rest
+1243|lan/subnet|caught|мережа: IPv4 в IPv6 не зводиться|1|mapped_ipv4_is_ipv4_in_networks_and_loopback_too
+1252|lan/subnet|survived|правило: IPv4 в IPv6 не зводиться|0|
+1253|lan/subnet|survived|інтерфейси: петлеві беруться|0|
+1262|lan/hops|caught|межа: два кроки|3|announced_node_is_found_and_bytes_flow_both_ways announcements_carry_no_loopback_addresses both_families_get_one_hop_without_special_rights
+1270|lan/lib|survived|причина: тайм-аут як відмова|0|
+1271|lan/lib|survived|петлеві з анонсу беруться|0|
+1280|lan/lib|caught|мертва адреса бере весь бюджет|1|a_dead_first_address_leaves_time_for_the_next

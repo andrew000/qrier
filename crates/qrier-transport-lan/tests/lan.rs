@@ -405,6 +405,14 @@ async fn a_dead_first_address_leaves_time_for_the_next() {
     let started = std::time::Instant::now();
     let refused = b.connect(&qrier_transport_lan::encode(&[dead])).await;
     assert!(refused.is_err());
+    // У мережі контейнера мертва адреса мовчить (ARP без відповіді довший за бюджет): причина — тайм-аут, а
+    // не відмова. На Windows-хості остання адреса підмережі може бути живою (маршрутизатор), тож лише Linux.
+    #[cfg(target_os = "linux")]
+    assert!(
+        matches!(refused, Err(qrier_transport::TransportError::TimedOut)),
+        "{:?}",
+        refused.err()
+    );
     assert!(
         started.elapsed() < Duration::from_secs(3),
         "{:?}",
