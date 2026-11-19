@@ -310,14 +310,14 @@ fn nuke_needs_two_seconds_of_holding_and_fires_once() {
     let (mut ui, t0) = unlocked();
     let at = |millis: u64| t0 + Duration::from_millis(millis);
     ui.update(Message::Tick(at(1000)));
-    ui.update(Message::HoldPress);
+    ui.update(Message::HoldPress(HoldTarget::Wipe));
     assert_eq!(
         ui.tick_every(),
         Duration::from_millis(50),
         "натиснуто — частий такт"
     );
     assert!(
-        ui.hold_progress().abs() < f32::EPSILON,
+        ui.hold_progress(HoldTarget::Wipe).abs() < f32::EPSILON,
         "відлік ще не почався"
     );
     assert!(
@@ -325,35 +325,36 @@ fn nuke_needs_two_seconds_of_holding_and_fires_once() {
         "перший такт починає відлік"
     );
     assert!(ui.update(Message::Tick(at(2950))).is_empty());
-    assert!((ui.hold_progress() - 0.95).abs() < 0.01);
+    assert!((ui.hold_progress(HoldTarget::Wipe) - 0.95).abs() < 0.01);
     ui.update(Message::HoldRelease);
     assert!(
-        ui.hold_progress().abs() < f32::EPSILON,
+        ui.hold_progress(HoldTarget::Wipe).abs() < f32::EPSILON,
         "відпускання скидає"
     );
     assert!(ui.update(Message::Tick(at(5000))).is_empty());
     assert_eq!(ui.tick_every(), Duration::from_secs(1));
 
-    ui.update(Message::HoldPress);
+    ui.update(Message::HoldPress(HoldTarget::Wipe));
     ui.update(Message::HoldRelease);
     assert!(
-        ui.update(Message::Tick(at(5100))).is_empty() && ui.hold_progress().abs() < f32::EPSILON,
+        ui.update(Message::Tick(at(5100))).is_empty()
+            && ui.hold_progress(HoldTarget::Wipe).abs() < f32::EPSILON,
         "відпущено до першого такту — відліку немає"
     );
-    ui.update(Message::HoldPress);
+    ui.update(Message::HoldPress(HoldTarget::Wipe));
     ui.update(Message::Tick(at(5500)));
-    ui.update(Message::HoldPress);
+    ui.update(Message::HoldPress(HoldTarget::Wipe));
     assert!(
         ui.update(Message::Tick(at(7499))).is_empty(),
         "повторне натискання не скидає початку"
     );
     assert_eq!(ui.update(Message::Tick(at(7500))), vec![Effect::Nuke]);
-    assert!((ui.hold_progress() - 1.0).abs() < f32::EPSILON);
+    assert!((ui.hold_progress(HoldTarget::Wipe) - 1.0).abs() < f32::EPSILON);
     ui.update(Message::HoldRelease);
-    ui.update(Message::HoldPress);
+    ui.update(Message::HoldPress(HoldTarget::Wipe));
     assert!(ui.update(Message::Tick(at(9600))).is_empty(), "лише раз");
     assert_eq!(ui.update(Message::Nuked(Ok(()))), vec![Effect::LoadState]);
-    assert!(ui.hold_progress().abs() < f32::EPSILON);
+    assert!(ui.hold_progress(HoldTarget::Wipe).abs() < f32::EPSILON);
     assert_eq!(
         ui.update(Message::Nuked(Err(failure("other", "x")))),
         vec![Effect::LoadState]
@@ -714,10 +715,10 @@ fn extra_pin_checks_the_repeat_and_reports_by_kind() {
     );
     assert!(ui.update(Message::SubmitAddPin).is_empty(), "не двічі");
     ui.update(Message::PinAdded(SlotKind::Nuke, Ok(())));
-    assert_eq!(ui.main.notice.as_deref(), Some(strings::NUKE_ADDED));
+    assert_eq!(ui.main.notice.as_deref(), Some(strings::NUKE_SET));
     ui.update(Message::SubmitAddPin);
     ui.update(Message::PinAdded(SlotKind::Profile, Ok(())));
-    assert_eq!(ui.main.notice.as_deref(), Some(strings::DURESS_ADDED));
+    assert_eq!(ui.main.notice.as_deref(), Some(strings::SECOND_READY));
     ui.update(Message::SubmitAddPin);
     assert_eq!(
         ui.update(Message::PinAdded(
@@ -728,6 +729,77 @@ fn extra_pin_checks_the_repeat_and_reports_by_kind() {
     );
     assert_eq!(ui.main.error.as_deref(), Some(strings::WRONG_PIN));
     assert!(!ui.main.adding_pin);
+}
+
+/// ADR-0098: «Замінити другий профіль» підтверджується утриманням кнопки 2 с, як знищення. Відпущена
+/// раніше кнопка нічого не робить; після утримання — та сама дія, що й кнопка PIN стирання, з видом
+/// `Profile`. Нові PIN, що не збігаються, — помилка без дії, і утримувати можна знову.
+#[test]
+fn replacing_the_second_profile_needs_a_two_second_hold() {
+    let (mut ui, t0) = unlocked();
+    let at = |millis: u64| t0 + Duration::from_millis(millis);
+    ui.update(Message::Open(Pane::Settings));
+    ui.update(Message::PinKind(SlotKind::Nuke));
+    ui.update(Message::PinKind(SlotKind::Profile));
+    type_pin(&mut ui, PinField::Normal, "111111");
+    type_pin(&mut ui, PinField::New, "222222");
+    type_pin(&mut ui, PinField::Repeat, "222222");
+    ui.update(Message::Tick(at(0)));
+    ui.update(Message::HoldPress(HoldTarget::ReplaceSecond));
+    ui.update(Message::Tick(at(100)));
+    assert!(ui.update(Message::Tick(at(1500))).is_empty());
+    assert!(ui.hold_progress(HoldTarget::ReplaceSecond) > 0.5);
+    assert!(
+        ui.hold_progress(HoldTarget::Wipe).abs() < f32::EPSILON,
+        "інша кнопка не заповнюється"
+    );
+    ui.update(Message::HoldRelease);
+    assert!(
+        ui.update(Message::Tick(at(2500))).is_empty(),
+        "відпущено раніше"
+    );
+    assert_eq!(ui.main.new_pin.as_str(), "222222", "поля лишилися");
+
+    ui.update(Message::HoldPress(HoldTarget::ReplaceSecond));
+    ui.update(Message::Tick(at(3000)));
+    assert!(ui.update(Message::Tick(at(4999))).is_empty());
+    assert_eq!(
+        ui.update(Message::Tick(at(5000))),
+        vec![Effect::AddPin {
+            kind: SlotKind::Profile,
+            normal: pin("111111"),
+            new: pin("222222")
+        }]
+    );
+    assert!(ui.update(Message::Tick(at(6000))).is_empty(), "не двічі");
+    ui.update(Message::PinAdded(SlotKind::Profile, Ok(())));
+    assert_eq!(ui.main.notice.as_deref(), Some(strings::SECOND_READY));
+    assert!(ui.hold_progress(HoldTarget::ReplaceSecond).abs() < f32::EPSILON);
+
+    type_pin(&mut ui, PinField::Normal, "111111");
+    type_pin(&mut ui, PinField::New, "333333");
+    type_pin(&mut ui, PinField::Repeat, "333334");
+    ui.update(Message::HoldPress(HoldTarget::ReplaceSecond));
+    ui.update(Message::Tick(at(7000)));
+    assert!(
+        ui.update(Message::Tick(at(9000))).is_empty(),
+        "PIN не збігаються"
+    );
+    assert_eq!(ui.main.error.as_deref(), Some(strings::NEW_PINS_DIFFER));
+    assert!(ui.hold_progress(HoldTarget::ReplaceSecond).abs() < f32::EPSILON);
+}
+
+/// Довідка «Відповідальність людини» відкривається з налаштувань і повертає до них; даних не читає.
+#[test]
+fn the_responsibility_help_opens_from_settings() {
+    let (mut ui, _) = unlocked();
+    ui.update(Message::Open(Pane::Settings));
+    assert!(ui.update(Message::Open(Pane::Responsibility)).is_empty());
+    assert_eq!(ui.main.pane, Pane::Responsibility);
+    assert_eq!(
+        ui.update(Message::Open(Pane::Settings)),
+        vec![Effect::LoadStatus]
+    );
 }
 
 #[test]
@@ -781,7 +853,7 @@ fn a_stale_clock_does_not_shorten_the_hold() {
     let at = |millis: u64| t0 + Duration::from_millis(millis);
     ui.update(Message::Tick(at(0)));
     // Натиснуто приблизно о 850 мс, такту з того часу ще не було.
-    ui.update(Message::HoldPress);
+    ui.update(Message::HoldPress(HoldTarget::Wipe));
     assert!(ui.update(Message::Tick(at(900))).is_empty());
     assert!(
         ui.update(Message::Tick(at(2000))).is_empty(),
