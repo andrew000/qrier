@@ -291,6 +291,7 @@ docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim 
 | Windows-perl для `Configure` OpenSSL (`openssl-src`), у `PATH`. Perl MSYS із Git for Windows не підходить; рецепт бере Windows-perl сам («Рецепти на Windows-хості») | Strawberry Perl 5.42.3 (`C:\Strawberry\perl\bin`) |
 | `just` | 1.59.0 |
 | Git for Windows (Git Bash) — лише для рецептів, рядки яких викликають `bash` на хості (`just disk`) | Git 2.56.0.windows.4 (перевірено 2026-11-19) |
+| Python 3.11 або новіший (`tomllib`) — лише для `just versions-check` і `just versions-outdated` на хості («Реєстр версій»); у контейнері є свій | Python 3.12.16 (перевірено 2026-11-19), уже стояв на хості, окремо не ставився |
 | **NASM** — обов'язковий: без нього OpenSSL збирається без асемблера, з табличним AES без constant-time (ADR-0086). Рецепт шукає його в `PATH`, а далі поряд зі Strawberry Perl (`c\bin\nasm.exe`) і додає в `PATH` лише на час збірки. Не знайдено — рецепт падає з поясненням | NASM 2.16.01 зі Strawberry Perl (`C:\Strawberry\c\bin\nasm.exe`), окремо не ставився |
 
 ```powershell
@@ -336,6 +337,24 @@ Docker Desktop на WSL2 не має межі диска: його віртуа�
 docker compose run --rm dev bash tools/disk-guard.sh "перевірка"
 ```
 
+### Реєстр версій
+
+Усі закріплені версії перелічено у `versions.toml` у корені ([ADR-0099](decisions/ADR-0099-versions-registry.md)): компілятор і цілі Rust, прямі залежності Cargo, транзитивні крейти з криптографією чи кодом C, OpenSSL, SQLCipher і SQLite всередині крейтів, інструменти й базові образи, дата знімка Debian, пакети Debian, JDK, Android SDK, NDK, Gradle, плагіни й залежності Gradle, інструменти хоста Windows, шрифт Inter і список BIP-39. Реєстр — покажчик: версії, як і раніше, стоять у своїх файлах, і жодна збірка `versions.toml` не читає. Хто змінює версію, змінює і запис, у тому самому коміті.
+
+```powershell
+just versions-check
+```
+
+Без мережі, входить у `just check`: кожен запис справді стоїть у своїх місцях, а в Dockerfile-ах, файлах Gradle, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `justfile`, `deny.toml` і workflow немає закріпленої версії без запису.
+
+```powershell
+just versions-outdated
+```
+
+З мережею, близько двох хвилин. Для кожного запису — найновіша версія, дата публікації, чи минуло 14 днів охолодження (ADR-0092), що можна взяти зараз, політика (`hold-until`, `security-exception`) і чинні попередження OSV; плюс `cargo update --dry-run` і `cargo deny check advisories`, строки перегляду винятків і, якщо щось недоступне, перелік адрес для брандмауера. Звіт — `dist/versions-outdated-<дата>.md`; у репозиторії рецепт нічого не змінює. Обидва рецепти однаково працюють із PowerShell, Git Bash і контейнера (`docker compose run --rm dev just versions-outdated`); на хості потрібен Python 3.11+ («Збірка під Windows»).
+
+Адреси, до яких іде `versions-outdated` (HTTPS, порт 443): `crates.io`, `index.crates.io` (crates.io і `cargo update`), `github.com` (база RUSTSEC для `cargo deny`), `api.github.com` (релізи OpenSSL, SQLCipher, Inter, `act`, Git for Windows, `actions/checkout`), `api.osv.dev` (попередження), `hub.docker.com` (образ `rust`), `sources.debian.org` (пакети bookworm), `repo1.maven.org` і `dl.google.com` (Maven Central, Google Maven, репозиторій Android SDK), `services.gradle.org`, `static.rust-lang.org` (stable і nightly), `api.adoptium.net` (JDK). На кожен хост — одна повторна спроба; далі хост у звіті як недоступний, і рецепт завершується кодом 2 (AGENTS.md §4).
+
 ### Рецепти
 
 | Команда | Призначення | Стан |
@@ -345,7 +364,9 @@ docker compose run --rm dev bash tools/disk-guard.sh "перевірка"
 | `docker compose run --rm dev just test` | тести | працює |
 | `docker compose run --rm dev just deny` | ліцензії, вразливості, джерела залежностей | працює |
 | `docker compose run --rm dev just doc` | документація, попередження є помилками | працює |
-| `docker compose run --rm dev just check` | усе перелічене вище; `clippy` двома проходами, плюс збірка fuzz-цілей | працює |
+| `docker compose run --rm dev just check` | усе перелічене вище; `clippy` двома проходами, плюс збірка fuzz-цілей і `versions-check` | працює |
+| `just versions-check` | реєстр `versions.toml` збігається з файлами, незареєстрованих закріплень немає; без мережі, входить до `just check` («Реєстр версій») | працює; на хості й у контейнері |
+| `just versions-outdated` | нові версії, дати, охолодження, політики, попередження OSV, `cargo update --dry-run`, `cargo deny`; звіт у `dist/` («Реєстр версій») | працює; з мережею, на хості й у контейнері |
 | `docker compose run --rm ci just ci` | локальний прогін GitHub Actions через `act` | працює |
 | `just lan-test` | два контейнери без виходу назовні (маршрут за замовчуванням видалено, зовнішня адреса недосяжна): mDNS, зустріч TCP, повідомлення в обидва боки, ACK; потім те саме з пасивним вузлом; потім кур'єр: `alice` і `bob` у різних мережах Docker, `carol` в обох переносить повідомлення й ACK; пари лише з 169.254/16 і лише з fe80::/10; час доставки з типовим remeet 900 с — «доставлено» не пізніше 60 с в обидва боки й за одночасного надсилання (ADR-0083; запуск на хості) | працює |
 | `just lan-wake [секунд]` | два вузли в мережі `lan`, remeet 900 с: скільки разів на годину спрацьовує подія «вузли поруч» і скільки секунд тримався б wake lock застосунку Android (60 с на подію); дані — `research/data/android-wake-events.txt`. Оцінка в контейнерах, не замір батареї: перевірка на телефоні — `acceptance-stage2.md`, п. 16.9 (запуск на хості) | працює |
