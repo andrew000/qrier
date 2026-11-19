@@ -117,6 +117,16 @@ boundaries:
         fi
     done
 
+# Реєстр versions.toml збігається з файлами, і в них немає закріпленої версії без запису (ADR-0099).
+# Без мережі; на хості й у контейнері однаково (потрібен Python 3.11+).
+versions-check:
+    python3 tools/versions.py check
+
+# Нові версії, дати публікації, охолодження, утримання й чинні попередження (ADR-0099). З мережею;
+# пише лише dist/versions-outdated-<дата>.md, у репозиторії нічого не змінює. Адреси — docs/overview.md.
+versions-outdated:
+    python3 tools/versions.py outdated
+
 # Транспорт перевіряється під Windows без лінкування: target запечено в образ (Dockerfile), MSVC не
 # потрібен, бо транспортні крейти не тягнуть C-коду (ADR-0069).
 windows:
@@ -534,7 +544,7 @@ s1-check run:
     bash tests/sim/baseline.sh check {{ run }} docs/research/data/sim/s1-100x7/run-e65cdbb-20261110T200306Z/data.sha256
 
 # Повна перевірка перед злиттям
-check: fmt clippy boundaries windows test deny doc fuzz-build
+check: versions-check fmt clippy boundaries windows test deny doc fuzz-build
 
 # Локальний прогін GitHub Actions у тому самому образі: docker compose run --rm ci just ci
 ci:
