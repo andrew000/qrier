@@ -171,7 +171,7 @@
     <string name="diagnostics_debug">Debug-збірка</string>
     <string name="diagnostics_save">Зберегти у файл…</string>
     <string name="diagnostics_persist">Зберігати журнал діагностики між запусками</string>
-    <string name="diagnostics_persist_note">Лише в debug-збірці. Файл лежить у приватному каталозі застосунку й зникає, коли вимикач вимкнено або профіль знищено.</string>
+    <string name="diagnostics_persist_note">Лише в debug-збірці. Файл лежить у приватному каталозі застосунку й зникає, коли вимикач вимкнено або профіль знищено. Файл спільний для обох профілів: з увімкненим вимикачем кожен профіль бачить події іншого.</string>
 
     <!-- Помилки -->
     <string name="error_state">Дія зараз недоступна</string>

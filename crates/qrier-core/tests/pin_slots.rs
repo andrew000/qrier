@@ -382,6 +382,27 @@ fn both_first_contact_keys_are_derived_the_same_way() {
     assert_ne!(keys[0], keys[1]);
 }
 
+/// Мережа (план, розділ 7): X і Y — різні особи, а мітка анонсу кожного відкриття нова й не пов'язана з
+/// особою. Порт LAN-транспорт обирає заново на кожен запуск (`bind_listeners`, порт 0) — це перевіряють тести
+/// `qrier-transport-lan`.
+#[test]
+fn x_and_y_announce_different_labels_and_identities() {
+    let mut p = Profile::twins("labels");
+    let mut seen = Vec::new();
+    for pin in [X, Y, X, Y] {
+        let mut opened = p.open_with(pin, FAST).unwrap();
+        let label = opened
+            .node
+            .ephemeral_id(NOW, &mut TestRng::new(pin.as_bytes()));
+        seen.push((opened.node.node_id(), label));
+        opened.node.into_store().close(NOW).unwrap();
+    }
+    assert_ne!(seen[0].0, seen[1].0, "різні особи");
+    assert_eq!(seen[0].0, seen[2].0);
+    let labels: std::collections::HashSet<_> = seen.iter().map(|(_, label)| label.0).collect();
+    assert_eq!(labels.len(), 4, "мітка нова на кожне відкриття, і X, і Y");
+}
+
 /// Час створення в базі (`profile_meta.created_at`) у X і в Y однаковий: обидва беруть час файлу.
 #[test]
 fn both_profiles_have_the_same_creation_time() {
