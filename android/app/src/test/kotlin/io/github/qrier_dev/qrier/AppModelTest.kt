@@ -11,6 +11,7 @@ import io.github.qrier_dev.qrier.ui.UiState
 import io.github.qrier_dev.qrier.ui.deaf
 import io.github.qrier_dev.qrier.ui.netProblem
 import io.github.qrier_dev.qrier.ui.PinBuffer
+import io.github.qrier_dev.qrier.ui.PinFlowKind
 import io.github.qrier_dev.qrier.ui.Screen
 import io.github.qrier_dev.qrier.ui.ScreenStack
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -84,16 +85,78 @@ class AppModelTest {
     }
 
     @Test
-    fun `adding a duress pin wipes all three arrays`() {
+    fun `replacing the second profile wipes all three arrays`() {
         val bridge = FakeBridge(Phase.UNLOCKED)
         val model = model(bridge)
         model.open(Screen.Settings)
         model.open(Screen.ExtraPin(nuke = false))
         val arrays = List(3) { "246802".toByteArray(Charsets.US_ASCII) }
-        model.addPin(PinKind.DURESS, arrays[0], arrays[1], arrays[2])
-        assertEquals(R.string.duress_added, model.state.value.notice)
+        model.setPin(PinKind.SECOND_PROFILE, arrays[0], arrays[1], arrays[2])
+        assertEquals(R.string.second_ready, model.state.value.notice)
         assertEquals(Screen.Settings, model.state.value.screen)
         assertTrue(arrays.all { array -> array.all { it == 0.toByte() } })
+    }
+
+    /**
+     * ADR-0098: «Замінити другий профіль» після трьох PIN чекає утримання кнопки 2 с; без нього місток не
+     * кличеться. Поки чекає — панелі немає (нові PIN ігноруються й затираються); «назад» — на крок «Ще раз»;
+     * утримання двічі — одна заміна.
+     */
+    @Test
+    fun `replacing the second profile waits for the hold`() {
+        val bridge = FakeBridge(Phase.UNLOCKED)
+        val model = model(bridge)
+        model.open(Screen.Settings)
+        model.open(Screen.ExtraPin(nuke = false))
+        val flow = { model.state.value.pinFlow!! }
+        assertEquals(PinFlowKind.SECOND, flow().kind)
+        model.submitPin(FakeBridge.PIN.copyOf())
+        model.submitPin("246802".toByteArray(Charsets.US_ASCII))
+        model.submitPin("246802".toByteArray(Charsets.US_ASCII))
+        assertTrue(flow().confirming)
+        assertEquals(0, bridge.calls["setPin"] ?: 0)
+        val extra = "999999".toByteArray(Charsets.US_ASCII)
+        model.submitPin(extra)
+        assertTrue("PIN під час підтвердження затерто", extra.all { it == 0.toByte() })
+        assertTrue(flow().confirming)
+        assertTrue(model.back())
+        assertEquals(false, flow().confirming)
+        assertEquals(3, flow().step)
+        model.submitPin("246802".toByteArray(Charsets.US_ASCII))
+        assertTrue(flow().confirming)
+        model.confirmPin()
+        model.confirmPin()
+        assertEquals(1, bridge.calls["setPin"])
+        assertEquals(PinKind.SECOND_PROFILE, bridge.lastPinKind)
+        assertEquals(R.string.second_ready, model.state.value.notice)
+        assertEquals(null, model.state.value.pinFlow)
+        assertTrue(bridge.seenPins.all { array -> array.all { it == 0.toByte() } })
+    }
+
+    /** PIN стирання — без утримання: після трьох PIN одразу дія. */
+    @Test
+    fun `the nuke pin needs no hold`() {
+        val bridge = FakeBridge(Phase.UNLOCKED)
+        val model = model(bridge)
+        model.open(Screen.Settings)
+        model.open(Screen.ExtraPin(nuke = true))
+        model.submitPin(FakeBridge.PIN.copyOf())
+        model.submitPin("246802".toByteArray(Charsets.US_ASCII))
+        model.submitPin("246802".toByteArray(Charsets.US_ASCII))
+        assertEquals(1, bridge.calls["setPin"])
+        assertEquals(PinKind.NUKE, bridge.lastPinKind)
+        assertEquals(R.string.nuke_set, model.state.value.notice)
+    }
+
+    /** Довідка відкривається з налаштувань і не читає даних. */
+    @Test
+    fun `the responsibility help opens from settings`() {
+        val model = model(FakeBridge(Phase.UNLOCKED))
+        model.open(Screen.Settings)
+        model.open(Screen.Responsibility)
+        assertEquals(Screen.Responsibility, model.state.value.screen)
+        assertTrue(model.back())
+        assertEquals(Screen.Settings, model.state.value.screen)
     }
 
     @Test

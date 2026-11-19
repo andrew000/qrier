@@ -182,7 +182,7 @@ class LayoutTest {
         val outside = mutableListOf<String>()
         for (variant in VARIANTS + LANDSCAPE) {
             for (screens in listOf(arrayOf<Screen>(Screen.Unlock), arrayOf(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false)))) {
-                val base = if (screens.size == 1) UiState(phase = Phase.LOCKED, error = R.string.error_other) else full.copy(pinFlow = PinFlow(PinFlowKind.DURESS, step = 3, message = R.string.new_pins_differ))
+                val base = if (screens.size == 1) UiState(phase = Phase.LOCKED, error = R.string.error_other) else full.copy(pinFlow = PinFlow(PinFlowKind.SECOND, step = 3, message = R.string.new_pins_differ))
                 go(*screens, base = base)
                 show(variant)
                 val frame = compose.onNodeWithTag("phone-frame").getUnclippedBoundsInRoot()
@@ -231,8 +231,10 @@ class LayoutTest {
             "запит" to { go(Screen.Conversations, Screen.Requests, Screen.Request(FakeBridge.STRANGER.nodeId)) },
             "налаштування, завантаження" to { go(Screen.Conversations, Screen.Settings, base = bare.copy(loading = true)) },
             "налаштування" to { go(Screen.Conversations, Screen.Settings) },
-            "PIN примусу" to { go(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false), base = full.copy(pinFlow = PinFlow(PinFlowKind.DURESS, step = 2, message = R.string.new_pins_differ))) },
+            "другий профіль" to { go(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false), base = full.copy(pinFlow = PinFlow(PinFlowKind.SECOND, step = 2, message = R.string.new_pins_differ))) },
             "PIN стирання" to { go(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = true), base = full.copy(pinFlow = PinFlow(PinFlowKind.NUKE, step = 1, message = R.string.extra_pin_failed))) },
+            "другий профіль, підтвердження" to { go(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false), base = full.copy(pinFlow = PinFlow(PinFlowKind.SECOND, step = 3, confirming = true))) },
+            "відповідальність людини" to { go(Screen.Conversations, Screen.Settings, Screen.Responsibility) },
             "PIN: застосування" to { go(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = true), base = full.copy(pinFlow = PinFlow(PinFlowKind.NUKE, step = 3, applying = true))) },
             "діагностика, порожньо" to { go(Screen.Unlock, Screen.Diagnostics, base = locked) },
             "діагностика" to { go(Screen.Unlock, Screen.Diagnostics, base = locked.copy(diagnostics = FakeBridge().diagnostics())) },

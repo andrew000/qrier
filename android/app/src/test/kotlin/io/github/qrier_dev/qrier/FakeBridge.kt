@@ -85,11 +85,15 @@ class FakeBridge(var phase: Phase = Phase.NO_PROFILE, var level: VaultLevel = Va
         phase = Phase.NO_PROFILE
     }
 
-    override suspend fun addPin(kind: PinKind, normal: ByteArray, new: ByteArray) {
-        seenPins += normal
+    override suspend fun setPin(kind: PinKind, current: ByteArray, new: ByteArray) {
+        seenPins += current
         seenPins += new
-        call("addPin")
+        lastPinKind = kind
+        call("setPin")
     }
+
+    /** Вид останньої дії з PIN. */
+    var lastPinKind: PinKind? = null
 
     override suspend fun exportCard(days: UInt) = ByteArray(16) { 1 }
     override suspend fun inspectCard(bytes: ByteArray) = PREVIEW

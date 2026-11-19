@@ -322,8 +322,20 @@ android-check:
     docker compose run --rm android just _android-check
 
 [private]
-_android-check: _android-app-native _android-app-licenses
-    cd android && gradle --offline --console=plain :lint-rules:test :app:lintDebug :app:lintRelease :app:testDebugUnitTest
+_android-check: _android-app-native _android-app-licenses _android-host-lib
+    cd android && gradle --offline --console=plain :lint-rules:test :app:lintDebug :app:lintRelease :app:testDebugUnitTest -PqrierLib="$(cat app/build/qrier/host-lib-dir)"
+
+# libqrier_ffi.so для JVM (linux-x86_64) з тими самими фічами, що й debug-збірка застосунку (debug-diagnostics), щоб
+# прив'язки debug-варіанта збігалися з нею: тест симетрії моделі над справжнім містком (ADR-0098, TwinsTest).
+[private]
+_android-host-lib:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    json=/tmp/android-host-lib.json
+    cargo build --release --locked -p qrier-ffi --lib --features debug-diagnostics --message-format=json-render-diagnostics > "$json"
+    lib="$(python3 tools/cargo-artifacts.py "$json" cdylib qrier_ffi)"
+    mkdir -p android/app/build/qrier
+    dirname "$lib" > android/app/build/qrier/host-lib-dir
 
 # Знімки всіх екранів у docs/ui/android/ (Robolectric NATIVE + Roborazzi; docs/plan-android-app.md, п. 12)
 android-shots:

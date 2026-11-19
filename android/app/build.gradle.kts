@@ -97,6 +97,11 @@ android {
                 test.systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric").get().asFile.path)
                 test.systemProperty("roborazzi.test.record", providers.gradleProperty("qrierShots").isPresent.toString())
                 test.systemProperty("qrier.shots.dir", providers.gradleProperty("qrierShots").getOrElse(""))
+                // Бібліотека для JVM (just android-check): тест симетрії моделі над справжнім містком (ADR-0098).
+                val qrierLib = providers.gradleProperty("qrierLib").getOrElse("")
+                test.systemProperty("qrier.lib", qrierLib)
+                test.systemProperty("jna.library.path", qrierLib)
+                test.systemProperty("jna.tmpdir", layout.buildDirectory.dir("jna").get().asFile.path)
                 test.dependsOn("copyRobolectricSdk")
             }
         }

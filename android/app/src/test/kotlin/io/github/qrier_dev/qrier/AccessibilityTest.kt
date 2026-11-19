@@ -95,7 +95,7 @@ class AccessibilityTest {
 
     @Test
     fun `the extra pin screen hides the pin pad`() {
-        show(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false), state = full.copy(pinFlow = PinFlow(PinFlowKind.DURESS, step = 2, message = R.string.new_pins_differ)))
+        show(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false), state = full.copy(pinFlow = PinFlow(PinFlowKind.SECOND, step = 2, message = R.string.new_pins_differ)))
         val texts = meaningful().mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.joinToString() }
         // Лишається тільки верхня панель: «назад» і заголовок; ні цифр, ні крапок, ні підказок панелі.
         assertTrue("видно: $texts", texts.none { it.matches(Regex(".*[0-9⌫✓].*")) })

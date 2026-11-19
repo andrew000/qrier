@@ -27,6 +27,7 @@ class ModelActions(private val model: AppModel, private val platform: Platform =
     override fun arrived(screen: Screen) = model.arrived(screen)
     override fun startCreatePin(size: ProfileSizeChoice) = model.startCreatePin(size)
     override fun submitPin(pin: ByteArray) = model.submitPin(pin)
+    override fun confirmPin() = model.confirmPin()
     override fun unlock(pin: ByteArray) {
         model.unlock(pin)
     }

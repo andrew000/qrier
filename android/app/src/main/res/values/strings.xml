@@ -18,7 +18,7 @@
     <!-- Створення профілю -->
     <string name="create_title">Новий профіль</string>
     <string name="create_size">Розмір профілю</string>
-    <string name="create_size_note">На телефоні профіль займе %1$s одразу: два файли однакового розміру, щоб зовні не було видно, чи є профіль примусу. Розмір потім не змінюється.</string>
+    <string name="create_size_note">На телефоні профіль займе %1$s одразу: два файли однакового розміру, щоб зовні не було видно, чи є другий профіль. Розмір потім не змінюється.</string>
     <string name="create_pin">Придумайте PIN — щонайменше %1$d цифр</string>
     <string name="create_repeat">Введіть PIN ще раз</string>
     <string name="create_deriving">Обчислення ключа з PIN…</string>
@@ -122,26 +122,41 @@
     <string name="autolock">Автоблокування без дій</string>
     <string name="autolock_off">вимкнено</string>
     <string name="autolock_minutes">%1$d хв</string>
-    <string name="extra_pin">Додатковий PIN</string>
-    <string name="pin_duress">PIN примусу</string>
-    <string name="pin_duress_note">Відкриває окремий порожній профіль.</string>
+    <!-- Дії з PIN відкритого профілю (ADR-0098): ті самі тексти в обох профілях; застосунок не каже, чи є другий профіль. -->
+    <string name="extra_pin">Другий профіль і PIN стирання</string>
+    <string name="pin_second">Другий профіль</string>
+    <string name="pin_second_note">На цьому пристрої може бути другий профіль зі своїм PIN, контактами й повідомленнями. Він відкривається своїм PIN на тому самому екрані блокування. Застосунок ніде не показує, чи він є.</string>
     <string name="pin_nuke">PIN стирання</string>
-    <string name="pin_nuke_note">Знищує профіль і відкриває новий порожній.</string>
-    <string name="your_pin">Ваш PIN</string>
-    <string name="new_pin">Новий PIN</string>
-    <string name="new_pin_repeat">Новий PIN ще раз</string>
+    <string name="pin_nuke_note">Знищує обидва профілі й ключ на цьому пристрої і відкриває новий порожній профіль.</string>
+    <string name="current_pin">Поточний PIN</string>
+    <string name="second_pin">PIN другого профілю</string>
+    <string name="new_pin">Новий PIN стирання</string>
+    <string name="new_pin_repeat">Ще раз</string>
+    <!-- Однаково в обох профілях, чи є другий профіль, чи ні. -->
+    <string name="second_warning">Другий профіль буде знищено безповоротно. На його місці з\'явиться новий порожній профіль із новим PIN. Цей профіль і його PIN не зміняться.</string>
     <!-- Заміна (ADR-0096): той самий текст завжди, чи є вже такий PIN, чи ні. -->
-    <string name="pin_duress_replace">Якщо PIN примусу вже є, його буде замінено, а його порожній профіль — знищено.</string>
     <string name="pin_nuke_replace">Якщо PIN стирання вже є, його буде замінено.</string>
     <string name="pin_step">Крок %1$d з %2$d</string>
+    <string name="replace_confirm">Підтвердьте заміну</string>
+    <string name="replace_hold">Утримуйте 2 с, щоб замінити другий профіль</string>
     <string name="new_pins_differ">Нові PIN не збігаються. Введіть новий PIN ще раз.</string>
-    <string name="extra_pin_failed">Ваш PIN не підходить або новий уже зайнятий.</string>
-    <string name="extra_pin_applying">Додаємо PIN…</string>
-    <string name="duress_added">PIN примусу додано.</string>
-    <string name="nuke_added">PIN стирання додано.</string>
-    <string name="nuke_title">Знищити профіль</string>
-    <string name="nuke_note">Спершу знищується ключ у Keystore, потім файли профілю. Повідомлення й контакти відновити буде неможливо.</string>
-    <string name="nuke_hold">Утримуйте 2 с, щоб знищити</string>
+    <string name="extra_pin_failed">Поточний PIN не підходить або новий уже зайнятий.</string>
+    <string name="extra_pin_applying">Записуємо…</string>
+    <string name="second_ready">Другий профіль готовий. Він відкривається своїм PIN на екрані блокування.</string>
+    <string name="nuke_set">PIN стирання записано.</string>
+    <string name="nuke_title">Знищити все на пристрої</string>
+    <string name="nuke_note">Знищуються ключ у Keystore і обидва профілі. Повідомлення й контакти відновити буде неможливо.</string>
+    <string name="nuke_hold">Утримуйте 2 с, щоб знищити все</string>
+    <string name="responsibility">Відповідальність людини</string>
+    <string name="responsibility_intro">Застосунок робить обидва профілі однаковими за будовою. Чого він зробити не може, лишається на вас.</string>
+    <string name="responsibility_fill">Наповнення</string>
+    <string name="responsibility_fill_text">Обидва профілі мають виглядати живими: кілька контактів, листування, використання. Порожній чи давно не відкритий профіль сам по собі підозрілий.</string>
+    <string name="responsibility_order">Порядок створення</string>
+    <string name="responsibility_order_text">Той, хто має копію пам\'яті телефона, може встановити, котрий профіль створено пізніше й котрий використовують частіше. Не вважайте, що це приховано.</string>
+    <string name="responsibility_wipe">Знищення</string>
+    <string name="responsibility_wipe_text">Будь-хто, хто відкрив будь-який профіль, може знищити другий: досить поточного PIN і утримання кнопки. Захисту від цього немає — він відрізняв би профілі.</string>
+    <string name="responsibility_network">Мережа</string>
+    <string name="responsibility_network_text">Не відкривайте обидва профілі в одній мережі, де є людина, що знає обидві особи: вона пов\'яже їх за адресою телефона й часом появи.</string>
     <string name="about">Про застосунок</string>
     <string name="licenses">Ліцензії</string>
     <string name="about_text">Qrier %1$s. Вільне програмне забезпечення за ліцензією MIT.</string>
