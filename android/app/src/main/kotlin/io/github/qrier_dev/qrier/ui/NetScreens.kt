@@ -38,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.qrier_dev.qrier.R
+import io.github.qrier_dev.qrier.ffi.FailureReason
 import io.github.qrier_dev.qrier.ffi.Meeting
 import kotlinx.coroutines.delay
 
@@ -166,8 +167,14 @@ fun NearbyScreen(state: UiState, local: Local, actions: Actions) {
                     nearby.peers.forEachIndexed { index, peer ->
                         if (index > 0) SectionDivider()
                         ListItem(
-                            headlineContent = { Text(stringResource(R.string.nearby_found, Clock.hm(peer.since))) },
-                            supportingContent = peer.lastMeeting?.let { meeting -> { Text(meetingText(meeting)) } },
+                            headlineContent = {
+                                Text(stringResource(if (peer.outside) R.string.nearby_outside else R.string.nearby_found, Clock.hm(peer.since)))
+                            },
+                            supportingContent = when {
+                                // Видно, але правило «лише своя підмережа» не дозволяє з'єднання (ADR-0088).
+                                peer.outside -> { { Text(stringResource(R.string.nearby_outside_why), modifier = Modifier.testTag("peer-outside")) } }
+                                else -> peer.lastMeeting?.let { meeting -> { Text(meetingText(meeting)) } }
+                            },
                             leadingContent = { Icon(QIcons.Wifi, contentDescription = null) },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         )
@@ -184,13 +191,43 @@ fun NearbyScreen(state: UiState, local: Local, actions: Actions) {
             }
             if (nearby != null && (nearby.connectFailures > 0u || nearby.largeDeferred > 0u)) {
                 Section(stringResource(R.string.nearby_counters)) {
-                    Text(stringResource(R.string.nearby_failures, nearby.connectFailures.toInt()), modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp))
+                    val failures = nearby.connectFailures.toInt()
+                    Text(stringResource(R.string.nearby_failures, failures, stringResource(Ukrainian.times(failures))), modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp).testTag("failures"))
+                    nearby.lastFailure?.let { reason ->
+                        Text(
+                            stringResource(R.string.nearby_last_failure, stringResource(failureText(reason))),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp).testTag("last-failure"),
+                        )
+                    }
                     Text(stringResource(R.string.nearby_deferred, nearby.largeDeferred.toInt()), modifier = Modifier.padding(16.dp))
                 }
             }
             Text(stringResource(R.string.network_local_only), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("local-only"))
         }
     }
+}
+
+/** Відмінювання українською, незалежне від мови системи. */
+object Ukrainian {
+    /** «раз» / «рази» / «разів» за числом: 1, 21 — раз; 2–4, 22–24 — рази; 11–14 і решта — разів. */
+    fun times(n: Int): Int {
+        val rem100 = n % 100
+        return when {
+            n % 10 == 1 && rem100 != 11 -> R.string.times_one
+            n % 10 in 2..4 && rem100 !in 12..14 -> R.string.times_few
+            else -> R.string.times_many
+        }
+    }
+}
+
+/** Причина невдалого з'єднання, без адрес. */
+private fun failureText(reason: FailureReason): Int = when (reason) {
+    FailureReason.TIMED_OUT -> R.string.failure_timed_out
+    FailureReason.REFUSED -> R.string.failure_refused
+    FailureReason.OUTSIDE_SUBNET -> R.string.failure_outside_subnet
+    FailureReason.NO_ADDRESS -> R.string.failure_no_address
+    FailureReason.OTHER -> R.string.failure_other
 }
 
 @Composable

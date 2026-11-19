@@ -174,6 +174,13 @@ pub enum TransportEvent {
         /// Його `ephemeral_id`.
         ephemeral: Ephemeral,
     },
+    /// Співрозмовника видно, але жодна його адреса не проходить правило транспорту (LAN: «лише своя
+    /// підмережа», ADR-0088). Кликати його нема куди; якщо раніше був [`TransportEvent::PeerSeen`], він більше
+    /// не чинний. Наступний `PeerSeen` (наприклад, після зміни мережі) знову робить співрозмовника досяжним.
+    PeerOutside {
+        /// Його `ephemeral_id`.
+        ephemeral: Ephemeral,
+    },
     /// Вхідне з'єднання.
     Incoming(Box<dyn LinkIo>),
 }
@@ -188,6 +195,10 @@ impl fmt::Debug for TransportEvent {
                 .finish(),
             Self::PeerGone { ephemeral } => f
                 .debug_struct("PeerGone")
+                .field("ephemeral", ephemeral)
+                .finish(),
+            Self::PeerOutside { ephemeral } => f
+                .debug_struct("PeerOutside")
                 .field("ephemeral", ephemeral)
                 .finish(),
             Self::Incoming(link) => f.debug_tuple("Incoming").field(&link.info()).finish(),
@@ -205,10 +216,19 @@ pub enum TransportError {
     Discovery(String),
     /// Адресу видав інший транспорт або вона пошкоджена.
     BadAddr,
-    /// Не вдалося з'єднатися за жодною адресою.
+    /// Не вдалося з'єднатися за жодною адресою, а точніша причина невідома.
     Unreachable,
     /// Транспорт закрито.
     Closed,
+    /// З'єднання не встановилося вчасно за жодною адресою.
+    TimedOut,
+    /// Співрозмовник або мережа відмовили: скидання з'єднання, «немає маршруту» тощо.
+    Refused,
+    /// Адреси є, але жодна не проходить правило транспорту (LAN: «лише своя підмережа», ADR-0088), тож спроб
+    /// не було.
+    OutsideSubnet,
+    /// Немає жодної придатної адреси (наприклад, IPv6 link-local без інтерфейсу), тож спроб не було.
+    NoAddress,
 }
 
 impl fmt::Display for TransportError {
@@ -219,6 +239,10 @@ impl fmt::Display for TransportError {
             Self::BadAddr => f.write_str("адреса іншого транспорту або пошкоджена"),
             Self::Unreachable => f.write_str("жодна адреса не відповіла"),
             Self::Closed => f.write_str("транспорт закрито"),
+            Self::TimedOut => f.write_str("тайм-аут з'єднання"),
+            Self::Refused => f.write_str("відмова з'єднання"),
+            Self::OutsideSubnet => f.write_str("жодна адреса не у своїй підмережі"),
+            Self::NoAddress => f.write_str("немає придатної адреси"),
         }
     }
 }

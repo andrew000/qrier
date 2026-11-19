@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -20,6 +21,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import io.github.qrier_dev.qrier.MainActivity
 import io.github.qrier_dev.qrier.R
+import io.github.qrier_dev.qrier.ffi.LocalAddress
 import io.github.qrier_dev.qrier.ffi.PlatformEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -82,6 +84,11 @@ class NodeService : Service() {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = host.network.available(network)
             override fun onLost(network: Network) = host.network.lost(network)
+
+            // Підмережі для правила «лише своя підмережа» (ADR-0088, ревізія 2): адреси інтерфейсу Wi-Fi з
+            // префіксами. Приходить одразу після `onAvailable` і на кожну зміну адрес.
+            override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) =
+                host.network.linkProperties(network, addressesOf(properties))
         }
         // Будь-яка мережа Wi-Fi, зокрема без виходу в інтернет: інтернет Qrier не потрібен.
         val request = NetworkRequest.Builder()
@@ -130,6 +137,12 @@ class NodeService : Service() {
 
     companion object {
         const val ACTION_LOCK = "io.github.qrier_dev.qrier.LOCK"
+
+        /** Адреси `LinkProperties` з префіксами; IPv6 link-local несе суфікс `%інтерфейс`, Rust його відкидає. */
+        fun addressesOf(properties: LinkProperties): List<LocalAddress> =
+            properties.linkAddresses.mapNotNull { link ->
+                link.address.hostAddress?.let { LocalAddress(it, link.prefixLength.toUByte()) }
+            }
 
         /** Власний анонс чекається 20 с (як підказка на десктопі, ADR-0084): 10 перевірок по 2 с. */
         private const val HEARD_CHECKS = 10

@@ -1,6 +1,7 @@
 package io.github.qrier_dev.qrier.node
 
 import io.github.qrier_dev.qrier.bridge.Bridge
+import io.github.qrier_dev.qrier.ffi.LocalAddress
 import io.github.qrier_dev.qrier.ffi.PlatformEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +43,9 @@ data class NetState(
  * прив'язано до Wi-Fi, MulticastLock узято, а місток знає, що мережа є (`setNetwork(true)`). Нова мережа Wi-Fi —
  * транспорт будується заново; Wi-Fi зник або дозвіл відкликано — транспорт зупиняється, профіль працює як «блокнот».
  *
+ * Адреси інтерфейсу Wi-Fi з префіксами (`LinkProperties`) ворота передають у місток на кожну зміну, доки відчинені:
+ * за ними Rust вирішує, хто «у своїй підмережі» (ADR-0088, ревізія 2). Зачинено — порожній перелік.
+ *
  * Події мережі приходять із потоку `ConnectivityManager`, дії інтерфейсу — з головного: методи синхронізовано.
  */
 class NetworkGate(private val system: NetworkSystem, private val bridge: Bridge, private val clock: () -> Long) {
@@ -56,6 +60,9 @@ class NetworkGate(private val system: NetworkSystem, private val bridge: Bridge,
     private var openFor: Any? = null
     private var openedAt: Long? = null
     private var held = false
+
+    /** Адреси з префіксами поточної мережі Wi-Fi; нова мережа — порожньо, доки не прийдуть її `LinkProperties`. */
+    private var addresses: List<LocalAddress> = emptyList()
 
     @Synchronized
     fun start(permitted: Boolean) {
@@ -76,14 +83,24 @@ class NetworkGate(private val system: NetworkSystem, private val bridge: Bridge,
     fun available(network: Any) {
         if (network == this.network) return
         this.network = network
+        addresses = emptyList()
         bridge.note(PlatformEvent.WIFI_AVAILABLE)
         apply()
+    }
+
+    /** Нові `LinkProperties` мережі Wi-Fi: адреси з префіксами. Чужу мережу ігнорує. */
+    @Synchronized
+    fun linkProperties(network: Any, addresses: List<LocalAddress>) {
+        if (network != this.network || addresses == this.addresses) return
+        this.addresses = addresses
+        if (openFor != null) bridge.setLocalNetworks(addresses)
     }
 
     @Synchronized
     fun lost(network: Any) {
         if (network != this.network) return
         this.network = null
+        addresses = emptyList()
         bridge.note(PlatformEvent.WIFI_LOST)
         apply()
     }
@@ -117,11 +134,13 @@ class NetworkGate(private val system: NetworkSystem, private val bridge: Bridge,
         bridge.note(if (held) PlatformEvent.MULTICAST_HELD else PlatformEvent.MULTICAST_FAILED)
         openFor = target
         openedAt = clock()
+        bridge.setLocalNetworks(addresses)
         bridge.setNetwork(true)
     }
 
     private fun close() {
         bridge.setNetwork(false)
+        bridge.setLocalNetworks(emptyList())
         if (held) system.releaseMulticast()
         held = false
         system.bind(null)

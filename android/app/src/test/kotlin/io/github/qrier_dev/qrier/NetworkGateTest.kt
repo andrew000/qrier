@@ -1,5 +1,6 @@
 package io.github.qrier_dev.qrier
 
+import io.github.qrier_dev.qrier.ffi.LocalAddress
 import io.github.qrier_dev.qrier.ffi.PlatformEvent
 import io.github.qrier_dev.qrier.node.NetworkGate
 import io.github.qrier_dev.qrier.node.NetworkSystem
@@ -32,6 +33,31 @@ class NetworkGateTest {
     private val bridge = FakeBridge()
     private var clock = 1_000L
     private val gate = NetworkGate(system, bridge) { clock }
+
+    /**
+     * Підмережі (ADR-0088, ревізія 2): адреси `LinkProperties` поточної мережі йдуть у місток до відчинення й на
+     * кожну зміну; чужа мережа й повтор — нічого; зачинено — порожній перелік; нова мережа починає з порожнього.
+     */
+    @Test
+    fun `link addresses reach the bridge only for the open network`() {
+        val cgnat = listOf(LocalAddress("100.64.1.202", 24u), LocalAddress("fe80::1%wlan0", 64u))
+        gate.start(permitted = true)
+        gate.available("wifi-1")
+        assertEquals(listOf(emptyList<LocalAddress>()), bridge.localNetworks)
+        gate.linkProperties("wifi-1", cgnat)
+        assertEquals(cgnat, bridge.localNetworks.last())
+        gate.linkProperties("wifi-1", cgnat)
+        gate.linkProperties("wifi-2", listOf(LocalAddress("10.0.0.5", 24u)))
+        assertEquals(2, bridge.localNetworks.size)
+        val hotspot = listOf(LocalAddress("192.168.43.20", 24u))
+        gate.available("wifi-2")
+        assertEquals("нова мережа — спершу порожньо", emptyList<LocalAddress>(), bridge.localNetworks.last())
+        gate.linkProperties("wifi-2", hotspot)
+        assertEquals(hotspot, bridge.localNetworks.last())
+        gate.lost("wifi-2")
+        assertEquals(emptyList<LocalAddress>(), bridge.localNetworks.last())
+        assertFalse(gate.state.value.open)
+    }
 
     @Test
     fun `nothing opens without the service, Wi-Fi and the permission all at once`() {

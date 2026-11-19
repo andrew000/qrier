@@ -277,6 +277,34 @@ pub fn transport(id: u16) -> String {
 pub fn found_at(transport: &str, time: &str) -> String {
     format!("{transport}, знайдено {time}")
 }
+/// Видно, але поза своєю підмережею (ADR-0088).
+pub fn outside_at(transport: &str, time: &str) -> String {
+    format!(
+        "{transport}, видно з {time}, але з'єднання не дозволене: пристрій не у вашій підмережі. Qrier з'єднується \
+         лише з пристроями у вашій підмережі, без маршрутизатора між вами."
+    )
+}
+/// Відмінювання «раз» за числом: 1, 21 — раз; 2–4, 22–24 — рази; решта — разів.
+#[must_use]
+pub fn times(n: u32) -> &'static str {
+    match (n % 10, n % 100) {
+        (1, rem) if rem != 11 => "раз",
+        (2..=4, rem) if !(12..=14).contains(&rem) => "рази",
+        _ => "разів",
+    }
+}
+/// Причина невдалого з'єднання, без адрес.
+#[must_use]
+pub fn failure(reason: qrier_core::run::ConnectFailure) -> &'static str {
+    use qrier_core::run::ConnectFailure;
+    match reason {
+        ConnectFailure::TimedOut => "тайм-аут",
+        ConnectFailure::Refused => "відмова",
+        ConnectFailure::OutsideSubnet => "відкинуто правилом підмережі",
+        ConnectFailure::NoAddress => "немає придатної адреси",
+        ConnectFailure::Other => "інша причина",
+    }
+}
 /// Підсумок зустрічі.
 pub fn meeting(
     time: &str,
@@ -297,10 +325,21 @@ pub fn meeting(
     };
     format!("{time}: {end}, {who}; отримано {received}, підтверджено {acked}")
 }
-/// Невдалі з'єднання.
-pub fn connect_failures(n: u32) -> String {
-    format!("Не вдалося з'єднатися: {n} разів.")
+/// Невдалі з'єднання й причина останньої.
+pub fn connect_failures(n: u32, last: Option<qrier_core::run::ConnectFailure>) -> String {
+    match last {
+        Some(reason) => format!(
+            "Не вдалося з'єднатися: {n} {}. Остання причина: {}.",
+            times(n),
+            failure(reason)
+        ),
+        None => format!("Не вдалося з'єднатися: {n} {}.", times(n)),
+    }
 }
+/// Що обіцяє мережа (ADR-0088, ревізія 2).
+pub const LOCAL_ONLY: &str = "Мережа — лише ваша підмережа: Qrier з'єднується тільки з пристроями у вашій \
+     підмережі (і через адреси link-local), а кожен його пакет має межу в один крок, тож не проходить через \
+     маршрутизатор. Цю гарантію дає код застосунку, а не система.";
 /// Великі bundle.
 pub fn large_deferred(n: u32) -> String {
     format!("{n} великих повідомлень чекають кращого з'єднання.")
@@ -500,3 +539,36 @@ pub fn lan(error: &str) -> String {
 
 /// Одиниці розміру.
 pub const UNITS: [&str; 4] = ["Б", "КіБ", "МіБ", "ГіБ"];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// «Не вдалося з'єднатися: 1 разів» (власник, 2026-11-19): відмінювання за числом.
+    #[test]
+    fn times_agrees_with_the_number() {
+        for (n, word) in [
+            (1, "раз"),
+            (2, "рази"),
+            (4, "рази"),
+            (5, "разів"),
+            (11, "разів"),
+            (12, "разів"),
+            (14, "разів"),
+            (21, "раз"),
+            (22, "рази"),
+            (25, "разів"),
+            (101, "раз"),
+            (111, "разів"),
+            (112, "разів"),
+            (0, "разів"),
+        ] {
+            assert_eq!(times(n), word, "{n}");
+        }
+        assert_eq!(connect_failures(1, None), "Не вдалося з'єднатися: 1 раз.");
+        assert_eq!(
+            connect_failures(3, Some(qrier_core::run::ConnectFailure::OutsideSubnet)),
+            "Не вдалося з'єднатися: 3 рази. Остання причина: відкинуто правилом підмережі."
+        );
+    }
+}

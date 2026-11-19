@@ -17,8 +17,16 @@ test-support = []
 [dependencies]
 mdns-sd = { version = "=0.21.7", default-features = false, features = ["async"] }
 qrier-transport = { path = "../qrier-transport" }
+# TTL 1 (IPv4) і hop limit 1 (IPv6) на всіх сокетах транспорту: std 1.100 не має стабільного
+# `set_hop_limit_v6`, tokio — лише IPv4 `set_ttl` (рішення власника 2026-11-19, ADR-0088, ревізія 2).
+socket2 = { version = "=0.6.5", default-features = false }
 tokio = { version = "=1.54.1", default-features = false, features = ["net", "time", "rt", "macros"] }
 
 [dev-dependencies]
 qrier-transport-lan = { path = ".", features = ["test-support"] }
 tokio = { version = "=1.54.1", default-features = false, features = ["net", "time", "rt", "macros", "io-util"] }
+
+# Підмережі власних інтерфейсів на десктопі (правило «лише своя підмережа», ADR-0088, ревізія 2). На Android
+# префікси дає LinkProperties активної мережі Wi-Fi через місток (`qrier-ffi`), тож там крейт не потрібен.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+if-addrs = { version = "=0.15.0", default-features = false, features = ["link-local"] }

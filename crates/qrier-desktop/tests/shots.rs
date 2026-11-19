@@ -100,6 +100,7 @@ fn main_window(t0: Instant) -> Ui {
     ui.update(Message::Status(Ok(status(false))));
     let mut nearby = dto::Nearby {
         connect_failures: 1,
+        last_failure: Some(qrier_core::run::ConnectFailure::TimedOut),
         ..dto::Nearby::default()
     };
     for (index, completed) in [(0u64, true), (1, false)] {
@@ -113,8 +114,16 @@ fn main_window(t0: Instant) -> Ui {
                 received: 2,
                 acked: 1,
             }),
+            outside: false,
         });
     }
+    // Сусід поза підмережею (ADR-0088, ревізія 2): видно, але з'єднання не дозволене.
+    nearby.peers.push(dto::Peer {
+        transport_id: 1,
+        since: AT + 300,
+        last_meeting: None,
+        outside: true,
+    });
     nearby.recent.push(dto::Meeting {
         at: AT - 3600,
         initiator: false,

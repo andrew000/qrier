@@ -6,7 +6,9 @@ import io.github.qrier_dev.qrier.ffi.CardPreview
 import io.github.qrier_dev.qrier.ffi.Contact
 import io.github.qrier_dev.qrier.ffi.DiagnosticEntry
 import io.github.qrier_dev.qrier.ffi.DiagnosticKind
+import io.github.qrier_dev.qrier.ffi.FailureReason
 import io.github.qrier_dev.qrier.ffi.HistoryEntry
+import io.github.qrier_dev.qrier.ffi.LocalAddress
 import io.github.qrier_dev.qrier.ffi.Meeting
 import io.github.qrier_dev.qrier.ffi.Nearby
 import io.github.qrier_dev.qrier.ffi.Peer
@@ -51,6 +53,11 @@ class FakeBridge(var phase: Phase = Phase.NO_PROFILE, var level: VaultLevel = Va
     override fun discovery() = heard
     override fun setNetwork(ready: Boolean) {
         network += ready
+    }
+    /** Що ворота передали як підмережі (ADR-0088, ревізія 2). */
+    val localNetworks = mutableListOf<List<LocalAddress>>()
+    override fun setLocalNetworks(addresses: List<LocalAddress>) {
+        localNetworks += addresses
     }
     override fun note(event: PlatformEvent) {
         notes += event
@@ -127,11 +134,14 @@ class FakeBridge(var phase: Phase = Phase.NO_PROFILE, var level: VaultLevel = Va
         val WORDS = listOf("abandon", "orbit", "velvet", "canyon", "lunar", "tiger")
         val NEARBY = Nearby(
             peers = listOf(
-                Peer(1u, NOW - 300uL, Meeting(NOW - 240uL, initiator = true, completed = true, received = 2uL, acked = 1uL)),
-                Peer(1u, NOW - 60uL, null),
+                Peer(1u, NOW - 300uL, Meeting(NOW - 240uL, initiator = true, completed = true, received = 2uL, acked = 1uL), outside = false),
+                Peer(1u, NOW - 60uL, null, outside = false),
+                // Видно, але поза підмережею (ADR-0088, ревізія 2).
+                Peer(1u, NOW - 30uL, null, outside = true),
             ),
             recent = listOf(Meeting(NOW - 3_600uL, initiator = false, completed = false, received = 0uL, acked = 0uL)),
-            connectFailures = 1u,
+            connectFailures = 2u,
+            lastFailure = FailureReason.OUTSIDE_SUBNET,
             largeDeferred = 0u,
         )
         val ALICE = Contact("aa".repeat(32), "Оля", listOf("brisk", "harbor", "maple", "quiet", "rocket", "sable"), true, true, true)

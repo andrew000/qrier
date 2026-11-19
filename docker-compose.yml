@@ -194,6 +194,45 @@ services:
     environment: *timing
     command: bash tests/lan/node.sh bob 222222
 
+  # Мережа з адресами 100.64.0.0/10 (RFC 6598), як мережа приймання у знахідці №15: правило «лише своя
+  # підмережа» (ADR-0088, ревізія 2) дозволяє з'єднання в ній, хоч діапазон і не приватний.
+  lan-a-64:
+    <<: *lan
+    networks: [lan64]
+
+  lan-b-64:
+    <<: *lan
+    networks: [lan64]
+    command: bash tests/lan/node.sh bob 222222
+
+  # Вузол за маршрутизатором (ADR-0088, ревізія 2): alice у lanr1, зонд bob у lanr2, маршрутизатор в обох. mDNS
+  # маршрутизатор не пересилає; зонд перевіряє, що слухач Qrier із TTL 1 не завершує рукостискання з вузлом за
+  # маршрутизатором, а контрольний слухач із TTL 64 — завершує.
+  lan-r-router:
+    <<: *lan
+    sysctls:
+      net.ipv4.ip_forward: "1"
+    networks:
+      lanr1:
+        ipv4_address: 10.88.1.254
+      lanr2:
+        ipv4_address: 10.88.2.254
+    command: sleep 60
+
+  lan-r-alice:
+    <<: *lan
+    networks:
+      lanr1:
+        ipv4_address: 10.88.1.10
+    command: bash tests/lan/routed-alice.sh
+
+  lan-r-bob:
+    <<: *lan
+    networks:
+      lanr2:
+        ipv4_address: 10.88.2.10
+    command: bash tests/lan/routed-probe.sh
+
 networks:
   # Окрема bridge-мережа лише для двох вузлів. Не `internal: true`: у такій мережі Docker відкидає пакети з
   # адресою призначення поза підмережею, а з ними й multicast mDNS 224.0.0.251 між контейнерами (перевірено:
@@ -212,6 +251,23 @@ networks:
     ipam:
       config:
         - subnet: fd51:7a1f:2b3c::/64
+  # 100.64.0.0/10 (знахідка №15).
+  lan64:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 100.64.1.0/24
+  # Дві мережі по обидва боки маршрутизатора.
+  lanr1:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.88.1.0/24
+  lanr2:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.88.2.0/24
 
 volumes:
   cargo-registry:

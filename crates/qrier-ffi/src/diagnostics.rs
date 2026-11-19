@@ -38,6 +38,8 @@ pub enum DiagnosticKind {
     MeetingFinished,
     /// З'єднання не вдалося.
     ConnectFailed,
+    /// Співрозмовника видно, але він поза своєю підмережею (ADR-0088).
+    PeerOutside,
     /// Великі bundle чекають кращого лінка.
     LargeDeferred,
     /// Файл бази майже заповнено.
@@ -115,7 +117,7 @@ impl PlatformEvent {
 
 impl DiagnosticKind {
     #[cfg(any(feature = "debug-diagnostics", test))]
-    const ALL: [Self; 16] = [
+    const ALL: [Self; 17] = [
         Self::Opened,
         Self::Locked,
         Self::Stopped,
@@ -124,6 +126,7 @@ impl DiagnosticKind {
         Self::PeerGone,
         Self::MeetingFinished,
         Self::ConnectFailed,
+        Self::PeerOutside,
         Self::LargeDeferred,
         Self::StorageWarning,
         Self::MessageReceived,
@@ -146,6 +149,7 @@ impl DiagnosticKind {
             Self::PeerGone => "peerGone",
             Self::MeetingFinished => "meetingFinished",
             Self::ConnectFailed => "connectFailed",
+            Self::PeerOutside => "peerOutside",
             Self::LargeDeferred => "largeDeferred",
             Self::StorageWarning => "storageWarning",
             Self::MessageReceived => "messageReceived",
@@ -205,9 +209,17 @@ pub(crate) fn entry_of(event: &CoreEvent, at: u64) -> DiagnosticEntry {
                     .map_or_else(|| "немає".to_owned(), |outcome| format!("{outcome:?}")),
             ),
         ),
-        CoreEvent::ConnectFailed { transport_id, .. } => (
+        CoreEvent::ConnectFailed {
+            transport_id,
+            reason,
+            ..
+        } => (
             DiagnosticKind::ConnectFailed,
-            format!("транспорт {transport_id}"),
+            format!("транспорт {transport_id}, {}", reason_word(*reason)),
+        ),
+        CoreEvent::PeerOutside { transport_id, .. } => (
+            DiagnosticKind::PeerOutside,
+            format!("транспорт {transport_id}, поза своєю підмережею"),
         ),
         CoreEvent::LargeDeferred { count } => (DiagnosticKind::LargeDeferred, format!("{count}")),
         CoreEvent::StorageWarning { percent } => {
@@ -223,6 +235,18 @@ pub(crate) fn entry_of(event: &CoreEvent, at: u64) -> DiagnosticEntry {
         }
     };
     DiagnosticEntry { at, kind, detail }
+}
+
+/// Причина невдалого з'єднання словами, без адрес.
+fn reason_word(reason: qrier_core::run::ConnectFailure) -> &'static str {
+    use qrier_core::run::ConnectFailure;
+    match reason {
+        ConnectFailure::TimedOut => "тайм-аут",
+        ConnectFailure::Refused => "відмова",
+        ConnectFailure::OutsideSubnet => "відкинуто правилом підмережі",
+        ConnectFailure::NoAddress => "немає придатної адреси",
+        ConnectFailure::Other => "інша причина",
+    }
 }
 
 /// Журнал: кільце й, у debug-збірці застосунку, файл.
@@ -443,10 +467,42 @@ mod tests {
             &CoreEvent::ConnectFailed {
                 transport_id: 2,
                 ephemeral: [0xcd; 16],
+                reason: qrier_core::run::ConnectFailure::OutsideSubnet,
             },
             1,
         );
-        assert_eq!(entry.detail, "транспорт 2", "без ephemeral_id");
+        assert_eq!(
+            entry.detail, "транспорт 2, відкинуто правилом підмережі",
+            "причина є, ephemeral_id і адрес немає"
+        );
+        for (reason, word) in [
+            (qrier_core::run::ConnectFailure::TimedOut, "тайм-аут"),
+            (qrier_core::run::ConnectFailure::Refused, "відмова"),
+            (
+                qrier_core::run::ConnectFailure::NoAddress,
+                "немає придатної адреси",
+            ),
+            (qrier_core::run::ConnectFailure::Other, "інша причина"),
+        ] {
+            let entry = entry_of(
+                &CoreEvent::ConnectFailed {
+                    transport_id: 1,
+                    ephemeral: [0; 16],
+                    reason,
+                },
+                1,
+            );
+            assert_eq!(entry.detail, format!("транспорт 1, {word}"));
+        }
+        let entry = entry_of(
+            &CoreEvent::PeerOutside {
+                transport_id: 1,
+                ephemeral: [0xcd; 16],
+            },
+            1,
+        );
+        assert_eq!(entry.kind, DiagnosticKind::PeerOutside);
+        assert_eq!(entry.detail, "транспорт 1, поза своєю підмережею");
     }
 
     #[test]

@@ -303,6 +303,35 @@ pub enum Command {
     Stop,
 }
 
+/// Чому не вдалося з'єднатися: для діагностики, без адрес.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ConnectFailure {
+    /// Жодна адреса не відповіла вчасно.
+    TimedOut,
+    /// Співрозмовник чи мережа відмовили (скидання з'єднання, «немає маршруту»).
+    Refused,
+    /// Адреси є, але правило транспорту не дозволяє жодної (LAN: «лише своя підмережа», ADR-0088).
+    OutsideSubnet,
+    /// Немає жодної придатної адреси.
+    NoAddress,
+    /// Інша причина: транспорт закрито, пошкоджена адреса тощо.
+    Other,
+}
+
+impl ConnectFailure {
+    /// Причина з помилки транспорту.
+    #[must_use]
+    pub fn of(error: &TransportError) -> Self {
+        match error {
+            TransportError::TimedOut => Self::TimedOut,
+            TransportError::Refused => Self::Refused,
+            TransportError::OutsideSubnet => Self::OutsideSubnet,
+            TransportError::NoAddress => Self::NoAddress,
+            _ => Self::Other,
+        }
+    }
+}
+
 /// Подія для інтерфейсу.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CoreEvent {
@@ -315,6 +344,15 @@ pub enum CoreEvent {
     },
     /// Співрозмовник зник.
     PeerGone {
+        /// Транспорт.
+        transport_id: u16,
+        /// `ephemeral_id`.
+        ephemeral: Ephemeral,
+    },
+    /// Співрозмовника видно, але правило транспорту не дозволяє з'єднання з жодною його адресою (LAN: «лише
+    /// своя підмережа», ADR-0088). Кликати його нема куди; [`CoreEvent::PeerSeen`] пізніше знову робить його
+    /// досяжним, [`CoreEvent::PeerGone`] прибирає.
+    PeerOutside {
         /// Транспорт.
         transport_id: u16,
         /// `ephemeral_id`.
@@ -370,6 +408,8 @@ pub enum CoreEvent {
         transport_id: u16,
         /// `ephemeral_id`.
         ephemeral: Ephemeral,
+        /// Причина, без адрес: для діагностики.
+        reason: ConnectFailure,
     },
     /// Великий bundle чекає кращого лінка (вимоги 17, 22).
     LargeDeferred {
@@ -424,6 +464,8 @@ struct Peers {
     yielded: BTreeSet<Key>,
     /// Транспорти з лінками класу `Low`.
     low: BTreeSet<usize>,
+    /// Видимі, але поза правилом транспорту ([`TransportEvent::PeerOutside`]): кликати нікуди.
+    outside: BTreeSet<Key>,
 }
 
 impl Peers {
@@ -480,7 +522,16 @@ impl Peers {
     fn gone(&mut self, key: &Key) -> bool {
         self.urgent.remove(key);
         self.yielded.remove(key);
-        self.seen.remove(key).is_some()
+        let was_outside = self.outside.remove(key);
+        self.seen.remove(key).is_some() || was_outside
+    }
+
+    /// Співрозмовника видно, але кликати нікуди. `true`, якщо це нова звістка для інтерфейсу.
+    fn outside(&mut self, key: Key) -> bool {
+        self.urgent.remove(&key);
+        self.yielded.remove(&key);
+        self.seen.remove(&key);
+        self.outside.insert(key)
     }
 }
 
@@ -585,10 +636,11 @@ where
             let transport_id = transports[index].transport_id();
             let link = match transports[index].connect(&addr).await {
                 Ok(link) => link,
-                Err(_) => {
+                Err(error) => {
                     let _ = events.send(CoreEvent::ConnectFailed {
                         transport_id,
                         ephemeral: peer,
+                        reason: ConnectFailure::of(&error),
                     });
                     continue;
                 }
@@ -903,7 +955,8 @@ async fn on_event<R: CryptoRng + ?Sized>(
     let transport_id = transports[index].transport_id();
     match event {
         TransportEvent::PeerSeen { addr, ephemeral } => {
-            if peers.seen.insert((index, ephemeral), addr).is_none() {
+            let was_outside = peers.outside.remove(&(index, ephemeral));
+            if peers.seen.insert((index, ephemeral), addr).is_none() || was_outside {
                 let _ = events.send(CoreEvent::PeerSeen {
                     transport_id,
                     ephemeral,
@@ -913,6 +966,14 @@ async fn on_event<R: CryptoRng + ?Sized>(
         TransportEvent::PeerGone { ephemeral } => {
             if peers.gone(&(index, ephemeral)) {
                 let _ = events.send(CoreEvent::PeerGone {
+                    transport_id,
+                    ephemeral,
+                });
+            }
+        }
+        TransportEvent::PeerOutside { ephemeral } => {
+            if peers.outside((index, ephemeral)) {
+                let _ = events.send(CoreEvent::PeerOutside {
                     transport_id,
                     ephemeral,
                 });
@@ -1114,6 +1175,41 @@ mod tests {
         Instant::now()
             .checked_sub(Duration::from_secs(seconds))
             .unwrap()
+    }
+
+    /// Співрозмовник поза підмережею (ADR-0088, ревізія 2): не кличеться, звістка для інтерфейсу — один раз;
+    /// `PeerGone` прибирає й таких; `PeerSeen` знову робить досяжним.
+    #[test]
+    fn a_peer_outside_the_subnet_is_not_dialed_and_reported_once() {
+        let own = [0x50; 16];
+        let key = (0, [0x60; 16]);
+        let mut peers = Peers::default();
+        peers.seen.insert(key, addr(1));
+        peers.hurry();
+        assert!(peers.outside(key), "перша звістка");
+        assert!(!peers.outside(key), "повтор — без звістки");
+        assert!(
+            peers.due(&own, Presence::Passive, WAIT).is_empty(),
+            "кликати нікуди"
+        );
+        assert!(peers.urgent.is_empty(), "поспіх знято");
+        assert!(peers.gone(&key), "зник і той, кого бачили поза підмережею");
+        assert!(!peers.gone(&key));
+    }
+
+    #[test]
+    fn connect_failures_keep_the_reason_and_drop_the_rest() {
+        for (error, reason) in [
+            (TransportError::TimedOut, ConnectFailure::TimedOut),
+            (TransportError::Refused, ConnectFailure::Refused),
+            (TransportError::OutsideSubnet, ConnectFailure::OutsideSubnet),
+            (TransportError::NoAddress, ConnectFailure::NoAddress),
+            (TransportError::Unreachable, ConnectFailure::Other),
+            (TransportError::Closed, ConnectFailure::Other),
+            (TransportError::BadAddr, ConnectFailure::Other),
+        ] {
+            assert_eq!(ConnectFailure::of(&error), reason, "{error}");
+        }
     }
 
     #[test]
