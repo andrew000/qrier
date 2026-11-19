@@ -297,6 +297,31 @@ fn no_claim_points_at_an_existing_file() {
     }
 }
 
+/// PIN стирання, введений як поточний у дії з PIN, — та сама відповідь, що й неправильний PIN; нічого не
+/// стирається й не змінюється, з X і з Y.
+#[test]
+fn the_nuke_pin_as_the_current_one_answers_like_a_wrong_pin() {
+    let mut p = Profile::twins("nuke as current");
+    p.set(X, SlotKind::Nuke, "000000").unwrap();
+    let before = raw(&p.path());
+    for (own, _) in SIDES {
+        let open_slot = Some(p.slot(own));
+        for slot in [open_slot, None] {
+            for kind in [SlotKind::Profile, SlotKind::Nuke] {
+                assert!(
+                    matches!(
+                        p.set_from(slot, "000000", kind, "777777"),
+                        Err(CoreError::WrongPin)
+                    ),
+                    "{own} {slot:?} {kind:?}"
+                );
+            }
+        }
+    }
+    assert_eq!(raw(&p.path()), before);
+    assert!(p.secrets().load().is_ok(), "нічого не стерто");
+}
+
 /// Файлу профілю немає (перейменовано, неповна копія): його PIN відповідає так само, як неправильний, а не помилкою
 /// сховища, — і з X, і з Y (ADR-0096, п. 5).
 #[test]

@@ -1,0 +1,4 @@
+# мутаційна перевірка
+# commit=91d6ea44d0fb250942f550fe2bceac4d664e8263 змінених файлів у crates=1 rustc=rustc 1.100.0 (0ef1bc386 2026-11-09) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+1078|core/profile|caught|дія з сесії Nuke|1|the_nuke_pin_as_the_current_one_answers_like_a_wrong_pin
