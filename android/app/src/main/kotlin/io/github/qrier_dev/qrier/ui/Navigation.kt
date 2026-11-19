@@ -91,7 +91,14 @@ fun ScreenHost(
     val journal = gestureJournal
 
     LaunchedEffect(top) {
-        journal?.note { "arrive ${name(top)}: ${describe(state, depth, placed)}${if (replaced) " replaced" else ""}" }
+        if (replaced) {
+            // Стек замінено цілком (блокування, розблокування, створення, знищення): журнал жесту (debug) не
+            // має пережити зміну профілю й назвати екрани попереднього.
+            journal?.clear()
+            journal?.note { "arrive ${name(top)} replaced" }
+        } else {
+            journal?.note { "arrive ${name(top)}: ${describe(state, depth, placed)}" }
+        }
         if (state.currentState != top || state.targetState != top) {
             if (reduced || replaced) state.snapTo(top) else state.animateTo(top)
         }
@@ -112,6 +119,38 @@ fun ScreenHost(
     val steps = !backPops && !locked && !moving && !gesturing
     // Повернення екрана після скасованого жесту; новий жест його перериває.
     val returning = remember { arrayOfNulls<Job>(1) }
+    val lockedNow by rememberUpdatedState(locked)
+    val movingNow by rememberUpdatedState(moving)
+
+    // Екран [from] плавно повертається з того місця, де його лишив жест, за той самий час, що й перехід на цій
+    // відстані. Поки він повертається, дотики поглинаються. Якщо верхній екран тим часом змінився (блокування),
+    // повернення зупиняється: стан переходу веде вже новий екран, а цей на екран не повертається.
+    val comeBack: (Screen) -> Unit = { from ->
+        returning[0] = scope.launch {
+            val me = coroutineContext[Job]
+            try {
+                if (!reduced) {
+                    val fraction = state.fraction
+                    val span = Motion.LONG * 1_000_000L * fraction
+                    val began = withFrameNanos { it }
+                    var left = fraction
+                    while (left > 0f && latest == from) {
+                        val elapsed = withFrameNanos { it } - began
+                        left = if (span <= 0f) 0f else fraction * (1f - (elapsed / span).coerceAtMost(1f))
+                        if (latest == from) state.seekTo(left)
+                    }
+                }
+                if (latest == from) state.snapTo(from)
+                journal?.note { "returned ${name(latest)}: ${describe(state, depth, placed)}" }
+            } finally {
+                // Новий жест, що перервав повернення, сам веде `gesturing`.
+                if (returning[0] === me) {
+                    returning[0] = null
+                    gesturing = false
+                }
+            }
+        }
+    }
 
     // Один обробник на все (знахідка №17). Застосунок тримає у вікні системний обробник, лише поки ввімкнено хоч
     // один свій, а клавіатура реєструє свій у тому самому вікні, коли з'являється; першим система кличе той, що
@@ -142,38 +181,22 @@ fun ScreenHost(
                 if (!reduced && latest == from) state.seekTo(event.progress, previous)
             }
             journal?.note { "commit at ${state.fraction}${if (latest != from) ", екран уже ${name(latest)}: не знімає" else ""}" }
-            if (latest == from) onBack()
+            if (latest == from) {
+                onBack()
+                // Модель могла «назад» поглинути (дія в дорозі): тоді верхній екран той самий, і перехід лишився б
+                // на частці, де його відпустили. Кадр — на прийом стану моделі, ще кадр — на перекомпонування.
+                repeat(2) { withFrameNanos { } }
+                if (latest == from) {
+                    journal?.note { "commit swallowed: екран лишився ${name(from)}, locked=$lockedNow moving=$movingNow" }
+                    comeBack(from)
+                    return@PredictiveBackHandler
+                }
+            }
             gesturing = false
         } catch (cancelled: CancellationException) {
             journal?.note { "cancel at ${state.fraction}: ${describe(state, depth, placed)}" }
-            // Жест скасовано: екран плавно повертається з того місця, де його відпустили, за той самий час, що
-            // й перехід на цій відстані (корутина обробника вже скасована, тож повернення — в області екрана).
-            // Поки він повертається, дотики поглинаються. Якщо верхній екран тим часом змінився (блокування),
-            // повернення зупиняється: стан переходу веде вже новий екран, а цей на екран не повертається.
-            returning[0] = scope.launch {
-                val me = coroutineContext[Job]
-                try {
-                    if (!reduced) {
-                        val fraction = state.fraction
-                        val span = Motion.LONG * 1_000_000L * fraction
-                        val began = withFrameNanos { it }
-                        var left = fraction
-                        while (left > 0f && latest == from) {
-                            val elapsed = withFrameNanos { it } - began
-                            left = if (span <= 0f) 0f else fraction * (1f - (elapsed / span).coerceAtMost(1f))
-                            if (latest == from) state.seekTo(left)
-                        }
-                    }
-                    if (latest == from) state.snapTo(from)
-                    journal?.note { "returned ${name(latest)}: ${describe(state, depth, placed)}" }
-                } finally {
-                    // Новий жест, що перервав повернення, сам веде `gesturing`.
-                    if (returning[0] === me) {
-                        returning[0] = null
-                        gesturing = false
-                    }
-                }
-            }
+            // Жест скасовано (корутина обробника вже скасована, тож повернення — в області екрана).
+            comeBack(from)
             throw cancelled
         }
     }

@@ -493,6 +493,54 @@ class BackGestureTest {
     }
 
     /**
+     * Модель поглинула «назад» (дія в дорозі почалася посеред жесту): екран лишається, і перехід не застрягає на
+     * частці, де жест відпустили, — екран плавно повертається на місце.
+     */
+    @Test
+    fun `a gesture whose back the model swallows returns the screen to its place`() {
+        show()
+        open(Screen.Settings)
+        start()
+        progress(0.3f)
+        progress(0.6f)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        bridge.gate = gate
+        compose.runOnUiThread { model.setPassive(true) }
+        compose.waitForIdle()
+        assertTrue(model.state.value.busy)
+        compose.runOnUiThread { dispatcher.onBackPressed() }
+        compose.waitForIdle()
+        gate.complete(Unit)
+        bridge.gate = null
+        compose.waitForIdle()
+        assertEquals(Screen.Settings, model.state.value.screen)
+        assertEquals(setOf(tag(Screen.Settings)), composed())
+        assertEquals(0f, shift(tag(Screen.Settings)), 0.001f)
+        compose.onAllNodes(androidx.compose.ui.test.hasTestTag("touch-shield"), useUnmergedTree = true).assertCountEquals(0)
+        assertTrue(gestureJournal!!.lines().any { "commit swallowed" in it })
+        gesture(Screen.Settings, Screen.Conversations)
+    }
+
+    /** Після блокування журнал жесту (debug) не називає жодного екрана профілю. */
+    @Test
+    fun `after a lock the debug gesture journal names no profile screen`() {
+        show()
+        open(Screen.Settings)
+        open(Screen.About)
+        gesture(Screen.About, Screen.Settings)
+        start()
+        progress(0.3f)
+        compose.runOnUiThread { model.lock() }
+        compose.waitForIdle()
+        progress(0.6f)
+        compose.runOnUiThread { dispatcher.onBackPressed() }
+        compose.waitForIdle()
+        onlyUnlock()
+        val text = gestureJournal!!.lines().joinToString("\n")
+        for (name in listOf("Settings", "About", "Conversations")) assertTrue("у журналі $name: $text", name !in text)
+    }
+
+    /**
      * Журнал жесту (debug): на кожну подію — пара екранів, напрямок, частка, шари й зсуви; без `node_id`.
      */
     @Test
