@@ -3,7 +3,12 @@
 # Винятки: `ci` — у сервісі `ci`; `build-repro`, `lan-test` і `mutation-clean` — на хості, бо керують Docker.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
-set windows-shell := ["powershell.exe", "-NoProfile", "-Command"]
+# Windows-хост: кожен рядок — у powershell.exe після tools/windows-shell.ps1, однаково з PowerShell і з Git Bash.
+# Скрипт веде `bash` у Git Bash, а не в запускач WSL із PATH, і задає OPENSSL_SRC_PERL — Windows-perl для
+# OpenSSL (docs/overview.md, «Рецепти на Windows-хості»). Налаштування just не бачать змінних, тож шукає скрипт.
+set windows-shell := ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ". ./tools/windows-shell.ps1;"]
+# Локальний .env (QRIER_DISK_PROBE): на хості його бачить tools/disk-guard.sh, у контейнері його вже передає compose.
+set dotenv-load
 
 default:
     @just --list
@@ -170,7 +175,8 @@ mutation *args:
     bash docs/research/mutation/run.sh {{ args }}
 
 # Перевірка місця на диску даних Docker (tools/disk-guard.sh, поріг 30 ГіБ): перед важкою збіркою вручну,
-# наприклад перед перезбіркою образу. Запуск: docker compose run --rm dev just disk
+# наприклад перед перезбіркою образу. Запуск на хості (`just disk`, з PowerShell чи Git Bash) або в контейнері
+# (`docker compose run --rm dev just disk`); диск той самий — із QRIER_DISK_PROBE.
 disk:
     bash tools/disk-guard.sh "ручна перевірка"
 

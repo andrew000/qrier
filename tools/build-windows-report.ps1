@@ -38,7 +38,9 @@ if ([System.IO.Directory]::Exists($include)) {
 }
 
 try {
-    $perl = & perl -e 'print $^V' 2>$null
+    # Версія того perl, яким налаштовано OpenSSL (OPENSSL_SRC_PERL, tools/windows-shell.ps1), а не першого в PATH.
+    $perlExe = if ($env:OPENSSL_SRC_PERL) { $env:OPENSSL_SRC_PERL } else { 'perl' }
+    $perl = & $perlExe -e 'print $^V' 2>$null
     if ($perl) { $found['Perl'] = "$perl".Trim() }
 } catch {}
 

@@ -48,6 +48,13 @@
 - протокол приймання, п. 16 (К1–К3, Samsung, logcat з мережею);
 - знімки `docs/ui/android/36…42-*`.
 
+**Поза планом гілки — запит власника 2026-11-19:** `just` на Windows-хості однаково працює з PowerShell і з Git Bash.
+- Рядки рецептів виконує `powershell.exe` після `tools/windows-shell.ps1`.
+- `bash` у рядку — Git Bash, знайдений за явним порядком, а не запускач WSL із `PATH`. Раніше з PowerShell тут була помилка `execvpe(/bin/bash) failed`. Якщо Git Bash немає, рецепт зупиняється з поясненням.
+- OpenSSL налаштовує Windows-perl (`OPENSSL_SRC_PERL`), а не perl MSYS, який у Git Bash стоїть першим.
+- `just disk` на хості перевіряє диск із `QRIER_DISK_PROBE` (`set dotenv-load`).
+- Опис — `overview.md`, «Рецепти на Windows-хості».
+
 ## Відхилення від плану (розділ 5 таблиці дозволів)
 
 | Дозвіл | У плані | Тут | Чому |
@@ -93,5 +100,6 @@
 | мутації | 56 із 56 на `22dbda5`; повтор зміненого `qrier-ffi` на `da9d21c` — 38 із 38 ([mutation-testing.md](research/mutation-testing.md), гілка `android-lan`) |
 | S1 | побайтово як базова (`run-22dbda5-20261118T192900Z`). Після нього змінено лише `qrier-ffi`, від якого симулятор не залежить (`cargo tree -p qrier-sim`) |
 | `just android-apk-repro` | unsigned release-APK двох чистих збірок побайтово однаковий |
+| оболонка `just` на Windows-хості | `just disk` — з PowerShell 7, Windows PowerShell 5.1, Git Bash і в контейнері; поріг вище за вільне місце дає код 1. `just build-windows` — з PowerShell і з Git Bash, з Git Bash — з OpenSSL, перезбираним з нуля (`cargo clean -p openssl-sys`): Perl для OpenSSL — Strawberry, асемблер на місці. `just test-windows` з PowerShell — зелений |
 
 **`liblog.so` у NEEDED** — від SQLCipher: він уміє писати в logcat, але сховище вимикає це (`PRAGMA cipher_log_level = NONE`, `qrier-store/src/conn.rs`); logcat на B (п. 10) записів застосунку не показав.

@@ -6,7 +6,8 @@
 #
 # Усередині контейнера `df /` показує віртуальний диск Docker, а не диск хоста. Тому сервіси compose
 # монтують каталог із цього диска хоста лише для читання в /host-disk; шлях задає QRIER_DISK_PROBE
-# (локальний .env, docs/overview.md). Без змінної перевіряється лише диск робочого каталогу, і про це
+# (локальний .env, docs/overview.md). На хості (Git Bash, `just disk`) той самий каталог перевіряється
+# напряму: justfile читає .env. Без змінної перевіряється лише диск робочого каталогу, і про це
 # друкується попередження.
 #
 # Використання: disk-guard.sh <що зараз починається>. Код 0 — місця досить, 1 — менше за поріг.
@@ -19,8 +20,14 @@ min_gib="${QRIER_MIN_FREE_GIB:-30}"
 if [ -n "${QRIER_DISK_PROBE:-}" ] && [ -d /host-disk ]; then
     probe=/host-disk
     where="диску даних Docker ($QRIER_DISK_PROBE)"
+elif [ -n "${QRIER_DISK_PROBE:-}" ] && [ -d "$QRIER_DISK_PROBE" ]; then
+    # Хост (`just disk` у Git Bash з Windows): каталог видно напряму, монтування не потрібне.
+    probe="$QRIER_DISK_PROBE"
+    where="диску даних Docker ($QRIER_DISK_PROBE)"
 else
     probe="${QRIER_DISK_FALLBACK:-/workspace}"
+    # На хості /workspace немає: тоді — каталог, з якого запущено перевірку (корінь репозиторію в just).
+    if [ ! -d "$probe" ]; then probe="$PWD"; fi
     where="диску робочого каталогу ($probe)"
     echo "УВАГА: QRIER_DISK_PROBE не задано — перевіряю лише диск робочого каталогу ($probe), а не диск, де Docker тримає свій віртуальний диск (docs/overview.md, «Місце на диску»)" >&2
 fi
