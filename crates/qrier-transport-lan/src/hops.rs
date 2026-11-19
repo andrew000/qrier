@@ -52,10 +52,15 @@ mod tests {
 
     #[test]
     fn both_families_get_one_hop_without_special_rights() {
+        assert_eq!(
+            HOPS, 1,
+            "рівно один крок: лише до сусіда в тій самій мережі"
+        );
         let v4 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         assert!(!limited(&v4, false), "типовий TTL більший за 1");
         limit(&v4, false).unwrap();
         assert!(limited(&v4, false));
+        assert_eq!(SockRef::from(&v4).ttl_v4().unwrap(), 1);
         if let Ok(v6) = std::net::TcpListener::bind("[::1]:0") {
             limit(&v6, true).unwrap();
             assert!(limited(&v6, true));

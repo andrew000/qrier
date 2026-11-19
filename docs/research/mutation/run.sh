@@ -1623,7 +1623,7 @@ mutations() {
     mut lan/lib "анонс: поза підмережею мовчки" 's/            return outside\.then_some\(TransportEvent::PeerOutside \{ ephemeral \}\);/            return None;/'
     mut lan/lib "з.єднання з-поза підмережі" 's/                \.filter\(\|socket\| match verdict\(socket, &networks, loopback\) \{\n                    Verdict::Allowed => true,/                .filter(|socket| match verdict(socket, \&networks, loopback) {\n                    Verdict::Allowed | Verdict::Outside => true,/'
     mut lan/lib "причина: правило як «немає адреси»" 's/                    TransportError::OutsideSubnet\n/                    TransportError::NoAddress\n/'
-    mut lan/lib "причина: тайм-аут як відмова" 's/            Err\(if timed_out == sockets\.len\(\) \{/            Err(if false {/'
+    mut lan/lib "причина: тайм-аут як відмова" 's/            Err\(if timed_out == rounds \{/            Err(if false {/'
     mut lan/lib "петлеві з анонсу беруться" 's/                \.filter\(\|ip\| !ip\.to_ip_addr\(\)\.to_canonical\(\)\.is_loopback\(\)\)\n//'
     mut lan/addr "link-local IPv4 раніше за глобальні IPv6" 's/SocketAddr::V4\(v4\) if v4\.ip\(\)\.is_link_local\(\) => 2,/SocketAddr::V4(v4) if v4.ip().is_link_local() => 1,/'
     mut lan/addr "link-local IPv6 раніше" 's/SocketAddr::V6\(v6\) if is_link_local_v6\(v6\.ip\(\)\) => 3,/SocketAddr::V6(v6) if is_link_local_v6(v6.ip()) => 1,/'
@@ -1633,8 +1633,7 @@ mutations() {
     mut lan/addr "повтори не відкидаються" 's/        if !group\.contains\(addr\) \{\n            group\.push\(\*addr\);\n        \}/        group.push(*addr);/'
     mut lan/lib "подвійний стек — лише IPv4" 's/                if dual_stack\(&v6, port\)\? \{\n                    return Ok\(vec!\[v6\]\);\n                \}/                let _ = (\&v6, dual_stack);\n                return Ok(vec![std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0))?]);/'
     mut lan/lib "адреса джерела не зводиться до IPv4" 's/            \.map_or\(addr, \|v4\| SocketAddr::from\(\(v4, v6\.port\(\)\)\)\),/            .map_or(addr, |_| addr),/'
-    mut lan/lib "нелокальні адреси з анонсу" 's/                \.filter\(\|ip\| local\(ip\.to_ip_addr\(\)\)\)\n//'
-    mut lan/lib "мертва адреса бере весь бюджет" 's/let share = left \/ u32::try_from\(sockets\.len\(\) - index\)\.unwrap_or\(u32::MAX\);/let share = left;/'
+    mut lan/lib "мертва адреса бере весь бюджет" 's/let share = left \/ u32::try_from\(rounds - index\)\.unwrap_or\(u32::MAX\);/let share = left;/'
     mut lan/lib "ліміт частоти 6" 's/pub const PER_ADDR_PER_MINUTE: usize = 12;/pub const PER_ADDR_PER_MINUTE: usize = 6;/'
     # Лише локальні адреси (рішення власника 2026-11-15, ADR-0088).
     mut core/run "поспіх не кличе всупереч правилу" 's/                    \|\| \(self\.urgent\.contains\(\*key\) && !self\.yielded\.contains\(\*key\)\)/                    || false/'

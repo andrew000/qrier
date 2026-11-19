@@ -363,6 +363,25 @@ mod tests {
         }
     }
 
+    /// IPv4 усередині IPv6 зводиться до IPv4 і в мережі (інакше /24 стало б префіксом IPv6), і в правилі
+    /// (інакше `::ffff:127.0.0.1` не впізнавалася б як петлева).
+    #[test]
+    fn mapped_ipv4_is_ipv4_in_networks_and_loopback_too() {
+        let mapped = OnLink::new("::ffff:192.168.1.10".parse().unwrap(), 24).unwrap();
+        assert!(mapped.addr.is_ipv4());
+        assert!(mapped.contains("192.168.1.77".parse().unwrap()));
+        let looped = SocketAddr::V6(SocketAddrV6::new(
+            Ipv4Addr::LOCALHOST.to_ipv6_mapped(),
+            4000,
+            0,
+            0,
+        ));
+        assert_eq!(
+            verdict(&looped, &[net("10.0.0.1", 8)], false),
+            Verdict::Outside
+        );
+    }
+
     #[test]
     fn mapped_ipv4_is_judged_as_ipv4() {
         let nets = [net("100.64.1.200", 24)];
