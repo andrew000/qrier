@@ -1,0 +1,4 @@
+# мутаційна перевірка
+# commit=65d6bcc11f0aa3f16cb72c77d50da89ef8654604 змінених файлів у crates=0 rustc=rustc 1.100.0 (0ef1bc386 2026-11-09) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+1270|lan/lib|caught|причина: тайм-аут як відмова|1|a_dead_first_address_leaves_time_for_the_next
