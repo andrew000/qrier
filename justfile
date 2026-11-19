@@ -552,6 +552,11 @@ lan-test:
     docker compose --profile lan up lan-a-time lan-b-time
     docker compose --profile lan run --rm lan-a bash tests/lan/verify-timing.sh
 
+# Оцінка wake lock застосунку Android (android-lan, рішення власника 2026-11-19): два вузли в мережі lan, remeet
+# 900 с, події «вузли поруч» і секунди з wake lock на 60 с на годину (запуск на хості; tests/lan/wake-events.sh).
+lan-wake seconds="1800":
+    bash tests/lan/wake-events.sh {{ seconds }}
+
 # Windows-версія: лише на Windows-хості, не в контейнері (AGENTS.md §4; вимоги до хоста — docs/overview.md,
 # «Збірка під Windows»). LNK4099 від статичного OpenSSL приглушує .cargo/config.toml.
 # tools/build-windows.ps1 знаходить NASM (PATH або Strawberry Perl) і додає його в PATH лише на час рецепта:
