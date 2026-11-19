@@ -38,6 +38,7 @@ import io.github.qrier_dev.qrier.ui.PermissionKind
 import io.github.qrier_dev.qrier.ui.Platform
 import io.github.qrier_dev.qrier.ui.AppModel
 import io.github.qrier_dev.qrier.ui.Clock
+import io.github.qrier_dev.qrier.ui.gestureJournal
 import io.github.qrier_dev.qrier.ui.Local
 import io.github.qrier_dev.qrier.ui.QrierApp
 import io.github.qrier_dev.qrier.ui.QrierTheme
@@ -92,7 +93,9 @@ class MainActivity : ComponentActivity() {
     private val saveDiagnostics = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         filing = false
         if (uri != null) {
-            val text = viewModel.model.state.value.diagnostics.joinToString("\n") { "${Clock.time(it.at)}\t${it.kind.name}\t${it.detail}" }
+            val events = viewModel.model.state.value.diagnostics.joinToString("\n") { "${Clock.time(it.at)}\t${it.kind.name}\t${it.detail}" }
+            // Debug-збірка: журнал жесту «назад» — окремим розділом (у release `gestureJournal` — `null`).
+            val text = gestureJournal?.let { journal -> events + "\n\n# gesture\n" + journal.lines().joinToString("\n") } ?: events
             write(uri, text.toByteArray(Charsets.UTF_8))
         }
     }
@@ -143,6 +146,8 @@ class MainActivity : ComponentActivity() {
                     if (!NodeService.start(this@MainActivity)) app.note(PlatformEvent.SERVICE_START_FAILED)
                 } else if (phase != null) {
                     NodeService.stop(this@MainActivity)
+                    // Журнал жесту (debug) називає відкриті екрани: на блокуванні й знищенні — геть, як і кільце діагностики.
+                    gestureJournal?.clear()
                 }
             }
         }
