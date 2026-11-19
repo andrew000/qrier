@@ -57,6 +57,7 @@ mod session;
 mod settings;
 mod store;
 mod sweep;
+mod times;
 
 pub use accept::{Accepted, Incoming, MAX_COPIES, TTL_CEILING_SECONDS};
 pub use ack::{ACK_RETENTION_SECONDS, AckResult};
@@ -86,3 +87,4 @@ pub use settings::{LABEL_MAX_CHARS, Usage, normalize_label};
 pub use store::{BundleRow, GapRow, InboxRow, PeerRow, SecretSnapshot, Snapshot};
 pub use store::{Limits, SEEN_RETENTION_SECONDS, Store, TOMBSTONE_PERCENT, TOMBSTONE_ROW_BYTES};
 pub use sweep::SweepResult;
+pub use times::{freeze, frozen_time, moment, refreeze_dir};
