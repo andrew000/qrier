@@ -32,6 +32,7 @@
 | `suspend setPresence(passive)`, `status()` | режим і стан профілю |
 | `nearby()`, `discovery()`, `diagnostics()` | знімки без очікування |
 | `setNetwork(ready)` | ворота Wi-Fi-транспорту (ADR-0097): `true` — є Wi-Fi і дозвіл, транспорт будується заново; `false` — зупиняється, профіль працює як «блокнот» |
+| `setLocalNetworks(addresses)` | адреси інтерфейсу Wi-Fi з префіксами (`LocalAddress`, з `LinkProperties`) для правила «лише своя підмережа» (ADR-0088, ревізія 2); на кожну зміну мережі; порожньо — лише link-local. У журнал — лише кількість |
 | `notePlatform(event)` | подія платформи (`PlatformEvent`: Wi-Fi, дозвіл, MulticastLock, служба, обмеження у фоні) у журнал діагностики, вид `platform` |
 
 **Foreign traits** (реалізує Kotlin; реалізації не тримають посилання на `QrierNode`):
@@ -45,6 +46,8 @@
 **Помилки** — `QrierException`:
 - `WrongPin`, `ShortPin`, `State`, `NoCard`, `Days`, `TextLength`, `Label`;
 - `Vault`, `BadCard`, `Other` — з полем `detail`: лише діагностика, без PIN, текстів і ключів.
+
+**«Вузли поруч»** (`nearby()`): у записі сусіда `outside` — видно, але поза своєю підмережею; `connectFailures` і `lastFailure: FailureReason?` (`TIMED_OUT`, `REFUSED`, `OUTSIDE_SUBNET`, `NO_ADDRESS`, `OTHER`) — причина останньої невдачі без адрес. Журнал діагностики пише причину словами й подію `peerOutside`.
 
 **Події** — `NodeEvent`: `MessageReceived`, `StatusChanged(bundleIds, status)`, `StorageWarning(percent)`, `NearbyChanged`, `Stopped`.
 

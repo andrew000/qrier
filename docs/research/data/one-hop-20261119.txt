@@ -1,0 +1,49 @@
+# Дослід TTL 1 / hop limit 1 (гілка lan-on-link, 2026-11-19). Методика — docs/research/one-hop.md.
+# Скрипти: docs/research/one-hop/probe.py, docs/research/one-hop/routed.sh.
+
+## Windows 11 Pro 10.0.26300, Python 3.12.16, звичайний користувач (без підвищення прав)
+## python -I probe.py check
+check 4: set OK, get [('IP_TTL', 1)]
+check 6: set OK, get [('IPV6_UNICAST_HOPS', 1)]
+check dual: set OK, get [('IP_TTL', 1), ('IPV6_UNICAST_HOPS', 1)]
+inherit 4 via 127.0.0.1: accepted socket [('IP_TTL', 1)]
+inherit 6 via ::1: accepted socket [('IPV6_UNICAST_HOPS', 1)]
+inherit dual via 127.0.0.1: accepted socket [('IP_TTL', 1), ('IPV6_UNICAST_HOPS', 1)]
+
+## Linux, образ qrier-dev:local (rust:1.100.0-bookworm), ядро 6.18.58.1-microsoft-standard-WSL2, uid 65534
+## setpriv --reuid=65534 --regid=65534 --clear-groups python3 -I probe.py check
+check 4: set OK, get [('IP_TTL', 1)]
+check 6: set OK, get [('IPV6_UNICAST_HOPS', 1)]
+check dual: set OK, get [('IP_TTL', 1), ('IPV6_UNICAST_HOPS', 1)]
+inherit 4 via 127.0.0.1: accepted socket [('IP_TTL', 1)]
+inherit 6 via ::1: accepted socket [('IPV6_UNICAST_HOPS', 1)]
+inherit dual via 127.0.0.1: accepted socket [('IP_TTL', 1), ('IPV6_UNICAST_HOPS', 1)]
+
+## Linux, routed.sh: client-a (10.77.1.10, fd77:1::10) — router — server (10.77.2.10, fd77:2::10),
+## peer-b (10.77.2.20, fd77:2::20) у мережі server; клієнти й слухачі — uid 65534
+== маршрут: client-a → server через router (ttl 64), без особливих прав
+client 10.77.2.10 ttl=64: OK b'hi' 0.00s
+client fd77:2::10 ttl=64: OK b'hi' 0.00s
+== той, хто дзвонить, з TTL 1 → слухач за маршрутизатором (очікується відмова)
+client 10.77.2.10 ttl=1: FAIL OSError [Errno 113] No route to host 0.00s
+client fd77:2::10 ttl=1: FAIL OSError [Errno 113] No route to host 1.03s
+== слухач із TTL 1, клієнт за маршрутизатором з TTL 64 (очікується відмова: SYN-ACK не проходить)
+client 10.77.2.10 ttl=64: FAIL TimeoutError timed out 3.00s
+client fd77:2::10 ttl=64: FAIL TimeoutError timed out 3.00s
+== контроль: та сама підмережа, обидва боки TTL 1
+client 10.77.2.10 ttl=1: OK b'hi' 0.00s
+client fd77:2::10 ttl=1: OK b'hi' 0.00s
+== журнали слухачів
+server uid=65534 family=dual ttl=64 port=5064
+accepted ('::ffff:10.77.1.10', 39924, 0, 0)
+accepted ('fd77:1::10', 55848, 0, 0)
+server uid=65534 family=dual ttl=1 port=5001
+accepted ('::ffff:10.77.2.20', 53720, 0, 0)
+accepted ('fd77:2::20', 52676, 0, 0)
+
+## Windows-слухач, клієнт у контейнері Docker Desktop (спроба перевірити маршрут для Windows)
+## Обидва слухачі (TTL 64 і TTL 1) прийняли з'єднання, а джерелом записано 127.0.0.1 / власні адреси хоста:
+## Docker Desktop проксіює з'єднання, маршрутизації з декрементом TTL між контейнером і хостом немає.
+## Висновок: на Windows блокування на маршрутизаторі цим дослідом НЕ перевірено.
+server family=4 ttl=64 port=5164: accepted ('127.0.0.1', 53078), ('172.20.0.1', 53080), ('192.168.0.50', 53082)
+server family=4 ttl=1 port=5101: accepted ('127.0.0.1', 53079), ('172.20.0.1', 53081), ('192.168.0.50', 53083)
