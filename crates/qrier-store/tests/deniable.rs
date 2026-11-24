@@ -694,17 +694,25 @@ fn assert_scrubbed(file: &Path, label: &str) {
     assert!(chi2(tail) < 400.0, "{label}: χ² {}", chi2(tail));
 }
 
-/// `take_spare` затирає весь перший МіБ старого профілю випадковими байтами. Розмір і час зміни — ті
-/// самі (ADR-0096, ADR-0077).
+/// `take_spare` затирає весь перший МіБ старого профілю випадковими байтами. Розмір той самий, час зміни —
+/// заморожений момент профілю (ADR-0096, ADR-0077, ревізія 2026-11-19).
+///
+/// Маркер тест пише сам, і це змінює час зміни запасного файлу на «зараз». Заміна ставить файлу заморожений
+/// момент (час файлу слотів), тож звіряти треба з ним, а не з часом після маркера: інакше тест падає, коли
+/// створення й запис маркера потрапляють у різні секунди.
 #[test]
 fn taking_the_other_file_leaves_nothing_of_the_old_head() {
-    let (_temp, _path, mut dir) = create("scrub take");
+    let (_temp, path, mut dir) = create("scrub take");
+    let frozen = qrier_store::frozen_time(&path)
+        .unwrap()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
     let spare = mark_spare(&dir);
-    let before = modified_accessed(&spare);
     take_other(&mut dir, &mut TestRng::new(b"take")).unwrap();
     let decoy = dir.path_of(&KEY_B);
     assert_scrubbed(&decoy, "take_spare");
-    assert_eq!(modified_accessed(&decoy).0, before.0, "час зміни");
+    assert_eq!(modified_accessed(&decoy).0, frozen, "час зміни");
     assert_eq!(std::fs::metadata(&decoy).unwrap().len(), FILE_LEN);
     assert!(!spare.exists(), "старе ім'я лишилося");
 }
