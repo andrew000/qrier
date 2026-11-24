@@ -245,8 +245,8 @@ impl ProfileDir {
         path.join(SLOTS_NAME).is_file()
     }
 
-    /// Створює каталог: файл профілю `Normal`, другий файл із випадкових байтів, файл слотів.
-    /// Файл слотів пишеться останнім, тому незавершене створення видно за його відсутністю.
+    /// Створює каталог: файл профілю `Normal` і другий файл із випадкових байтів — у випадковому порядку, —
+    /// потім файл слотів. Файл слотів пишеться останнім, тому незавершене створення видно за його відсутністю.
     ///
     /// # Помилки
     ///
@@ -319,8 +319,21 @@ impl ProfileDir {
             done = done.saturating_add(count);
             progress(done, total);
         };
-        create_file(&first, &head, file_len, rng, &mut written)?;
-        create_file(&second, &[], file_len, rng, &mut written)?;
+        // Порядок створення двох файлів — випадковий (ADR-0077, ревізія 2026-11-24): час народження файлу
+        // (`btime`) на Linux і Android змінити не можна, і при сталому порядку раніше народжений файл завжди
+        // був би файлом першого профілю. Обидва файли все одно з'являються до файлу слотів, тож атомарність
+        // створення та сама.
+        let mut coin = [0u8; 1];
+        rng.fill_bytes(&mut coin);
+        let empty: &[u8] = &[];
+        let order: [(&Path, &[u8]); 2] = if coin[0] & 1 == 0 {
+            [(&first, &head), (&second, empty)]
+        } else {
+            [(&second, empty), (&first, &head)]
+        };
+        for (file, file_head) in order {
+            create_file(file, file_head, file_len, rng, &mut written)?;
+        }
         sync_dir(path)?;
         let dir = Self {
             path: path.to_path_buf(),
