@@ -115,6 +115,43 @@ openssl-src  ← (build) openssl-sys ← libsqlite3-sys ← rusqlite ← qrier-s
 - `rusqlite` 0.42.0 і `libsqlite3-sys` 0.40.0 вийшли 2026-11-11. `bundled-sqlcipher` у 0.40.0 закріплює `sqlcipher-src =420.0.0` (SQLCipher 4.20.0, SQLite 3.54.1).
 - Нативна збірка SQLCipher у `libsqlite3-sys` 0.40.0, як і раніше, бере провайдером OpenSSL (або CommonCrypto на Apple). Вихідники libtomcrypt у `sqlcipher-src` є, але для нативних цілей `libsqlite3-sys` їх не під'єднує.
 
+**Стан на 2026-11-24** (запис стану на запит власника; рішення не змінюється, перегляд 2027-02-01). Джерела: crates.io API, docs.rs (вихідники `libsqlite3-sys` 0.40.0 і `sqlcipher-src` 420.0.0), GitHub API [Ref 88].
+
+**Що бере `libsqlite3-sys` 0.40.0.**
+- `bundled-sqlcipher = ["bundled", "dep:sqlcipher-src"]`, `sqlcipher-src = "=420.0.0"` (build-залежність).
+- `bundled-sqlcipher-vendored-openssl = ["bundled-sqlcipher", "openssl-sys/vendored"]` у 0.40.0 лишився. Тобто вихідники SQLCipher беруться з `sqlcipher-src`, а криптографія — як і раніше, з OpenSSL.
+
+**Провайдер криптографії** (`build.rs`, функція `build_bundled`, гілки по черзі):
+1. фіча `bundled-sqlcipher-vendored-openssl` — заголовки з `DEP_OPENSSL_INCLUDE` (OpenSSL, який збирає `openssl-sys/vendored`), статична бібліотека з `openssl-sys`. **Це шлях Qrier.**
+2. `OPENSSL_LIB_DIR` і `OPENSSL_INCLUDE_DIR` (або `OPENSSL_DIR`) — системний OpenSSL: `rustc-link-lib=dylib=crypto` (`libcrypto` на Windows). На Windows без жодного з них збірка падає.
+3. хост і ціль Apple — `-DSQLCIPHER_CRYPTO_CC` (CommonCrypto, фреймворки `Security` і `CoreFoundation`).
+4. інакше — `rustc-link-lib=dylib=crypto` (системний OpenSSL).
+
+**libtomcrypt.** У `build.rs` `libsqlite3-sys` 0.40.0 немає ні `SQLCIPHER_CRYPTO_LIBTOMCRYPT`, ні звертань до `LIBTOMCRYPT_SOURCES` чи `LIBTOMCRYPT_INCLUDE_DIR` з `sqlcipher-src`. Отже, **`libsqlite3-sys` не використовує libtomcrypt для жодної цілі**: вихідники libtomcrypt лише завантажуються разом із крейтом `sqlcipher-src`.
+- Сам `sqlcipher-src` описує libtomcrypt як провайдер «для цілей без системної бібліотеки криптографії» і віддає вихідники (`LIBTOMCRYPT_SOURCES`, `LIBTOMCRYPT_INCLUDE_DIR`).
+- За його README, так збирається фіча `sqlcipher` крейта `sqlite-wasm-rs` під `wasm32-unknown-unknown`. Нативні збірки (`SOURCE_FILE`) провайдера не мають: його обирає той, хто збирає.
+
+**Висновок: перехід на `libsqlite3-sys` 0.40.0 не прибирає OpenSSL.** Змінюється лише джерело вихідників SQLCipher (стороннє `sqlcipher-src` замість вихідників у самому `libsqlite3-sys`), а OpenSSL і винятки `deny.toml` для нього лишаються.
+
+**Чотири умови переходу на 2026-11-24:**
+
+| Умова | Стан | Що видно |
+| --- | --- | --- |
+| Другий власник або співсупровідник | **ні** | власник на crates.io — один, `LucaCappelletti94`. Серед авторів комітів — він (58 внесків) і `dependabot[bot]` (18). Боти `sqlite-cipher-src-release[bot]` відкривають PR оновлень, але ці PR закриває супровідник; останні оновлення він робив сам |
+| Скрипт оновлення перевіряє підпис або хеш SQLCipher | **так** (без змін з 2026-11-11) | — |
+| Пережив оновлення SQLCipher без інциденту | **частково** (без змін) | нових версій після `420.0.0` (2026-10-30) немає: 7 версій усього, з них 5 — лінії `419.x`/`420.x`. Відкликаних немає |
+| Сторонні огляди коду або помітне використання | **ні** | залежних крейтів — 4: `libsqlite3-sys` 0.40.0, `sqlite-wasm-rs` 0.6.3, `rightkit-db` 0.5.10 (усі `=420.0.0`) і `mikrio-libsqlite3-sys` 0.39.1-mikrio.1 (`=419.0.6`). 278 244 завантаження, майже всі — через `libsqlite3-sys`. 2 зірки, 1 форк. Стороння активність — одна issue (#56, 2026-11-10, `nabbisen`: попередження про CVE у 419.x, закрита 2026-11-12). Сторонніх PR немає — лише `dependabot` і бот релізів. Сторонніх оглядів коду не знайдено |
+
+**Останні коміти** (GitHub, гілка за замовчуванням):
+- 2026-11-19 — «Keep human commits on release branches across bot runs» (#58);
+- 2026-11-12 — «Restore a local fuzz build and check it compiles in CI» (#57);
+- 2026-11-10 — «Run Dependabot monthly» (#54);
+- 2026-11-09 — «Remove CodeQL and ClusterFuzzLite from CI» (#53).
+
+Останній пункт варто знати до перегляду: з CI прибрано CodeQL і ClusterFuzzLite (#53, 2026-11-09). Локальний фаззинг повернули окремим комітом (#57).
+
+Отже, на 2026-11-24 виконано, як і раніше, одну умову з чотирьох, ще одна — частково.
+
 **Виняток RUSTSEC-2026-0459 (строк перегляду 2026-12-31; продовжено до 2027-02-01 рішенням власника 2026-11-13, ADR-0066).** За текстом advisory [Ref 89] вразливий SQLite < 3.54. Для шляху SQLCipher виправлення є лише в `libsqlite3-sys` 0.40.0, бо 0.39.x бере `sqlcipher-src =419.0.6` із SQLite 3.53.4. Зверніть увагу: advisory позначає виправленими всі версії `>= 0.39.0`, хоча 0.39.x на шляху SQLCipher теж вразливі (так сказано в тексті самого advisory). Тож `cargo deny` після переходу на 0.39 перестав би бачити проблему, яка лишилася. Лінійка `rusqlite` 0.40.x, на якій стоїть проєкт, після 0.40.2 (2026-08-08) випусків не мала.
 
 **Що робимо, якщо до 2026-12-31 виправлення на 0.40.x не з'явиться** (пропозиція; власник 2026-11-13 обрав п. 1 — продовження до 2027-02-01):
