@@ -1577,6 +1577,7 @@ mutations() {
     mut core/session "невдале розблокування лишає слід" 's/            \/\/ І після відмови: невдала спроба теж не має лишати слідів у мітках каталогу\.\n            config\.freeze_data_dir\(\);\n//'
     mut core/session "зміна PIN не заморожує" 's/            config\.freeze_data_dir\(\);\n            done\.map_err/            done.map_err/'
     mut core/session "зміна PIN видає зайнятий" 's/                \/\/ Зайнятий PIN тощо — не має відрізнятися від неправильного \(питання власнику, ADR-0101\)\.\n                _ => SessionError::WrongPin,/                _ => SessionError::Other("зайнятий".into()),/'
+    mut core/crash "паніка закінчується abort" 's/            std::process::exit\(PANIC_EXIT_CODE\);/            std::process::abort();/'
     mut store/times "повторне заморожування пропускає файли" 's/        if entry\.file_type\(\)\?\.is_file\(\) \{/        if false \&\& entry.file_type()?.is_file() {/'
     mut store/times "доступ не заморожується" 's/let times = FileTimes::new\(\)\.set_modified\(time\)\.set_accessed\(time\);/let times = FileTimes::new().set_modified(time);/'
     mut core/run "поза підмережею лишається в переліку" 's/        self\.yielded\.remove\(&key\);\n        self\.seen\.remove\(&key\);\n        self\.outside\.insert\(key\)/        self.yielded.remove(\&key);\n        self.outside.insert(key)/'
