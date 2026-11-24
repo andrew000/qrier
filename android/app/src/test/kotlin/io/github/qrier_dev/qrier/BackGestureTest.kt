@@ -417,18 +417,81 @@ class BackGestureTest {
         compose.mainClock.autoAdvance = false
         compose.runOnUiThread { dispatcher.dispatchOnBackCancelled() }
         val path = mutableListOf(released)
+        val shielded = mutableListOf<Boolean>()
         repeat(Motion.LONG / 16 + 4) {
             compose.mainClock.advanceTimeByFrame()
             path += shift(tag(Screen.Settings))
+            shielded += compose.onAllNodes(androidx.compose.ui.test.hasTestTag("touch-shield"), useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
         }
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
+        // Поки екран повертається, дотики поглинаються (ADR-0095).
+        val moving = path.drop(1).zip(shielded).filter { (at, _) -> at > 0.001f }
+        assertTrue("без щита посеред повернення: $path / $shielded", moving.isNotEmpty() && moving.all { (_, shield) -> shield })
         val between = path.drop(1).count { it > 0.02f && it < released - 0.02f }
         assertTrue("шлях після скасування: $path", between >= 3)
         assertTrue("шлях не монотонний: $path", path.zipWithNext().all { (a, b) -> b <= a + 0.001f })
         assertEquals(0f, shift(tag(Screen.Settings)), 0.001f)
         assertEquals(Screen.Settings, model.state.value.screen)
         assertEquals(setOf(tag(Screen.Settings)), composed())
+    }
+
+    /**
+     * Екран, що з'явився посеред жесту не від людини (так модель відкриває пояснення перед запитом дозволу,
+     * ADR-0097), відпущений жест не знімає: жест вів інший екран.
+     */
+    @Test
+    fun `a screen that appears during the gesture is not taken away when the finger is released`() {
+        show()
+        open(Screen.Settings)
+        start()
+        progress(0.3f)
+        open(Screen.About)
+        assertEquals(Screen.About, model.state.value.screen)
+        progress(0.6f)
+        compose.runOnUiThread { dispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(Screen.About, model.state.value.screen)
+        assertEquals(setOf(tag(Screen.About)), composed())
+        assertEquals(0f, shift(tag(Screen.About)), 0.001f)
+        gesture(Screen.About, Screen.Settings)
+    }
+
+    /**
+     * Новий жест посеред повернення після скасованого перехоплює екран: повернення зупиняється й більше не
+     * рухає екрана, а наприкінці не ставить його на місце посеред нового жесту.
+     */
+    @Test
+    fun `a new gesture during the return takes over the screen`() {
+        show()
+        open(Screen.Settings)
+        gestureJournal!!.clear()
+        start()
+        progress(0.3f)
+        progress(0.6f)
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { dispatcher.dispatchOnBackCancelled() }
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        compose.runOnUiThread { dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 800f, 0f, BackEventCompat.EDGE_RIGHT)) }
+        // Система подає прогрес від нуля: спершу 0, потім 0,3 — кожну подію на своєму кадрі.
+        compose.runOnUiThread { dispatcher.dispatchOnBackProgressed(BackEventCompat(0f, 800f, 0f, BackEventCompat.EDGE_RIGHT)) }
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        compose.runOnUiThread { dispatcher.dispatchOnBackProgressed(BackEventCompat(120f, 800f, 0.3f, BackEventCompat.EDGE_RIGHT)) }
+        val expected = FastOutSlowInEasing.transform(0.3f)
+        val path = mutableListOf<Float>()
+        val seen = mutableListOf<String>()
+        repeat(Motion.LONG / 16 + 4) {
+            compose.mainClock.advanceTimeByFrame()
+            seen += "${model.state.value.screen::class.simpleName} ${composed()}"
+            if (tag(Screen.Settings) in composed()) path += shift(tag(Screen.Settings))
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertTrue("новий жест на 0,3, а екран: $path; ${seen.take(3)}; журнал: ${gestureJournal.lines().takeLast(14).joinToString(" | ")}", path.size > 4 && path.drop(2).all { abs(it - expected) < 0.05f })
+        compose.runOnUiThread { dispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(Screen.Conversations, model.state.value.screen)
     }
 
     /** Профіль заблоковано: видно лише екран розблокування, щита немає, панель PIN приймає натискання. */

@@ -37,6 +37,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -167,14 +168,22 @@ fun ScreenHost(
             if (step) onBack()
             return@PredictiveBackHandler
         }
-        returning[0]?.cancel()
+        // Повернення після скасованого жесту ще йде: дочекатися, доки воно справді зупиниться. `cancel()` лише
+        // просить: скасована корутина доходить до кінця вже на наступному кадрі й, перервана посеред `seekTo`,
+        // доводила перехід до нижнього екрана — уже після того, як новий жест поставив верхній на місце.
+        returning[0]?.cancelAndJoin()
         returning[0] = null
         val from = top
         val previous = stack.screens[stack.screens.size - 2]
         gesturing = true
         journal?.note { "start pop ${name(from)} → ${name(previous)}: ${describe(state, depth, placed)}" }
-        // Кожен жест — з усталеного верхнього екрана й нульового прогресу.
-        if (state.currentState != from || state.targetState != from) state.snapTo(from)
+        // Кожен жест — з усталеного верхнього екрана й нульового прогресу. Якщо перехід ще не усталився (новий
+        // жест посеред повернення після скасованого), після `snapTo` композиція має кадр прибрати нижній екран
+        // зі старого переходу: інакше `seekTo` того самого кадру лишав на екрані лише нижній.
+        if (state.currentState != from || state.targetState != from) {
+            state.snapTo(from)
+            repeat(2) { withFrameNanos { } }
+        }
         try {
             events.collect { event ->
                 journal?.note { "progress ${event.progress} edge=${event.swipeEdge} x=${event.touchX}: ${describe(state, depth, placed)}" }
