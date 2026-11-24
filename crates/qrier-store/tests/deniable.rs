@@ -928,11 +928,24 @@ fn the_earlier_born_file_is_the_first_profile_only_about_half_the_time() {
     const RUNS: u32 = 64;
     let mut first_earlier = 0u32;
     let mut decided = 0u32;
+    // Каталог — на диску (`CARGO_TARGET_TMPDIR`, тека target), а не в тимчасовому каталозі ОС: мутаційний прогін
+    // ставить його в tmpfs (`/dev/shm`), де годинник народження надто грубий, щоб розрізнити два файли.
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("profile-order");
     for run in 0..RUNS {
-        let (_temp, _path, dir) = create(&format!("order-{run}"));
+        let path = base.join(format!("order-{run}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        let dir = ProfileDir::create_raw(
+            &path,
+            &KEY_A,
+            FILE_LEN,
+            &mut TestRng::new(format!("order-{run}").as_bytes()),
+        )
+        .unwrap();
         let first = dir.path_of(&KEY_A);
         let other = other_of(&dir, &KEY_A);
         let (first_born, other_born) = (born(&first), born(&other));
+        drop(dir);
+        let _ = std::fs::remove_dir_all(&path);
         if cfg!(windows) {
             assert_eq!(
                 first_born, other_born,
