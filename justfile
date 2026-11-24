@@ -194,6 +194,11 @@ disk:
 mutation-clean:
     docker volume rm qrier_mutation-target
 
+# Мутаційна перевірка Kotlin-коду застосунку (docs/research/mutation/run-android.sh; запуск на хості). Спершу
+# just android-check: копія бере нативну частину й ліцензії з android/app/build/qrier.
+mutation-android *args:
+    docker compose run --rm android bash docs/research/mutation/run-android.sh {{ args }}
+
 # --- Android (етап 2, ADR-0087). Окремий образ qrier-android:local; на хост Windows нічого не ставиться.
 # Запобіжник місця (30 ГіБ) — на кожному рецепті: перед збіркою образу — у контейнері dev, решта — у своєму.
 

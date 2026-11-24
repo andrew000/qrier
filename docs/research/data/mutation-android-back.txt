@@ -1,0 +1,17 @@
+# commit f1951b5ffe3224c05f5c476b73aba267fdb0519c, змінених файлів android/: 0, 2026-11-24T17:56:54Z
+# індекс|модуль|стан|мутація|тести
+1|nav|caught|шар — не глибина в стеку|*BackGestureTest
+2|nav|caught|шар за напрямком, як до виправлення|*BackGestureTest
+3|nav|caught|обробник вимикається на час дії|*KeyboardBackTest
+4|nav|caught|крок майстра не повертається|*BackGestureTest
+5|nav|caught|скасування повертає стрибком|*BackGestureTest
+6|nav|caught|повернення не зупиняється, коли екран змінився|*BackGestureTest
+7|nav|caught|жест рухає й після зміни екрана|*BackGestureTest
+8|nav|survived|завершення знімає й після зміни екрана|*BackGestureTest
+9|nav|caught|щит лишається після повернення|*BackGestureTest
+10|nav|caught|поглинутий жест не повертає екрана|*BackGestureTest
+11|nav|survived|новий жест не перериває повернення|*BackGestureTest
+12|nav|caught|журнал не очищується на заміні стека|*BackGestureTest
+13|nav|caught|журнал бачить node_id|*BackGestureTest
+14|nav|survived|щит не лежить під час повернення|*BackGestureTest
+# готово: 14 мутацій у списку

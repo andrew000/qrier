@@ -1,0 +1,8 @@
+# commit f1951b5ffe3224c05f5c476b73aba267fdb0519c, змінених файлів android/: 2, 2026-11-24T18:22:10Z
+# індекс|модуль|стан|мутація|тести
+8|nav|caught|завершення знімає й після зміни екрана|*BackGestureTest
+11|nav|caught|новий жест не перериває повернення|*BackGestureTest
+14|nav|caught|щит не лежить під час повернення|*BackGestureTest *InputRaceTest
+15|nav|caught|новий жест не дає усталитися переходу|*BackGestureTest
+16|nav|survived|новий жест не чекає зупинки повернення|*BackGestureTest
+# готово: 16 мутацій у списку
