@@ -5,7 +5,8 @@
 #      allowBackup=false, dataExtractionRules, fullBackupContent; одна активність, експортована лише лаунчером;
 #   2) у залежностях APK немає com.google.android.gms, firebase і мережевих клієнтів (okhttp, ktor, retrofit);
 #   3) .so в APK нестиснені й вирівняні на 16 KB (zipalign -c -P 16), ELF — tools/android-check-elf.sh-правила;
-#   4) у release немає коду журналу між запусками (debug — є: перевірка не порожня).
+#   4) у release немає коду журналу між запусками (debug — є: перевірка не порожня);
+#   5) release не debuggable (ADR-0100).
 # Код 1 — порушення.
 set -euo pipefail
 
@@ -48,6 +49,12 @@ for apk in "$debug" "$release"; do
     [ "$exported" -eq 1 ] || bad "$name: експортованих компонентів $exported (має бути 1 — лаунчер)"
     if [ "$apk" = "$release" ]; then
         [ "$activities" -eq 1 ] || bad "$name: активностей $activities (має бути 1)"
+        # Release не debuggable: інакше run-as, налагоджувач і дамп пам'яті процесу без root (ADR-0100).
+        if grep -q 'android:debuggable(0x0101000f)=true' <<< "$manifest"; then
+            bad "$name: debuggable"
+        else
+            echo "$name: не debuggable"
+        fi
     else
         # Debug: ще неекспортована ComponentActivity з ui-test-manifest (тести Compose під Robolectric).
         [ "$activities" -le 2 ] || bad "$name: активностей $activities"
