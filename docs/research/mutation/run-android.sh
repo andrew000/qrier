@@ -105,4 +105,14 @@ MODEL="ui/AppModel.kt"
 mut model $MODEL "зміна PIN як PIN стирання" 's/setPin\(if \(flow\.kind == PinFlowKind\.CHANGE\) PinKind\.OWN else PinKind\.NUKE, current, new, repeat\)/setPin(PinKind.NUKE, current, new, repeat)/' '*TwinsTest'
 mut model $MODEL "майстер зміни PIN не відкривається" 's/            Screen\.ChangePin -> PinFlow\(PinFlowKind\.CHANGE\)\n//' '*TwinsTest'
 
+# --- Гілка system-hygiene (ADR-0100).
+HYG="ui/Hygiene.kt"
+mut hygiene $HYG "клавіатура вчиться" 's/info\.imeOptions = info\.imeOptions or EditorInfo\.IME_FLAG_NO_PERSONALIZED_LEARNING/info.imeOptions = info.imeOptions/' '*HygieneTest'
+mut hygiene $HYG "буфер без позначки чутливого" 's/        clip\.description\.extras = PersistableBundle\(\)\.apply \{ putBoolean\(EXTRA_IS_SENSITIVE, true\) \}\n//' '*HygieneTest'
+mut hygiene $HYG "буфер не прибирається" 's/    if \(digestOf\(clip\) == digest\) manager\.clearPrimaryClip\(\)/    if (false) manager.clearPrimaryClip()/' '*HygieneTest'
+mut hygiene $HYG "прибирається й чужий запис" 's/    if \(digestOf\(clip\) == digest\) manager\.clearPrimaryClip\(\)/    manager.clearPrimaryClip()/' '*HygieneTest'
+mut hygiene $HYG "фон не відкладає прибирання" 's/if \(!clearIfOurs\(manager, digest\)\) PendingClear\.digest = digest/clearIfOurs(manager, digest)/' '*HygieneTest'
+mut hygiene $HYG "автозаповнення бачить вікно" 's/view\.importantForAutofill = View\.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS/view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_AUTO/' '*HygieneTest'
+mut hygiene $HYG "поля копіюють повз наш буфер" 's/CompositionLocalProvider\(LocalClipboard provides clipboard, content = content\)/CompositionLocalProvider(LocalClipboard provides listOf(platform, clipboard)[0], content = content)/' '*HygieneTest'
+
 echo "# готово: $INDEX мутацій у списку" >> "$OUT"
