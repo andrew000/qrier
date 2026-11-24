@@ -336,6 +336,8 @@ impl QrierNode {
         vault: Arc<dyn SecretVault>,
         events: Arc<dyn EventSink>,
     ) -> Result<Arc<Self>, QrierError> {
+        // Паніка в бібліотеці — звичайний вихід процесу застосунку, а не аварія: без tombstone (ADR-0100).
+        qrier_core::crash::quiet_panics();
         Self::build(config, vault, events, wifi, None, SlotParams::default())
     }
 
