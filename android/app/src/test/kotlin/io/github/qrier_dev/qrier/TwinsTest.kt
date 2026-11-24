@@ -173,6 +173,19 @@ class TwinsTest {
                 for (step in listOf(own, other, other)) model.submitPin(pin(step))
                 record()
                 model.back()
+                // Змінити PIN (ADR-0101): новий PIN — чинний PIN іншого (відмова), потім зміна й повернення
+                // старого.
+                model.open(Screen.ChangePin)
+                record()
+                for (step in listOf(own, other, other)) model.submitPin(pin(step))
+                record()
+                model.back()
+                model.open(Screen.ChangePin)
+                for (step in listOf(own, "131313", "131313")) model.submitPin(pin(step))
+                record()
+                model.open(Screen.ChangePin)
+                for (step in listOf("131313", own, own)) model.submitPin(pin(step))
+                record()
                 model.open(Screen.Responsibility)
                 record()
                 sides += out
@@ -183,6 +196,9 @@ class TwinsTest {
             assertEquals(R.string.nuke_set, x[7].notice)
             assertTrue("відмова заміни з PIN іншого профілю", x[5].flow!!.contains(R.string.extra_pin_failed.toString()))
             assertTrue("відмова PIN стирання", x[8].flow!!.contains(R.string.extra_pin_failed.toString()))
+            assertTrue("відмова зміни PIN", x[10].flow!!.contains(R.string.extra_pin_failed.toString()))
+            assertEquals(R.string.pin_changed, x[11].notice)
+            assertEquals(R.string.pin_changed, x[12].notice)
             model.lock()
             model.until { it.phase == Phase.LOCKED }
             coroutineContext.cancelChildren()

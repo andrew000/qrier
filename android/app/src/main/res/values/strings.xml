@@ -122,6 +122,12 @@
     <string name="autolock">Автоблокування без дій</string>
     <string name="autolock_off">вимкнено</string>
     <string name="autolock_minutes">%1$d хв</string>
+    <!-- Зміна PIN відкритого профілю (ADR-0101): однаково в обох профілях. -->
+    <string name="pin_change_section">PIN</string>
+    <string name="pin_change">Змінити PIN</string>
+    <string name="pin_change_note">Новий PIN відкриватиме цей профіль замість поточного. Решта не зміниться.</string>
+    <string name="new_own_pin">Новий PIN</string>
+    <string name="pin_changed">PIN змінено.</string>
     <!-- Дії з PIN відкритого профілю (ADR-0098): ті самі тексти в обох профілях; застосунок не каже, чи є другий профіль. -->
     <string name="extra_pin">Другий профіль і PIN стирання</string>
     <string name="pin_second">Другий профіль</string>

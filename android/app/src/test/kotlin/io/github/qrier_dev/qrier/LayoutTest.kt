@@ -213,6 +213,7 @@ class LayoutTest {
         val cases: List<Pair<String, () -> Unit>> = listOf(
             "вступ" to { go(Screen.Intro, base = noProfile) },
             "створення" to { go(Screen.Intro, Screen.Create, base = noProfile) },
+            "змінити PIN" to { go(Screen.Conversations, Screen.Settings, Screen.ChangePin, base = full.copy(pinFlow = PinFlow(PinFlowKind.CHANGE, step = 2, message = R.string.new_pins_differ))) },
             "створення, PIN" to { go(Screen.Intro, Screen.Create, base = noProfile.copy(pinFlow = PinFlow(PinFlowKind.CREATE, step = 1, message = R.string.pins_differ))) },
             "розблокування" to { go(Screen.Unlock, base = locked.copy(vault = VaultInfo(VaultLevel.SOFTWARE, null))) },
             "розблокування, помилка" to { go(Screen.Unlock, base = locked.copy(error = R.string.error_other)) },

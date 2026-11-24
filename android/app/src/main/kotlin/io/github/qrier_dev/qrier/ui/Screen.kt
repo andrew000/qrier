@@ -21,6 +21,9 @@ sealed interface Screen {
     data object Settings : Screen
     data class ExtraPin(val nuke: Boolean) : Screen
 
+    /** «Змінити PIN» відкритого профілю (ADR-0101): поточний PIN, новий двічі. */
+    data object ChangePin : Screen
+
     /** Довідка «Відповідальність людини» (ADR-0098): однакова в обох профілях. */
     data object Responsibility : Screen
     data object Diagnostics : Screen
