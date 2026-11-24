@@ -10,7 +10,7 @@
 //! qrier-cli fingerprint <node_id> | fingerprint <профіль> <секрети>
 //! qrier-cli send <профіль> <секрети> <node_id> <текст> [--short]
 //! qrier-cli inbox <профіль> <секрети>
-//! qrier-cli pin <профіль> <секрети> --second-profile|--nuke
+//! qrier-cli pin <профіль> <секрети> --own|--second-profile|--nuke
 //! qrier-cli wipe <профіль> <секрети>
 //! qrier-cli run <профіль> <секрети> [--passive] [--seconds N] [--remeet N]
 //! qrier-cli meet <профіль A> <секрети A> <профіль B> <секрети B>
@@ -275,7 +275,7 @@ pub fn usage() -> String {
         "  qrier-cli inbox <профіль> <секрети>",
         "  qrier-cli requests <профіль> <секрети>",
         "  qrier-cli accept <профіль> <секрети> <node_id> | decline <профіль> <секрети> <node_id>",
-        "  qrier-cli pin <профіль> <секрети> --second-profile|--nuke",
+        "  qrier-cli pin <профіль> <секрети> --own|--second-profile|--nuke",
         "  qrier-cli wipe <профіль> <секрети>",
         "  qrier-cli run <профіль> <секрети> [--passive] [--seconds N] [--remeet N]",
         "  qrier-cli meet <профіль A> <секрети A> <профіль B> <секрети B>",
@@ -298,6 +298,8 @@ struct Options {
     mutual: bool,
     insecure: bool,
     slot: Option<SlotKind>,
+    /// `pin --own`: змінити PIN самого профілю (ADR-0101).
+    own: bool,
     #[cfg(feature = "test-support")]
     test: Option<TestProfile>,
 }
@@ -343,6 +345,7 @@ impl Options {
             mutual: false,
             insecure: false,
             slot: None,
+            own: false,
             #[cfg(feature = "test-support")]
             test: None,
         };
@@ -361,6 +364,7 @@ impl Options {
                 "--passive" => options.passive = true,
                 "--mutual" => options.mutual = true,
                 "--insecure-secrets-file" => options.insecure = true,
+                "--own" => options.own = true,
                 "--second-profile" => options.slot = Some(SlotKind::Profile),
                 "--nuke" => options.slot = Some(SlotKind::Nuke),
                 "--seconds" => {
@@ -741,20 +745,34 @@ fn decide<R: CryptoRng + ?Sized>(
     Ok(())
 }
 
-/// Замінює другий профіль (`--second-profile`) або записує PIN стирання (`--nuke`) з профілю, який
-/// відкриває поточний PIN (ADR-0098): зі вводу поточний PIN, потім новий.
+/// Змінює PIN самого профілю (`--own`, ADR-0101), замінює другий профіль (`--second-profile`) або записує PIN
+/// стирання (`--nuke`) з профілю, який відкриває поточний PIN (ADR-0098): зі вводу поточний PIN, потім новий.
 fn pin<R: CryptoRng + ?Sized>(
     profile_path: &str,
     secrets_path: &str,
     options: &Options,
     env: &mut Env<'_, R>,
 ) -> Result<(), CliError> {
-    let kind = options
-        .slot
-        .ok_or_else(|| CliError::Usage("pin: потрібне --second-profile або --nuke".into()))?;
+    if options.own == options.slot.is_some() {
+        return Err(CliError::Usage(
+            "pin: потрібне рівно одне з --own, --second-profile, --nuke".into(),
+        ));
+    }
     let current = env.pin(PIN)?;
     let new = env.pin("Новий PIN: ")?;
     let store = secrets(secrets_path, options, env.out)?;
+    let Some(kind) = options.slot else {
+        profile::change_pin(
+            Path::new(profile_path),
+            store.as_ref(),
+            None,
+            current.as_bytes(),
+            new.as_bytes(),
+            env.rng,
+        )?;
+        writeln!(env.out, "pin own")?;
+        return Ok(());
+    };
     let action = match kind {
         SlotKind::Profile => profile::replace_other,
         SlotKind::Nuke => profile::set_nuke,

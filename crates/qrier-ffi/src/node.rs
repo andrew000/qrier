@@ -473,9 +473,9 @@ impl QrierNode {
         .await
     }
 
-    /// Замінює другий профіль або записує PIN стирання з відкритого профілю (ADR-0098): однаково з
-    /// будь-якого профілю. `current_pin` має відкривати саме відкритий профіль; інакше — та сама відповідь,
-    /// що й на неправильний PIN.
+    /// Змінює PIN відкритого профілю (ADR-0101), замінює другий профіль або записує PIN стирання (ADR-0098):
+    /// однаково з будь-якого профілю. `current_pin` має відкривати саме відкритий профіль; інакше — та сама
+    /// відповідь, що й на неправильний PIN.
     ///
     /// # Помилки
     ///
@@ -488,15 +488,16 @@ impl QrierNode {
     ) -> Result<(), QrierError> {
         let (current, new) = (pin(current_pin)?, pin(new_pin)?);
         let kind = match kind {
-            PinKind::SecondProfile => SlotKind::Profile,
-            PinKind::Nuke => SlotKind::Nuke,
+            PinKind::Own => None,
+            PinKind::SecondProfile => Some(SlotKind::Profile),
+            PinKind::Nuke => Some(SlotKind::Nuke),
         };
         self.run(move |shared| async move {
-            let result = shared
-                .session
-                .set_pin(kind, current, new)
-                .await
-                .map_err(QrierError::from);
+            let result = match kind {
+                None => shared.session.change_pin(current, new).await,
+                Some(kind) => shared.session.set_pin(kind, current, new).await,
+            }
+            .map_err(QrierError::from);
             shared.note("setPin", &result);
             result
         })
