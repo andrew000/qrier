@@ -131,6 +131,10 @@ impl Shell {
                 },
                 move |result| Message::PinAdded(kind, result),
             ),
+            Effect::ChangePin { current, new } => Task::perform(
+                async move { reply(app.change_pin(current.into_inner(), new.into_inner()).await) },
+                Message::PinChanged,
+            ),
             Effect::ExportCard(days) => Task::perform(
                 async move { reply(export_card(&app, days).await) },
                 move |result| Message::CardSaved(days, result),

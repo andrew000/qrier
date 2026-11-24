@@ -72,7 +72,23 @@ fn apply(ui: &mut Ui, app: &App, effects: Vec<Effect>) {
                 .map_err(|failure| failure.to_dto());
             let more = ui.update(Message::PinAdded(kind, result));
             apply(ui, app, more);
+        } else if let Effect::ChangePin { current, new } = effect {
+            let result = run(app.change_pin(current.into_inner(), new.into_inner()))
+                .map_err(|failure| failure.to_dto());
+            let more = ui.update(Message::PinChanged(result));
+            apply(ui, app, more);
         }
+    }
+}
+
+/// Поля «Змінити PIN» (ADR-0101).
+fn type_change(ui: &mut Ui, current: &str, new: &str, repeat: &str) {
+    for (field, text) in [
+        (PinField::ChangeCurrent, current),
+        (PinField::ChangeNew, new),
+        (PinField::ChangeRepeat, repeat),
+    ] {
+        ui.update(Message::Pin(field, text.to_owned()));
     }
 }
 
@@ -103,8 +119,11 @@ fn seen(ui: &Ui) -> Seen {
         error: ui.main.error.clone(),
         fields_empty: ui.main.normal_pin.is_empty()
             && ui.main.new_pin.is_empty()
-            && ui.main.repeat_pin.is_empty(),
-        busy: ui.main.adding_pin,
+            && ui.main.repeat_pin.is_empty()
+            && ui.main.change_current.is_empty()
+            && ui.main.change_new.is_empty()
+            && ui.main.change_repeat.is_empty(),
+        busy: ui.main.adding_pin || ui.main.changing_pin,
     }
 }
 
@@ -184,7 +203,20 @@ fn scenario(app: &App, own: &str, other: &str, shots: &Path) -> Vec<(Seen, bool)
     apply(&mut ui, app, effects);
     record(&ui, &mut out);
 
-    // 5. Довідка.
+    // 5. Змінити PIN (ADR-0101): новий — чинний PIN іншого (відмова), потім зміна й повернення старого.
+    type_change(&mut ui, own, other, other);
+    let effects = ui.update(Message::SubmitChangePin);
+    apply(&mut ui, app, effects);
+    record(&ui, &mut out);
+    type_change(&mut ui, own, "131313", "131313");
+    let effects = ui.update(Message::SubmitChangePin);
+    apply(&mut ui, app, effects);
+    record(&ui, &mut out);
+    type_change(&mut ui, "131313", own, own);
+    let effects = ui.update(Message::SubmitChangePin);
+    apply(&mut ui, app, effects);
+
+    // 6. Довідка.
     ui.update(Message::Open(Pane::Responsibility));
     record(&ui, &mut out);
     out
@@ -219,6 +251,12 @@ fn both_profiles_look_the_same_in_the_window() {
     assert_eq!(x[4].0.error.as_deref(), Some("Нові PIN не збігаються"));
     assert_eq!(x[6].0.notice.as_deref(), Some("PIN стирання записано."));
     assert_eq!(x[7].0.error.as_deref(), Some("PIN не підходить"));
-    assert_eq!(x[8].0.pane, Pane::Responsibility);
+    assert_eq!(
+        x[8].0.error.as_deref(),
+        Some("PIN не підходить"),
+        "зміна на PIN іншого"
+    );
+    assert_eq!(x[9].0.notice.as_deref(), Some("PIN змінено."));
+    assert_eq!(x[10].0.pane, Pane::Responsibility);
     run(app.lock()).unwrap();
 }

@@ -418,6 +418,17 @@ pub const SECOND_READY: &str =
     "Другий профіль готовий. Він відкривається своїм PIN на екрані блокування.";
 /// PIN стирання записано.
 pub const NUKE_SET: &str = "PIN стирання записано.";
+/// Змінити PIN відкритого профілю (ADR-0101).
+pub const CHANGE_PIN: &str = "Змінити PIN";
+/// Пояснення зміни PIN.
+pub const CHANGE_PIN_NOTE: &str =
+    "Новий PIN відкриватиме цей профіль замість поточного. Решта не зміниться.";
+/// PIN змінено.
+pub const PIN_CHANGED: &str = "PIN змінено.";
+/// Підпис поля нового PIN профілю.
+pub fn new_own_pin(min: usize) -> String {
+    format!("Новий PIN (щонайменше {min} символів)")
+}
 /// Довідка.
 pub const RESPONSIBILITY: &str = "Відповідальність людини";
 /// Вступ довідки.
