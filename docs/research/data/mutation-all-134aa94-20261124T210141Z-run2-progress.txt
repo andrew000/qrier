@@ -1,0 +1,13 @@
+2026-11-24T21:01:41Z begin всього=1 commit=134aa9438d3a01eb45f9c25824e393cbd7f72723 змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-chain-rename.txt
+2026-11-24T21:03:35Z control start qrier-store
+2026-11-24T21:03:36Z control qrier-store збірка=1s
+2026-11-24T21:04:03Z control qrier-store тестів=182 разом=28s найповільніший=9s the_earlier_born_file_is_the_first_profile_only_about_half_the_time
+2026-11-24T21:06:17Z прогрів worker=3 3s
+2026-11-24T21:06:17Z прогрів worker=2 3s
+2026-11-24T21:06:17Z прогрів worker=1 3s
+2026-11-24T21:06:17Z прогрів worker=5 3s
+2026-11-24T21:06:17Z start worker=5 store/profile | заміна без перейменування
+2026-11-24T21:06:19Z прогрів worker=4 5s
+2026-11-24T21:06:20Z прогрів worker=0 4s
+2026-11-24T21:06:47Z done=1/1 worker=5 caught 30s (збірка 4s, найдовший тест 8s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/profile | заміна без перейменування
+2026-11-24T21:06:47Z finished найбільше_в_пам'яті=545МіБ

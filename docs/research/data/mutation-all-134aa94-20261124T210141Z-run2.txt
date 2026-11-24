@@ -1,0 +1,4 @@
+# мутаційна перевірка
+# commit=134aa9438d3a01eb45f9c25824e393cbd7f72723 змінених файлів у crates=0 rustc=rustc 1.100.0 (0ef1bc386 2026-11-09) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+491|store/profile|caught|заміна без перейменування|5|crash_while_taking_the_spare_file_is_safe_and_repeatable files_keep_the_frozen_creation_time full_path_with_pin_slots_and_a_real_size opening_one_profile_does_not_touch_the_crashed_file_of_the_other taking_the_other_file_leaves_nothing_of_the_old_head

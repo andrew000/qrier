@@ -789,7 +789,7 @@ mutations() {
     mut store/profile "заміна змінює час нового профілю" 's/        file\.set_times\(times\)\?;\n        drop\(file\);\n        failpoint::hit\("takeover:after_head"\);/        drop(file);\n        failpoint::hit("takeover:after_head");/'
     mut store/profile "порядок створення сталий" 's/let order: \[\(&Path, &\[u8\]\); 2\] = if coin\[0\] & 1 == 0 \{/let order: [(\&Path, \&[u8]); 2] = if true {/'
     mut store/profile "заміна без затирання" 's/        scrub_head\(&mut file, rng\)\?;\n        failpoint::hit\("takeover:after_scrub"\);/        failpoint::hit("takeover:after_scrub");/'
-    mut store/profile "заміна без перейменування" 's/        fs::rename\(&source, &target\)\?;\n        sync_dir\(&self\.path\)\?;\n        failpoint::hit\("takeover:after_rename"\);\n        self\.files\[position\] = target;/        failpoint::hit("takeover:after_rename");/'
+    mut store/profile "заміна без перейменування" 's/        fs::rename\(&source, &target\)\?;\n        sync_dir\(&self\.path\)\?;\n        crate::times::refreeze_dir\(&self\.path\)\?;\n        failpoint::hit\("takeover:after_rename"\);\n        self\.files\[position\] = target;/        failpoint::hit("takeover:after_rename");/'
     mut store/profile "заміна вже зробленої знову затирає" 's/        if self\.files\.contains\(&target\) \{\n            return Ok\(\(\)\);\n        \}//'
     mut store/profile "затирання нулями" 's/    write_random\(file, half, rng, &mut \|_\| \{\}\)\?;/    file.write_all(\&vec![0u8; usize::try_from(half).unwrap_or(0)])?;/'
     mut store/profile "затирання лише половини" 's/    write_random\(file, len - half, rng, &mut \|_\| \{\}\)\?;//'
