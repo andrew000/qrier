@@ -11,8 +11,8 @@ use qrier_cli::app::{CliError, Env, run, usage};
 use rand_core::UnwrapErr;
 
 fn main() -> ExitCode {
-    // Паніка — звичайний вихід, а не аварія ОС: без core dump (ADR-0100).
-    qrier_core::crash::quiet_panics();
+    // Паніка — звичайний вихід, а не аварія ОС; на Linux ще й без core dump нативного падіння (ADR-0100).
+    qrier_core::crash::harden_process();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Ok(since_epoch) = SystemTime::now().duration_since(UNIX_EPOCH) else {
         eprintln!("системний годинник раніше за 1970 рік");

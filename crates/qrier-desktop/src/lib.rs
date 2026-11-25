@@ -12,11 +12,13 @@
 //! assert!(qrier_desktop::app::node_of("zz").is_err());
 //! ```
 
-#![forbid(unsafe_code)]
+// `unsafe` — лише в `hygiene::windows` (виклики Windows, ADR-0100); решта крейта без нього.
+#![deny(unsafe_code)]
 #![deny(missing_docs)]
 
 pub mod app;
 pub mod dto;
+pub mod hygiene;
 pub mod nearby;
 pub mod strings;
 pub mod ui;

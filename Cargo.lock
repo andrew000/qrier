@@ -3094,6 +3094,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "getrandom 0.4.3",
+ "libc",
  "qrier-bundle",
  "qrier-core",
  "qrier-crypto",
@@ -3139,6 +3140,7 @@ dependencies = [
  "qrier-transport-lan",
  "rfd",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

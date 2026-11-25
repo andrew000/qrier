@@ -47,3 +47,43 @@ fn a_panic_ends_the_process_with_an_exit_code_not_an_abort() {
         );
     }
 }
+
+/// Дочірній процес: заборона дампа й звіт стану в stdout.
+#[test]
+fn child_hardens_itself() {
+    if std::env::var("QRIER_TEST_HARDEN_CHILD").is_err() {
+        return;
+    }
+    let before = qrier_core::crash::dump_state();
+    let hardened = qrier_core::crash::harden_process();
+    let after = qrier_core::crash::dump_state();
+    println!("before={before:?} hardened={hardened} after={after:?}");
+}
+
+/// Linux і Android: після `harden_process` процес не `dumpable`, а межа core dump — нуль (рішення власника
+/// 2026-11-25, ADR-0100). Окремий процес, щоб не змінювати тестового.
+#[test]
+fn a_hardened_process_is_not_dumpable_and_has_no_core_limit() {
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "child_hardens_itself",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("QRIER_TEST_HARDEN_CHILD", "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    if cfg!(any(target_os = "linux", target_os = "android")) {
+        assert!(
+            stdout.contains("hardened=true after=Some((false, 0))"),
+            "{stdout}"
+        );
+        // До виклику процес був `dumpable`: інакше тест нічого не доводив би.
+        assert!(stdout.contains("before=Some((true,"), "{stdout}");
+    } else {
+        assert!(stdout.contains("hardened=false after=None"), "{stdout}");
+    }
+}
