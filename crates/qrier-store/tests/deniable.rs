@@ -910,3 +910,70 @@ fn a_profile_is_created_only_once_the_slot_file_exists() {
         "без слотів створення не завершене"
     );
 }
+
+/// Час народження файлу (`btime`): на Linux — `statx`, на Windows — час створення (його заморожує ADR-0077).
+fn born(path: &Path) -> std::time::SystemTime {
+    std::fs::metadata(path).unwrap().created().unwrap()
+}
+
+/// Порядок створення двох файлів профілю випадковий (ADR-0077, ревізія 2026-11-24): час народження файлу на
+/// Linux і Android змінити не можна, тож за багато прогонів раніше народжений файл має бути файлом першого
+/// профілю приблизно в половині випадків, а не завжди.
+///
+/// Час народження береться з годинника файлової системи, грубішого за наносекунди: два файли, створені в
+/// одну його мить, мають однаковий час — такі прогони не рахуються. На Windows усі мітки заморожено (ADR-0077),
+/// тож там час народження однаковий завжди.
+#[test]
+fn the_earlier_born_file_is_the_first_profile_only_about_half_the_time() {
+    const RUNS: u32 = 64;
+    let mut first_earlier = 0u32;
+    let mut decided = 0u32;
+    for run in 0..RUNS {
+        let (_temp, _path, dir) = create(&format!("order-{run}"));
+        let first = dir.path_of(&KEY_A);
+        let other = other_of(&dir, &KEY_A);
+        let (first_born, other_born) = (born(&first), born(&other));
+        if cfg!(windows) {
+            assert_eq!(
+                first_born, other_born,
+                "на Windows час створення заморожено"
+            );
+            continue;
+        }
+        if first_born == other_born {
+            continue;
+        }
+        decided += 1;
+        if first_born < other_born {
+            first_earlier += 1;
+        }
+    }
+    if cfg!(windows) {
+        return;
+    }
+    assert!(
+        decided >= RUNS / 2,
+        "лише {decided} з {RUNS} прогонів мають різний час народження: годинник файлової системи надто грубий"
+    );
+    let share = f64::from(first_earlier) / f64::from(decided);
+    assert!(
+        (0.25..=0.75).contains(&share),
+        "раніше народжений файл — файл першого профілю в {first_earlier} з {decided} прогонів"
+    );
+}
+
+/// Заміна другого профілю нових файлів не створює: час народження обох файлів той самий, що до заміни. Видно
+/// лише, у котрий файл писали (активність), а не котрий створено раніше.
+#[test]
+fn replacing_the_second_profile_keeps_both_birth_times() {
+    let (_temp, _path, mut dir) = create("order-replace");
+    let files: Vec<PathBuf> = dir.files().to_vec();
+    let before: Vec<_> = files.iter().map(|file| born(file)).collect();
+    take_other(&mut dir, &mut TestRng::new(b"order-replace-take")).unwrap();
+    let after: Vec<_> = dir.files().iter().map(|file| born(file)).collect();
+    let mut before_sorted = before.clone();
+    before_sorted.sort();
+    let mut after_sorted = after;
+    after_sorted.sort();
+    assert_eq!(before_sorted, after_sorted, "заміна створила новий файл");
+}

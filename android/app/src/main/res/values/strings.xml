@@ -151,8 +151,8 @@
     <string name="responsibility_intro">Застосунок робить обидва профілі однаковими за будовою. Чого він зробити не може, лишається на вас.</string>
     <string name="responsibility_fill">Наповнення</string>
     <string name="responsibility_fill_text">Обидва профілі мають виглядати живими: кілька контактів, листування, використання. Порожній чи давно не відкритий профіль сам по собі підозрілий.</string>
-    <string name="responsibility_order">Порядок створення</string>
-    <string name="responsibility_order_text">Той, хто має копію пам\'яті телефона, може встановити, котрий профіль створено пізніше й котрий використовують частіше. Не вважайте, що це приховано.</string>
+    <string name="responsibility_order">Сліди використання</string>
+    <string name="responsibility_order_text">Порядок створення двох файлів профілю випадковий і нічого не каже. Але той, хто має копію пам\'яті телефона, може побачити, у котрий файл і коли писали: коли з\'явився другий профіль і котрий використовують частіше. Не вважайте, що це приховано.</string>
     <string name="responsibility_wipe">Знищення</string>
     <string name="responsibility_wipe_text">Будь-хто, хто відкрив будь-який профіль, може знищити другий: досить поточного PIN і утримання кнопки. Захисту від цього немає — він відрізняв би профілі.</string>
     <string name="responsibility_network">Мережа</string>
