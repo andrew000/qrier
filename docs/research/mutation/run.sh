@@ -190,6 +190,8 @@ mut() {
     fi
     [ $((INDEX % WORKERS)) -eq "$WORKER" ] || return 0
     MINE=$((MINE + 1))
+    # До перевірки місця: `report` бере ці змінні, а під `set -u` зупинка без них ламала прогін (2026-11-25).
+    local started=$SECONDS built=$SECONDS slowest=""
     if [ ! -e "$DISK_STOP" ] && [ $((MINE % DISK_CHECK_EVERY)) -eq 0 ]; then
         disk_ok "мутація $INDEX, процес $WORKER" || true
     fi
@@ -197,7 +199,8 @@ mut() {
         report stopped 0 "мало місця на диску"
         return 0
     fi
-    local started=$SECONDS built=$SECONDS slowest=""
+    started=$SECONDS
+    built=$SECONDS
     note "start worker=$WORKER $module | $name"
     local file="crates/$crate/src/$stem.rs"
     cp "$file" "$WORK/orig.rs"
@@ -251,7 +254,7 @@ mutations() {
     mut xwing "pk_X не перевіряється" 's/\n\s+check_x25519_public\(&pk_x\)\?;//'
     mut xwing "неканонічний u приймається" 's/let canonical = u\[31\] & 0x80 == 0 && \{/let canonical = true || {/'
     mut xwing "малий порядок приймається" 's/\.was_contributory\(\)\n/.was_contributory() | true\n/'
-    mut xwing "u = p вважається канонічним" 's/less = u\[i\] < P\[i\];/less = u[i] <= P[i];/'
+    mut xwing "u = p вважається канонічним" 's/let mut less = false;/let mut less = true;/'
     mut kem "DH автентифікації без перевірки ключа" 's/\n\s+check_x25519_public\(public\)\?;//'
     mut kem "нульовий DH автентифікації приймається" 's/if shared\.was_contributory\(\) \{/if true {/'
     mut kem "ключ автентифікації не перевіряється" 's/\n\s+check_x25519_public\(&auth\)\?;//'
@@ -259,7 +262,7 @@ mutations() {
     # qrier-bundle: bundle_id, AAD, перевірки розбору, padding, конверт, ACK.
     mut bundle/bundle "payload не входить до bundle_id" 's/tagged\(CONTEXT_ID, &\[&header\.aad\(\), payload\]\)/{ let _ = payload; tagged(CONTEXT_ID, \&[\&header.aad()]) }/'
     mut bundle/bundle "незмінні поля не входять до bundle_id" 's/tagged\(CONTEXT_ID, &\[&header\.aad\(\), payload\]\)/{ let _ = header; tagged(CONTEXT_ID, \&[payload]) }/'
-    mut bundle/bundle "контекст bundle_id змінено" 's/"qrier 2026-11-25 bundle-id v1"/"qrier 2026-11-25 bundle-id v2"/'
+    mut bundle/bundle "контекст bundle_id змінено" 's/CONTEXT_ID: &str = "qrier 2026-11-25 bundle-id v1"/CONTEXT_ID: \&str = "qrier 2026-11-25 bundle-id v2"/'
     mut bundle/header "версія 1 приймається" 's/if self\.version != VERSION \{/if self.version != VERSION \&\& self.version != 1 {/'
     mut bundle/bundle "bundle_id не перевіряється під час розбору" 's/if id_of\(&header, payload\) != header\.bundle_id \{\n\s+return Err\(BundleError::IdMismatch\);\n\s+\}//'
     mut bundle/bundle "значення полів не перевіряються під час розбору" 's/\n\s+header\.validate\(\)\?;//'
@@ -315,8 +318,8 @@ mutations() {
 
     # qrier-bundle: дерево Меркла.
     mut bundle/merkle "контекст листка дорівнює контексту вузла" 's/CONTEXT_LEAF: &str = "qrier 2026-11-25 merkle-leaf v1"/CONTEXT_LEAF: \&str = "qrier 2026-11-25 merkle-node v1"/'
-    mut bundle/merkle "контекст листка змінено" 's/"qrier 2026-11-25 merkle-leaf v1"/"qrier 2026-11-25 merkle-leaf v2"/'
-    mut bundle/merkle "контекст вузла змінено" 's/"qrier 2026-11-25 merkle-node v1"/"qrier 2026-11-25 merkle-node v2"/'
+    mut bundle/merkle "контекст листка змінено" 's/CONTEXT_LEAF: &str = "qrier 2026-11-25 merkle-leaf v1"/CONTEXT_LEAF: \&str = "qrier 2026-11-25 merkle-leaf v2"/'
+    mut bundle/merkle "контекст вузла змінено" 's/CONTEXT_NODE: &str = "qrier 2026-11-25 merkle-node v1"/CONTEXT_NODE: \&str = "qrier 2026-11-25 merkle-node v2"/'
     mut bundle/merkle "вузол не залежить від лівого" 's/tagged\(CONTEXT_NODE, &\[left, right\]\)/{ let _ = left; tagged(CONTEXT_NODE, \&[right]) }/'
     mut bundle/merkle "вузол не залежить від правого" 's/tagged\(CONTEXT_NODE, &\[left, right\]\)/{ let _ = right; tagged(CONTEXT_NODE, \&[left]) }/'
     mut bundle/merkle "діти вузла переставлені" 's/tagged\(CONTEXT_NODE, &\[left, right\]\)/tagged(CONTEXT_NODE, \&[right, left])/'
@@ -332,7 +335,7 @@ mutations() {
     # qrier-bundle: файли.
     mut bundle/chunk "cid не залежить від довжини" 's/tagged\(CONTEXT_CID, &\[root, &file_len\.to_le_bytes\(\)\]\)/{ let _ = file_len; tagged(CONTEXT_CID, \&[root]) }/'
     mut bundle/chunk "cid не залежить від кореня" 's/tagged\(CONTEXT_CID, &\[root, &file_len\.to_le_bytes\(\)\]\)/{ let _ = root; tagged(CONTEXT_CID, \&[\&file_len.to_le_bytes()]) }/'
-    mut bundle/chunk "контекст cid змінено" 's/"qrier 2026-11-25 cid v1"/"qrier 2026-11-25 cid v2"/'
+    mut bundle/chunk "контекст cid змінено" 's/CONTEXT_CID: &str = "qrier 2026-11-25 cid v1"/CONTEXT_CID: \&str = "qrier 2026-11-25 cid v2"/'
     mut bundle/chunk "verify не звіряє cid" 's/if cid_of\(&root, self\.file_len\) != self\.cid \{\n\s+return Err\(BundleError::InvalidChunk\);\n\s+\}/let _ = root;/'
     mut bundle/chunk "форма не звіряє довжину доказу" 's/if merkle::proof_len\(index, count\) != Some\(proof_hashes\)\n\s+\|\| data_len/let _ = proof_hashes;\n        if data_len/'
     mut bundle/chunk "форма не звіряє довжину даних" 's/ != Some\(proof_hashes\)\n\s+\|\| data_len != chunk_len\(file_len, index, count\)\n/ != Some(proof_hashes)\n/'
@@ -452,7 +455,7 @@ mutations() {
     mut session "ct_1 не входить до SK" 's/(&k\.to_le_bytes\(\),)\n\s+&ct_1\.to_bytes\(\),/$1/'
     mut session "ct_2 не входить до SK" 's/(&k\.to_le_bytes\(\),\n\s+&ct_1\.to_bytes\(\),)\n\s+&ct_2\.to_bytes\(\),/$1/'
     mut session "відповідач не входить до ключа запису про відправника" 's/(CONTEXT_SENDER_BOX\.as_bytes\(\),)\n\s+responder\.as_bytes\(\),/$1/'
-    mut session "прозапис не входить до ключів сесії" 's/&\[CONTEXT_SESSION_KEYS\.as_bytes\(\), &transcript\]/{ let _ = transcript; \&[CONTEXT_SESSION_KEYS.as_bytes()] }/'
+    mut session "прозапис не входить до ключів сесії" 's/&\[CONTEXT_SESSION_KEYS\.as_bytes\(\), &transcript\]/\&[CONTEXT_SESSION_KEYS.as_bytes()]/'
     mut kdf "контекст ключів сесії змінено" 's/"qrier 2026-11-25 session-keys v1"/"qrier 2026-11-25 session-keys v2"/'
     mut session "init_id не входить до AAD запису про відправника" 's/&\[0u8; 12\], &init_id, /\&[0u8; 12], b"", /; s/&\[0u8; 12\], &first\.init_id, /\&[0u8; 12], b"", /'
     mut session "pre-key споживається до AEAD" 's/(let plaintext = ratchet\.decrypt\(&first\.ratchet_wire, aad, now\)\?;)/pool.mark_responded(first.prekey_id, first.init_id);\n        $1/'
@@ -533,7 +536,7 @@ mutations() {
     # pin_slots.
     mut pin_slots "вихід після першого успіху" 's/attempt\.found \|= opened;/attempt.found |= opened; if bool::from(attempt.found) { break; }/'
     mut pin_slots "останній запис пропускається" 's/for index in 0\.\.SLOT_COUNT as u8 \{\n(\s+let key = slot_key\(master, index\);)/for index in 0..(SLOT_COUNT as u8 - 1) {\n$1/'
-    mut pin_slots "індекс не входить до ключа запису" 's/&\[CONTEXT_PIN_SLOT\.as_bytes\(\), &\[index\]\]/{ let _ = index; \&[CONTEXT_PIN_SLOT.as_bytes()] }/'
+    mut pin_slots "індекс не входить до ключа запису" 's/&\[CONTEXT_PIN_SLOT\.as_bytes\(\), &\[index\]\]/\&[CONTEXT_PIN_SLOT.as_bytes()]/'
     mut pin_slots "індекс не входить до AAD" 's/aad\[HEADER_LEN\] = index;/let _ = index;/'
     mut pin_slots "заголовок не входить до AAD" 's/aad\[\.\.HEADER_LEN\]\.copy_from_slice\(&self\.header\(\)\);//'
     mut pin_slots "pepper ігнорується" 's/Argon2::new_with_secret\(pepper, /Argon2::new_with_secret(\&[0u8; 32], /'
@@ -776,7 +779,7 @@ mutations() {
     mut store/store "відкриття ставить поточний час" 's/align_times\(path, other, created_at\)\?;/align_times(path, other, now)?;/'
     mut store/store "закриття ставить поточний час" 's/align_times\(&path, other\.as_deref\(\), created_at\)/align_times(\&path, other.as_deref(), now)/'
     mut store/store "момент створення перезаписується" 's/if let Some\(stored\) = stored \{/if let Some(stored) = stored.filter(|_| false) {/'
-    mut store/times "файл слотів без часу" 's/&& dir\.join\(SLOTS_NAME\)\.exists\(\)/\&\& false/'
+    mut store/times "файл слотів без часу" 's/\n\s+paths\.push\(dir\.join\(SLOTS_NAME\)\);//'
     mut store/profile "файл слотів із часом запису" 's/        file\.set_times\(times_of\(&self\.files\[0\]\)\?\)\?;\n//'
     mut store/profile "заміна змінює час нового профілю" 's/        file\.set_times\(times\)\?;\n        drop\(file\);\n        failpoint::hit\("takeover:after_head"\);/        drop(file);\n        failpoint::hit("takeover:after_head");/'
     mut store/profile "порядок створення сталий" 's/let order: \[\(&Path, &\[u8\]\); 2\] = if coin\[0\] & 1 == 0 \{/let order: [(\&Path, \&[u8]); 2] = if true {/'
@@ -822,7 +825,7 @@ mutations() {
 
     # qrier-sync: лінк, rekey, фільтр, формат (зупинка 1).
     mut sync/link "handshake_hash не входить до виведення" 's/hkdf\(\n(\s+)handshake_hash,/{ let _ = handshake_hash; () }; hkdf(\n$1\&[0u8; 32],/'
-    mut sync/link "ss не входить до виведення" 's/&\[ss\.as_bytes\(\)\],/{ let _ = ss; \&[\&[0u8; 32][..]] },/'
+    mut sync/link "ss не входить до виведення" 's/&\[ss\.as_bytes\(\)\],/\&[\&[0u8; 32] as \&[u8]],/'
     mut sync/link "контекст i2r змінено" 's/"qrier 2026-11-25 link-i2r v1"/"qrier 2026-11-25 link-i2r v2"/'
     mut sync/link "контекст r2i змінено" 's/"qrier 2026-11-25 link-r2i v1"/"qrier 2026-11-25 link-r2i v2"/'
     mut sync/link "контекст binding змінено" 's/"qrier 2026-11-25 link-binding v1"/"qrier 2026-11-25 link-binding v2"/'
@@ -830,7 +833,7 @@ mutations() {
     mut sync/link "відповідач міняє ключі до PqResp" 's/let sealed = self\.seal\(&plain\)\?;\n\s+self\.rekey\(&ss\)\?;/self.rekey(\&ss)?;\n        let sealed = self.seal(\&plain)?;/'
     mut sync/link "rekey не виконується" 's/transport\.rekey\(&keys\.initiator, &keys\.responder\);//'
     mut sync/link "payload рукостискання приймається" 's/Ok\(0\) => \{\n\s+\*turn \+= 1;\n\s+Ok\(\(\)\)\n\s+\}/Ok(_) => {\n                *turn += 1;\n                Ok(())\n            }/'
-    mut sync/link "версія не входить до prologue" 's/protocol_version: PROTOCOL_VERSION,/protocol_version: 2,/'
+    mut sync/link "версія не входить до prologue" 's/protocol_version: PROTOCOL_VERSION,/protocol_version: 3,/'
     mut sync/link "транспорт не входить до prologue" 's/transport_id,\n\s+\};/transport_id: { let _ = transport_id; 0 },\n        };/'
     mut sync/filter "сіль не входить до індексів" 's/&\[salt, item, /\&[\&[0u8; 32], item, /g'
     mut sync/filter "елемент не входить до індексів" 's/&\[salt, item, /\&[salt, \&item[..0], /g'

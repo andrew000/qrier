@@ -540,6 +540,30 @@ mod tests {
         (LinkKey::generate(&mut rng), LinkKey::generate(&mut rng))
     }
 
+    /// Резолвер відкидає нульовий обмін X25519 (рішення власника 2026-11-25, питання 5): точка малого порядку від
+    /// співрозмовника дає помилку, а не нульовий секрет. Вбудований X25519 `snow` 0.10 цього не робить.
+    #[test]
+    fn dh_with_a_small_order_point_is_refused() {
+        let mut dh = X25519Dh::default();
+        dh.set(&[7u8; KEY_LEN]);
+        let mut out = [0u8; KEY_LEN];
+        let mut order_eight = [0u8; KEY_LEN];
+        order_eight.copy_from_slice(&[
+            0xe0, 0xeb, 0x7a, 0x7c, 0x3b, 0x41, 0xb8, 0xae, 0x16, 0x56, 0xe3, 0xfa, 0xf1, 0x9f,
+            0xc4, 0x6a, 0xda, 0x09, 0x8d, 0xeb, 0x9c, 0x32, 0xb1, 0xfd, 0x86, 0x62, 0x05, 0x16,
+            0x5f, 0x49, 0xb8, 0x00,
+        ]);
+        let mut one = [0u8; KEY_LEN];
+        one[0] = 1;
+        for point in [[0u8; KEY_LEN], one, order_eight] {
+            assert!(dh.dh(&point, &mut out).is_err(), "{point:02x?}");
+        }
+        // Звичайний ключ проходить.
+        let other = x25519_public(&Zeroizing::new([9u8; KEY_LEN]));
+        dh.dh(&other, &mut out).unwrap();
+        assert_ne!(out, [0u8; KEY_LEN]);
+    }
+
     /// Передає повідомлення рукостискання, перше помилкове читання повертає помилку.
     fn step(
         from: &mut NoiseHandshake,
