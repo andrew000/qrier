@@ -3,6 +3,7 @@
 //! Усі KDF крейта побудовано на BLAKE3 (ADR-0001). Контекст кожного застосування є окремою
 //! глобально унікальною сталою, що дає доменне розділення.
 
+use hkdf::HkdfExtract;
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use zeroize::{Zeroize, Zeroizing};
@@ -76,6 +77,34 @@ pub(crate) fn derive_expand<const N: usize>(context: &str, parts: &[&[u8]]) -> Z
     reader.zeroize();
     hasher.zeroize();
     output
+}
+
+/// HKDF-SHA-256 [RFC 5869]: Extract із сіллю `salt` над конкатенацією `ikm`, потім Expand з `info`
+/// (конкатенація `info`) у `out`. PRK затирається.
+///
+/// # Паніки
+///
+/// Якщо `out` довший за 255 · 32 байти (межа RFC 5869 §2.3); викликачі крейта беруть сталі довжини.
+///
+/// ```
+/// use qrier_crypto::kdf::hkdf;
+///
+/// let mut a = [0u8; 40];
+/// let mut b = [0u8; 40];
+/// hkdf(&[0; 32], &[b"secret"], &[b"one"], &mut a);
+/// hkdf(&[0; 32], &[b"secret"], &[b"two"], &mut b);
+/// assert_ne!(a, b);
+/// ```
+pub fn hkdf(salt: &[u8], ikm: &[&[u8]], info: &[&[u8]], out: &mut [u8]) {
+    let mut extract = HkdfExtract::<Sha256>::new(Some(salt));
+    for part in ikm {
+        extract.input_ikm(part);
+    }
+    let (mut prk, expander) = extract.finalize();
+    prk.as_mut_slice().zeroize();
+    if expander.expand_multi_info(info, out).is_err() {
+        panic!("HKDF: вихід довший за 255 · 32 байти");
+    }
 }
 
 /// HMAC-SHA-256 [RFC 2104] над конкатенацією `parts`: PRF і MAC із секретним ключем. Стан затирається

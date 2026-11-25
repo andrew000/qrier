@@ -28,3 +28,19 @@ fn hmac_sha256_rfc4231() {
         assert_eq!(&tag[..expected.len()], &expected[..], "{}", case["case"]);
     }
 }
+
+#[test]
+fn hkdf_sha256_rfc5869() {
+    let cases = load("rfc5869-sha256.json");
+    assert_eq!(cases.len(), 3);
+    for case in &cases {
+        let mut okm = vec![0u8; usize::try_from(case["L"].as_u64().unwrap()).unwrap()];
+        kdf::hkdf(
+            &bytes(case, "salt"),
+            &[&bytes(case, "IKM")],
+            &[&bytes(case, "info")],
+            &mut okm,
+        );
+        assert_eq!(okm, bytes(case, "OKM"));
+    }
+}

@@ -137,6 +137,19 @@ upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"
 
 [[pin]]
+id = "cargo:hkdf"
+name = "hkdf"
+kind = "cargo"
+version = "0.13.0"
+pinned = "2026-11-25"
+published = "2026-03-30"
+locations = [
+    { cargo = "hkdf" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
 id = "cargo:hmac"
 name = "hmac"
 kind = "cargo"
