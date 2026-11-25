@@ -4,6 +4,14 @@
     python3 tools/versions.py check      звіряє реєстр зі справжніми файлами; без мережі (just versions-check)
     python3 tools/versions.py outdated   нові версії, дати, охолодження, політики, попередження; з мережею
                                          (just versions-outdated); пише лише в dist/
+    python3 tools/versions.py dates [--network]
+                                         заповнює в versions.toml `pinned` (з історії git) і `published` (дата
+                                         публікації закріпленої версії): без мережі — крейти з кешу індексу Cargo
+                                         й nightly з назви; з --network — решту з реєстрів (just versions-dates)
+
+Правило віку (ADR-0092, ревізія 2026-11-24): закріплена версія на момент закріплення (`pinned`) має бути старша
+за 14 днів від публікації (`published`); інакше — запис-виняток `young` (дата рішення, ADR, обґрунтування).
+`check` перевіряє це без мережі за датами в реєстрі.
 
 Джерело істини — самі файли (Cargo.toml, Cargo.lock, rust-toolchain.toml, Dockerfile-и, файли Gradle, скрипти):
 жодна збірка не читає versions.toml. Реєстр — їхній покажчик із політиками, а `check` стежить, щоб він не
@@ -63,6 +71,16 @@ C_BUILD_DEPS = {"cc", "cmake", "pkg-config", "bindgen", "nasm-rs"}
 
 COOLING_DAYS = 14
 REVIEW_WARN_DAYS = 30
+
+# Види записів, до яких правило віку не застосовується (ADR-0092, ревізія 2026-11-24), і чому.
+AGE_EXEMPT = {
+    "rust-target": "ціль компілятора, а не випуск",
+    "android-api": "номер рівня API, а не випуск",
+    "resource": "файл закріплено SHA-256 у репозиторії",
+    "bundled": "код усередині крейта: вік — у записі самого крейта",
+    "apt": "пакет зі знімка Debian: вік задає запис debian-snapshot",
+    "host": "інструмент хоста Windows, не образу й не дерева залежностей",
+}
 DEBIAN_LIST_MAX = 40  # довгі переліки (ядро для linux-perf) обрізаються у звіті
 
 
@@ -260,6 +278,63 @@ def check_location(pin: dict, loc: dict, cargo_found: list[Found]) -> str | None
     return None
 
 
+def check_age(pin: dict, cooling: int, today: dt.date) -> list[str]:
+    """Правило віку (ADR-0092, ревізія 2026-11-24): помилки запису або порожньо."""
+    if pin.get("kind") in AGE_EXEMPT:
+        return []
+    errors: list[str] = []
+    pinned, published = pin.get("pinned"), pin.get("published")
+    if not pinned:
+        return ["немає `pinned` (дата закріплення; `just versions-dates`)"]
+    pinned_d = dt.date.fromisoformat(pinned)
+    if pinned_d > today:
+        errors.append(f"pinned {pinned} у майбутньому")
+    if published is None:
+        return errors + ["немає `published` (дата публікації або \"unknown\" з `published_unknown`)"]
+    if published == "unknown":
+        if not pin.get("published_unknown"):
+            errors.append("published = \"unknown\" потребує `published_unknown` (чому дати немає)")
+        return errors
+    published_d = dt.date.fromisoformat(published)
+    if pinned_d < published_d:
+        return errors + [f"pinned {pinned} раніше за published {published}"]
+    age = (pinned_d - published_d).days
+    young = pin.get("young")
+    if age < cooling and not young:
+        errors.append(
+            f"закріплено через {age} дн. після публікації ({published} → {pinned}), а треба щонайменше {cooling}: "
+            "виняток `young` з accepted, adr, reason — рішення власника"
+        )
+    if young:
+        missing = [k for k in ("accepted", "adr", "reason") if not young.get(k)]
+        if missing:
+            errors.append(f"виняток young без {', '.join(missing)}")
+        if age >= cooling:
+            errors.append(f"виняток young зайвий: версії вже було {age} дн. на час закріплення")
+    return errors
+
+
+def selftest_age() -> list[str]:
+    """Самоперевірка правила віку на штучних записах: інакше поломку `check_age` не помітив би ніхто."""
+    day = dt.date(2026, 11, 24)
+    base = {"id": "t", "kind": "cargo", "pinned": "2026-11-20"}
+    cases = [
+        ({**base, "published": "2026-11-01"}, False),  # 19 днів — гаразд
+        ({**base, "published": "2026-11-06"}, False),  # рівно 14 — гаразд
+        ({**base, "published": "2026-11-07"}, True),  # 13 — молода
+        ({**base, "published": "2026-11-07", "young": {"accepted": "x", "adr": "y", "reason": "z"}}, False),
+        ({**base, "published": "2026-11-07", "young": {"accepted": "x"}}, True),  # виняток без adr і reason
+        ({**base, "published": "2026-11-01", "young": {"accepted": "x", "adr": "y", "reason": "z"}}, True),  # зайвий
+        ({**base, "published": "2026-11-21"}, True),  # закріплено раніше за публікацію
+        ({**base, "published": "unknown"}, True),  # без пояснення
+        ({**base, "published": "unknown", "published_unknown": "чому"}, False),
+        ({"id": "t", "kind": "cargo", "published": "2026-11-01"}, True),  # без pinned
+        ({"id": "t", "kind": "resource"}, False),  # вид поза правилом
+    ]
+    return [f"самоперевірка віку: випадок {i} — очікувалась {'помилка' if bad else 'згода'}"
+            for i, (pin, bad) in enumerate(cases) if bool(check_age(pin, 14, day)) != bad]
+
+
 def cmd_check() -> int:
     reg = load_registry()
     pins = reg["pin"]
@@ -272,6 +347,7 @@ def cmd_check() -> int:
     for dup in sorted({i for i in ids if ids.count(i) > 1}):
         errors.append(f"повторений id {dup}")
     today = dt.date.today()
+    errors += selftest_age()
     cargo_found = scan_cargo()
     for pin in pins:
         for field_name in ("id", "name", "kind", "version", "locations", "upstream", "policy"):
@@ -289,6 +365,7 @@ def cmd_check() -> int:
             err = check_location(pin, loc, cargo_found)
             if err:
                 errors.append(f"{pin['id']}: {err}")
+        errors += [f"{pin['id']}: {e}" for e in check_age(pin, int(reg.get("cooling_days", COOLING_DAYS)), today)]
 
     # Сканери: кожна знайдена закріплена версія має запис.
     direct = {(f.name, f.version.removeprefix("=")) for f in cargo_found}
@@ -788,6 +865,16 @@ def cmd_outdated() -> int:
             shown = ", ".join(ids[:DEBIAN_LIST_MAX])
             more = f" і ще {len(ids) - DEBIAN_LIST_MAX} (повний перелік — OSV, пакет Debian:12)" if len(ids) > DEBIAN_LIST_MAX else ""
             lines.append(f"- `{pid}` ({'≥' if more_pages else ''}{len(ids)}): {shown}{more}")
+    # Вік на час закріплення (ADR-0092, ревізія 2026-11-24): винятки й записи без дати.
+    lines += ["", "## Вік на час закріплення", ""]
+    for p in reg["pin"]:
+        if p["kind"] in AGE_EXEMPT or not p.get("pinned"):
+            continue
+        if p.get("published") == "unknown":
+            lines.append(f"- `{p['id']}` {p['version'][:40]}: дати публікації немає — {p.get('published_unknown', '')}")
+        elif p.get("young"):
+            age = (dt.date.fromisoformat(p["pinned"]) - dt.date.fromisoformat(p["published"])).days
+            lines.append(f"- `{p['id']}` {p['version'][:40]}: закріплено через {age} дн. після публікації — виняток {p['young'].get('adr')} від {p['young'].get('accepted')}")
     lines += ["", "## Строки перегляду", ""]
     soon = [p for p in reg["pin"] if p.get("until")]
     for p in sorted(soon, key=lambda p: p["until"]):
@@ -843,7 +930,215 @@ def cmd_outdated() -> int:
     return 0
 
 
+# --- Дати закріплення й публікації (ADR-0092, ревізія 2026-11-24) ----------------------------------------
+
+
+def git(*args: str) -> str:
+    return subprocess.run(
+        ["git", "-c", "safe.directory=*", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+        errors="replace", check=True,
+    ).stdout
+
+
+class History:
+    """Вміст файлів у кожному коміті, що їх змінював (від найстаршого); кеш на весь прогін."""
+
+    def __init__(self) -> None:
+        self.commits: dict[str, list[tuple[str, str]]] = {}
+        self.blobs: dict[tuple[str, str], str | None] = {}
+        self.locks: dict[tuple[str, str], set[tuple[str, str]]] = {}
+
+    def of(self, file: str) -> list[tuple[str, str]]:
+        if file not in self.commits:
+            out = git("log", "--reverse", "--format=%H %cs", "--", file)
+            self.commits[file] = [tuple(line.split()) for line in out.splitlines() if line.strip()]
+        return self.commits[file]
+
+    def text(self, commit: str, file: str) -> str | None:
+        key = (commit, file)
+        if key not in self.blobs:
+            try:
+                self.blobs[key] = git("show", f"{commit}:{file}")
+            except subprocess.CalledProcessError:
+                self.blobs[key] = None
+        return self.blobs[key]
+
+    def lock(self, commit: str, file: str) -> set[tuple[str, str]]:
+        key = (commit, file)
+        if key not in self.locks:
+            text = self.text(commit, file)
+            packages = tomllib.loads(text).get("package", []) if text else []
+            self.locks[key] = {(p["name"], p["version"].split("+")[0]) for p in packages}
+        return self.locks[key]
+
+    def first(self, file: str, present) -> str | None:
+        """Дата першого коміту, де `present(commit)` істинне."""
+        for commit, date in self.of(file):
+            if present(commit):
+                return date
+        return None
+
+
+def pinned_date(pin: dict, history: History) -> str | None:
+    """Дата коміту, у якому закріплена версія вперше з'явилася в першому місці запису."""
+    version = pin["version"]
+    for loc in pin.get("locations", []):
+        if "cargo" in loc or "lock" in loc:
+            name = loc.get("cargo") or loc["lock"]
+            file = loc.get("file", "Cargo.lock")
+            if "cargo" in loc and not any(p["name"] == name for p in lock_packages(ROOT / file)):
+                file = "fuzz/Cargo.lock"
+            return history.first(file, lambda c: (name, version.split("+")[0]) in history.lock(c, file))
+        if "pattern" in loc:
+            rx = re.compile(loc["pattern"].replace("{version}", re.escape(version)), re.M)
+            return history.first(loc["file"], lambda c: bool(rx.search(history.text(c, loc["file"]) or "")))
+    return None
+
+
+def index_path(name: str) -> str:
+    """Шлях запису крейта в індексі crates.io (як у кеші Cargo)."""
+    n = name.lower()
+    if len(n) <= 2:
+        return f"{len(n)}/{n}"
+    if len(n) == 3:
+        return f"3/{n[0]}/{n}"
+    return f"{n[:2]}/{n[2:4]}/{n}"
+
+
+def published_from_cargo_cache(name: str, version: str) -> str | None:
+    """Дата публікації версії з кешу індексу Cargo (поле `pubtime`, яке пише реєстр) — без мережі."""
+    home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
+    for cache in sorted((home / "registry" / "index").glob("*/.cache")):
+        path = cache / index_path(name)
+        if not path.exists():
+            continue
+        for chunk in path.read_bytes().split(b"\0"):
+            if not chunk.startswith(b"{"):
+                continue
+            try:
+                entry = json.loads(chunk)
+            except ValueError:
+                continue
+            if entry.get("vers", "").split("+")[0] == version.split("+")[0] and entry.get("pubtime"):
+                return entry["pubtime"][:10]
+    return None
+
+
+def published_from_network(net: "Net", pin: dict) -> str | None:
+    """Дата публікації закріпленої версії з реєстру (лише з --network). Повертає None, якщо реєстр її не дає."""
+    up, version = pin["upstream"], pin["version"]
+    src = up["source"]
+    if src == "crates.io":
+        data = net.json(f"https://crates.io/api/v1/crates/{up.get('name', pin['name'])}")
+        for v in (data or {}).get("versions", []):
+            if v["num"].split("+")[0] == version.split("+")[0]:
+                return (v.get("created_at") or "")[:10] or None
+    elif src == "maven":
+        group, artifact = up["coordinate"].split(":")
+        base = f"{maven_base(up['repo'])}/{group.replace('.', '/')}/{artifact}"
+        v = version.split("@")[0]
+        d = net.date_of(f"{base}/{v}/{artifact}-{v}.pom")
+        return d.isoformat() if d else None
+    elif src == "github":
+        tag = up.get("strip", "v") + version if not version.startswith(up.get("strip", "v")) else version
+        data = net.json(f"https://api.github.com/repos/{up['repo']}/releases/tags/{tag}")
+        return ((data or {}).get("published_at") or "")[:10] or None
+    elif src == "rust-stable":
+        text = net.text(f"https://static.rust-lang.org/dist/channel-rust-{version}.toml")
+        return tomllib.loads(text).get("date") if text else None
+    elif src == "gradle":
+        data = net.json("https://services.gradle.org/versions/all") or []
+        for v in data:
+            if v.get("version") == version:
+                bt = v.get("buildTime", "")
+                return f"{bt[:4]}-{bt[4:6]}-{bt[6:8]}" if len(bt) >= 8 else None
+    elif src == "adoptium":
+        name = urllib.parse.quote(f"jdk-{version}")
+        data = net.json(f"https://api.adoptium.net/v3/assets/release_name/eclipse/{name}?architecture=x64&image_type=jdk&os=linux")
+        if isinstance(data, list) and data:
+            data = data[0]
+        return ((data or {}).get("timestamp") or "")[:10] or None
+    elif src == "dockerhub":
+        tag, digest = version.split("@sha256:")
+        data = net.json(f"https://hub.docker.com/v2/repositories/{up['repo']}/tags/{tag}")
+        # Дата тегу правдива, лише поки тег указує на закріплений digest.
+        if data and data.get("digest") == f"sha256:{digest}":
+            return (data.get("tag_last_pushed") or data.get("last_updated") or "")[:10] or None
+    return None
+
+
+def set_fields(text: str, pin_id: str, fields: dict[str, str]) -> str:
+    """Ставить рядкові поля запису `pin_id` у тексті versions.toml одразу після `version = …`."""
+    start = text.index(f'id = "{pin_id}"\n')
+    end = text.find("\n[[pin]]", start)
+    end = len(text) if end < 0 else end
+    block = text[start:end]
+    lines = [l for l in block.split("\n") if not any(l.startswith(f"{k} = ") for k in fields)]
+    at = next(i for i, l in enumerate(lines) if l.startswith("version = ")) + 1
+    lines[at:at] = [f"{k} = {json.dumps(v, ensure_ascii=False)}" for k, v in fields.items()]
+    return text[:start] + "\n".join(lines) + text[end:]
+
+
+def cmd_dates(network: bool) -> int:
+    reg = load_registry()
+    text = read(REGISTRY)
+    history = History()
+    net = Net(process="хост, python3") if network else None
+    today = dt.date.today().isoformat()
+    filled = unknown = 0
+    for pin in reg["pin"]:
+        if pin["kind"] in AGE_EXEMPT:
+            continue
+        fields: dict[str, str] = {}
+        pinned = pin.get("pinned") or pinned_date(pin, history)
+        if pinned:
+            fields["pinned"] = pinned
+        published = pin.get("published")
+        if published in (None, "unknown"):
+            src = pin["upstream"]["source"]
+            found = None
+            if src == "crates.io":
+                found = published_from_cargo_cache(pin["upstream"].get("name", pin["name"]), pin["version"])
+            elif src == "rust-nightly":
+                found = pin["version"].removeprefix("nightly-")
+            elif pin["kind"] == "debian-snapshot":
+                # Версія — сама мить знімка архіву (snapshot.debian.org), тобто дата його стану.
+                v = pin["version"]
+                found = f"{v[:4]}-{v[4:6]}-{v[6:8]}"
+            if found is None and net is not None:
+                found = published_from_network(net, pin)
+            if found:
+                fields["published"] = found
+                if pin.get("published_unknown"):
+                    fields["published_unknown"] = ""
+            elif published is None:
+                fields["published"] = "unknown"
+                fields["published_unknown"] = (
+                    f"не отримано {today}: "
+                    + ("реєстр дати не дав" if network else "потрібна мережа (`just versions-dates --network`)")
+                )
+        if fields:
+            text = set_fields(text, pin["id"], fields)
+            filled += 1
+        if fields.get("published", published) == "unknown":
+            unknown += 1
+    # Порожній `published_unknown` після знайденої дати — прибрати.
+    text = re.sub(r'\npublished_unknown = ""', "", text)
+    REGISTRY.write_text(text, encoding="utf-8", newline="\n")
+    print(f"versions-dates: оновлено записів {filled}; без дати публікації — {unknown}")
+    if net is not None and net.blocked:
+        for host, reason in sorted(net.blocked.items()):
+            print(f"versions-dates: {net.process} → {host}:443: {reason}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def main() -> int:
+    if len(sys.argv) >= 2 and sys.argv[1] == "dates":
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        return cmd_dates("--network" in sys.argv[2:])
     if len(sys.argv) != 2 or sys.argv[1] not in ("check", "outdated"):
         print(__doc__)
         return 2

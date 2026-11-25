@@ -122,6 +122,12 @@ boundaries:
 versions-check:
     python3 tools/versions.py check
 
+# Дати закріплення (з історії git) і публікації закріплених версій у versions.toml (ADR-0092, ревізія
+# 2026-11-24). Без мережі — крейти з кешу індексу Cargo (тож у контейнері dev:
+# `docker compose run --rm dev just versions-dates`) і nightly; з `--network` — решта з реєстрів.
+versions-dates *args:
+    python3 tools/versions.py dates {{ args }}
+
 # Нові версії, дати публікації, охолодження, утримання й чинні попередження (ADR-0099). З мережею;
 # пише лише dist/versions-outdated-<дата>.md, у репозиторії нічого не змінює. Адреси — docs/overview.md.
 versions-outdated:

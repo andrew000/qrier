@@ -27,7 +27,14 @@
 #   policy    — normal (оновлення не раніше ніж через 14 днів після публікації, ADR-0092);
 #               hold-until (до дати until за рішенням у adr не оновлювати);
 #               security-exception (чинне попередження прийнято до дати перегляду until; advisory, adr);
-#   note      — примітка.
+#   note      — примітка;
+#   pinned    — дата коміту, у якому версію закріплено (`just versions-dates` бере її з історії git);
+#   published — дата публікації закріпленої версії в реєстрі, або "unknown" разом із `published_unknown`
+#               (чому дати немає);
+#   young     — виняток із правила віку: { accepted = дата рішення, adr, reason }. Правило (ADR-0092, ревізія
+#               2026-11-24): pinned − published ≥ cooling_days; `just versions-check` перевіряє без мережі. Не
+#               діє для видів rust-target, android-api, resource, bundled, apt, host (tools/versions.py,
+#               AGE_EXEMPT).
 #
 # Приклади трьох політик:
 #   [[pin]]                                       # normal
@@ -54,6 +61,8 @@ id = "cargo:postcard"
 name = "postcard"
 kind = "cargo"
 version = "1.1.3"
+pinned = "2026-11-04"
+published = "2025-07-24"
 locations = [
     { cargo = "postcard" },
 ]
@@ -65,6 +74,8 @@ id = "cargo:rand_core"
 name = "rand_core"
 kind = "cargo"
 version = "0.10.1"
+pinned = "2026-11-04"
+published = "2026-04-13"
 locations = [
     { cargo = "rand_core" },
 ]
@@ -76,6 +87,8 @@ id = "cargo:serde"
 name = "serde"
 kind = "cargo"
 version = "1.0.229"
+pinned = "2026-11-04"
+published = "2026-07-18"
 locations = [
     { cargo = "serde" },
 ]
@@ -87,6 +100,8 @@ id = "cargo:zeroize"
 name = "zeroize"
 kind = "cargo"
 version = "1.9.1"
+pinned = "2026-11-04"
+published = "2026-10-06"
 locations = [
     { cargo = "zeroize" },
 ]
@@ -98,6 +113,8 @@ id = "cargo:blake3"
 name = "blake3"
 kind = "cargo"
 version = "1.8.7"
+pinned = "2026-11-04"
+published = "2026-08-20"
 locations = [
     { cargo = "blake3" },
 ]
@@ -109,6 +126,8 @@ id = "cargo:getrandom"
 name = "getrandom"
 kind = "cargo"
 version = "0.4.3"
+pinned = "2026-11-04"
+published = "2026-06-17"
 locations = [
     { cargo = "getrandom" },
 ]
@@ -120,6 +139,8 @@ id = "cargo:hex"
 name = "hex"
 kind = "cargo"
 version = "0.4.3"
+pinned = "2026-11-04"
+published = "2021-03-03"
 locations = [
     { cargo = "hex" },
 ]
@@ -131,6 +152,8 @@ id = "cargo:proptest"
 name = "proptest"
 kind = "cargo"
 version = "1.12.0"
+pinned = "2026-11-04"
+published = "2026-10-10"
 locations = [
     { cargo = "proptest" },
 ]
@@ -142,6 +165,8 @@ id = "cargo:serde_json"
 name = "serde_json"
 kind = "cargo"
 version = "1.0.154"
+pinned = "2026-11-04"
+published = "2026-10-11"
 locations = [
     { cargo = "serde_json" },
 ]
@@ -153,6 +178,8 @@ id = "cargo:tokio"
 name = "tokio"
 kind = "cargo"
 version = "1.54.1"
+pinned = "2026-11-07"
+published = "2026-10-21"
 locations = [
     { cargo = "tokio" },
 ]
@@ -164,6 +191,8 @@ id = "cargo:argon2"
 name = "argon2"
 kind = "cargo"
 version = "0.6.0"
+pinned = "2026-11-04"
+published = "2026-08-27"
 locations = [
     { cargo = "argon2" },
 ]
@@ -175,6 +204,8 @@ id = "cargo:chacha20poly1305"
 name = "chacha20poly1305"
 kind = "cargo"
 version = "0.11.0"
+pinned = "2026-11-04"
+published = "2026-06-28"
 locations = [
     { cargo = "chacha20poly1305" },
 ]
@@ -186,6 +217,8 @@ id = "cargo:ed25519-dalek"
 name = "ed25519-dalek"
 kind = "cargo"
 version = "3.0.0"
+pinned = "2026-11-04"
+published = "2026-07-06"
 locations = [
     { cargo = "ed25519-dalek" },
 ]
@@ -197,6 +230,9 @@ id = "cargo:ml-dsa"
 name = "ml-dsa"
 kind = "cargo"
 version = "0.1.2"
+pinned = "2026-11-04"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
+published = "2026-10-31"
 locations = [
     { cargo = "ml-dsa" },
 ]
@@ -208,6 +244,9 @@ id = "cargo:ml-kem"
 name = "ml-kem"
 kind = "cargo"
 version = "0.3.4"
+pinned = "2026-11-04"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
+published = "2026-10-31"
 locations = [
     { cargo = "ml-kem" },
 ]
@@ -219,6 +258,8 @@ id = "cargo:snow"
 name = "snow"
 kind = "cargo"
 version = "0.10.0"
+pinned = "2026-11-04"
+published = "2025-07-19"
 locations = [
     { cargo = "snow" },
 ]
@@ -230,6 +271,8 @@ id = "cargo:subtle"
 name = "subtle"
 kind = "cargo"
 version = "2.6.1"
+pinned = "2026-11-04"
+published = "2024-06-24"
 locations = [
     { cargo = "subtle" },
 ]
@@ -241,6 +284,8 @@ id = "cargo:x25519-dalek"
 name = "x25519-dalek"
 kind = "cargo"
 version = "3.0.0"
+pinned = "2026-11-04"
+published = "2026-07-06"
 locations = [
     { cargo = "x25519-dalek" },
 ]
@@ -252,6 +297,8 @@ id = "cargo:iced"
 name = "iced"
 kind = "cargo"
 version = "0.14.0"
+pinned = "2026-11-11"
+published = "2025-12-07"
 locations = [
     { cargo = "iced" },
 ]
@@ -263,6 +310,9 @@ id = "cargo:rfd"
 name = "rfd"
 kind = "cargo"
 version = "0.18.0"
+pinned = "2026-11-11"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "названо власником 2026-11-24 серед уже закріплених молодих версій; не відкочується" }
+published = "2026-11-07"
 locations = [
     { cargo = "rfd" },
 ]
@@ -274,6 +324,8 @@ id = "cargo:jiff"
 name = "jiff"
 kind = "cargo"
 version = "0.2.39"
+pinned = "2026-11-17"
+published = "2026-11-02"
 locations = [
     { cargo = "jiff" },
 ]
@@ -285,6 +337,8 @@ id = "cargo:iced_test"
 name = "iced_test"
 kind = "cargo"
 version = "0.14.0"
+pinned = "2026-11-11"
+published = "2025-12-07"
 locations = [
     { cargo = "iced_test" },
 ]
@@ -296,6 +350,8 @@ id = "cargo:uniffi"
 name = "uniffi"
 kind = "cargo"
 version = "0.32.2"
+pinned = "2026-11-17"
+published = "2026-09-23"
 locations = [
     { cargo = "uniffi" },
 ]
@@ -307,6 +363,8 @@ id = "cargo:windows-sys"
 name = "windows-sys"
 kind = "cargo"
 version = "0.61.2"
+pinned = "2026-11-04"
+published = "2025-10-06"
 locations = [
     { cargo = "windows-sys" },
 ]
@@ -318,6 +376,9 @@ id = "cargo:zbus"
 name = "zbus"
 kind = "cargo"
 version = "6.2.1"
+pinned = "2026-11-10"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
+published = "2026-11-01"
 locations = [
     { cargo = "zbus" },
 ]
@@ -329,6 +390,8 @@ id = "cargo:futures-core"
 name = "futures-core"
 kind = "cargo"
 version = "0.3.34"
+pinned = "2026-11-10"
+published = "2026-08-11"
 locations = [
     { cargo = "futures-core" },
 ]
@@ -340,6 +403,8 @@ id = "cargo:libsqlite3-sys"
 name = "libsqlite3-sys"
 kind = "cargo"
 version = "0.38.2"
+pinned = "2026-11-05"
+published = "2026-08-08"
 locations = [
     { deny = "RUSTSEC-2026-0459" },
     { cargo = "libsqlite3-sys" },
@@ -356,6 +421,8 @@ id = "cargo:rusqlite"
 name = "rusqlite"
 kind = "cargo"
 version = "0.40.2"
+pinned = "2026-11-05"
+published = "2026-08-08"
 locations = [
     { cargo = "rusqlite" },
 ]
@@ -370,6 +437,9 @@ id = "cargo:mdns-sd"
 name = "mdns-sd"
 kind = "cargo"
 version = "0.21.7"
+pinned = "2026-11-10"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
+published = "2026-11-02"
 locations = [
     { cargo = "mdns-sd" },
 ]
@@ -381,6 +451,8 @@ id = "cargo:libfuzzer-sys"
 name = "libfuzzer-sys"
 kind = "cargo"
 version = "0.4.13"
+pinned = "2026-11-04"
+published = "2026-06-04"
 locations = [
     { cargo = "libfuzzer-sys" },
 ]
@@ -392,6 +464,8 @@ id = "cargo:socket2"
 name = "socket2"
 kind = "cargo"
 version = "0.6.5"
+pinned = "2026-11-10"
+published = "2026-07-13"
 locations = [
     { cargo = "socket2" },
 ]
@@ -404,6 +478,8 @@ id = "cargo:if-addrs"
 name = "if-addrs"
 kind = "cargo"
 version = "0.15.0"
+pinned = "2026-11-10"
+published = "2026-02-08"
 locations = [
     { cargo = "if-addrs" },
 ]
@@ -416,6 +492,9 @@ id = "cargo:toml_edit"
 name = "toml_edit"
 kind = "cargo"
 version = "0.25.18"
+pinned = "2026-11-04"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
+published = "2026-11-04"
 locations = [
     { cargo = "toml_edit" },
 ]
@@ -427,6 +506,8 @@ id = "crate:android-activity"
 name = "android-activity"
 kind = "crate"
 version = "0.6.1"
+pinned = "2026-11-11"
+published = "2026-03-24"
 locations = [
     { file = "Cargo.lock", lock = "android-activity" },
 ]
@@ -439,6 +520,8 @@ id = "crate:basic-toml"
 name = "basic-toml"
 kind = "crate"
 version = "0.1.10"
+pinned = "2026-11-17"
+published = "2025-03-03"
 locations = [
     { deny = "RUSTSEC-2026-0374" },
     { file = "Cargo.lock", lock = "basic-toml" },
@@ -455,6 +538,8 @@ id = "crate:blake2@0.10.6"
 name = "blake2"
 kind = "crate"
 version = "0.10.6"
+pinned = "2026-11-04"
+published = "2022-12-16"
 locations = [
     { file = "Cargo.lock", lock = "blake2" },
     { file = "fuzz/Cargo.lock", lock = "blake2" },
@@ -468,6 +553,8 @@ id = "crate:blake2@0.11.0"
 name = "blake2"
 kind = "crate"
 version = "0.11.0"
+pinned = "2026-11-04"
+published = "2026-08-26"
 locations = [
     { file = "Cargo.lock", lock = "blake2" },
     { file = "fuzz/Cargo.lock", lock = "blake2" },
@@ -481,6 +568,8 @@ id = "crate:block-buffer@0.10.4"
 name = "block-buffer"
 kind = "crate"
 version = "0.10.4"
+pinned = "2026-11-04"
+published = "2023-03-09"
 locations = [
     { file = "Cargo.lock", lock = "block-buffer" },
     { file = "fuzz/Cargo.lock", lock = "block-buffer" },
@@ -494,6 +583,8 @@ id = "crate:block-buffer@0.12.1"
 name = "block-buffer"
 kind = "crate"
 version = "0.12.1"
+pinned = "2026-11-04"
+published = "2026-06-11"
 locations = [
     { file = "Cargo.lock", lock = "block-buffer" },
     { file = "fuzz/Cargo.lock", lock = "block-buffer" },
@@ -507,6 +598,8 @@ id = "crate:chacha20@0.9.1"
 name = "chacha20"
 kind = "crate"
 version = "0.9.1"
+pinned = "2026-11-04"
+published = "2023-04-01"
 locations = [
     { file = "Cargo.lock", lock = "chacha20" },
     { file = "fuzz/Cargo.lock", lock = "chacha20" },
@@ -520,6 +613,8 @@ id = "crate:chacha20@0.10.2"
 name = "chacha20"
 kind = "crate"
 version = "0.10.2"
+pinned = "2026-11-04"
+published = "2026-08-27"
 locations = [
     { file = "Cargo.lock", lock = "chacha20" },
     { file = "fuzz/Cargo.lock", lock = "chacha20" },
@@ -533,6 +628,8 @@ id = "crate:chacha20poly1305"
 name = "chacha20poly1305"
 kind = "crate"
 version = "0.10.1"
+pinned = "2026-11-04"
+published = "2022-08-10"
 locations = [
     { file = "Cargo.lock", lock = "chacha20poly1305" },
     { file = "fuzz/Cargo.lock", lock = "chacha20poly1305" },
@@ -546,6 +643,8 @@ id = "crate:cipher@0.4.4"
 name = "cipher"
 kind = "crate"
 version = "0.4.4"
+pinned = "2026-11-04"
+published = "2023-03-09"
 locations = [
     { file = "Cargo.lock", lock = "cipher" },
     { file = "fuzz/Cargo.lock", lock = "cipher" },
@@ -559,6 +658,8 @@ id = "crate:cipher@0.5.2"
 name = "cipher"
 kind = "crate"
 version = "0.5.2"
+pinned = "2026-11-04"
+published = "2026-05-19"
 locations = [
     { file = "Cargo.lock", lock = "cipher" },
     { file = "fuzz/Cargo.lock", lock = "cipher" },
@@ -572,6 +673,8 @@ id = "crate:crypto-common@0.1.7"
 name = "crypto-common"
 kind = "crate"
 version = "0.1.7"
+pinned = "2026-11-04"
+published = "2025-11-12"
 locations = [
     { file = "Cargo.lock", lock = "crypto-common" },
     { file = "fuzz/Cargo.lock", lock = "crypto-common" },
@@ -585,6 +688,8 @@ id = "crate:crypto-common@0.2.2"
 name = "crypto-common"
 kind = "crate"
 version = "0.2.2"
+pinned = "2026-11-04"
+published = "2026-05-19"
 locations = [
     { file = "Cargo.lock", lock = "crypto-common" },
     { file = "fuzz/Cargo.lock", lock = "crypto-common" },
@@ -598,6 +703,8 @@ id = "crate:curve25519-dalek@4.1.3"
 name = "curve25519-dalek"
 kind = "crate"
 version = "4.1.3"
+pinned = "2026-11-04"
+published = "2024-06-18"
 locations = [
     { file = "Cargo.lock", lock = "curve25519-dalek" },
     { file = "fuzz/Cargo.lock", lock = "curve25519-dalek" },
@@ -611,6 +718,8 @@ id = "crate:curve25519-dalek@5.0.0"
 name = "curve25519-dalek"
 kind = "crate"
 version = "5.0.0"
+pinned = "2026-11-04"
+published = "2026-07-06"
 locations = [
     { file = "Cargo.lock", lock = "curve25519-dalek" },
     { file = "fuzz/Cargo.lock", lock = "curve25519-dalek" },
@@ -624,6 +733,8 @@ id = "crate:curve25519-dalek-derive"
 name = "curve25519-dalek-derive"
 kind = "crate"
 version = "0.1.1"
+pinned = "2026-11-04"
+published = "2023-10-31"
 locations = [
     { file = "Cargo.lock", lock = "curve25519-dalek-derive" },
     { file = "fuzz/Cargo.lock", lock = "curve25519-dalek-derive" },
@@ -637,6 +748,9 @@ id = "crate:der"
 name = "der"
 kind = "crate"
 version = "0.8.3"
+pinned = "2026-11-04"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
+published = "2026-10-25"
 locations = [
     { file = "Cargo.lock", lock = "der" },
     { file = "fuzz/Cargo.lock", lock = "der" },
@@ -650,6 +764,8 @@ id = "crate:digest@0.10.7"
 name = "digest"
 kind = "crate"
 version = "0.10.7"
+pinned = "2026-11-04"
+published = "2023-05-19"
 locations = [
     { file = "Cargo.lock", lock = "digest" },
     { file = "fuzz/Cargo.lock", lock = "digest" },
@@ -663,6 +779,8 @@ id = "crate:digest@0.11.3"
 name = "digest"
 kind = "crate"
 version = "0.11.3"
+pinned = "2026-11-04"
+published = "2026-05-03"
 locations = [
     { file = "Cargo.lock", lock = "digest" },
     { file = "fuzz/Cargo.lock", lock = "digest" },
@@ -676,6 +794,8 @@ id = "crate:ed25519"
 name = "ed25519"
 kind = "crate"
 version = "3.0.0"
+pinned = "2026-11-04"
+published = "2026-05-03"
 locations = [
     { file = "Cargo.lock", lock = "ed25519" },
     { file = "fuzz/Cargo.lock", lock = "ed25519" },
@@ -689,6 +809,8 @@ id = "crate:fiat-crypto@0.2.9"
 name = "fiat-crypto"
 kind = "crate"
 version = "0.2.9"
+pinned = "2026-11-04"
+published = "2024-05-12"
 locations = [
     { file = "Cargo.lock", lock = "fiat-crypto" },
     { file = "fuzz/Cargo.lock", lock = "fiat-crypto" },
@@ -702,6 +824,8 @@ id = "crate:fiat-crypto@0.3.0"
 name = "fiat-crypto"
 kind = "crate"
 version = "0.3.0"
+pinned = "2026-11-04"
+published = "2025-06-04"
 locations = [
     { file = "Cargo.lock", lock = "fiat-crypto" },
     { file = "fuzz/Cargo.lock", lock = "fiat-crypto" },
@@ -715,6 +839,8 @@ id = "crate:getrandom"
 name = "getrandom"
 kind = "crate"
 version = "0.3.4"
+pinned = "2026-11-04"
+published = "2025-10-14"
 locations = [
     { file = "Cargo.lock", lock = "getrandom" },
     { file = "fuzz/Cargo.lock", lock = "getrandom" },
@@ -728,6 +854,8 @@ id = "crate:hybrid-array"
 name = "hybrid-array"
 kind = "crate"
 version = "0.4.15"
+pinned = "2026-11-04"
+published = "2026-09-08"
 locations = [
     { file = "Cargo.lock", lock = "hybrid-array" },
     { file = "fuzz/Cargo.lock", lock = "hybrid-array" },
@@ -741,6 +869,8 @@ id = "crate:keccak"
 name = "keccak"
 kind = "crate"
 version = "0.2.2"
+pinned = "2026-11-04"
+published = "2026-08-21"
 locations = [
     { file = "Cargo.lock", lock = "keccak" },
     { file = "fuzz/Cargo.lock", lock = "keccak" },
@@ -754,6 +884,8 @@ id = "crate:kem"
 name = "kem"
 kind = "crate"
 version = "0.3.0"
+pinned = "2026-11-04"
+published = "2026-04-03"
 locations = [
     { file = "Cargo.lock", lock = "kem" },
     { file = "fuzz/Cargo.lock", lock = "kem" },
@@ -767,6 +899,8 @@ id = "crate:khronos-egl"
 name = "khronos-egl"
 kind = "crate"
 version = "6.0.0"
+pinned = "2026-11-11"
+published = "2023-10-05"
 locations = [
     { file = "Cargo.lock", lock = "khronos-egl" },
 ]
@@ -779,6 +913,8 @@ id = "crate:openssl-src"
 name = "openssl-src"
 kind = "crate"
 version = "300.6.1+3.6.3"
+pinned = "2026-11-05"
+published = "2026-06-09"
 locations = [
     { file = "Cargo.lock", lock = "openssl-src" },
     { file = "fuzz/Cargo.lock", lock = "openssl-src" },
@@ -792,6 +928,9 @@ id = "crate:openssl-sys"
 name = "openssl-sys"
 kind = "crate"
 version = "0.9.118"
+pinned = "2026-11-05"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
+published = "2026-11-01"
 locations = [
     { file = "Cargo.lock", lock = "openssl-sys" },
     { file = "fuzz/Cargo.lock", lock = "openssl-sys" },
@@ -805,6 +944,8 @@ id = "crate:pkcs8"
 name = "pkcs8"
 kind = "crate"
 version = "0.11.0"
+pinned = "2026-11-04"
+published = "2026-04-27"
 locations = [
     { file = "Cargo.lock", lock = "pkcs8" },
     { file = "fuzz/Cargo.lock", lock = "pkcs8" },
@@ -818,6 +959,8 @@ id = "crate:poly1305@0.8.0"
 name = "poly1305"
 kind = "crate"
 version = "0.8.0"
+pinned = "2026-11-04"
+published = "2022-07-31"
 locations = [
     { file = "Cargo.lock", lock = "poly1305" },
     { file = "fuzz/Cargo.lock", lock = "poly1305" },
@@ -831,6 +974,8 @@ id = "crate:poly1305@0.9.1"
 name = "poly1305"
 kind = "crate"
 version = "0.9.1"
+pinned = "2026-11-04"
+published = "2026-07-08"
 locations = [
     { file = "Cargo.lock", lock = "poly1305" },
     { file = "fuzz/Cargo.lock", lock = "poly1305" },
@@ -844,6 +989,8 @@ id = "crate:rand"
 name = "rand"
 kind = "crate"
 version = "0.10.3"
+pinned = "2026-11-04"
+published = "2026-09-20"
 locations = [
     { file = "Cargo.lock", lock = "rand" },
 ]
@@ -856,6 +1003,8 @@ id = "crate:sha2@0.10.9"
 name = "sha2"
 kind = "crate"
 version = "0.10.9"
+pinned = "2026-11-10"
+published = "2025-04-30"
 locations = [
     { file = "Cargo.lock", lock = "sha2" },
 ]
@@ -868,6 +1017,8 @@ id = "crate:sha2@0.11.1"
 name = "sha2"
 kind = "crate"
 version = "0.11.1"
+pinned = "2026-11-04"
+published = "2026-10-12"
 locations = [
     { file = "Cargo.lock", lock = "sha2" },
     { file = "fuzz/Cargo.lock", lock = "sha2" },
@@ -881,6 +1032,8 @@ id = "crate:sha3"
 name = "sha3"
 kind = "crate"
 version = "0.12.0"
+pinned = "2026-11-04"
+published = "2026-05-15"
 locations = [
     { file = "Cargo.lock", lock = "sha3" },
     { file = "fuzz/Cargo.lock", lock = "sha3" },
@@ -894,6 +1047,8 @@ id = "crate:shake"
 name = "shake"
 kind = "crate"
 version = "0.1.0"
+pinned = "2026-11-04"
+published = "2026-05-15"
 locations = [
     { file = "Cargo.lock", lock = "shake" },
     { file = "fuzz/Cargo.lock", lock = "shake" },
@@ -907,6 +1062,8 @@ id = "crate:signature"
 name = "signature"
 kind = "crate"
 version = "3.0.0"
+pinned = "2026-11-04"
+published = "2026-05-02"
 locations = [
     { file = "Cargo.lock", lock = "signature" },
     { file = "fuzz/Cargo.lock", lock = "signature" },
@@ -920,6 +1077,8 @@ id = "crate:spki"
 name = "spki"
 kind = "crate"
 version = "0.8.1"
+pinned = "2026-11-04"
+published = "2026-10-05"
 locations = [
     { file = "Cargo.lock", lock = "spki" },
     { file = "fuzz/Cargo.lock", lock = "spki" },
@@ -933,6 +1092,8 @@ id = "crate:tiny-xlib"
 name = "tiny-xlib"
 kind = "crate"
 version = "0.2.5"
+pinned = "2026-11-11"
+published = "2026-04-20"
 locations = [
     { file = "Cargo.lock", lock = "tiny-xlib" },
 ]
@@ -945,6 +1106,8 @@ id = "crate:ttf-parser"
 name = "ttf-parser"
 kind = "crate"
 version = "0.25.1"
+pinned = "2026-11-11"
+published = "2024-11-29"
 locations = [
     { deny = "RUSTSEC-2026-0192" },
     { file = "Cargo.lock", lock = "ttf-parser" },
@@ -961,6 +1124,8 @@ id = "crate:universal-hash@0.5.1"
 name = "universal-hash"
 kind = "crate"
 version = "0.5.1"
+pinned = "2026-11-04"
+published = "2023-05-19"
 locations = [
     { file = "Cargo.lock", lock = "universal-hash" },
     { file = "fuzz/Cargo.lock", lock = "universal-hash" },
@@ -974,6 +1139,8 @@ id = "crate:universal-hash@0.6.1"
 name = "universal-hash"
 kind = "crate"
 version = "0.6.1"
+pinned = "2026-11-04"
+published = "2026-02-27"
 locations = [
     { file = "Cargo.lock", lock = "universal-hash" },
     { file = "fuzz/Cargo.lock", lock = "universal-hash" },
@@ -987,6 +1154,8 @@ id = "crate:wayland-backend"
 name = "wayland-backend"
 kind = "crate"
 version = "0.3.17"
+pinned = "2026-11-11"
+published = "2026-08-14"
 locations = [
     { file = "Cargo.lock", lock = "wayland-backend" },
 ]
@@ -999,6 +1168,8 @@ id = "crate:wayland-sys"
 name = "wayland-sys"
 kind = "crate"
 version = "0.31.11"
+pinned = "2026-11-11"
+published = "2026-03-31"
 locations = [
     { file = "Cargo.lock", lock = "wayland-sys" },
 ]
@@ -1011,6 +1182,8 @@ id = "crate:x11-dl"
 name = "x11-dl"
 kind = "crate"
 version = "2.21.0"
+pinned = "2026-11-10"
+published = "2023-01-18"
 locations = [
     { file = "Cargo.lock", lock = "x11-dl" },
 ]
@@ -1023,6 +1196,9 @@ id = "image:rust"
 name = "rust"
 kind = "image"
 version = "1.100.0-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea"
+pinned = "2026-11-17"
+published = "unknown"
+published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
 locations = [
     { file = "Dockerfile", pattern = '^FROM rust:{version}' },
     { file = "android/Dockerfile", pattern = '^FROM rust:{version}' },
@@ -1036,6 +1212,8 @@ id = "tool:just"
 name = "just"
 kind = "tool"
 version = "1.59.0"
+pinned = "2026-11-04"
+published = "2026-10-15"
 locations = [
     { file = "Dockerfile", pattern = 'cargo install --locked --version {version} just' },
     { file = "android/Dockerfile", pattern = 'cargo install --locked --version {version} just' },
@@ -1048,6 +1226,9 @@ id = "tool:cargo-deny"
 name = "cargo-deny"
 kind = "tool"
 version = "0.20.2"
+pinned = "2026-11-04"
+published = "unknown"
+published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
 locations = [
     { file = "Dockerfile", pattern = 'cargo install --locked --version {version} cargo-deny' },
 ]
@@ -1059,6 +1240,8 @@ id = "tool:cargo-fuzz"
 name = "cargo-fuzz"
 kind = "tool"
 version = "0.13.2"
+pinned = "2026-11-04"
+published = "2026-06-09"
 locations = [
     { file = "Dockerfile", pattern = 'cargo install --locked --version {version} cargo-fuzz' },
 ]
@@ -1114,6 +1297,9 @@ id = "rust:nightly"
 name = "rust-nightly"
 kind = "toolchain"
 version = "nightly-2026-11-01"
+pinned = "2026-11-04"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
+published = "2026-11-01"
 locations = [
     { file = "Dockerfile", pattern = 'rustup toolchain install {version} ' },
     { file = "justfile", pattern = 'cargo \+{version} fuzz build' },
@@ -1138,6 +1324,9 @@ id = "tool:act"
 name = "act"
 kind = "tool"
 version = "0.2.96"
+pinned = "2026-11-04"
+published = "unknown"
+published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
 locations = [
     { file = "Dockerfile", pattern = 'nektos/act/releases/download/v{version}/' },
 ]
@@ -1149,6 +1338,8 @@ id = "tool:cargo-ndk"
 name = "cargo-ndk"
 kind = "tool"
 version = "4.1.2"
+pinned = "2026-11-16"
+published = "2025-08-09"
 locations = [
     { file = "android/Dockerfile", pattern = 'cargo install --locked --version {version} cargo-ndk' },
 ]
@@ -1182,6 +1373,9 @@ id = "jdk:temurin-17"
 name = "temurin-17"
 kind = "jdk"
 version = "17.0.21+9"
+pinned = "2026-11-16"
+published = "unknown"
+published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
 locations = [
     { file = "android/Dockerfile", pattern = 'JAVA_HOME=/opt/jdk-{version}' },
 ]
@@ -1193,6 +1387,9 @@ id = "android-sdk:cmdline-tools"
 name = "cmdline-tools"
 kind = "android-sdk"
 version = "16111833"
+pinned = "2026-11-16"
+published = "unknown"
+published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
 locations = [
     { file = "android/Dockerfile", pattern = 'commandlinetools-linux-{version}_latest' },
 ]
@@ -1205,6 +1402,9 @@ id = "gradle:gradle"
 name = "gradle"
 kind = "gradle"
 version = "9.9.1"
+pinned = "2026-11-16"
+published = "2026-11-10"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "названо власником 2026-11-24 серед уже закріплених молодих версій; не відкочується" }
 locations = [
     { file = "android/Dockerfile", pattern = 'gradle-{version}-bin\.zip' },
     { file = "android/Dockerfile", pattern = 'GRADLE_HOME=/opt/gradle-{version}' },
@@ -1217,6 +1417,9 @@ id = "android-sdk:ndk"
 name = "ndk"
 kind = "android-sdk"
 version = "30.0.16248370"
+pinned = "2026-11-16"
+published = "unknown"
+published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
 locations = [
     { file = "android/Dockerfile", pattern = '"ndk;{version}"' },
     { file = "android/Dockerfile", pattern = 'ANDROID_NDK_HOME=/opt/android-sdk/ndk/{version}' },
@@ -1229,6 +1432,9 @@ id = "android-sdk:build-tools"
 name = "build-tools"
 kind = "android-sdk"
 version = "36.0.0"
+pinned = "2026-11-16"
+published = "unknown"
+published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
 locations = [
     { file = "android/Dockerfile", pattern = '"build-tools;{version}"' },
     { file = "android/app/build.gradle.kts", pattern = 'buildToolsVersion = "{version}"' },
@@ -1242,6 +1448,9 @@ id = "android-sdk:platform"
 name = "platform"
 kind = "android-sdk"
 version = "37.0"
+pinned = "2026-11-16"
+published = "unknown"
+published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
 locations = [
     { file = "android/Dockerfile", pattern = '"platforms;android-{version}"' },
 ]
@@ -1286,6 +1495,9 @@ id = "rust:stable"
 name = "rust"
 kind = "toolchain"
 version = "1.100.0"
+pinned = "2026-11-17"
+published = "2026-11-12"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "названо власником 2026-11-24 серед уже закріплених молодих версій; не відкочується" }
 locations = [
     { file = "rust-toolchain.toml", pattern = 'channel = "{version}"' },
     { file = "Cargo.toml", pattern = 'rust-version = "{version}"' },
@@ -1301,6 +1513,9 @@ id = "debian:debian-snapshot"
 name = "debian-snapshot"
 kind = "debian-snapshot"
 version = "20261104T212339Z"
+pinned = "2026-11-17"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
+published = "2026-11-04"
 locations = [
     { file = "docker/debian-snapshot.sources", pattern = 'archive/debian/{version}' },
     { file = "docker/debian-snapshot.sources", pattern = 'archive/debian-security/{version}' },
@@ -1313,6 +1528,9 @@ id = "action:actions/checkout"
 name = "actions/checkout"
 kind = "github-action"
 version = "v4"
+pinned = "2026-11-04"
+published = "unknown"
+published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
 locations = [
     { file = ".github/workflows/check.yml", pattern = 'uses: actions/checkout@{version}' },
 ]
@@ -1369,6 +1587,9 @@ id = "maven:androidx.compose:compose-bom"
 name = "androidx.compose:compose-bom"
 kind = "maven"
 version = "2026.09.00"
+pinned = "2026-11-17"
+published = "unknown"
+published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"androidx\.compose:compose-bom:{version}' },
 ]
@@ -1382,6 +1603,9 @@ id = "maven:androidx.compose.ui:ui"
 name = "androidx.compose.ui:ui"
 kind = "maven"
 version = "1.12.1"
+pinned = "2026-11-17"
+published = "unknown"
+published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
 locations = [
     { file = "android/app/gradle.lockfile", pattern = '^androidx\.compose\.ui:ui:{version}=' },
 ]
@@ -1394,6 +1618,9 @@ id = "maven:androidx.compose.material3:material3"
 name = "androidx.compose.material3:material3"
 kind = "maven"
 version = "1.4.0"
+pinned = "2026-11-17"
+published = "unknown"
+published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
 locations = [
     { file = "android/app/gradle.lockfile", pattern = '^androidx\.compose\.material3:material3:{version}=' },
 ]
@@ -1405,6 +1632,8 @@ id = "maven:androidx.activity:activity-compose"
 name = "androidx.activity:activity-compose"
 kind = "maven"
 version = "1.13.0"
+pinned = "2026-11-17"
+published = "2026-03-11"
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"androidx\.activity:activity-compose:{version}' },
 ]
@@ -1416,6 +1645,9 @@ id = "maven:androidx.lifecycle:lifecycle-viewmodel-compose"
 name = "androidx.lifecycle:lifecycle-viewmodel-compose"
 kind = "maven"
 version = "2.11.0"
+pinned = "2026-11-17"
+published = "unknown"
+published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"androidx\.lifecycle:lifecycle-viewmodel-compose:{version}' },
 ]
@@ -1427,6 +1659,9 @@ id = "maven:androidx.lifecycle:lifecycle-runtime-compose"
 name = "androidx.lifecycle:lifecycle-runtime-compose"
 kind = "maven"
 version = "2.11.0"
+pinned = "2026-11-17"
+published = "unknown"
+published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"androidx\.lifecycle:lifecycle-runtime-compose:{version}' },
 ]
@@ -1438,6 +1673,8 @@ id = "maven:androidx.core:core-ktx"
 name = "androidx.core:core-ktx"
 kind = "maven"
 version = "1.19.1"
+pinned = "2026-11-17"
+published = "2026-09-23"
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"androidx\.core:core-ktx:{version}' },
 ]
@@ -1449,6 +1686,8 @@ id = "maven:org.jetbrains.kotlinx:kotlinx-coroutines-android"
 name = "org.jetbrains.kotlinx:kotlinx-coroutines-android"
 kind = "maven"
 version = "1.11.0"
+pinned = "2026-11-17"
+published = "2026-05-07"
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"org\.jetbrains\.kotlinx:kotlinx-coroutines-android:{version}' },
 ]
@@ -1460,6 +1699,8 @@ id = "maven:net.java.dev.jna:jna"
 name = "net.java.dev.jna:jna"
 kind = "maven"
 version = "5.19.1"
+pinned = "2026-11-17"
+published = "2026-06-12"
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"net\.java\.dev\.jna:jna:{version}' },
     { file = "android/bindings-test/build.gradle.kts", pattern = '"net\.java\.dev\.jna:jna:{version}' },
@@ -1472,6 +1713,8 @@ id = "maven:junit:junit"
 name = "junit:junit"
 kind = "maven"
 version = "4.13.2"
+pinned = "2026-11-17"
+published = "2021-02-13"
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"junit:junit:{version}' },
     { file = "android/lint-rules/build.gradle.kts", pattern = '"junit:junit:{version}' },
@@ -1484,6 +1727,9 @@ id = "maven:org.robolectric:robolectric"
 name = "org.robolectric:robolectric"
 kind = "maven"
 version = "4.18"
+pinned = "2026-11-17"
+published = "unknown"
+published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"org\.robolectric:robolectric:{version}' },
 ]
@@ -1495,6 +1741,8 @@ id = "maven:androidx.test:core"
 name = "androidx.test:core"
 kind = "maven"
 version = "1.7.0"
+pinned = "2026-11-17"
+published = "2025-07-30"
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"androidx\.test:core:{version}' },
 ]
@@ -1506,6 +1754,9 @@ id = "maven:io.github.takahirom.roborazzi:roborazzi"
 name = "io.github.takahirom.roborazzi:roborazzi"
 kind = "maven"
 version = "1.79.0"
+pinned = "2026-11-17"
+published = "2026-11-12"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "названо власником 2026-11-24 серед уже закріплених молодих версій; не відкочується" }
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"io\.github\.takahirom\.roborazzi:roborazzi:{version}' },
 ]
@@ -1517,6 +1768,9 @@ id = "maven:io.github.takahirom.roborazzi:roborazzi-compose"
 name = "io.github.takahirom.roborazzi:roborazzi-compose"
 kind = "maven"
 version = "1.79.0"
+pinned = "2026-11-17"
+published = "2026-11-12"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "названо власником 2026-11-24 серед уже закріплених молодих версій; не відкочується" }
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"io\.github\.takahirom\.roborazzi:roborazzi-compose:{version}' },
 ]
@@ -1528,6 +1782,8 @@ id = "maven:org.jetbrains.kotlinx:kotlinx-coroutines-test"
 name = "org.jetbrains.kotlinx:kotlinx-coroutines-test"
 kind = "maven"
 version = "1.11.0"
+pinned = "2026-11-17"
+published = "2026-05-07"
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"org\.jetbrains\.kotlinx:kotlinx-coroutines-test:{version}' },
 ]
@@ -1539,6 +1795,9 @@ id = "maven:org.robolectric:android-all-instrumented"
 name = "org.robolectric:android-all-instrumented"
 kind = "maven"
 version = "14-robolectric-10818077-i7"
+pinned = "2026-11-17"
+published = "unknown"
+published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"org\.robolectric:android-all-instrumented:{version}' },
 ]
@@ -1583,6 +1842,8 @@ id = "maven:org.jetbrains.kotlinx:kotlinx-coroutines-core"
 name = "org.jetbrains.kotlinx:kotlinx-coroutines-core"
 kind = "maven"
 version = "1.11.0"
+pinned = "2026-11-17"
+published = "2026-05-07"
 locations = [
     { file = "android/bindings-test/build.gradle.kts", pattern = '"org\.jetbrains\.kotlinx:kotlinx-coroutines-core:{version}' },
 ]
@@ -1594,6 +1855,8 @@ id = "maven:org.junit.jupiter:junit-jupiter"
 name = "org.junit.jupiter:junit-jupiter"
 kind = "maven"
 version = "6.1.3"
+pinned = "2026-11-17"
+published = "2026-08-07"
 locations = [
     { file = "android/bindings-test/build.gradle.kts", pattern = '"org\.junit\.jupiter:junit-jupiter:{version}' },
 ]
@@ -1605,6 +1868,8 @@ id = "maven:org.junit.platform:junit-platform-launcher"
 name = "org.junit.platform:junit-platform-launcher"
 kind = "maven"
 version = "6.1.3"
+pinned = "2026-11-17"
+published = "2026-08-07"
 locations = [
     { file = "android/bindings-test/build.gradle.kts", pattern = '"org\.junit\.platform:junit-platform-launcher:{version}' },
 ]
@@ -1616,6 +1881,8 @@ id = "gradle-plugin:org.jetbrains.kotlin.jvm"
 name = "org.jetbrains.kotlin.jvm"
 kind = "gradle-plugin"
 version = "2.4.21"
+pinned = "2026-11-17"
+published = "2026-10-08"
 locations = [
     { file = "android/bindings-test/build.gradle.kts", pattern = 'kotlin\("jvm"\) version "{version}"' },
     { file = "android/build.gradle.kts", pattern = 'id\("org\.jetbrains\.kotlin\.jvm"\) version "{version}"' },
@@ -1628,6 +1895,9 @@ id = "gradle-plugin:com.android.application"
 name = "com.android.application"
 kind = "gradle-plugin"
 version = "9.5.1"
+pinned = "2026-11-17"
+published = "2026-11-05"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 locations = [
     { file = "android/build.gradle.kts", pattern = 'id\("com\.android\.application"\) version "{version}"' },
 ]
@@ -1639,6 +1909,9 @@ id = "gradle-plugin:com.android.lint"
 name = "com.android.lint"
 kind = "gradle-plugin"
 version = "9.5.1"
+pinned = "2026-11-17"
+published = "2026-11-05"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 locations = [
     { file = "android/build.gradle.kts", pattern = 'id\("com\.android\.lint"\) version "{version}"' },
 ]
@@ -1650,6 +1923,8 @@ id = "gradle-plugin:org.jetbrains.kotlin.plugin.compose"
 name = "org.jetbrains.kotlin.plugin.compose"
 kind = "gradle-plugin"
 version = "2.4.21"
+pinned = "2026-11-17"
+published = "2026-10-08"
 locations = [
     { file = "android/build.gradle.kts", pattern = 'id\("org\.jetbrains\.kotlin\.plugin\.compose"\) version "{version}"' },
 ]
@@ -1661,6 +1936,9 @@ id = "maven:com.android.tools.lint:lint-api"
 name = "com.android.tools.lint:lint-api"
 kind = "maven"
 version = "32.5.1"
+pinned = "2026-11-17"
+published = "2026-11-05"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 locations = [
     { file = "android/lint-rules/build.gradle.kts", pattern = '"com\.android\.tools\.lint:lint-api:{version}' },
 ]
@@ -1672,6 +1950,9 @@ id = "maven:com.android.tools.lint:lint-checks"
 name = "com.android.tools.lint:lint-checks"
 kind = "maven"
 version = "32.5.1"
+pinned = "2026-11-17"
+published = "2026-11-05"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 locations = [
     { file = "android/lint-rules/build.gradle.kts", pattern = '"com\.android\.tools\.lint:lint-checks:{version}' },
 ]
@@ -1683,6 +1964,9 @@ id = "maven:com.android.tools.lint:lint-tests"
 name = "com.android.tools.lint:lint-tests"
 kind = "maven"
 version = "32.5.1"
+pinned = "2026-11-17"
+published = "2026-11-05"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 locations = [
     { file = "android/lint-rules/build.gradle.kts", pattern = '"com\.android\.tools\.lint:lint-tests:{version}' },
 ]
