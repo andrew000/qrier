@@ -83,16 +83,21 @@ fn a_used_card_does_not_count_and_stays_until_its_sender_moves_on() {
     let (_temp, mut store, mut rng) = store("bound");
     let used = issue(&mut store, &mut rng, NOW, 2);
     let peer = NodeId::from_bytes([7; 32]);
-    store.bind_card(used, &peer).unwrap();
+    store.bind_card(used, &peer, 41).unwrap();
     // Інший відправник уже не перепише погашену картку.
-    store.bind_card(used, &NodeId::from_bytes([8; 32])).unwrap();
+    store
+        .bind_card(used, &NodeId::from_bytes([8; 32]), 42)
+        .unwrap();
     // Дві нові непогашені — у межах 2: погашена межу не займає й не витісняється.
     issue(&mut store, &mut rng, NOW, 2);
     issue(&mut store, &mut rng, NOW, 2);
     let open = store.open_cards(NOW).unwrap();
     assert_eq!(open.len(), 3);
     assert_eq!(open[0].peer, Some(peer));
-    assert_eq!(store.retire_cards_of(&peer).unwrap(), 1);
+    assert_eq!(open[0].session, Some(41));
+    // Повідомлення за тегами іншої сесії того самого відправника картку не знімає (ADR-0007).
+    assert_eq!(store.retire_card_of_session(42).unwrap(), 0);
+    assert_eq!(store.retire_card_of_session(41).unwrap(), 1);
     assert_eq!(
         store
             .open_cards(NOW)
@@ -109,7 +114,9 @@ fn expired_cards_leave_and_take_their_unused_prekeys() {
     let (_temp, mut store, mut rng) = store("expired");
     issue(&mut store, &mut rng, NOW, 4);
     let used = issue(&mut store, &mut rng, NOW, 4);
-    store.bind_card(used, &NodeId::from_bytes([9; 32])).unwrap();
+    store
+        .bind_card(used, &NodeId::from_bytes([9; 32]), 43)
+        .unwrap();
     let before = one_time_count(&store);
     let later = NOW + 30 * DAY;
     assert!(

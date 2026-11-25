@@ -898,9 +898,10 @@ impl Node {
                     open_message(session, plain, &spec, rng)
                 });
                 if let Some(delivery) = keep_foreign(result)? {
-                    // Відправник уже пише за тегами сесії: ключі першого контакту його картки більше не
-                    // потрібні (ADR-0102).
-                    self.store.retire_cards_of(&delivery.peer)?;
+                    // Відправник уже пише за тегами цієї сесії: ключ першого контакту картки, що її створила,
+                    // більше не потрібен (ADR-0102). Лише цієї: за одночасного початку в другій сесії він може
+                    // ще чекати відповіді (ADR-0007).
+                    self.store.retire_card_of_session(delivery.sid)?;
                     return Ok(Some(delivery));
                 }
             }
@@ -932,7 +933,7 @@ impl Node {
         match &delivery {
             // Картку погашено: її одноразовий pre-key витратила нова сесія, інший відправник за нею вже не
             // напише (ADR-0102).
-            Some(delivery) => self.store.bind_card(index, &delivery.peer)?,
+            Some(delivery) => self.store.bind_card(index, &delivery.peer, delivery.sid)?,
             None => self.store.remember_refused(bundle, now)?,
         }
         Ok(delivery)

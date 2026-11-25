@@ -3,8 +3,8 @@
 
 mod common;
 
-use common::{DAY, HOUR, NOW, Party, TestRng, meet, party};
-use qrier_core::MAX_OPEN_CARDS;
+use common::{DAY, HOUR, NOW, POW, Party, TestRng, meet, party, party_with};
+use qrier_core::{MAX_OPEN_CARDS, NodeParams};
 use qrier_crypto::{PreKeyBundle, TagKey};
 
 /// Скільки повідомлень отримав `to` від будь-кого.
@@ -61,6 +61,52 @@ fn every_message_before_the_reply_arrives_and_then_the_card_retires() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[test]
+fn crossed_sessions_keep_the_card_until_its_own_session_moves_on() {
+    // Одночасний початок (ADR-0007): A і B пишуть першими кожен за карткою другого, і в обох дві сесії. Лист A,
+    // написаний ще до того, як A дізнався про другу сесію, іде за ключем першого контакту картки B. Відповідь A в
+    // другій сесії не означає, що в першій він уже перейшов на теги сесії: картку B не можна знімати за неї.
+    let mut params = NodeParams::new(POW);
+    params.direct_copies = 2;
+    let (mut a, mut b) = (party_with("crossed a", params), party("crossed b"));
+    let (mut slow, mut fast) = (party("crossed slow"), party("crossed fast"));
+    let card_b = b.card();
+    a.node.add_contact(&card_b, NOW).unwrap();
+    let card_a = a.card();
+    b.node.add_contact(&card_a, NOW).unwrap();
+    a.send(&b.id(), b"a1", NOW);
+    b.send(&a.id(), b"b1", NOW);
+    // Кур'єр забирає a1; a1b A пише ще в першій сесії, за тегами першого контакту.
+    meet(&mut a, &mut slow, NOW);
+    let late = a.send(&b.id(), b"a1b", NOW + 1);
+    // Кур'єр доносить a1 до B (картку B погашено) і b1 до A (у A друга сесія, на яку вже є відповідь).
+    meet(&mut slow, &mut b, NOW + 2);
+    meet(&mut slow, &mut a, NOW + 3);
+    assert_eq!(b.bodies(), [b"a1".to_vec()]);
+    assert_eq!(a.bodies(), [b"b1".to_vec()]);
+    assert_eq!(
+        a.copies(&late),
+        Some(1),
+        "a1b у фазі очікування: лише адресату"
+    );
+    // A відповідає в другій сесії, за її тегами; лист доходить до B раніше за a1b.
+    a.send(&b.id(), b"a2", NOW + 4);
+    meet(&mut a, &mut fast, NOW + 4);
+    meet(&mut fast, &mut b, NOW + 5);
+    assert_eq!(received(&b), 2);
+    assert_eq!(
+        b.node.store().open_cards(NOW + 5).unwrap().len(),
+        1,
+        "картку B, що створила першу сесію, не знято за лист у другій"
+    );
+    // a1b доходить: B ще впізнає його за ключем картки.
+    meet(&mut a, &mut b, NOW + 6);
+    let mut bodies = b.bodies();
+    bodies.sort();
+    assert_eq!(bodies, [b"a1".to_vec(), b"a1b".to_vec(), b"a2".to_vec()]);
+    b.assert_consistent();
 }
 
 #[test]

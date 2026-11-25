@@ -7,8 +7,10 @@
 //! - Номер ніколи не повторюється (лічильник `profile_meta.next_card`).
 //! - Непогашених карток (ніхто ще не написав) не більше межі вузла: понад неї найдавніша витісняється разом зі
 //!   своїм одноразовим pre-key. Той, хто її відсканував, першим написати вже не зможе.
-//! - Погашена картка (`peer` є) тримається, доки її відправник не перейде на теги сесії ([`Store::retire_cards_of`])
-//!   або не мине строк ([`Store::sweep_cards`]): до першої відповіді він шле за тегами першого контакту.
+//! - Погашена картка (`peer` є) тримається, доки за тегами сесії, яку створило її перше повідомлення, не прийде
+//!   повідомлення ([`Store::retire_card_of_session`]), або не мине строк ([`Store::sweep_cards`]): до першої
+//!   відповіді відправник шле за тегами першого контакту. Сесія, а не відправник: за одночасного початку
+//!   (ADR-0007) сесій дві, і перехід в одній нічого не каже про другу.
 
 use qrier_crypto::{NodeId, PreKeyId, PreKeyPool, PreKeyPublic};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
@@ -28,10 +30,12 @@ pub struct OwnCard {
     pub expires_at: u64,
     /// Хто вже написав за карткою; `None` — непогашена.
     pub peer: Option<NodeId>,
+    /// Сесія, яку створило перше повідомлення за карткою; `None` — непогашена.
+    pub session: Option<i64>,
 }
 
-/// Рядок `own_cards`: номер, id pre-key, строк, хто написав.
-type Row = (i64, Vec<u8>, i64, Option<Vec<u8>>);
+/// Рядок `own_cards`: номер, id pre-key, строк, хто написав, його сесія.
+type Row = (i64, Vec<u8>, i64, Option<Vec<u8>>, Option<i64>);
 
 fn index_of(value: i64) -> Result<u64, StoreError> {
     u64::try_from(value).map_err(|_| StoreError::Corrupt)
@@ -109,15 +113,21 @@ impl Store {
     /// [`StoreError::Sql`], [`StoreError::Corrupt`].
     pub fn open_cards(&self, now: u64) -> Result<Vec<OwnCard>, StoreError> {
         let mut statement = self.conn.prepare(
-            "SELECT idx, prekey_id, expires_at, peer FROM own_cards WHERE expires_at > ?1 ORDER BY idx",
+            "SELECT idx, prekey_id, expires_at, peer, sid FROM own_cards WHERE expires_at > ?1 ORDER BY idx",
         )?;
         let rows: Vec<Row> = statement
             .query_map([to_i64(now, "now")?], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
             })?
             .collect::<Result<_, _>>()?;
         rows.into_iter()
-            .map(|(idx, prekey, expires_at, peer)| {
+            .map(|(idx, prekey, expires_at, peer, session)| {
                 Ok(OwnCard {
                     index: index_of(idx)?,
                     prekey: prekey_of(&prekey)?,
@@ -129,35 +139,38 @@ impl Store {
                                 .map_err(|_| StoreError::Corrupt)
                         })
                         .transpose()?,
+                    session,
                 })
             })
             .collect()
     }
 
-    /// Позначає картку погашеною: за нею написав `peer`. Уже погашену не чіпає.
+    /// Позначає картку погашеною: за нею написав `peer`, і його перше повідомлення створило сесію `sid`. Уже
+    /// погашену не чіпає.
     ///
     /// # Помилки
     ///
     /// [`StoreError::Sql`], [`StoreError::InvalidArgument`] за номера поза межами `i64`.
-    pub fn bind_card(&mut self, index: u64, peer: &NodeId) -> Result<(), StoreError> {
+    pub fn bind_card(&mut self, index: u64, peer: &NodeId, sid: i64) -> Result<(), StoreError> {
         self.conn.execute(
-            "UPDATE own_cards SET peer = ?2 WHERE idx = ?1 AND peer IS NULL",
-            params![to_i64(index, "index")?, &peer.as_bytes()[..]],
+            "UPDATE own_cards SET peer = ?2, sid = ?3 WHERE idx = ?1 AND peer IS NULL",
+            params![to_i64(index, "index")?, &peer.as_bytes()[..], sid],
         )?;
         Ok(())
     }
 
-    /// Прибирає картки, погашені `peer`: він уже пише за тегами сесії, тож ключі першого контакту йому більше не
-    /// потрібні. Повертає, скільки прибрано.
+    /// Прибирає картку, що створила сесію `sid`: за тегами цієї сесії вже прийшло повідомлення, тобто відправник
+    /// отримав відповідь і ключ першого контакту картки йому більше не потрібен. Інші картки того самого
+    /// відправника не чіпає: за одночасного початку (ADR-0007) в іншій сесії він може ще чекати відповіді.
+    /// Повертає, скільки прибрано.
     ///
     /// # Помилки
     ///
     /// [`StoreError::Sql`].
-    pub fn retire_cards_of(&mut self, peer: &NodeId) -> Result<usize, StoreError> {
-        Ok(self.conn.execute(
-            "DELETE FROM own_cards WHERE peer = ?1",
-            [&peer.as_bytes()[..]],
-        )?)
+    pub fn retire_card_of_session(&mut self, sid: i64) -> Result<usize, StoreError> {
+        Ok(self
+            .conn
+            .execute("DELETE FROM own_cards WHERE sid = ?1", [sid])?)
     }
 
     /// Прибирає картки, строк яких минув (`expires_at <= now`), разом з одноразовими pre-key непогашених.
