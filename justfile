@@ -322,7 +322,7 @@ _ffi-bindings:
 
 [private]
 _ffi-test: _ffi-bindings
-    cd android/bindings-test && gradle --offline --console=plain -PqrierLib="$(cat build/qrier-lib-dir)" test
+    cd android/bindings-test && gradle --offline --console=plain -PqrierLib="$(cat build/qrier-lib-dir)" test --rerun
 
 [private]
 _ffi-deps: _ffi-bindings
@@ -373,7 +373,7 @@ android-check:
 
 [private]
 _android-check: _android-app-native _android-app-licenses _android-host-lib
-    cd android && gradle --offline --console=plain :lint-rules:test :app:lintDebug :app:lintRelease :app:testDebugUnitTest -PqrierLib="$(cat app/build/qrier/host-lib-dir)"
+    cd android && gradle --offline --console=plain :lint-rules:test :app:lintDebug :app:lintRelease :app:testDebugUnitTest --rerun -PqrierLib="$(cat app/build/qrier/host-lib-dir)"
 
 # libqrier_ffi.so для JVM (linux-x86_64) з тими самими фічами, що й debug-збірка застосунку (debug-diagnostics), щоб
 # прив'язки debug-варіанта збігалися з нею: тест симетрії моделі над справжнім містком (ADR-0098, TwinsTest).
