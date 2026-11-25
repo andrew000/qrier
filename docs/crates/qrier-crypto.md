@@ -29,7 +29,7 @@
 | `noise` | `NoiseHandshake`, `NoiseTransport`, `LinkKey`, `NoisePrologue`, `InitiatorPattern`, `ResponderPattern` |
 | `kdf` | `derive_key` |
 | `hash` | `tagged(tag, parts)` — SHA-256 із міткою в стилі BIP-340: `SHA-256(SHA-256(tag) ‖ SHA-256(tag) ‖ m)` (`sha2` 0.11.1, рішення власника 2026-11-25) |
-| `fingerprint` | `fingerprint_bits`, `fingerprint_bits_with`, `FingerprintParams`, `FINGERPRINT_PARAMS` (64 МіБ, t = 3, p = 1 — початкові, остаточні за виміром власника), `FINGERPRINT_BITS` (132), `FINGERPRINT_LEN` (17), `FINGERPRINT_SALT`: Argon2id від `node_id` для відбитка з дванадцяти слів (`research/crypto-v2.md`, розділ 3) |
+| `fingerprint` | `fingerprint_bits`, `fingerprint_bits_with`, `FingerprintParams`, `FINGERPRINT_PARAMS` (64 МіБ, t = 3, p = 1 — остаточні за виміром власника на S21 і S25, `research/data/fingerprint-bench-phones-20261125.txt`), `FINGERPRINT_BITS` (132), `FINGERPRINT_LEN` (17), `FINGERPRINT_SALT`: Argon2id від `node_id` для відбитка з дванадцяти слів (`research/crypto-v2.md`, розділ 3) |
 | `aead` | `seal`, `open`, `xseal`, `xopen` |
 | корінь | `CryptoError` і реекспорт основних типів |
 

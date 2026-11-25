@@ -7,8 +7,8 @@
 //!
 //! Слова — перші [`FINGERPRINT_BITS`] бітів `fp` (дванадцять слів BIP-39 по 11 бітів); їх робить
 //! `qrier-core`. Сіль стала: відбиток — функція лише `node_id`. Параметри — одна стала
-//! [`FINGERPRINT_PARAMS`]; остаточні значення — за виміром власника на телефонах
-//! (`qrier-cli bench-fingerprint`, «Діагностика → Виміряти відбиток»).
+//! [`FINGERPRINT_PARAMS`], остаточна за виміром власника на телефонах (`qrier-cli bench-fingerprint`,
+//! «Діагностика → Виміряти відбиток»).
 //!
 //! Argon2id побудований на BLAKE2b (RFC 9106 [Ref 10]); власник прийняв це 2026-11-25.
 
@@ -35,8 +35,8 @@ pub struct FingerprintParams {
     pub iterations: u32,
 }
 
-/// Чинні параметри: 64 МіБ, t = 3, p = 1 — початкові, як у PIN-слотах (ADR-0013). Остаточні — після
-/// виміру власника на S21 і S25 (межа — 1 с на S21).
+/// Чинні параметри: 64 МіБ, t = 3, p = 1, як у PIN-слотах (ADR-0013). Остаточні за виміром власника
+/// 2026-11-25: 127 мс на S21 Ultra, 110 мс на S25 Ultra (`docs/research/data/fingerprint-bench-phones-20261125.txt`).
 pub const FINGERPRINT_PARAMS: FingerprintParams = FingerprintParams {
     mem_kib: 64 * 1024,
     iterations: 3,
