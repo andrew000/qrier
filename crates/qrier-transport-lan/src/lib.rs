@@ -48,10 +48,10 @@ pub use announce::{
     version_matches,
 };
 use link::{PendingCount, TcpLink};
-#[cfg(not(target_os = "android"))]
-pub use subnet::SYSTEM_REFRESH;
 use subnet::Source;
-pub use subnet::{OnLink, SharedNetworks, Verdict, verdict};
+pub use subnet::{OnLink, Rules, SharedNetworks, Verdict, judge, mute_plan, verdict};
+#[cfg(not(target_os = "android"))]
+pub use subnet::{SYSTEM_REFRESH, system_rules};
 
 /// `transport_id` LAN у `prologue` Noise (`protocol/sync.md`).
 pub const TRANSPORT_ID: u16 = 1;
@@ -120,6 +120,8 @@ pub struct LanTransport {
     loopback: bool,
     /// Звідки підмережі для правила «лише своя підмережа».
     networks: Arc<Source>,
+    /// Адреси тунелів, на яких mDNS уже вимкнено ([`Rules::muted_addrs`], ADR-0088, ревізія 3).
+    muted: Vec<IpAddr>,
 }
 
 impl LanTransport {
@@ -154,6 +156,13 @@ impl LanTransport {
 
     fn build(presence: Presence, limits: Limits, networks: Source) -> Result<Self, TransportError> {
         let daemon = ServiceDaemon::new().map_err(discovery)?;
+        // Тунелі вимикаються ще до перегляду й анонсу: команди демон виконує по черзі.
+        let muted = networks.rules().muted_addrs;
+        for ip in &muted {
+            daemon
+                .disable_interface(mdns_sd::IfKind::Addr(*ip))
+                .map_err(discovery)?;
+        }
         let browse = daemon.browse(SERVICE_TYPE).map_err(discovery)?;
         Ok(Self {
             daemon,
@@ -169,6 +178,7 @@ impl LanTransport {
             heard: Arc::new(AtomicBool::new(false)),
             loopback: false,
             networks: Arc::new(networks),
+            muted,
         })
     }
 
@@ -296,6 +306,25 @@ impl LanTransport {
         }
     }
 
+    /// Вимикає mDNS на тунелях, що з'явились, і вмикає назад там, де тунелю вже немає (ADR-0088, ревізія 3).
+    /// Помилка демона тут не зупиняє транспорт: та сама команда повториться на наступному такті.
+    fn mute_tunnels(&mut self) {
+        let wanted = self.networks.rules().muted_addrs;
+        let (disable, enable) = mute_plan(&self.muted, &wanted);
+        let failed = disable.iter().any(|ip| {
+            self.daemon
+                .disable_interface(mdns_sd::IfKind::Addr(*ip))
+                .is_err()
+        }) || enable.iter().any(|ip| {
+            self.daemon
+                .enable_interface(mdns_sd::IfKind::Addr(*ip))
+                .is_err()
+        });
+        if !failed {
+            self.muted = wanted;
+        }
+    }
+
     fn on_resolved(&mut self, service: &ResolvedService) -> Option<TransportEvent> {
         let ephemeral = parse_full_name(service.get_fullname())?;
         if Some(ephemeral) == self.ephemeral
@@ -307,7 +336,7 @@ impl LanTransport {
         // Лише своя підмережа й link-local (ADR-0088, ревізія 2): решту адрес відкинуто ще до спроби. Петлевих
         // з анонсу не беремо ніколи, навіть у тестах: петлева адреса з чужого анонсу вела б на власну машину, а
         // `127.0.0.1:порт` — до чужого локального процесу (ADR-0083).
-        let networks = self.networks.networks();
+        let rules = self.networks.rules();
         let mut outside = false;
         let sockets = ordered(
             &service
@@ -315,7 +344,7 @@ impl LanTransport {
                 .iter()
                 .filter(|ip| !ip.to_ip_addr().to_canonical().is_loopback())
                 .map(|ip| socket_of(ip, service.get_port()))
-                .filter(|socket| match verdict(socket, &networks, self.loopback) {
+                .filter(|socket| match judge(socket, &rules, self.loopback) {
                     Verdict::Allowed => true,
                     Verdict::Outside => {
                         outside = true;
@@ -345,7 +374,7 @@ impl LanTransport {
         let from = canonical(from);
         // Лише своя підмережа й link-local (ADR-0088, ревізія 2): з будь-якої іншої адреси з'єднання закривається
         // одразу, до читання. Вузол за маршрутизатором сюди й не дійде: SYN-ACK слухача має TTL 1.
-        if verdict(&from, &self.networks.networks(), self.loopback) != Verdict::Allowed {
+        if judge(&from, &self.networks.rules(), self.loopback) != Verdict::Allowed {
             return None;
         }
         // Прийнятий сокет успадковує TTL 1 від слухача; не встановилось — з'єднання без межі не потрібне.
@@ -507,6 +536,17 @@ fn dual_stack(v6: &std::net::TcpListener, port: u16) -> std::io::Result<bool> {
 enum Got {
     Accepted(std::io::Result<(TcpStream, SocketAddr)>),
     Service(Option<ServiceEvent>),
+    /// Пора перечитати інтерфейси: з'явився чи зник тунель (десктоп, раз на [`SYSTEM_REFRESH`]).
+    Refresh,
+}
+
+/// Коли перечитувати інтерфейси для mDNS: на десктопі — раз на [`SYSTEM_REFRESH`]; на Android переліку
+/// інтерфейсів немає (мережу дає платформа), тож ніколи — без зайвих пробуджень.
+async fn refresh_due() {
+    #[cfg(not(target_os = "android"))]
+    tokio::time::sleep(SYSTEM_REFRESH).await;
+    #[cfg(target_os = "android")]
+    core::future::pending::<()>().await;
 }
 
 fn discovery(error: mdns_sd::Error) -> TransportError {
@@ -549,6 +589,7 @@ impl Transport for LanTransport {
                     biased;
                     accepted = accepted => Got::Accepted(accepted),
                     event = browse.recv_async() => Got::Service(event.ok()),
+                    () = refresh_due() => Got::Refresh,
                 }
             };
             let event = match got {
@@ -558,6 +599,10 @@ impl Transport for LanTransport {
                 }
                 Got::Service(Some(event)) => self.on_service(event),
                 Got::Service(None) => return Err(TransportError::Closed),
+                Got::Refresh => {
+                    self.mute_tunnels();
+                    None
+                }
             };
             if let Some(event) = event {
                 return Ok(event);
@@ -574,14 +619,14 @@ impl Transport for LanTransport {
         let budget = self.limits.connect_timeout;
         let loopback = self.loopback;
         // Підмережі — на момент виклику, а не анонсу: мережа могла змінитися.
-        let networks = self.networks.networks();
+        let rules = self.networks.rules();
         async move {
             // Лише своя підмережа й link-local (ADR-0088, ревізія 2): з будь-якої іншої адреси з'єднання навіть
             // не пробується. Якщо не лишилося жодної, причина — правило або непридатні адреси.
             let mut outside = false;
             let sockets: Vec<SocketAddr> = sockets?
                 .into_iter()
-                .filter(|socket| match verdict(socket, &networks, loopback) {
+                .filter(|socket| match judge(socket, &rules, loopback) {
                     Verdict::Allowed => true,
                     Verdict::Outside => {
                         outside = true;

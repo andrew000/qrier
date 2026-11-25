@@ -4,14 +4,17 @@
     python3 tools/versions.py check      звіряє реєстр зі справжніми файлами; без мережі (just versions-check)
     python3 tools/versions.py outdated   нові версії, дати, охолодження, політики, попередження; з мережею
                                          (just versions-outdated); пише лише в dist/
+    python3 tools/versions.py prune      прибирає прострочені винятки `young` і дописує їх в історію ADR-0092
+                                         (just versions-prune)
     python3 tools/versions.py dates [--network]
                                          заповнює в versions.toml `pinned` (з історії git) і `published` (дата
                                          публікації закріпленої версії): без мережі — крейти з кешу індексу Cargo
                                          й nightly з назви; з --network — решту з реєстрів (just versions-dates)
 
-Правило віку (ADR-0092, ревізія 2026-11-24): закріплена версія на момент закріплення (`pinned`) має бути старша
-за 14 днів від публікації (`published`); інакше — запис-виняток `young` (дата рішення, ADR, обґрунтування).
-`check` перевіряє це без мережі за датами в реєстрі.
+Правило віку (ADR-0092, ревізії 2026-11-24 і 2026-11-25): закріплена версія на момент закріплення (`pinned`) має
+бути старша за 14 днів від публікації (`published`); інакше — запис-виняток `young` (дата рішення, ADR,
+обґрунтування, строк `until`), поки версії немає 14 днів. Молода версія без винятку — помилка; прострочений
+виняток — попередження, його прибирає `prune`. `check` перевіряє це без мережі за датами в реєстрі.
 
 Джерело істини — самі файли (Cargo.toml, Cargo.lock, rust-toolchain.toml, Dockerfile-и, файли Gradle, скрипти):
 жодна збірка не читає versions.toml. Реєстр — їхній покажчик із політиками, а `check` стежить, щоб він не
@@ -278,12 +281,19 @@ def check_location(pin: dict, loc: dict, cargo_found: list[Found]) -> str | None
     return None
 
 
+def expired_young(pin: dict, today: dt.date) -> bool:
+    """Чи має запис виняток `young`, строк якого вже минув (`today > until`)."""
+    young = pin.get("young") or {}
+    return bool(young.get("until")) and today > dt.date.fromisoformat(young["until"])
+
+
 def check_age(pin: dict, cooling: int, today: dt.date) -> list[str]:
     """Правило віку (ADR-0092, ревізії 2026-11-24 і 2026-11-25): помилки запису або порожньо.
 
     Версія, закріплена молодшою за `cooling` днів, потребує винятку `young`, поки їй не виповниться `cooling`
     днів. Строк винятку `until` — останній день, коли версія ще молода (`published + cooling − 1`); після нього
-    виняток знімається сам, а запис, що досі його має, — помилка: прибрати.
+    виняток знімається сам. Прострочений виняток — не помилка, а попередження (`age_warnings`); прибирає його
+    `just versions-prune` (рішення власника 2026-11-25, owner-answers-1126).
     """
     if pin.get("kind") in AGE_EXEMPT:
         return []
@@ -324,12 +334,14 @@ def check_age(pin: dict, cooling: int, today: dt.date) -> list[str]:
                     f"виняток young: until {young['until']}, а має бути {last_young.isoformat()} "
                     f"(published + {cooling - 1} дн.)"
                 )
-            elif today > until:
-                errors.append(
-                    f"виняток young прострочено {young['until']}: версії вже {(today - published_d).days} дн., "
-                    "прибрати young із запису"
-                )
     return errors
+
+
+def age_warnings(pin: dict, today: dt.date) -> list[str]:
+    """Попередження правила віку: прострочений виняток `young` (рішення власника 2026-11-25, owner-answers-1126)."""
+    if pin.get("kind") in AGE_EXEMPT or not expired_young(pin, today):
+        return []
+    return [f"виняток young прострочено {pin['young']['until']}: версія вже не молода — `just versions-prune`"]
 
 
 def selftest_age() -> list[str]:
@@ -349,7 +361,7 @@ def selftest_age() -> list[str]:
         ({**base, "published": "2026-11-15", "young": young("2026-11-30")}, True),  # until не той
         ({**base, "published": "2026-11-11", "young": young("2026-11-24")}, False),  # останній день винятку
         ({**base, "published": "2026-11-11"}, True),  # 13 сьогодні — без винятку не можна
-        ({**base, "published": "2026-11-07", "young": young("2026-11-20")}, True),  # прострочений
+        ({**base, "published": "2026-11-07", "young": young("2026-11-20")}, False),  # прострочений — лише попередження
         ({**base, "published": "2026-11-07"}, False),  # була молодою, сьогодні 17 днів — гаразд
         ({**base, "published": "2026-11-01", "young": young("2026-11-14")}, True),  # зайвий
         ({**base, "published": "2026-11-21"}, True),  # закріплено раніше за публікацію
@@ -358,14 +370,23 @@ def selftest_age() -> list[str]:
         ({"id": "t", "kind": "cargo", "published": "2026-11-01"}, True),  # без pinned
         ({"id": "t", "kind": "resource"}, False),  # вид поза правилом
     ]
-    return [f"самоперевірка віку: випадок {i} — очікувалась {'помилка' if bad else 'згода'}"
-            for i, (pin, bad) in enumerate(cases) if bool(check_age(pin, 14, day)) != bad]
+    failures = [f"самоперевірка віку: випадок {i} — очікувалась {'помилка' if bad else 'згода'}"
+                for i, (pin, bad) in enumerate(cases) if bool(check_age(pin, 14, day)) != bad]
+    warned = [
+        ({**base, "published": "2026-11-07", "young": young("2026-11-20")}, True),  # прострочений
+        ({**base, "published": "2026-11-11", "young": young("2026-11-24")}, False),  # останній день
+        ({**base, "published": "2026-11-07"}, False),  # без винятку
+    ]
+    failures += [f"самоперевірка віку: попередження {i} — очікувалось {'є' if want else 'немає'}"
+                 for i, (pin, want) in enumerate(warned) if bool(age_warnings(pin, day)) != want]
+    return failures
 
 
 def cmd_check() -> int:
     reg = load_registry()
     pins = reg["pin"]
     errors: list[str] = []
+    warnings: list[str] = []
     # Охолодження реєстру й Cargo — одне число (ADR-0092): інакше звіт і cargo розійдуться.
     cargo_age = tomllib.loads(read(ROOT / ".cargo/config.toml")).get("registry", {}).get("global-min-publish-age")
     if cargo_age != f"{reg.get('cooling_days')} days":
@@ -393,6 +414,7 @@ def cmd_check() -> int:
             if err:
                 errors.append(f"{pin['id']}: {err}")
         errors += [f"{pin['id']}: {e}" for e in check_age(pin, int(reg.get("cooling_days", COOLING_DAYS)), today)]
+        warnings += [f"{pin['id']}: {w}" for w in age_warnings(pin, today)]
 
     # Сканери: кожна знайдена закріплена версія має запис.
     direct = {(f.name, f.version.removeprefix("=")) for f in cargo_found}
@@ -413,6 +435,8 @@ def cmd_check() -> int:
         if not any(p.get("advisory") == rustsec for p in pins):
             errors.append(f"deny.toml: виняток {rustsec} (review-by {review}) — немає запису в реєстрі")
 
+    for w in warnings:
+        print(f"versions-check: попередження: {w}", file=sys.stderr)
     for e in errors:
         print(f"versions-check: {e}", file=sys.stderr)
     if errors:
@@ -1164,19 +1188,63 @@ def cmd_dates(network: bool) -> int:
     return 0
 
 
+ADR_0092 = ROOT / "docs/decisions/ADR-0092-min-publish-age.md"
+HISTORY_HEADER = "## Історія винятків `young`"
+
+
+def cmd_prune() -> int:
+    """`just versions-prune`: прибирає з versions.toml прострочені винятки `young` і дописує їх у таблицю історії
+    ADR-0092 (рішення власника 2026-11-25, owner-answers-1126)."""
+    reg = load_registry()
+    today = dt.date.today()
+    text = read(REGISTRY)
+    rows = []
+    for pin in reg["pin"]:
+        if not expired_young(pin, today):
+            continue
+        young = pin["young"]
+        start = text.index(f'id = "{pin["id"]}"\n')
+        end = text.find("\n[[pin]]", start)
+        end = len(text) if end < 0 else end
+        block = re.sub(r"\nyoung = \{[^\n]*\}", "", text[start:end], count=1)
+        text = text[:start] + block + text[end:]
+        rows.append(
+            f"| `{pin['id']}` {pin['version'][:40]} | {pin.get('published')} | {pin.get('pinned')} | {young['until']} | "
+            f"{today.isoformat()} | {young.get('accepted')}, {young.get('adr')}: {young.get('reason')} |"
+        )
+    if not rows:
+        print("versions-prune: прострочених винятків young немає")
+        return 0
+    adr = read(ADR_0092)
+    if HISTORY_HEADER not in adr:
+        return print(f"versions-prune: у {rel(ADR_0092)} немає розділу «{HISTORY_HEADER}»", file=sys.stderr) or 1
+    head, _, tail = adr.partition(HISTORY_HEADER)
+    # Рядки дописуються в кінець таблиці розділу: таблиця — останній блок рядків «|» у розділі.
+    lines = tail.split("\n")
+    last = max(i for i, line in enumerate(lines) if line.startswith("|"))
+    lines[last + 1:last + 1] = rows
+    ADR_0092.write_text(head + HISTORY_HEADER + "\n".join(lines), encoding="utf-8", newline="\n")
+    REGISTRY.write_text(text, encoding="utf-8", newline="\n")
+    for row in rows:
+        print(f"versions-prune: {row.split('|')[1].strip()} — прибрано, записано в ADR-0092")
+    return 0
+
+
 def main() -> int:
     if len(sys.argv) >= 2 and sys.argv[1] == "dates":
         for stream in (sys.stdout, sys.stderr):
             if hasattr(stream, "reconfigure"):
                 stream.reconfigure(encoding="utf-8", errors="replace")
         return cmd_dates("--network" in sys.argv[2:])
-    if len(sys.argv) != 2 or sys.argv[1] not in ("check", "outdated"):
+    if len(sys.argv) != 2 or sys.argv[1] not in ("check", "outdated", "prune"):
         print(__doc__)
         return 2
     # Консоль Windows може мати кодову сторінку 1251/437; вивід українською — завжди UTF-8.
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
+    if sys.argv[1] == "prune":
+        return cmd_prune()
     return cmd_check() if sys.argv[1] == "check" else cmd_outdated()
 
 
