@@ -1,0 +1,60 @@
+<!doctype html><html lang="uk"><meta charset="utf-8"><body>
+
+
+<style>
+body{margin:0}
+a{color:#6ab7f5}a:hover{color:#8ccaff}
+</style>
+
+<div style="width: 1180px; height: 760px; box-sizing: border-box; background: #0e1621; color: #ffffff; font-family: Inter, system-ui, sans-serif; display: flex; align-items: center; justify-content: center">
+<div style="width: 860px; border-radius: 20px; background: #17212b; display: flex; flex-direction: column">
+<div style="display: flex; align-items: center; padding: 16px 16px 8px 24px">
+<h1 style="margin: 0; font-size: 20px; font-weight: 700; flex-grow: 1">Налаштування</h1>
+<a href="D-Main.dc.html" aria-label="Закрити" style="width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; color: #c6d3de">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200"><path d="M6 6l12 12M18 6L6 18"/></svg>
+</a>
+</div>
+<div style="display: flex; gap: 20px; padding: 8px 24px 20px">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+<span style="padding: 6px 4px 0; font-size: 13px; font-weight: 600; color: #9fb0bf; letter-spacing: 0.3px">МЕРЕЖА</span>
+<div style="border-radius: 14px; background: #1f2c3a; display: flex; flex-direction: column">
+<a href="#nearby" style="display: flex; align-items: center; gap: 12px; height: 50px; padding: 0 14px; text-decoration: none; color: #ffffff">
+<span style="flex-grow: 1; font-size: 15px">Вузли поруч</span><span style="font-size: 14px; color: #9fb0bf">2</span>
+</a>
+<div style="display: flex; align-items: center; gap: 12px; height: 50px; padding: 0 14px; border-top: 1px solid #17212b">
+<label for="dpassive" style="flex-grow: 1; font-size: 15px">Пасивний режим</label>
+<input id="dpassive" type="checkbox" style="width: 20px; height: 20px">
+</div>
+<div style="display: flex; align-items: center; gap: 12px; height: 50px; padding: 0 14px; border-top: 1px solid #17212b">
+<label for="dtray" style="flex-grow: 1; font-size: 15px">Працювати у фоні після закриття вікна</label>
+<input id="dtray" type="checkbox" checked style="width: 20px; height: 20px">
+</div>
+</div>
+<span style="padding: 10px 4px 0; font-size: 13px; font-weight: 600; color: #9fb0bf; letter-spacing: 0.3px">ПРО ЗАСТОСУНОК</span>
+<div style="border-radius: 14px; background: #1f2c3a; display: flex; flex-direction: column">
+<a href="#help" style="display: flex; align-items: center; height: 50px; padding: 0 14px; text-decoration: none; color: #ffffff; font-size: 15px">Що залежить від вас</a>
+<a href="#diag" style="display: flex; align-items: center; height: 50px; padding: 0 14px; border-top: 1px solid #17212b; text-decoration: none; color: #ffffff; font-size: 15px">Діагностика</a>
+<a href="#about" style="display: flex; align-items: center; gap: 12px; height: 50px; padding: 0 14px; border-top: 1px solid #17212b; text-decoration: none; color: #ffffff">
+<span style="flex-grow: 1; font-size: 15px">Версія і ліцензії</span><span style="font-size: 14px; color: #9fb0bf">0.1.0</span>
+</a>
+</div>
+</div>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+<span style="padding: 6px 4px 0; font-size: 13px; font-weight: 600; color: #9fb0bf; letter-spacing: 0.3px">БЕЗПЕКА</span>
+<div style="border-radius: 14px; background: #1f2c3a; display: flex; flex-direction: column">
+<a href="#pin" style="display: flex; align-items: center; height: 50px; padding: 0 14px; text-decoration: none; color: #ffffff; font-size: 15px">Змінити PIN</a>
+<a href="#lock" style="display: flex; align-items: center; gap: 12px; height: 50px; padding: 0 14px; border-top: 1px solid #17212b; text-decoration: none; color: #ffffff">
+<span style="flex-grow: 1; font-size: 15px">Автоблокування</span><span style="font-size: 14px; color: #9fb0bf">5 хв</span>
+</a>
+<a href="#second" style="display: flex; align-items: center; height: 50px; padding: 0 14px; border-top: 1px solid #17212b; text-decoration: none; color: #ffffff; font-size: 15px">Другий профіль</a>
+<a href="#nuke" style="display: flex; align-items: center; height: 50px; padding: 0 14px; border-top: 1px solid #17212b; text-decoration: none; color: #ffffff; font-size: 15px">PIN стирання</a>
+</div>
+<p style="margin: 4px 4px 0; font-size: 13px; line-height: 1.5; color: #9fb0bf">На комп'ютері ключ захищає лише PIN: апаратного сховища, як у телефоні, тут немає. Вікно сховане від знімків екрана. Вибір файла картки лишає слід у системі, і Qrier прибрати його не може.</p>
+<div style="flex-grow: 1"></div>
+<button style="height: 46px; border: 0; border-radius: 12px; background: #242f3d; color: #ffffff; font-family: inherit; font-size: 15px; font-weight: 600">Заблокувати зараз</button>
+<button style="height: 42px; border: 0; background: transparent; color: #ff9d8a; font-family: inherit; font-size: 15px; font-weight: 600">Знищити все на цьому комп'ютері</button>
+</div>
+</div>
+</div>
+</div>
+</body></html>
