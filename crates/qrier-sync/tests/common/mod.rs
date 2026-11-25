@@ -29,9 +29,9 @@ pub use store_common::{
     label, node_keys, proof, seal_text,
 };
 
-pub const SUITE: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
-/// `protocol_version = 1`, `transport_id = 0`, обидва LE.
-pub const PROLOGUE: [u8; 4] = [1, 0, 0, 0];
+pub const SUITE: &str = "Noise_XX_25519_ChaChaPoly_SHA256";
+/// `protocol_version = 2`, `transport_id = 0`, обидва LE.
+pub const PROLOGUE: [u8; 4] = [2, 0, 0, 0];
 pub const STREAM: LinkCaps = LinkCaps {
     framing: Framing::Stream,
     class: LinkClass::High,
@@ -156,33 +156,54 @@ pub fn next_message(session: &mut Session) -> Vec<u8> {
     wire[2..].to_vec()
 }
 
-/// Незалежне виведення за специфікацією: BLAKE3 у режимі `derive_key`, вхід `handshake_hash ‖ ss`.
+/// Незалежне виведення за специфікацією крейтом `hkdf`: `HKDF-SHA-256(salt = handshake_hash, ikm = ss,
+/// info = context)`.
 pub fn independent_key(context: &str, hash: &[u8], ss: &[u8]) -> [u8; 32] {
-    *blake3::Hasher::new_derive_key(context)
-        .update(hash)
-        .update(ss)
-        .finalize()
-        .as_bytes()
+    let mut out = [0u8; 32];
+    hkdf::Hkdf::<sha2::Sha256>::new(Some(hash), ss)
+        .expand(context.as_bytes(), &mut out)
+        .unwrap();
+    out
 }
 
-/// Незалежний слот розкриття: `derive_key(binding ‖ role ‖ send ‖ recv)[0..16]`.
+/// Незалежний HMAC-SHA-256 крейтом `hmac`.
+pub fn independent_hmac(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
+    use hmac::{KeyInit, Mac};
+    let mut mac = <hmac::Hmac<sha2::Sha256> as KeyInit>::new_from_slice(key).unwrap();
+    for part in parts {
+        mac.update(part);
+    }
+    mac.finalize().into_bytes().into()
+}
+
+/// Незалежний слот розкриття: `HMAC(binding, «reveal» ‖ role ‖ send ‖ recv)[0..16]`.
 pub fn independent_slot(binding: &[u8], role: u8, send: &[u8], recv: &[u8]) -> [u8; 16] {
-    let hash = blake3::Hasher::new_derive_key("qrier 2026-11-06 reveal v1")
-        .update(binding)
-        .update(&[role])
-        .update(send)
-        .update(recv)
-        .finalize();
-    hash.as_bytes()[..16].try_into().unwrap()
+    independent_hmac(
+        binding,
+        &[b"qrier 2026-11-25 reveal v1", &[role], send, recv],
+    )[..16]
+        .try_into()
+        .unwrap()
 }
 
-/// Незалежний префікс контакту.
+/// Незалежний префікс контакту: `HMAC(binding, «contact» ‖ node_id)[0..8]`.
 pub fn independent_prefix(binding: &[u8], node: &NodeId) -> [u8; 8] {
-    let hash = blake3::Hasher::new_derive_key("qrier 2026-11-06 contact v1")
-        .update(binding)
-        .update(node.as_bytes())
-        .finalize();
-    hash.as_bytes()[..8].try_into().unwrap()
+    independent_hmac(binding, &[b"qrier 2026-11-25 contact v1", node.as_bytes()])[..8]
+        .try_into()
+        .unwrap()
+}
+
+/// Незалежний тегований SHA-256 у стилі BIP-340 крейтом `sha2`.
+pub fn independent_tagged(tag: &str, parts: &[&[u8]]) -> [u8; 32] {
+    use sha2::Digest;
+    let tag = sha2::Sha256::digest(tag.as_bytes());
+    let mut hasher = sha2::Sha256::new();
+    hasher.update(tag);
+    hasher.update(tag);
+    for part in parts {
+        hasher.update(part);
+    }
+    hasher.finalize().into()
 }
 
 /// Незалежне шифрування транспорту Noise: nonce з 4 нульових байтів і `n` у LE, порожній AD.
@@ -227,9 +248,9 @@ impl Peer {
     }
 
     pub fn rekey(&mut self, ss: &[u8]) -> ([u8; 32], [u8; 32]) {
-        let k_i = independent_key("qrier 2026-11-06 link-rekey i2r v1", &self.hash, ss);
-        let k_r = independent_key("qrier 2026-11-06 link-rekey r2i v1", &self.hash, ss);
-        self.binding = independent_key("qrier 2026-11-06 link-binding v1", &self.hash, ss);
+        let k_i = independent_key("qrier 2026-11-25 link-i2r v1", &self.hash, ss);
+        let k_r = independent_key("qrier 2026-11-25 link-r2i v1", &self.hash, ss);
+        self.binding = independent_key("qrier 2026-11-25 link-binding v1", &self.hash, ss);
         self.ss = ss.to_vec();
         self.transport.rekey_manually(Some(&k_i), Some(&k_r));
         (k_i, k_r)

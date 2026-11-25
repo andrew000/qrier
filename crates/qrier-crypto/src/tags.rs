@@ -2,13 +2,13 @@
 //!
 //! Кур'єр бачить лише відкриті значення: `dest_tag`, `route_hint`, `ack_commit`. Теги змінюються
 //! щодоби й обчислюються так, що значення різних епох, ключів і видів не пов'язані між собою
-//! за припущення, що BLAKE3 у ключовому режимі є PRF (ADR-0001):
+//! як вихід PRF HMAC-SHA-256 (ADR-0001):
 //!
 //! ```text
-//! dest_tag(key, epoch)   = BLAKE3-keyed_hash(key, "qrier dest-tag v1"   ‖ epoch_le)[0..16]
-//! route_hint(key, epoch) = BLAKE3-keyed_hash(key, "qrier route-hint v1" ‖ epoch_le)[0..16]
+//! dest_tag(key, epoch)   = HMAC-SHA-256(key, "qrier 2026-11-25 dest-tag v1"   ‖ epoch_le)[0..16]
+//! route_hint(key, epoch) = HMAC-SHA-256(key, "qrier 2026-11-25 route-hint v1" ‖ epoch_le)[0..16]
 //! epoch                  = floor(unix_seconds / 86400)
-//! ack_commit             = BLAKE3(ack_secret)[0..16]
+//! ack_commit             = H_tag("qrier 2026-11-25 ack-commit v1", ack_secret)[0..16]
 //! ```
 //!
 //! # Приклад
@@ -45,10 +45,14 @@ use core::fmt;
 
 use rand_core::CryptoRng;
 use subtle::ConstantTimeEq;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
-const DEST_TAG_LABEL: &[u8] = b"qrier dest-tag v1";
-const ROUTE_HINT_LABEL: &[u8] = b"qrier route-hint v1";
+use crate::hash::tagged;
+use crate::kdf::hmac;
+
+const DEST_TAG_LABEL: &[u8] = b"qrier 2026-11-25 dest-tag v1";
+const ROUTE_HINT_LABEL: &[u8] = b"qrier 2026-11-25 route-hint v1";
+const CONTEXT_ACK_COMMIT: &str = "qrier 2026-11-25 ack-commit v1";
 const TAG_LEN: usize = 16;
 
 /// Тривалість епохи: одна доба.
@@ -149,13 +153,9 @@ impl TagKey {
     }
 
     fn tag(&self, label: &[u8], epoch: Epoch) -> [u8; TAG_LEN] {
-        let mut hasher = blake3::Hasher::new_keyed(&self.0);
-        hasher.update(label);
-        hasher.update(&epoch.0.to_le_bytes());
-        let hash = hasher.finalize();
-        hasher.zeroize();
+        let output = hmac(&self.0[..], &[label, &epoch.0.to_le_bytes()]);
         let mut tag = [0u8; TAG_LEN];
-        tag.copy_from_slice(&hash.as_bytes()[..TAG_LEN]);
+        tag.copy_from_slice(&output[..TAG_LEN]);
         tag
     }
 
@@ -222,9 +222,9 @@ impl AckCommit {
 }
 
 fn ack_commit_of(secret: &[u8; AckSecret::LEN]) -> [u8; TAG_LEN] {
-    let hash = blake3::hash(secret);
+    let hash = tagged(CONTEXT_ACK_COMMIT, &[secret]);
     let mut commit = [0u8; TAG_LEN];
-    commit.copy_from_slice(&hash.as_bytes()[..TAG_LEN]);
+    commit.copy_from_slice(&hash[..TAG_LEN]);
     commit
 }
 

@@ -1,4 +1,4 @@
-//! Файл PIN-слотів версії 2: два рівноправні профілі й запис стирання без видимої різниці між записами
+//! Файл PIN-слотів версії 3: два рівноправні профілі й запис стирання без видимої різниці між записами
 //! (ADR-0098).
 //!
 //! Файл має сталий розмір незалежно від кількості PIN. Усі 8 записів мають однаковий формат, а
@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! master := Argon2id(PIN, salt, secret = pepper, m, t, p)
-//! key_i  := BLAKE3-derive_key("qrier 2026-11-19 pin-slot v2", master ‖ i)
+//! key_i  := HKDF-SHA-256(0, master, "qrier 2026-11-25 pin-slot v1" ‖ i)
 //! slot_i := nonce (24) ‖ XChaCha20-Poly1305(key_i, nonce, header ‖ i, record)
 //! record(Profile) := 1 (1) ‖ peer_at (1) ‖ nuke_at (1) ‖ claim (16) ‖ нулі (13) ‖ profile_key (32)
 //! record(Nuke)    := 2 (1) ‖ нулі (31) ‖ випадкові (32)
@@ -24,7 +24,7 @@
 //! [`SlotFile::replace_peer`] із будь-якого профілю пише новий запис на позицію іншого,
 //! [`SlotFile::set_nuke`] — запис стирання. Решта файлу копіюється байт-у-байт.
 //!
-//! **Файл іншої версії** (зокрема версії 1) розбирається, і розблокування виконує ту саму роботу, але
+//! **Файл іншої версії** (зокрема версій 1 і 2, до заміни криптографії 2026-11-25) розбирається, і розблокування виконує ту саму роботу, але
 //! завжди відповідає [`CryptoError::WrongPin`]: стара тека даних нічого не розповідає (рішення власника
 //! 2026-11-19).
 //!
@@ -94,10 +94,10 @@ use zeroize::Zeroizing;
 
 use crate::CryptoError;
 use crate::aead;
-use crate::kdf::{CONTEXT_PIN_SLOT, derive_key};
+use crate::kdf::{CONTEXT_PIN_SLOT, hkdf};
 use crate::ratchet::Reader;
 
-const VERSION: u8 = 2;
+const VERSION: u8 = 3;
 const KEY_LEN: usize = 32;
 const NONCE_LEN: usize = 24;
 const SALT_LEN: usize = 32;
@@ -272,8 +272,16 @@ impl fmt::Debug for Unlocked {
     }
 }
 
+/// `HKDF(0, master, «pin-slot» ‖ i)`.
 fn slot_key(master: &[u8; KEY_LEN], index: u8) -> Key {
-    derive_key(CONTEXT_PIN_SLOT, &[master, &[index]])
+    let mut key = Zeroizing::new([0u8; KEY_LEN]);
+    hkdf(
+        &[0u8; 32],
+        &[master],
+        &[CONTEXT_PIN_SLOT.as_bytes(), &[index]],
+        &mut key[..],
+    );
+    key
 }
 
 /// Профільний запис.
@@ -797,7 +805,7 @@ mod tests {
     #[test]
     fn a_file_of_another_version_does_the_same_work_and_opens_with_no_pin() {
         let (file, x, _) = create(b"other version");
-        for version in [0u8, 1, 3, u8::MAX] {
+        for version in [0u8, 1, 2, 4, u8::MAX] {
             let mut bytes = file.to_bytes();
             bytes[0] = version;
             let parsed = SlotFile::from_bytes(&bytes).unwrap();

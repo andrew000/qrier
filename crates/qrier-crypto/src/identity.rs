@@ -6,10 +6,11 @@ use rand_core::CryptoRng;
 use zeroize::Zeroizing;
 
 use crate::CryptoError;
-use crate::kem::{HybridKemPublicKey, HybridKemSecretKey};
+use crate::hash::tagged;
+use crate::kem::{AuthKemPublicKey, AuthKemSecretKey};
 use crate::sig::{HybridSignature, HybridSigningKey, HybridVerifyingKey, SigDomain};
 
-/// Адреса вузла: `BLAKE3(identity pub keys)`.
+/// Адреса вузла: тегований SHA-256 відкритої ідентичності (`qrier 2026-11-25 node-id v1`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NodeId([u8; Self::LEN]);
 
@@ -40,23 +41,27 @@ impl fmt::Debug for NodeId {
     }
 }
 
-/// Публічна частина ідентичності: ключ підпису (1984 байти) ‖ ключ KEM (1216 байтів).
+/// Мітка тегованого хешу `node_id`.
+const CONTEXT_NODE_ID: &str = "qrier 2026-11-25 node-id v1";
+
+/// Публічна частина ідентичності: ключ підпису (1984 байти) ‖ ключ X-Wing (1216) ‖ ключ X25519
+/// автентифікації (32), разом 3232 байти.
 #[derive(Clone, PartialEq, Eq)]
 pub struct IdentityPublic {
     verifying: HybridVerifyingKey,
-    kem: HybridKemPublicKey,
+    kem: AuthKemPublicKey,
     node_id: NodeId,
 }
 
 impl IdentityPublic {
     /// Довжина закодованої публічної ідентичності.
-    pub const LEN: usize = HybridVerifyingKey::LEN + HybridKemPublicKey::LEN;
+    pub const LEN: usize = HybridVerifyingKey::LEN + AuthKemPublicKey::LEN;
 
-    fn new(verifying: HybridVerifyingKey, kem: HybridKemPublicKey) -> Self {
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(&verifying.to_bytes());
-        hasher.update(&kem.to_bytes());
-        let node_id = NodeId(*hasher.finalize().as_bytes());
+    fn new(verifying: HybridVerifyingKey, kem: AuthKemPublicKey) -> Self {
+        let node_id = NodeId(tagged(
+            CONTEXT_NODE_ID,
+            &[&verifying.to_bytes(), &kem.to_bytes()],
+        ));
         Self {
             verifying,
             kem,
@@ -77,7 +82,7 @@ impl IdentityPublic {
         let (verifying, kem) = bytes.split_at(HybridVerifyingKey::LEN);
         Ok(Self::new(
             HybridVerifyingKey::from_bytes(verifying)?,
-            HybridKemPublicKey::from_bytes(kem)?,
+            AuthKemPublicKey::from_bytes(kem)?,
         ))
     }
 
@@ -96,9 +101,9 @@ impl IdentityPublic {
         self.node_id
     }
 
-    /// Довгостроковий публічний ключ KEM.
+    /// Довгостроковий відкритий ключ KEM і автентифікації.
     #[must_use]
-    pub const fn kem_public(&self) -> &HybridKemPublicKey {
+    pub const fn kem_public(&self) -> &AuthKemPublicKey {
         &self.kem
     }
 
@@ -125,7 +130,7 @@ impl fmt::Debug for IdentityPublic {
     }
 }
 
-/// Довгострокові секретні ключі вузла. Зберігаються лише у формі зерна (160 байтів).
+/// Довгострокові секретні ключі вузла. Зберігаються лише у формі зерна (128 байтів).
 ///
 /// # Приклад
 ///
@@ -152,13 +157,13 @@ impl fmt::Debug for IdentityPublic {
 /// ```
 pub struct IdentityKeys {
     signing: HybridSigningKey,
-    kem: HybridKemSecretKey,
+    kem: AuthKemSecretKey,
     public: IdentityPublic,
 }
 
 impl IdentityKeys {
-    /// Довжина зерна: підпис 64 байти + KEM 96 байтів.
-    pub const SEED_LEN: usize = HybridSigningKey::SEED_LEN + HybridKemSecretKey::SEED_LEN;
+    /// Довжина зерна: підпис 64 байти + X-Wing 32 + X25519 автентифікації 32.
+    pub const SEED_LEN: usize = HybridSigningKey::SEED_LEN + AuthKemSecretKey::SEED_LEN;
 
     /// Створює нову ідентичність.
     pub fn generate<R: CryptoRng + ?Sized>(rng: &mut R) -> Self {
@@ -172,11 +177,11 @@ impl IdentityKeys {
     pub fn from_seed(seed: &[u8; Self::SEED_LEN]) -> Self {
         let mut signing_seed = Zeroizing::new([0u8; HybridSigningKey::SEED_LEN]);
         signing_seed.copy_from_slice(&seed[..HybridSigningKey::SEED_LEN]);
-        let mut kem_seed = Zeroizing::new([0u8; HybridKemSecretKey::SEED_LEN]);
+        let mut kem_seed = Zeroizing::new([0u8; AuthKemSecretKey::SEED_LEN]);
         kem_seed.copy_from_slice(&seed[HybridSigningKey::SEED_LEN..]);
 
         let signing = HybridSigningKey::from_seed(&signing_seed);
-        let kem = HybridKemSecretKey::from_seed(&kem_seed);
+        let kem = AuthKemSecretKey::from_seed(&kem_seed);
         let public = IdentityPublic::new(signing.verifying_key().clone(), kem.public_key().clone());
         Self {
             signing,
@@ -206,9 +211,9 @@ impl IdentityKeys {
         self.public.node_id
     }
 
-    /// Довгостроковий секретний ключ KEM.
+    /// Довгостроковий секретний ключ KEM і автентифікації.
     #[must_use]
-    pub const fn kem_secret(&self) -> &HybridKemSecretKey {
+    pub const fn kem_secret(&self) -> &AuthKemSecretKey {
         &self.kem
     }
 
@@ -250,8 +255,8 @@ mod tests {
     fn sizes_match_the_specification() {
         assert_eq!(HybridVerifyingKey::LEN, 1984);
         assert_eq!(HybridSignature::LEN, 3373);
-        assert_eq!(IdentityPublic::LEN, 3200);
-        assert_eq!(IdentityKeys::SEED_LEN, 160);
+        assert_eq!(IdentityPublic::LEN, 3232);
+        assert_eq!(IdentityKeys::SEED_LEN, 128);
     }
 
     #[test]
@@ -400,8 +405,8 @@ mod tests {
     #[test]
     fn node_id_is_the_hash_of_public_keys() {
         let (keys, _) = identity(b"node id");
-        let expected = blake3::hash(&keys.public().to_bytes());
-        assert_eq!(keys.node_id().as_bytes(), expected.as_bytes());
+        let expected = tagged("qrier 2026-11-25 node-id v1", &[&keys.public().to_bytes()]);
+        assert_eq!(keys.node_id().as_bytes(), &expected);
     }
 
     #[test]
@@ -420,7 +425,7 @@ mod tests {
     #[test]
     fn invalid_encodings_are_rejected() {
         assert_eq!(
-            IdentityPublic::from_bytes(&[0u8; 3199]).unwrap_err(),
+            IdentityPublic::from_bytes(&[0u8; 3231]).unwrap_err(),
             CryptoError::InvalidEncoding
         );
         assert_eq!(
@@ -429,7 +434,7 @@ mod tests {
         );
         // Рядок із 0xFF не є точкою кривої Ed25519.
         assert_eq!(
-            IdentityPublic::from_bytes(&[0xffu8; 3200]).unwrap_err(),
+            IdentityPublic::from_bytes(&[0xffu8; 3232]).unwrap_err(),
             CryptoError::InvalidKey
         );
     }

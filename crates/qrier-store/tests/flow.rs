@@ -155,7 +155,7 @@ fn two_first_messages_on_the_last_resort_key_make_two_sessions() {
 /// Викидає зі стану пула список `init_id`, щоб лишився лише перший рівень захисту.
 fn forget_responded(pool: &mut PreKeyPool) {
     let bytes = pool.to_bytes();
-    let seed = qrier_crypto::HybridKemSecretKey::SEED_LEN;
+    let seed = qrier_crypto::AuthKemSecretKey::SEED_LEN;
     let keys = usize::from(u16::from_le_bytes([bytes[1 + seed], bytes[2 + seed]]));
     let end = 1 + seed + 2 + keys * seed;
     let mut stripped = bytes[..end].to_vec();

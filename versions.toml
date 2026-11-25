@@ -624,21 +624,6 @@ advisory = "RUSTSEC-2026-0374"
 note = "транзитивна: криптографія або код C; unmaintained, лише в генераторі прив'язок (uniffi_bindgen)"
 
 [[pin]]
-id = "crate:blake2@0.10.6"
-name = "blake2"
-kind = "crate"
-version = "0.10.6"
-pinned = "2026-11-04"
-published = "2022-12-16"
-locations = [
-    { file = "Cargo.lock", lock = "blake2" },
-    { file = "fuzz/Cargo.lock", lock = "blake2" },
-]
-upstream = { source = "crates.io", osv = "crates.io" }
-policy = "normal"
-note = "транзитивна: криптографія або код C"
-
-[[pin]]
 id = "crate:blake2@0.11.0"
 name = "blake2"
 kind = "crate"
@@ -662,7 +647,6 @@ pinned = "2026-11-04"
 published = "2023-03-09"
 locations = [
     { file = "Cargo.lock", lock = "block-buffer" },
-    { file = "fuzz/Cargo.lock", lock = "block-buffer" },
 ]
 upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"
@@ -692,7 +676,6 @@ pinned = "2026-11-04"
 published = "2023-04-01"
 locations = [
     { file = "Cargo.lock", lock = "chacha20" },
-    { file = "fuzz/Cargo.lock", lock = "chacha20" },
 ]
 upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"
@@ -722,7 +705,6 @@ pinned = "2026-11-04"
 published = "2022-08-10"
 locations = [
     { file = "Cargo.lock", lock = "chacha20poly1305" },
-    { file = "fuzz/Cargo.lock", lock = "chacha20poly1305" },
 ]
 upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"
@@ -737,7 +719,6 @@ pinned = "2026-11-04"
 published = "2023-03-09"
 locations = [
     { file = "Cargo.lock", lock = "cipher" },
-    { file = "fuzz/Cargo.lock", lock = "cipher" },
 ]
 upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"
@@ -767,7 +748,6 @@ pinned = "2026-11-04"
 published = "2025-11-12"
 locations = [
     { file = "Cargo.lock", lock = "crypto-common" },
-    { file = "fuzz/Cargo.lock", lock = "crypto-common" },
 ]
 upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"
@@ -797,7 +777,6 @@ pinned = "2026-11-04"
 published = "2024-06-18"
 locations = [
     { file = "Cargo.lock", lock = "curve25519-dalek" },
-    { file = "fuzz/Cargo.lock", lock = "curve25519-dalek" },
 ]
 upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"
@@ -857,7 +836,6 @@ pinned = "2026-11-04"
 published = "2023-05-19"
 locations = [
     { file = "Cargo.lock", lock = "digest" },
-    { file = "fuzz/Cargo.lock", lock = "digest" },
 ]
 upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"
@@ -902,7 +880,6 @@ pinned = "2026-11-04"
 published = "2024-05-12"
 locations = [
     { file = "Cargo.lock", lock = "fiat-crypto" },
-    { file = "fuzz/Cargo.lock", lock = "fiat-crypto" },
 ]
 upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"
@@ -932,7 +909,6 @@ pinned = "2026-11-04"
 published = "2025-10-14"
 locations = [
     { file = "Cargo.lock", lock = "getrandom" },
-    { file = "fuzz/Cargo.lock", lock = "getrandom" },
 ]
 upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"
@@ -1051,7 +1027,6 @@ pinned = "2026-11-04"
 published = "2022-07-31"
 locations = [
     { file = "Cargo.lock", lock = "poly1305" },
-    { file = "fuzz/Cargo.lock", lock = "poly1305" },
 ]
 upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"
@@ -1188,7 +1163,6 @@ pinned = "2026-11-04"
 published = "2023-05-19"
 locations = [
     { file = "Cargo.lock", lock = "universal-hash" },
-    { file = "fuzz/Cargo.lock", lock = "universal-hash" },
 ]
 upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"

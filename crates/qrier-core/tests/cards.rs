@@ -3,9 +3,8 @@
 
 mod common;
 
-use common::{DAY, HOUR, NOW, POW, Party, TestRng, meet, party, party_with};
+use common::{DAY, HOUR, NOW, POW, Party, meet, party, party_with};
 use qrier_core::{CARD_GRACE_SECONDS, MAX_OPEN_CARDS, NodeParams};
-use qrier_crypto::{PreKeyBundle, TagKey};
 
 /// Скільки повідомлень отримав `to` від будь-кого.
 fn received(to: &Party) -> usize {
@@ -167,8 +166,7 @@ fn over_the_limit_the_oldest_card_no_longer_admits() {
 #[test]
 fn an_expired_card_is_swept_with_its_prekey() {
     let mut b = party("expired b");
-    let card = b.node.card(NOW, NOW + DAY, &mut b.rng).unwrap();
-    assert_eq!(card.version(), 2);
+    b.node.card(NOW, NOW + DAY, &mut b.rng).unwrap();
     let pool_before = b
         .node
         .store()
@@ -190,59 +188,24 @@ fn an_expired_card_is_swept_with_its_prekey() {
     );
 }
 
-/// Стара картка версії 1 розбирається й додається (підпис справжній), але писати першим за нею не можна:
-/// вузол упізнає перші повідомлення лише за ключами своїх карток версії 2.
+/// Файл картки: нова картка пишеться як версія 3 і читається; файл зі старою версією в заголовку — відмова
+/// без розбору картки (рішення власника 2026-11-25: «картку не розпізнано»).
 #[test]
-fn a_version_1_card_is_read_but_its_first_messages_are_not_recognised() {
-    let (mut a, mut b) = (party("v1 a"), party("v1 b"));
-    let identity = b.node.store().identity().unwrap().unwrap();
-    let pool = b.node.store().prekey_pool().unwrap().unwrap();
-    let mut rng = TestRng::new(b"v1 card");
-    let old = PreKeyBundle::create(
-        &identity,
-        &pool.last_resort_public(),
-        &TagKey::generate(&mut rng),
-        NOW + DAY,
-        &mut rng,
-    )
-    .unwrap();
-    assert_eq!(old.version(), 1);
-    a.node.add_contact(&old, NOW).unwrap();
-    a.send(&b.id(), b"old card", NOW);
-    meet(&mut a, &mut b, NOW);
-    assert_eq!(received(&b), 0);
-}
-
-/// Файл картки: нова картка пишеться як версія 2, стара версії 1 читається, а заголовок іншої версії, ніж
-/// картка всередині, — відмова.
-#[test]
-fn card_files_carry_the_card_version() {
+fn card_files_carry_version_3_and_old_versions_are_refused() {
     let mut b = party("file b");
     let card = b.card();
     let file = qrier_core::card::encode(&card);
-    assert_eq!(file[6], 2);
+    assert_eq!(file[6], 3);
     assert_eq!(
         qrier_core::card::decode(&file).unwrap().to_bytes(),
         card.to_bytes()
     );
-    let identity = b.node.store().identity().unwrap().unwrap();
-    let pool = b.node.store().prekey_pool().unwrap().unwrap();
-    let mut rng = TestRng::new(b"v1 file");
-    let old = PreKeyBundle::create(
-        &identity,
-        &pool.last_resort_public(),
-        &TagKey::generate(&mut rng),
-        NOW + DAY,
-        &mut rng,
-    )
-    .unwrap();
-    let old_file = qrier_core::card::encode(&old);
-    assert_eq!(old_file[6], 1);
-    assert_eq!(qrier_core::card::decode(&old_file).unwrap().version(), 1);
-    let mut forged = old_file.clone();
-    forged[6] = 2;
-    assert_eq!(
-        qrier_core::card::decode(&forged).unwrap_err(),
-        qrier_core::card::CardFileError::Card
-    );
+    for old in [1u8, 2] {
+        let mut forged = file.clone();
+        forged[6] = old;
+        assert_eq!(
+            qrier_core::card::decode(&forged).unwrap_err(),
+            qrier_core::card::CardFileError::Version(old)
+        );
+    }
 }

@@ -20,7 +20,7 @@ use crate::store::{Resolved, to_i64};
 use crate::{Store, StoreError, ack, failpoint, history, inbox};
 
 // Стовпець `identity.seed` у схемі має ту саму довжину.
-const _: () = assert!(IdentityKeys::SEED_LEN == 160);
+const _: () = assert!(IdentityKeys::SEED_LEN == 128);
 
 /// Ключі тегів однієї сесії: фільтр адресата бере `recv_tag_key`, а розкриття контакту обидва.
 pub struct SessionTags {

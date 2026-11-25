@@ -6,7 +6,9 @@
 
 use libfuzzer_sys::fuzz_target;
 use qrier_transport::PeerAddr;
-use qrier_transport_lan::{TRANSPORT_ID, decode, encode, full_name, parse_full_name, version_matches};
+use qrier_transport_lan::{
+    TRANSPORT_ID, decode, encode, full_name, parse_full_name, version_matches,
+};
 
 fuzz_target!(|bytes: &[u8]| {
     if let Ok(text) = core::str::from_utf8(bytes) {

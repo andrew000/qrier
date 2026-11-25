@@ -6,7 +6,7 @@
 //!
 //! # Приклад
 //!
-//! Гібридний KEM між двома сторонами:
+//! Гібридний KEM X-Wing між двома сторонами:
 //!
 //! ```
 //! use qrier_crypto::{HybridCiphertext, HybridKemPublicKey, HybridKemSecretKey};
@@ -49,12 +49,15 @@ pub mod sig;
 pub mod tags;
 pub mod xwing;
 
+// `test_rng.rs` спільний з іншими крейтами (`#[path]`) і звертається до `qrier_crypto::hash`.
+#[cfg(test)]
+extern crate self as qrier_crypto;
 #[cfg(test)]
 mod test_rng;
 
 pub use error::CryptoError;
 pub use identity::{IdentityKeys, IdentityPublic, NodeId};
-pub use kem::{HybridCiphertext, HybridKemPublicKey, HybridKemSecretKey, SharedSecret};
+pub use kem::{AuthKemPublicKey, AuthKemSecretKey};
 pub use noise::{
     InitiatorPattern, LinkKey, NoiseHandshake, NoisePrologue, NoiseTransport, ResponderPattern,
 };
@@ -69,3 +72,4 @@ pub use sender_keys::{SenderKeyChain, SenderKeyDistribution, SenderKeyReceiver};
 pub use session::{FirstMessage, Responded, SenderForm, Session};
 pub use sig::{HybridSignature, HybridVerifyingKey, SigDomain};
 pub use tags::{AckCommit, AckSecret, DestTag, Epoch, RouteHint, TagKey};
+pub use xwing::{HybridCiphertext, HybridKemPublicKey, HybridKemSecretKey, SharedSecret};

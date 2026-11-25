@@ -19,37 +19,17 @@ pub struct Migration {
     pub sql: &'static str,
 }
 
-/// Усі кроки в порядку зростання версії.
-pub const MIGRATIONS: &[Migration] = &[
-    Migration {
-        to: 1,
-        sql: include_str!("schema_v1.sql"),
-    },
-    Migration {
-        to: 2,
-        sql: include_str!("schema_v2.sql"),
-    },
-    Migration {
-        to: 3,
-        sql: include_str!("schema_v3.sql"),
-    },
-    Migration {
-        to: 4,
-        sql: include_str!("schema_v4.sql"),
-    },
-    Migration {
-        to: 5,
-        sql: include_str!("schema_v5.sql"),
-    },
-    Migration {
-        to: 6,
-        sql: include_str!("schema_v6.sql"),
-    },
-    Migration {
-        to: 7,
-        sql: include_str!("schema_v7.sql"),
-    },
-];
+/// Усі кроки в порядку зростання версії. Версія 8 — базова схема після заміни криптографії; бази версій 1–7
+/// не відкриваються.
+pub const MIGRATIONS: &[Migration] = &[Migration {
+    to: 8,
+    sql: include_str!("schema_v8.sql"),
+}];
+
+/// Найстаріша версія бази, яку ще можна довести до останньої: 0 (нова база) або перший крок списку й новіші.
+fn oldest_known(steps: &[Migration]) -> u32 {
+    steps.first().map_or(0, |step| step.to)
+}
 
 /// Доводить базу до останньої версії списку `steps`. База новіша за нього не змінюється.
 pub(crate) fn migrate(conn: &mut Connection, steps: &[Migration]) -> Result<(), StoreError> {
@@ -58,6 +38,10 @@ pub(crate) fn migrate(conn: &mut Connection, steps: &[Migration]) -> Result<(), 
     let known = steps.last().map_or(0, |step| step.to);
     if found > known {
         return Err(StoreError::SchemaTooNew { found, known });
+    }
+    // Бази до першого кроку списку (профілі до заміни криптографії) не доводяться: тексти їхніх кроків прибрано.
+    if found != 0 && found < oldest_known(steps) {
+        return Err(StoreError::Corrupt);
     }
     if found == 0 {
         let objects: i64 =

@@ -5,6 +5,7 @@
 //! якщо самі елементи вже дали більше половини, будується новий фільтр із новою сіллю (ADR-0034,
 //! ADR-0039). Звідси стала частка хибних збігів `0,5^k`, яка не залежить від кількості елементів.
 
+use qrier_crypto::hash::tagged;
 use qrier_crypto::tags::{DestTag, SECONDS_PER_EPOCH};
 use qrier_crypto::{Epoch, TagKey};
 use rand_core::CryptoRng;
@@ -121,14 +122,22 @@ pub struct Filter {
     hashes: usize,
 }
 
+/// Мітка тегованого хешу індексів фільтра.
+const CONTEXT_FILTER: &str = "qrier 2026-11-25 filter v1";
+
+/// Потік індексів елемента: `H_tag(«filter», salt ‖ item ‖ 0) ‖ H_tag(«filter», salt ‖ item ‖ 1)`, 64 байти —
+/// досить на [`MAX_HASHES`] слів по 4 байти. Сіль і елемент відкриті.
+fn stream(salt: &[u8; 32], item: &[u8]) -> [u8; 64] {
+    let mut out = [0u8; 64];
+    out[..32].copy_from_slice(&tagged(CONTEXT_FILTER, &[salt, item, &[0]]));
+    out[32..].copy_from_slice(&tagged(CONTEXT_FILTER, &[salt, item, &[1]]));
+    out
+}
+
 /// Індекси елемента: `u32_le(stream[4i .. 4i + 4]) & (m − 1)`. Довжина має бути степенем двійки.
 fn positions(salt: &[u8; 32], item: &[u8], bits: usize, hashes: usize) -> [usize; MAX_HASHES] {
     debug_assert!(bits.is_power_of_two() && hashes <= MAX_HASHES);
-    let mut stream = [0u8; MAX_HASHES * 4];
-    blake3::Hasher::new_keyed(salt)
-        .update(item)
-        .finalize_xof()
-        .fill(&mut stream[..hashes * 4]);
+    let stream = stream(salt, item);
     core::array::from_fn(|index| {
         let word = u32::from_le_bytes([
             stream[index * 4],
@@ -475,11 +484,15 @@ mod tests {
     #[test]
     fn positions_follow_the_published_definition() {
         let salt = [9u8; 32];
-        let mut stream = [0u8; 40];
-        blake3::Hasher::new_keyed(&salt)
-            .update(b"probe")
-            .finalize_xof()
-            .fill(&mut stream);
+        let mut stream = [0u8; 64];
+        stream[..32].copy_from_slice(&tagged(
+            "qrier 2026-11-25 filter v1",
+            &[&salt, b"probe", &[0]],
+        ));
+        stream[32..].copy_from_slice(&tagged(
+            "qrier 2026-11-25 filter v1",
+            &[&salt, b"probe", &[1]],
+        ));
         let got = positions(&salt, b"probe", 16_384, RECIPIENT_HASHES);
         for index in 0..RECIPIENT_HASHES {
             let word = u32::from_le_bytes(stream[index * 4..index * 4 + 4].try_into().unwrap());

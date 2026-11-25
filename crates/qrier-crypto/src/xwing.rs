@@ -130,15 +130,20 @@ impl HybridKemPublicKey {
         self.bytes
     }
 
-    /// Інкапсулює новий спільний секрет.
+    /// Інкапсулює новий спільний секрет. `pk_X` уже перевірено під час розбору.
+    ///
+    /// # Помилки
+    ///
+    /// Не буває: ключ перевірено в [`Self::from_bytes`]; `Result` — щоб виклики мали той самий вигляд, що й
+    /// декапсуляція.
     pub fn encapsulate<R: CryptoRng + ?Sized>(
         &self,
         rng: &mut R,
-    ) -> (HybridCiphertext, SharedSecret) {
+    ) -> Result<(HybridCiphertext, SharedSecret), CryptoError> {
         let (ct, ss) = self.key.encapsulate_with_rng(rng);
         let mut bytes = [0u8; HybridCiphertext::LEN];
         bytes.copy_from_slice(&ct);
-        (HybridCiphertext(bytes), SharedSecret::take(ss))
+        Ok((HybridCiphertext(bytes), SharedSecret::take(ss)))
     }
 }
 
@@ -279,7 +284,7 @@ mod tests {
         let mut rng = TestRng::new(b"xwing");
         let key = HybridKemSecretKey::generate(&mut rng);
         let public = HybridKemPublicKey::from_bytes(&key.public_key().to_bytes()).unwrap();
-        let (ct, sent) = public.encapsulate(&mut rng);
+        let (ct, sent) = public.encapsulate(&mut rng).unwrap();
         let ct = HybridCiphertext::from_bytes(&ct.to_bytes()).unwrap();
         assert_eq!(key.decapsulate(&ct).unwrap().as_bytes(), sent.as_bytes());
         let again = HybridKemSecretKey::from_seed(&key.to_seed());
@@ -290,7 +295,7 @@ mod tests {
     fn tampered_ml_kem_ciphertext_gives_another_secret_without_error() {
         let mut rng = TestRng::new(b"xwing tamper");
         let key = HybridKemSecretKey::generate(&mut rng);
-        let (ct, sent) = key.public_key().encapsulate(&mut rng);
+        let (ct, sent) = key.public_key().encapsulate(&mut rng).unwrap();
         let mut bytes = ct.to_bytes();
         bytes[0] ^= 1;
         let other = key

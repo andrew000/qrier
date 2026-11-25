@@ -1,7 +1,8 @@
 //! Обгортка Noise без вводу-виводу: шифрування лінка між двома вузлами.
 //!
-//! Патерни `Noise_XX_25519_ChaChaPoly_BLAKE2s` та `Noise_IK_25519_ChaChaPoly_BLAKE2s`, реалізація
-//! `snow`. До `prologue` входять версія протоколу і транспорт ([`NoisePrologue`]), тому будь-яка
+//! Патерни `Noise_XX_25519_ChaChaPoly_SHA256` та `Noise_IK_25519_ChaChaPoly_SHA256`, реалізація
+//! `snow` із власним резолвером: SHA-256 на `sha2` 0.11 і X25519, що відкидає нульовий результат обміну
+//! (рішення власника 2026-11-25). До `prologue` входять версія протоколу і транспорт ([`NoisePrologue`]), тому будь-яка
 //! розбіжність або підміна цих значень призводить до збою рукостискання.
 //!
 //! **Сам Noise тут класичний.** Постквантову властивість лінка дає `qrier-sync`: після рукостискання
@@ -56,17 +57,187 @@
 use core::fmt;
 
 use rand_core::CryptoRng;
+use sha2::{Digest, Sha256};
 use snow::Builder;
+use snow::params::{CipherChoice, DHChoice, HashChoice};
+use snow::resolvers::CryptoResolver;
+use snow::types::{Cipher, Dh, Hash, Random};
+use x25519_dalek::{PublicKey as X25519Public, StaticSecret};
 use zeroize::Zeroizing;
 
 use crate::CryptoError;
+use crate::aead;
 use crate::kem::x25519_public;
 
-const XX: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
-const IK: &str = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
+const XX: &str = "Noise_XX_25519_ChaChaPoly_SHA256";
+const IK: &str = "Noise_IK_25519_ChaChaPoly_SHA256";
 const KEY_LEN: usize = 32;
 
-/// Довжина хешу рукостискання (BLAKE2s).
+/// SHA-256 на `sha2` 0.11 з дерева крейта: вбудований SHA-256 `snow` 0.10 тягнув би `sha2` 0.10 (рішення власника
+/// 2026-11-25, питання 5).
+#[derive(Default)]
+struct Sha256Hash(Sha256);
+
+impl Hash for Sha256Hash {
+    fn name(&self) -> &'static str {
+        "SHA256"
+    }
+
+    fn block_len(&self) -> usize {
+        64
+    }
+
+    fn hash_len(&self) -> usize {
+        32
+    }
+
+    fn reset(&mut self) {
+        self.0 = Sha256::new();
+    }
+
+    fn input(&mut self, data: &[u8]) {
+        self.0.update(data);
+    }
+
+    fn result(&mut self, out: &mut [u8]) {
+        out[..32].copy_from_slice(&self.0.finalize_reset());
+    }
+}
+
+/// X25519 на `x25519-dalek`, як і решта крейта. Нульовий результат обміну — помилка `Dh` (рішення власника
+/// 2026-11-25, питання 5): вбудований X25519 `snow` 0.10 його не відкидає. Секрет
+/// затирається при знищенні.
+#[derive(Default)]
+struct X25519Dh {
+    secret: Zeroizing<[u8; KEY_LEN]>,
+    public: [u8; KEY_LEN],
+}
+
+impl Dh for X25519Dh {
+    fn name(&self) -> &'static str {
+        "25519"
+    }
+
+    fn pub_len(&self) -> usize {
+        KEY_LEN
+    }
+
+    fn priv_len(&self) -> usize {
+        KEY_LEN
+    }
+
+    fn set(&mut self, privkey: &[u8]) {
+        self.secret.copy_from_slice(&privkey[..KEY_LEN]);
+        self.public = x25519_public(&self.secret);
+    }
+
+    fn generate(&mut self, rng: &mut dyn Random) -> Result<(), snow::Error> {
+        rng.try_fill_bytes(&mut self.secret[..])?;
+        self.public = x25519_public(&self.secret);
+        Ok(())
+    }
+
+    fn pubkey(&self) -> &[u8] {
+        &self.public
+    }
+
+    fn privkey(&self) -> &[u8] {
+        &self.secret[..]
+    }
+
+    fn dh(&self, pubkey: &[u8], out: &mut [u8]) -> Result<(), snow::Error> {
+        let remote: [u8; KEY_LEN] = pubkey
+            .get(..KEY_LEN)
+            .and_then(|key| key.try_into().ok())
+            .ok_or(snow::Error::Dh)?;
+        let shared = StaticSecret::from(*self.secret).diffie_hellman(&X25519Public::from(remote));
+        if !shared.was_contributory() {
+            return Err(snow::Error::Dh);
+        }
+        out[..KEY_LEN].copy_from_slice(shared.as_bytes());
+        Ok(())
+    }
+}
+
+/// ChaCha20-Poly1305 Noise (nonce — 4 нульові байти ‖ лічильник, LE; Noise §12.3) на `chacha20poly1305` 0.11
+/// крейта. Ключ затирається при знищенні.
+#[derive(Default)]
+struct ChaChaPoly(Zeroizing<[u8; KEY_LEN]>);
+
+impl ChaChaPoly {
+    fn nonce(counter: u64) -> [u8; 12] {
+        let mut nonce = [0u8; 12];
+        nonce[4..].copy_from_slice(&counter.to_le_bytes());
+        nonce
+    }
+}
+
+impl Cipher for ChaChaPoly {
+    fn name(&self) -> &'static str {
+        "ChaChaPoly"
+    }
+
+    fn set(&mut self, key: &[u8; KEY_LEN]) {
+        self.0.copy_from_slice(key);
+    }
+
+    fn encrypt(&self, nonce: u64, authtext: &[u8], plaintext: &[u8], out: &mut [u8]) -> usize {
+        // Шифрування з дійсним ключем і nonce не має помилок; `snow` дає `out` потрібної довжини.
+        let wire = aead::seal(&self.0, &Self::nonce(nonce), authtext, plaintext)
+            .unwrap_or_else(|_| unreachable!("ChaCha20-Poly1305 шифрує завжди"));
+        out[..wire.len()].copy_from_slice(&wire);
+        wire.len()
+    }
+
+    fn decrypt(
+        &self,
+        nonce: u64,
+        authtext: &[u8],
+        ciphertext: &[u8],
+        out: &mut [u8],
+    ) -> Result<usize, snow::Error> {
+        let plain = aead::open(&self.0, &Self::nonce(nonce), authtext, ciphertext)
+            .map_err(|_| snow::Error::Decrypt)?;
+        out[..plain.len()].copy_from_slice(&plain);
+        Ok(plain.len())
+    }
+}
+
+/// Випадковість ефемерних ключів Noise — генератор ОС, як і раніше в `snow` (`getrandom`).
+struct OsRandom;
+
+impl Random for OsRandom {
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), snow::Error> {
+        getrandom::fill(dest).map_err(|_| snow::Error::Rng)
+    }
+}
+
+/// Резолвер Qrier (рішення власника 2026-11-25, питання 5): SHA-256 на `sha2` 0.11, X25519 з перевіркою
+/// нульового результату, ChaCha20-Poly1305 крейта, випадковість ОС. Вбудованого резолвера `snow` немає:
+/// без нього `snow` не тягне ні `sha2` 0.10, ні `blake2`, ні власних `curve25519-dalek` і `chacha20poly1305`.
+struct Resolver;
+
+impl CryptoResolver for Resolver {
+    fn resolve_rng(&self) -> Option<Box<dyn Random>> {
+        Some(Box::new(OsRandom))
+    }
+
+    fn resolve_dh(&self, choice: &DHChoice) -> Option<Box<dyn Dh>> {
+        matches!(choice, DHChoice::Curve25519).then(|| Box::new(X25519Dh::default()) as Box<dyn Dh>)
+    }
+
+    fn resolve_hash(&self, choice: &HashChoice) -> Option<Box<dyn Hash>> {
+        matches!(choice, HashChoice::SHA256)
+            .then(|| Box::new(Sha256Hash::default()) as Box<dyn Hash>)
+    }
+
+    fn resolve_cipher(&self, choice: &CipherChoice) -> Option<Box<dyn Cipher>> {
+        matches!(choice, CipherChoice::ChaChaPoly)
+            .then(|| Box::new(ChaChaPoly::default()) as Box<dyn Cipher>)
+    }
+}
+
+/// Довжина хешу рукостискання (SHA-256).
 pub const HANDSHAKE_HASH_LEN: usize = 32;
 /// Найбільша довжина одного повідомлення Noise [Noise §3].
 pub const MAX_MESSAGE_LEN: usize = 65_535;
@@ -170,7 +341,7 @@ fn builder<'a>(
     prologue: &'a [u8],
 ) -> Result<Builder<'a>, CryptoError> {
     let params = name.parse().map_err(noise_error)?;
-    let builder = Builder::new(params)
+    let builder = Builder::with_resolver(params, Box::new(Resolver))
         .local_private_key(&local[..])
         .map_err(noise_error)?
         .prologue(prologue)

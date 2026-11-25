@@ -31,10 +31,17 @@ fuzz_target!(|data: &[u8]| {
         let mut pool = PreKeyPool::new(&mut rng);
         let tag_key = TagKey::generate(&mut rng);
         let prekey = pool.generate_one_time(&mut rng).unwrap();
-        let card = PreKeyBundle::create(&bob, &prekey, &tag_key, NOW + 1, &mut rng)
-            .unwrap()
-            .verify(NOW)
-            .unwrap();
+        let card = PreKeyBundle::create(
+            &bob,
+            &prekey,
+            &tag_key,
+            &TagKey::from_bytes(&[0x52; 32]),
+            NOW + 1,
+            &mut rng,
+        )
+        .unwrap()
+        .verify(NOW)
+        .unwrap();
         let mut session = Session::initiate(
             &alice,
             &card,

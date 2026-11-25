@@ -4,17 +4,18 @@
 //! `handshake_hash ‖ ss`. Підпису немає: identity-підпис тут заборонений `AGENTS.md` §3, а так
 //! зберігається заперечуваність (ADR-0040). Сталі 8 слотів приховують кількість кандидатів.
 
-use qrier_crypto::kdf::derive_key;
+use qrier_crypto::kdf::hmac;
 use qrier_crypto::{Epoch, NodeId};
 use rand_core::CryptoRng;
+use subtle::ConstantTimeEq;
 
 use crate::command::SessionKeys;
 use crate::filter::{Filter, recognition_window};
 use crate::link::Role;
 use crate::wire::{PREFIX_LEN, REVEAL_SLOT_LEN, REVEAL_SLOTS};
 
-const CONTEXT_REVEAL: &str = "qrier 2026-11-06 reveal v1";
-const CONTEXT_CONTACT: &str = "qrier 2026-11-06 contact v1";
+const CONTEXT_REVEAL: &str = "qrier 2026-11-25 reveal v1";
+const CONTEXT_CONTACT: &str = "qrier 2026-11-25 contact v1";
 
 const fn role_byte(role: Role) -> u8 {
     match role {
@@ -31,10 +32,10 @@ pub fn reveal_slot(
     sender_send_key: &[u8; 32],
     sender_recv_key: &[u8; 32],
 ) -> [u8; REVEAL_SLOT_LEN] {
-    let key = derive_key(
-        CONTEXT_REVEAL,
+    let key = hmac(
+        binding,
         &[
-            binding,
+            CONTEXT_REVEAL.as_bytes(),
             &[role_byte(sender)],
             sender_send_key,
             sender_recv_key,
@@ -48,7 +49,7 @@ pub fn reveal_slot(
 /// Префікс контакту: має сенс лише для того, хто вже знає `node_id`, і лише на цьому лінку.
 #[must_use]
 pub fn contact_prefix(binding: &[u8; 32], node: &NodeId) -> [u8; PREFIX_LEN] {
-    let key = derive_key(CONTEXT_CONTACT, &[binding, node.as_bytes()]);
+    let key = hmac(binding, &[CONTEXT_CONTACT.as_bytes(), node.as_bytes()]);
     let mut prefix = [0u8; PREFIX_LEN];
     prefix.copy_from_slice(&key[..PREFIX_LEN]);
     prefix
@@ -110,12 +111,9 @@ pub(crate) fn build_slots<R: CryptoRng + ?Sized>(
     slots.concat()
 }
 
-/// Сталий час на одне порівняння: `blake3::Hash` порівнюється без раннього виходу.
+/// Сталий час на одне порівняння (`subtle`): без раннього виходу.
 fn same(a: &[u8; REVEAL_SLOT_LEN], b: &[u8]) -> bool {
-    let (mut left, mut right) = ([0u8; 32], [0u8; 32]);
-    left[..REVEAL_SLOT_LEN].copy_from_slice(a);
-    right[..REVEAL_SLOT_LEN].copy_from_slice(b);
-    blake3::Hash::from_bytes(left) == blake3::Hash::from_bytes(right)
+    b.len() == REVEAL_SLOT_LEN && bool::from(a[..].ct_eq(b))
 }
 
 /// Шукає сесію, якій належить слот співрозмовника. Обходить усі сесії й усі слоти: час не залежить

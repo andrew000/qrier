@@ -1,4 +1,5 @@
-//! Розбір ключів і ciphertext гібридного KEM, декапсуляція й інкапсуляція без паніки.
+//! Розбір ключів і ciphertext X-Wing і ключів з автентифікацією, декапсуляція й інкапсуляція без паніки;
+//! перевірка відкритого ключа X25519 збігається з означенням: канонічне кодування і ненульовий обмін.
 
 #![no_main]
 
@@ -8,7 +9,17 @@ use std::sync::OnceLock;
 
 use common::{TestRng, patched};
 use libfuzzer_sys::fuzz_target;
-use qrier_crypto::{HybridCiphertext, HybridKemPublicKey, HybridKemSecretKey};
+use qrier_crypto::xwing::check_x25519_public;
+use qrier_crypto::{AuthKemPublicKey, HybridCiphertext, HybridKemPublicKey, HybridKemSecretKey};
+use x25519_dalek::{PublicKey, StaticSecret};
+
+/// `p = 2^255 − 19`, little-endian: незалежне від крейта означення канонічності.
+const P: [u8; 32] = {
+    let mut p = [0xff; 32];
+    p[0] = 0xed;
+    p[31] = 0x7f;
+    p
+};
 
 static KEY: OnceLock<HybridKemSecretKey> = OnceLock::new();
 
@@ -18,6 +29,25 @@ fuzz_target!(|data: &[u8]| {
 
     if let Ok(public) = HybridKemPublicKey::from_bytes(data) {
         assert_eq!(&public.to_bytes()[..], data);
+    }
+    if let Ok(public) = AuthKemPublicKey::from_bytes(data) {
+        assert_eq!(&public.to_bytes()[..], data);
+    }
+    if let Some(u) = data.first_chunk::<32>() {
+        let canonical = u[31] & 0x80 == 0
+            && u.iter()
+                .rev()
+                .zip(P.iter().rev())
+                .find(|(a, b)| a != b)
+                .is_some_and(|(a, b)| a < b);
+        let contributory = StaticSecret::from([0x77; 32])
+            .diffie_hellman(&PublicKey::from(*u))
+            .was_contributory();
+        assert_eq!(
+            check_x25519_public(u).is_ok(),
+            canonical && contributory,
+            "{u:02x?}"
+        );
     }
     if let Ok(ciphertext) = HybridCiphertext::from_bytes(data) {
         assert_eq!(&ciphertext.to_bytes()[..], data);

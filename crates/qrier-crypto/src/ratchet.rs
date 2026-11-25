@@ -4,8 +4,8 @@
 //! `docs/protocol/crypto.md`):
 //!
 //! - **Рідкісний PQ-крок.** Ланцюги нумеруються лічильником `g`. Ланцюг `g`, де `(g + 1) % K == 0`,
-//!   публікує ключ ML-KEM; наступний ланцюг несе ciphertext і підмішує секрет у корінь через
-//!   комбайнер гібридного KEM.
+//!   публікує ключ X-Wing; наступний ланцюг несе його шифротекст і підмішує секрет у корінь разом із виходом
+//!   DH (KDF_RK, рішення власника 2026-11-25).
 //! - **Стійкість до втрат.** `ek` і `ct` повторюються в кожному повідомленні ланцюга: у DTN
 //!   перше повідомлення ланцюга може загубитися або прийти останнім.
 //! - **Лінивий крок відправника.** Новий ключ X25519 і крок надсилання виконуються під час
@@ -25,11 +25,12 @@ use crate::CryptoError;
 use crate::aead;
 use crate::kdf::{kdf_chain, kdf_root, length_mask};
 use crate::kem::{
-    ML_KEM_CT_LEN, ML_KEM_EK_LEN, ML_KEM_SEED_LEN, X25519_LEN, combine, ml_kem_check_ek,
-    ml_kem_decapsulate, ml_kem_ek_from_seed, ml_kem_encapsulate, x25519_dh, x25519_public,
+    X25519_LEN, XWING_CT_LEN, XWING_EK_LEN, XWING_SEED_LEN, x25519_dh, x25519_public,
+    xwing_check_ek, xwing_decapsulate, xwing_ek_from_seed, xwing_encapsulate,
 };
 
-const STATE_VERSION: u8 = 1;
+/// Версія 2: зерно, ключ і шифротекст PQ-кроку — X-Wing (рішення власника 2026-11-25).
+const STATE_VERSION: u8 = 2;
 const NONCE_LEN: usize = 24;
 const HEADER_BASE_LEN: usize = X25519_LEN + 4 + 4 + 1;
 const FLAG_EK: u8 = 1;
@@ -104,8 +105,8 @@ struct Header {
     dh: [u8; X25519_LEN],
     previous: u32,
     number: u32,
-    ek: Option<Box<[u8; ML_KEM_EK_LEN]>>,
-    ct: Option<Box<[u8; ML_KEM_CT_LEN]>>,
+    ek: Option<Box<[u8; XWING_EK_LEN]>>,
+    ct: Option<Box<[u8; XWING_CT_LEN]>>,
 }
 
 impl Header {
@@ -114,11 +115,11 @@ impl Header {
         let mut extra = 0;
         if self.ek.is_some() {
             flags |= FLAG_EK;
-            extra += ML_KEM_EK_LEN;
+            extra += XWING_EK_LEN;
         }
         if self.ct.is_some() {
             flags |= FLAG_CT;
-            extra += ML_KEM_CT_LEN;
+            extra += XWING_CT_LEN;
         }
         let mut out = Vec::with_capacity(HEADER_BASE_LEN + extra);
         out.extend_from_slice(&self.dh);
@@ -144,12 +145,12 @@ impl Header {
             return Err(CryptoError::InvalidEncoding);
         }
         let ek = if flags & FLAG_EK != 0 {
-            Some(Box::new(reader.array::<ML_KEM_EK_LEN>()?))
+            Some(Box::new(reader.array::<XWING_EK_LEN>()?))
         } else {
             None
         };
         let ct = if flags & FLAG_CT != 0 {
-            Some(Box::new(reader.array::<ML_KEM_CT_LEN>()?))
+            Some(Box::new(reader.array::<XWING_CT_LEN>()?))
         } else {
             None
         };
@@ -260,10 +261,10 @@ pub(crate) struct Ratchet {
     previous_send: u32,
     chain: u64,
     pending_send: bool,
-    my_decapsulation: Option<Box<Zeroizing<[u8; ML_KEM_SEED_LEN]>>>,
-    peer_ek: Option<Box<[u8; ML_KEM_EK_LEN]>>,
-    send_ek: Option<Box<[u8; ML_KEM_EK_LEN]>>,
-    send_ct: Option<Box<[u8; ML_KEM_CT_LEN]>>,
+    my_decapsulation: Option<Box<Zeroizing<[u8; XWING_SEED_LEN]>>>,
+    peer_ek: Option<Box<[u8; XWING_EK_LEN]>>,
+    send_ek: Option<Box<[u8; XWING_EK_LEN]>>,
+    send_ct: Option<Box<[u8; XWING_CT_LEN]>>,
     skipped: Vec<SkippedKey>,
 }
 
@@ -301,31 +302,33 @@ impl Ratchet {
         let remote = self.dh_remote.ok_or(CryptoError::InvalidEncoding)?;
         let mut secret = Zeroizing::new([0u8; X25519_LEN]);
         rng.fill_bytes(&mut secret[..]);
-        let public = x25519_public(&secret);
         let dh = x25519_dh(&secret, &remote)?;
 
-        let input: Key = if carries_ct(self.chain, self.k) {
+        // PQ-крок: KDF_RK над DH і секретом X-Wing (рішення власника 2026-11-25, питання 2).
+        let shared = if carries_ct(self.chain, self.k) {
             let ek = self.peer_ek.take().ok_or(CryptoError::InvalidEncoding)?;
-            let (ct, shared) = ml_kem_encapsulate(&ek, rng)?;
-            let combined = combine(&shared, &dh, &ct, &public, &ek, &remote);
+            let (ct, shared) = xwing_encapsulate(&ek, rng)?;
             self.send_ct = Some(Box::new(ct));
-            Zeroizing::new(*combined.as_bytes())
+            Some(shared)
         } else {
             self.send_ct = None;
-            dh
+            None
         };
 
         self.send_ek = if publishes_ek(self.chain, self.k) {
-            let mut seed = Zeroizing::new([0u8; ML_KEM_SEED_LEN]);
+            let mut seed = Zeroizing::new([0u8; XWING_SEED_LEN]);
             rng.fill_bytes(&mut seed[..]);
-            let ek = ml_kem_ek_from_seed(&seed);
+            let ek = xwing_ek_from_seed(&seed);
             self.my_decapsulation = Some(Box::new(seed));
             Some(Box::new(ek))
         } else {
             None
         };
 
-        let (root, chain, next_header) = kdf_root(&self.root, &input);
+        let (root, chain, next_header) = match &shared {
+            Some(shared) => kdf_root(&self.root, &[&dh[..], shared.as_bytes()]),
+            None => kdf_root(&self.root, &[&dh[..]]),
+        };
         self.root = root;
         self.send_header = Some(Box::new(core::mem::replace(
             &mut self.next_send_header,
@@ -512,25 +515,24 @@ impl Ratchet {
         // Секрет виконав свою роль і стирається тут: наступний крок надсилання створить новий.
         let secret = self.dh_secret.take().ok_or(CryptoError::InvalidEncoding)?;
         let dh = x25519_dh(&secret, &header.dh)?;
-        let input: Key = if let Some(ct) = &header.ct {
+        let shared = if let Some(ct) = &header.ct {
             let seed = self
                 .my_decapsulation
                 .take()
                 .ok_or(CryptoError::InvalidEncoding)?;
-            let shared = ml_kem_decapsulate(&seed, ct);
-            let ek = ml_kem_ek_from_seed(&seed);
-            let public = x25519_public(&secret);
-            let combined = combine(&shared, &dh, ct, &header.dh, &ek, &public);
-            Zeroizing::new(*combined.as_bytes())
+            Some(xwing_decapsulate(&seed, ct)?)
         } else {
-            dh
+            None
         };
         if let Some(ek) = &header.ek {
-            ml_kem_check_ek(ek)?;
+            xwing_check_ek(ek)?;
             self.peer_ek = Some(ek.clone());
         }
 
-        let (root, chain, next_header) = kdf_root(&self.root, &input);
+        let (root, chain, next_header) = match &shared {
+            Some(shared) => kdf_root(&self.root, &[&dh[..], shared.as_bytes()]),
+            None => kdf_root(&self.root, &[&dh[..]]),
+        };
         self.root = root;
         self.recv_header = Some(Box::new(core::mem::replace(
             &mut self.next_recv_header,
@@ -623,10 +625,10 @@ impl Ratchet {
         };
         let mut plain_header = HEADER_BASE_LEN;
         if ek {
-            plain_header += ML_KEM_EK_LEN;
+            plain_header += XWING_EK_LEN;
         }
         if ct {
-            plain_header += ML_KEM_CT_LEN;
+            plain_header += XWING_CT_LEN;
         }
         2 + NONCE_LEN + plain_header + aead::TAG_LEN + aead::TAG_LEN
     }
@@ -758,24 +760,24 @@ impl Ratchet {
         let chain = reader.u64()?;
         let pending_send = reader.present()?;
         let my_decapsulation = if reader.present()? {
-            let mut seed = Zeroizing::new([0u8; ML_KEM_SEED_LEN]);
-            seed.copy_from_slice(reader.take(ML_KEM_SEED_LEN)?);
+            let mut seed = Zeroizing::new([0u8; XWING_SEED_LEN]);
+            seed.copy_from_slice(reader.take(XWING_SEED_LEN)?);
             Some(seed)
         } else {
             None
         };
         let peer_ek = if reader.present()? {
-            Some(Box::new(reader.array::<ML_KEM_EK_LEN>()?))
+            Some(Box::new(reader.array::<XWING_EK_LEN>()?))
         } else {
             None
         };
         let send_ek = if reader.present()? {
-            Some(Box::new(reader.array::<ML_KEM_EK_LEN>()?))
+            Some(Box::new(reader.array::<XWING_EK_LEN>()?))
         } else {
             None
         };
         let send_ct = if reader.present()? {
-            Some(Box::new(reader.array::<ML_KEM_CT_LEN>()?))
+            Some(Box::new(reader.array::<XWING_CT_LEN>()?))
         } else {
             None
         };
@@ -849,9 +851,9 @@ fn open_header<'a>(
     let plain_len = header_len.checked_sub(aead::TAG_LEN)?;
     if ![
         HEADER_BASE_LEN,
-        HEADER_BASE_LEN + ML_KEM_EK_LEN,
-        HEADER_BASE_LEN + ML_KEM_CT_LEN,
-        HEADER_BASE_LEN + ML_KEM_EK_LEN + ML_KEM_CT_LEN,
+        HEADER_BASE_LEN + XWING_EK_LEN,
+        HEADER_BASE_LEN + XWING_CT_LEN,
+        HEADER_BASE_LEN + XWING_EK_LEN + XWING_CT_LEN,
     ]
     .contains(&plain_len)
         || rest.len() < header_len
@@ -980,7 +982,7 @@ mod tests {
         let before = a.to_bytes();
         assert_eq!(
             a.encrypt(b"x", b"", &mut rng).unwrap_err(),
-            CryptoError::KemFailure
+            CryptoError::InvalidKey
         );
         assert_eq!(&*a.to_bytes(), &*before);
     }
@@ -994,7 +996,7 @@ mod tests {
         b.decrypt(&wire, b"", 0).unwrap();
         assert!(b.pending_send && b.peer_ek.is_some());
 
-        b.peer_ek = Some(Box::new([0xffu8; ML_KEM_EK_LEN]));
+        b.peer_ek = Some(Box::new([0xffu8; XWING_EK_LEN]));
         let before = b.to_bytes();
         assert_eq!(
             b.encrypt(b"2", b"", &mut rng).unwrap_err(),
@@ -1025,7 +1027,7 @@ mod tests {
         assert_eq!(&*a.to_bytes(), &*before);
     }
 
-    /// Недійсний ключ ML-KEM у заголовку виявляється одразу, а не на наступному кроці.
+    /// Недійсний ключ X-Wing у заголовку виявляється одразу, а не на наступному кроці.
     #[test]
     fn invalid_peer_encapsulation_key_is_rejected() {
         let (mut a, mut b, mut rng) = pair(1, b"bad ek");
@@ -1034,7 +1036,7 @@ mod tests {
 
         let mut malicious = b.clone();
         malicious.step_send(&mut rng).unwrap();
-        malicious.send_ek = Some(Box::new([0xffu8; ML_KEM_EK_LEN]));
+        malicious.send_ek = Some(Box::new([0xffu8; XWING_EK_LEN]));
         let forged = malicious.encrypt(b"2", b"", &mut rng).unwrap();
         let before = a.to_bytes();
         assert_eq!(
@@ -1100,7 +1102,7 @@ mod tests {
                     receiver.decrypt(&wire, b"", 0).unwrap();
                 }
                 let (mut sender, mut receiver) = if offset % 2 == 0 { (a, b) } else { (b, a) };
-                // Копія включає сторону, що отримає наступний ciphertext, а отже її секрет ML-KEM.
+                // Копія включає сторону, що отримає наступний ciphertext, а отже її зерно X-Wing.
                 let mut attacker_root = sender.root.clone();
                 let mut stolen_seed = receiver.my_decapsulation.clone();
                 let mut stolen_seed_sender = sender.my_decapsulation.clone();
@@ -1115,21 +1117,18 @@ mod tests {
                     let remote = sender.dh_remote.unwrap();
                     let secret = sender.dh_secret.as_ref().unwrap();
                     let dh = x25519_dh(secret, &remote).unwrap();
-                    let input: Key = if carries_ct(chain, k) {
+                    attacker_root = if carries_ct(chain, k) {
                         let ct = sender.send_ct.as_ref().unwrap();
-                        let public = x25519_public(secret);
-                        // Секрет ML-KEM відомий лише за викраденим зерном.
+                        // Секрет X-Wing відомий лише за викраденим зерном.
                         let seed = stolen_seed.take();
-                        let (shared, ek) = match &seed {
-                            Some(seed) => (ml_kem_decapsulate(seed, ct), ml_kem_ek_from_seed(seed)),
-                            None => (Zeroizing::new([0u8; 32]), [0u8; ML_KEM_EK_LEN]),
+                        let shared = match &seed {
+                            Some(seed) => *xwing_decapsulate(seed, ct).unwrap().as_bytes(),
+                            None => [0u8; 32],
                         };
-                        let combined = combine(&shared, &dh, ct, &public, &ek, &remote);
-                        Zeroizing::new(*combined.as_bytes())
+                        kdf_root(&attacker_root, &[&dh[..], &shared]).0
                     } else {
-                        dh
+                        kdf_root(&attacker_root, &[&dh[..]]).0
                     };
-                    attacker_root = kdf_root(&attacker_root, &input).0;
 
                     if *attacker_root != *sender.root {
                         recovered_after = Some(steps);
@@ -1159,7 +1158,7 @@ mod tests {
             receiver.decrypt(&wire, b"", 0).unwrap();
             let secret = sender.dh_secret.as_ref().unwrap();
             let dh = x25519_dh(secret, &sender.dh_remote.unwrap()).unwrap();
-            attacker_root = kdf_root(&attacker_root, &dh).0;
+            attacker_root = kdf_root(&attacker_root, &[&dh[..]]).0;
             assert_eq!(*attacker_root, *sender.root);
             core::mem::swap(&mut sender, &mut receiver);
         }
@@ -1201,7 +1200,7 @@ mod tests {
     fn header_length_is_masked_for_every_message() {
         for (k, plain_len) in [
             (4u32, HEADER_BASE_LEN + aead::TAG_LEN),
-            (1u32, HEADER_BASE_LEN + ML_KEM_EK_LEN + aead::TAG_LEN),
+            (1u32, HEADER_BASE_LEN + XWING_EK_LEN + aead::TAG_LEN),
         ] {
             let (mut a, _, mut rng) = pair(k, b"masked length");
             let fields: Vec<[u8; 2]> = (0..32)
@@ -1295,7 +1294,7 @@ mod tests {
         assert_ne!(base, body_aad(&ad, b"ab", b"x"), "заголовок");
     }
 
-    /// Секрет ML-KEM видаляється після використання.
+    /// Зерно X-Wing видаляється після використання.
     #[test]
     fn kem_seed_is_erased_after_the_ciphertext_arrives() {
         let (mut a, mut b, mut rng) = pair(1, b"erase");

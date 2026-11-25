@@ -3,8 +3,8 @@
 mod common;
 
 use common::{
-    BLE, Meeting, NOW, STREAM, STREAM_LOW, Spec, bundle, commands, events, expect_abort, label,
-    node, node_with, proof, stranger,
+    BLE, Meeting, NOW, STREAM, STREAM_LOW, Spec, bundle, commands, events, expect_abort,
+    independent_tagged, label, node, node_with, proof, stranger,
 };
 use qrier_store::{Incoming, Limits, Store};
 use qrier_sync::{
@@ -367,11 +367,13 @@ fn missing_last_index(k: usize, bytes: usize, item: &[u8]) -> ([u8; 32], Vec<u8>
     let mask = bytes * 8 - 1;
     for attempt in 0u8..=255 {
         let salt = [attempt; 32];
-        let mut stream = vec![0u8; k * 4];
-        blake3::Hasher::new_keyed(&salt)
-            .update(item)
-            .finalize_xof()
-            .fill(&mut stream);
+        let mut stream =
+            independent_tagged("qrier 2026-11-25 filter v1", &[&salt, item, &[0]]).to_vec();
+        stream.extend_from_slice(&independent_tagged(
+            "qrier 2026-11-25 filter v1",
+            &[&salt, item, &[1]],
+        ));
+        stream.truncate(k * 4);
         let positions: Vec<usize> = stream
             .as_chunks::<4>()
             .0

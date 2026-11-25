@@ -383,7 +383,7 @@ impl Node {
                     Err(error) => Err(StoreError::Crypto(error)),
                 }
             })?;
-        Ok(PreKeyBundle::create_v2(
+        Ok(PreKeyBundle::create(
             &self.me,
             &prekey,
             &self.card_key(index),

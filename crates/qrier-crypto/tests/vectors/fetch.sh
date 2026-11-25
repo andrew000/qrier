@@ -26,9 +26,8 @@ fetch_acvp ML-DSA-keyGen-FIPS204 e67ee6540d40e11506c3c4e3b1f79fc1cefcd49820db99f
 fetch_acvp ML-DSA-sigGen-FIPS204 72dcaf5f69853ca267ccd16af9cb40949786aca0fcfbf05d1ebeba132b93af22 ML-DSA-65
 fetch_acvp ML-DSA-sigVer-FIPS204 47cdd6314c7f746d02421ffcba89d4dbc7bb875ac49e07a029fdfc26fba55437 ML-DSA-65
 
-curl -fsSL -o blake3-test-vectors.json \
-    https://raw.githubusercontent.com/BLAKE3-team/BLAKE3/1.8.2/test_vectors/test_vectors.json
-echo "dcb91ea8accc77e6d6e632af7cdc1a99a9f3ae78cf648da595c7d064db32f624  blake3-test-vectors.json" | sha256sum -c --quiet -
+# X-Wing, RFC 5869 і RFC 4231 витягнуто з текстів чернеток і RFC скриптами spikes/crypto-v2/vectors/ (SHA-256 текстів —
+# docs/research/crypto-v2.md); тут не завантажуються.
 
 # Вектори cacophony беруться зі закріпленого крейта `snow` у реєстрі Cargo: мережа не потрібна.
 cacophony="$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/snow-0.10.0/tests/vectors/cacophony.txt)"

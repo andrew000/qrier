@@ -5,9 +5,9 @@ mod common;
 
 use common::{
     Established, LABEL, ROOM, STREAM, STREAM_LOW, TestRng, clone_keys, events, expect_abort,
-    independent_key, independent_slot, local_with, meet_responder, mirror, rekey_responder,
-    reveal_message, revealed_contact, session_keys, up_to_reveal, up_to_reveal_initiator, vector,
-    window_tags,
+    independent_hmac, independent_key, independent_slot, local_with, meet_responder, mirror,
+    rekey_responder, reveal_message, revealed_contact, session_keys, up_to_reveal,
+    up_to_reveal_initiator, vector, window_tags,
 };
 use qrier_crypto::NodeId;
 use qrier_crypto::kdf::derive_key;
@@ -96,7 +96,7 @@ fn slot_of_another_handshake_is_refused() {
     let mut other_hash = setup.peer.hash.clone();
     other_hash[0] ^= 1;
     let binding = independent_key(
-        "qrier 2026-11-06 link-binding v1",
+        "qrier 2026-11-25 link-binding v1",
         &other_hash,
         &setup.peer.ss,
     );
@@ -113,7 +113,7 @@ fn slot_of_another_hybrid_secret_is_refused() {
     let mut other_ss = setup.peer.ss.clone();
     other_ss[0] ^= 1;
     let binding = independent_key(
-        "qrier 2026-11-06 link-binding v1",
+        "qrier 2026-11-25 link-binding v1",
         &setup.peer.hash,
         &other_ss,
     );
@@ -134,10 +134,10 @@ fn stranger_who_knows_only_the_node_id_cannot_forge_a_slot() {
         independent_slot(&binding, 1, node.as_bytes(), node.as_bytes()),
         independent_slot(&binding, 0, node.as_bytes(), &[0; 32]),
         independent_slot(&binding, 0, &[0; 32], node.as_bytes()),
-        derive_key("qrier 2026-11-06 reveal v1", &[&binding, node.as_bytes()])[..16]
+        derive_key("qrier 2026-11-25 reveal v1", &[&binding, node.as_bytes()])[..16]
             .try_into()
             .unwrap(),
-        blake3::keyed_hash(node.as_bytes(), &binding).as_bytes()[..16]
+        independent_hmac(node.as_bytes(), &[&binding])[..16]
             .try_into()
             .unwrap(),
         [0; 16],

@@ -6,9 +6,9 @@
 //! identity-ключем і не прив'язаний до нього, а розходиться лише через deniable-сесії.
 //!
 //! ```text
-//! ck' = BLAKE3-keyed_hash(ck, 0x01),  mk = BLAKE3-keyed_hash(ck, 0x02)
-//! body_key   = BLAKE3-derive_key("qrier 2026-11-04 sender-key-body v1",
-//!                  mk ‖ chain_id (16) ‖ counter (4, LE) ‖ BLAKE3(aad))
+//! ck' = HMAC-SHA-256(ck, 0x02),  mk = HMAC-SHA-256(ck, 0x01)
+//! body_key   = HKDF-SHA-256(0, mk, "qrier 2026-11-25 sender-key-body v1" ‖ chain_id (16) ‖ counter (4, LE) ‖
+//!                  H_tag("qrier 2026-11-25 sender-key-aad v1", aad))
 //! ciphertext = ChaCha20-Poly1305(body_key, nonce = 0, aad = "", plaintext)
 //! signature  = Ed25519(chain_id ‖ counter ‖ ciphertext)
 //! wire       = chain_id ‖ counter ‖ ciphertext ‖ signature
@@ -68,7 +68,8 @@ use zeroize::Zeroizing;
 
 use crate::CryptoError;
 use crate::aead;
-use crate::kdf::{CONTEXT_SENDER_KEY_BODY, derive_key, kdf_chain};
+use crate::hash::tagged;
+use crate::kdf::{CONTEXT_SENDER_KEY_AAD, CONTEXT_SENDER_KEY_BODY, hkdf, kdf_chain};
 use crate::ratchet::{Reader, SKIPPED_KEY_TTL_SECONDS};
 
 const STATE_VERSION: u8 = 1;
@@ -99,15 +100,19 @@ fn body_key(
     counter: u32,
     aad: &[u8],
 ) -> Key {
-    derive_key(
-        CONTEXT_SENDER_KEY_BODY,
+    let mut key = Zeroizing::new([0u8; KEY_LEN]);
+    hkdf(
+        &[0u8; 32],
+        &[message_key],
         &[
-            message_key,
+            CONTEXT_SENDER_KEY_BODY.as_bytes(),
             chain_id,
             &counter.to_le_bytes(),
-            blake3::hash(aad).as_bytes(),
+            &tagged(CONTEXT_SENDER_KEY_AAD, &[aad]),
         ],
-    )
+        &mut key[..],
+    );
+    key
 }
 
 /// Те, що підписує ефемерний ключ ланцюга: `chain_id ‖ counter ‖ ciphertext`. Цей ключ не підписує

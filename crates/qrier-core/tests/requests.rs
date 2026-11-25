@@ -625,7 +625,10 @@ fn request_messages_travel_by_the_first_contact_tag_and_session_tags_follow_the_
     let (mut a, mut b, mut k) = (
         party("tags stranger"),
         party("tags receiver"),
-        party("tags courier"),
+        // Мітка кур'єра підібрана так, щоб фільтр адресата кур'єра не дав хибного збігу з тегом сесії `four`
+        // (тоді `a` віддав би копію з `copies = 0`, і кур'єр її не зберіг би, ADR-0063): хибний збіг — властивість
+        // фільтра, а не те, що тут перевіряється.
+        party("tags courier k"),
     );
     let card_b = b.card();
     a.node.add_contact(&card_b, NOW).unwrap();

@@ -89,6 +89,7 @@ impl Stranger {
             &self.me,
             &pool.last_resort_public(),
             &tag_key,
+            &TagKey::from_bytes(&[0x52; 32]),
             NOW + 365 * 86_400,
             &mut self.rng,
         )
