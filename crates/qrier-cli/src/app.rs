@@ -8,6 +8,7 @@
 //! qrier-cli add-contact <профіль> <секрети> <файл.qrier-card> [--mutual]
 //! qrier-cli verify <профіль> <секрети> <node_id>
 //! qrier-cli fingerprint <node_id> | fingerprint <профіль> <секрети>
+//! qrier-cli bench-fingerprint [--repeat N] [--m <МіБ> --t <N>]
 //! qrier-cli send <профіль> <секрети> <node_id> <текст> [--short]
 //! qrier-cli inbox <профіль> <секрети>
 //! qrier-cli pin <профіль> <секрети> --own|--second-profile|--nuke
@@ -222,6 +223,7 @@ where
             writeln!(env.out, "fingerprint {}", Fingerprint::of(&node))?;
             Ok(())
         }
+        ("bench-fingerprint", []) => bench_fingerprint(&options, env),
         ("fingerprint", [profile, secrets]) => {
             let node = open(
                 profile,
@@ -271,6 +273,7 @@ pub fn usage() -> String {
         "  qrier-cli add-contact <профіль> <секрети> <файл.qrier-card> [--mutual]",
         "  qrier-cli verify <профіль> <секрети> <node_id>",
         "  qrier-cli fingerprint <node_id> | fingerprint <профіль> <секрети>",
+        "  qrier-cli bench-fingerprint [--repeat N] [--m <МіБ> --t <N>]",
         "  qrier-cli send <профіль> <секрети> <node_id> <текст> [--short]",
         "  qrier-cli inbox <профіль> <секрети>",
         "  qrier-cli requests <профіль> <секрети>",
@@ -300,6 +303,12 @@ struct Options {
     slot: Option<SlotKind>,
     /// `pin --own`: змінити PIN самого профілю (ADR-0101).
     own: bool,
+    /// `bench-fingerprint --repeat`.
+    repeat: u32,
+    /// `bench-fingerprint --m`, МіБ.
+    bench_mib: Option<u32>,
+    /// `bench-fingerprint --t`.
+    bench_t: Option<u32>,
     #[cfg(feature = "test-support")]
     test: Option<TestProfile>,
 }
@@ -346,6 +355,9 @@ impl Options {
             insecure: false,
             slot: None,
             own: false,
+            repeat: qrier_core::bench::REPEATS,
+            bench_mib: None,
+            bench_t: None,
             #[cfg(feature = "test-support")]
             test: None,
         };
@@ -371,6 +383,17 @@ impl Options {
                     options.seconds =
                         Some(positive(next_value(&mut args, "--seconds")?, "--seconds")?);
                 }
+                "--repeat" => {
+                    options.repeat =
+                        small(next_value(&mut args, "--repeat")?, "--repeat", 1..=100)?;
+                }
+                "--m" => {
+                    options.bench_mib =
+                        Some(small(next_value(&mut args, "--m")?, "--m", 1..=1024)?);
+                }
+                "--t" => {
+                    options.bench_t = Some(small(next_value(&mut args, "--t")?, "--t", 1..=16)?)
+                }
                 "--remeet" => {
                     options.remeet = positive(next_value(&mut args, "--remeet")?, "--remeet")?;
                 }
@@ -389,6 +412,41 @@ impl Options {
         }
         Ok(options)
     }
+}
+
+/// Ціле число в межах.
+fn small(text: &str, name: &str, range: core::ops::RangeInclusive<u32>) -> Result<u32, CliError> {
+    text.parse()
+        .ok()
+        .filter(|value| range.contains(value))
+        .ok_or_else(|| {
+            CliError::Usage(format!(
+                "{name}: ціле від {} до {}",
+                range.start(),
+                range.end()
+            ))
+        })
+}
+
+/// `bench-fingerprint`: час Argon2id відбитка для кожного рядка таблиці параметрів, пам'ять процесу й
+/// SHA-256 на 64 КіБ (`docs/research/crypto-v2.md`, розділ 3.2). Профіль не потрібен.
+fn bench_fingerprint<R: CryptoRng + ?Sized>(
+    options: &Options,
+    env: &mut Env<'_, R>,
+) -> Result<(), CliError> {
+    let single;
+    let rows: &[(u32, u32)] = match (options.bench_mib, options.bench_t) {
+        (Some(mib), Some(t)) => {
+            single = [(mib, t)];
+            &single
+        }
+        (None, None) => &qrier_core::bench::TABLE,
+        _ => return Err(CliError::Usage("--m і --t задаються разом".into())),
+    };
+    let report = qrier_core::bench::fingerprint_bench(rows, options.repeat, |_, _| {})
+        .map_err(|_| CliError::BadInput("параметри Argon2id"))?;
+    write!(env.out, "{}", report.to_text())?;
+    Ok(())
 }
 
 /// Ціле число секунд від 1.

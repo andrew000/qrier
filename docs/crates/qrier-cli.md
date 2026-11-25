@@ -16,6 +16,7 @@ qrier-cli card <профіль> <секрети> <файл.qrier-card> [--days N
 qrier-cli add-contact <профіль> <секрети> <файл.qrier-card> [--mutual]
 qrier-cli verify <профіль> <секрети> <node_id>
 qrier-cli fingerprint <node_id> | fingerprint <профіль> <секрети>
+qrier-cli bench-fingerprint [--repeat N] [--m <МіБ> --t <N>]
 qrier-cli send <профіль> <секрети> <node_id> <текст> [--short]
 qrier-cli inbox <профіль> <секрети>
 qrier-cli requests <профіль> <секрети>
@@ -34,6 +35,7 @@ qrier-cli meet <профіль A> <секрети A> <профіль B> <сек�
 | `add-contact` | розбір файла картки (`card::decode`, фаззований); підпис і строк перевіряє сховище; `--mutual` — картками обмінялися взаємно (ADR-0071) | `contact <hex>` |
 | `verify` | позначка `verified` після звірення відбитка | `verified <hex>` |
 | `fingerprint` | відбиток із шести слів BIP-39 (ADR-0075): з `node_id` — без профілю й PIN; з профілем — власний | `fingerprint <шість слів>` |
+| `bench-fingerprint` | вимір відбитка без профілю (`qrier_core::bench`; `research/crypto-v2.md`, розділ 3.2): Argon2id відбитка з кожним рядком таблиці параметрів або з одним `--m`/`--t`, `--repeat` повторів (типово 5), пам'ять процесу (Linux), SHA-256 на 64 КіБ | таблиця Markdown |
 | `send` | текст контакту в історію й на відправлення однією транзакцією (`Node::send_recorded`); `--short` — форма першого повідомлення `NodeIdOnly` | `sent <bundle_id> lamport <n>` |
 | `inbox` | отримані повідомлення контактів; повідомлення неприйнятих запитів не показуються | `<node_id> <lamport> <sent_at> <текст>` на рядок |
 | `requests` | запити від незнайомих (ADR-0085): рядок запиту, далі його повідомлення | `request <node_id> messages <n> first <t> last <t> fingerprint <шість слів>`, далі рядки як у `inbox` |

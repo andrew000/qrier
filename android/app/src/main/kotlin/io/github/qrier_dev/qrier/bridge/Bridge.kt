@@ -1,9 +1,11 @@
 package io.github.qrier_dev.qrier.bridge
 
+import io.github.qrier_dev.qrier.ffi.BenchProgress
 import io.github.qrier_dev.qrier.ffi.CardPreview
 import io.github.qrier_dev.qrier.ffi.Contact
 import io.github.qrier_dev.qrier.ffi.CreateProgress
 import io.github.qrier_dev.qrier.ffi.DiagnosticEntry
+import io.github.qrier_dev.qrier.ffi.FingerprintBench
 import io.github.qrier_dev.qrier.ffi.HistoryEntry
 import io.github.qrier_dev.qrier.ffi.LocalAddress
 import io.github.qrier_dev.qrier.ffi.Nearby
@@ -46,6 +48,9 @@ interface Bridge {
     suspend fun setPresence(passive: Boolean)
     suspend fun status(): Status
     fun diagnostics(): List<DiagnosticEntry>
+
+    /** «Діагностика → Виміряти відбиток»: Argon2id з таблицею параметрів, без профілю. */
+    suspend fun benchFingerprint(progress: (UInt, UInt) -> Unit): FingerprintBench
 
     /** «Вузли поруч»: знімок без очікування. */
     fun nearby(): Nearby
@@ -108,6 +113,13 @@ class NodeBridge(private val node: QrierNode, override val persistentJournal: Pe
     override suspend fun setPresence(passive: Boolean) = node.setPresence(passive)
     override suspend fun status(): Status = node.status()
     override fun diagnostics(): List<DiagnosticEntry> = node.diagnostics()
+
+    override suspend fun benchFingerprint(progress: (UInt, UInt) -> Unit): FingerprintBench =
+        node.benchFingerprint(
+            object : BenchProgress {
+                override fun onProgress(done: UInt, total: UInt) = progress(done, total)
+            },
+        )
     override fun nearby(): Nearby = node.nearby()
     override fun discovery(): Boolean? = node.discovery()
     override fun setNetwork(ready: Boolean) = node.setNetwork(ready)

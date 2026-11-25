@@ -29,6 +29,7 @@
 
 pub mod aead;
 mod error;
+pub mod fingerprint;
 pub mod hash;
 pub mod identity;
 pub mod kdf;

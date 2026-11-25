@@ -6,6 +6,7 @@ import io.github.qrier_dev.qrier.bridge.Bridge
 import io.github.qrier_dev.qrier.ffi.CardPreview
 import io.github.qrier_dev.qrier.ffi.Contact
 import io.github.qrier_dev.qrier.ffi.DiagnosticEntry
+import io.github.qrier_dev.qrier.ffi.FingerprintBench
 import io.github.qrier_dev.qrier.ffi.HistoryEntry
 import io.github.qrier_dev.qrier.ffi.Nearby
 import io.github.qrier_dev.qrier.ffi.NodeEvent
@@ -92,6 +93,8 @@ data class UiState(
     val nearby: Nearby? = null,
     /** Чи чув транспорт хоч один анонс (`null` — транспорт ознаки не дає). */
     val discovery: Boolean? = null,
+    /** «Виміряти відбиток»: поступ і результат; `null` — не запускали. */
+    val bench: BenchState? = null,
 ) {
     val screen: Screen get() = stack.top
 
@@ -112,6 +115,11 @@ data class UiState(
  * модель зайнята і поки триває перехід між екранами (`ScreenHost`). Результат дії, що завершилася вже після
  * блокування профілю, відкидається ([epoch]).
  */
+/** Вимір відбитка: `done` повторів із `total`; `result` — коли закінчено. */
+data class BenchState(val done: UInt = 0u, val total: UInt = 0u, val result: FingerprintBench? = null) {
+    val running: Boolean get() = result == null
+}
+
 class AppModel(
     private val bridge: Bridge,
     private val scope: CoroutineScope,
@@ -515,6 +523,24 @@ class AppModel(
     }
 
     fun refreshDiagnostics() = update { it.copy(diagnostics = bridge.diagnostics().asReversed()) }
+
+    /**
+     * «Виміряти відбиток» (`docs/research/crypto-v2.md`, розділ 3.2). Профілю не змінює, тому не займає модель
+     * ([claim]): лише один вимір за раз, повторне натискання під час виміру нічого не робить.
+     */
+    fun benchFingerprint() {
+        if (mutable.value.bench?.running == true) return
+        update { it.copy(bench = BenchState()) }
+        scope.launch {
+            try {
+                val result = bridge.benchFingerprint { done, total -> update { it.copy(bench = BenchState(done, total)) } }
+                update { it.copy(bench = BenchState(result.rows.size.toUInt(), result.rows.size.toUInt(), result)) }
+            } catch (error: QrierException) {
+                update { it.copy(bench = null) }
+                fail(messageOf(error))
+            }
+        }
+    }
 
     // --- Дозволи (ADR-0097) --------------------------------------------------------------------------------
 

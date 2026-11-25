@@ -2,11 +2,13 @@ package io.github.qrier_dev.qrier
 
 import io.github.qrier_dev.qrier.bridge.Bridge
 import io.github.qrier_dev.qrier.bridge.PersistentJournal
+import io.github.qrier_dev.qrier.ffi.BenchRow
 import io.github.qrier_dev.qrier.ffi.CardPreview
 import io.github.qrier_dev.qrier.ffi.Contact
 import io.github.qrier_dev.qrier.ffi.DiagnosticEntry
 import io.github.qrier_dev.qrier.ffi.DiagnosticKind
 import io.github.qrier_dev.qrier.ffi.FailureReason
+import io.github.qrier_dev.qrier.ffi.FingerprintBench
 import io.github.qrier_dev.qrier.ffi.HistoryEntry
 import io.github.qrier_dev.qrier.ffi.LocalAddress
 import io.github.qrier_dev.qrier.ffi.Meeting
@@ -132,10 +134,22 @@ class FakeBridge(var phase: Phase = Phase.NO_PROFILE, var level: VaultLevel = Va
         DiagnosticEntry(NOW - 60u, DiagnosticKind.FAILED, "unlock: WrongPin"),
     )
 
+    override suspend fun benchFingerprint(progress: (UInt, UInt) -> Unit): FingerprintBench {
+        call("benchFingerprint")
+        progress(1u, 2u)
+        progress(2u, 2u)
+        return BENCH
+    }
+
     companion object {
         val PIN = "135792468".toByteArray(Charsets.US_ASCII)
         const val NOW: ULong = 1_800_000_000uL
         val WORDS = listOf("abandon", "orbit", "velvet", "canyon", "lunar", "tiger")
+        val BENCH = FingerprintBench(
+            rows = listOf(BenchRow(64u, 3u, 412.0, 405.0, 430.0, 210_000uL), BenchRow(256u, 1u, 900.0, 880.0, 950.0, null)),
+            sha256Us = 61.5,
+            text = "# Вимір відбитка | 64 | 3 | 412 |",
+        )
         val NEARBY = Nearby(
             peers = listOf(
                 Peer(1u, NOW - 300uL, Meeting(NOW - 240uL, initiator = true, completed = true, received = 2uL, acked = 1uL), outside = false),

@@ -105,6 +105,7 @@ interface Actions {
     fun decline(node: String) {}
     fun setPassive(passive: Boolean) {}
     fun saveDiagnostics() {}
+    fun benchFingerprint() {}
     fun setLockOnScreenOff(enabled: Boolean) {}
     fun setAutolockMinutes(minutes: Int) {}
     fun setPersistentJournal(enabled: Boolean) {}
@@ -1175,6 +1176,7 @@ fun DiagnosticsScreen(state: UiState, local: Local, actions: Actions) {
                     }
                 }
             }
+            item(key = "bench") { BenchSection(state.bench, actions) }
             if (state.diagnostics.isEmpty()) {
                 item(key = "empty") {
                     Box(Modifier.fillMaxWidth().heightIn(min = 240.dp)) {
@@ -1189,6 +1191,32 @@ fun DiagnosticsScreen(state: UiState, local: Local, actions: Actions) {
                     if (entry.detail.isNotEmpty()) Text(entry.detail, style = MaterialTheme.typography.bodySmall)
                 }
             }
+        }
+    }
+}
+
+/** «Виміряти відбиток»: кнопка, поступ і таблиця результату (для власника; файл — через «Зберегти у файл…»). */
+@Composable
+private fun BenchSection(bench: BenchState?, actions: Actions) {
+    Section(stringResource(R.string.bench_title)) {
+        Text(stringResource(R.string.bench_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedButton(
+            onClick = { actions.benchFingerprint() },
+            enabled = bench?.running != true,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        ) { Text(stringResource(R.string.bench_run)) }
+        if (bench != null && bench.running) {
+            Text(stringResource(R.string.bench_progress, bench.done.toInt(), bench.total.toInt()), style = MaterialTheme.typography.bodySmall)
+        }
+        bench?.result?.let { result ->
+            result.rows.forEach { row ->
+                val peak = row.peakKib?.let { " · " + stringResource(R.string.bench_peak, (it / 1024u).toInt()) } ?: ""
+                Text(
+                    stringResource(R.string.bench_row, row.memMib.toInt(), row.iterations.toInt(), row.medianMs.toInt(), row.minMs.toInt(), row.maxMs.toInt()) + peak,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Text(stringResource(R.string.bench_sha, result.sha256Us), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
