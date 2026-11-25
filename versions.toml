@@ -124,6 +124,19 @@ upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"
 
 [[pin]]
+id = "cargo:sha2"
+name = "sha2"
+kind = "cargo"
+version = "0.11.1"
+pinned = "2026-11-25"
+published = "2026-10-12"
+locations = [
+    { cargo = "sha2" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
 id = "cargo:getrandom"
 name = "getrandom"
 kind = "cargo"
@@ -1035,20 +1048,6 @@ upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"
 note = "транзитивна: криптографія або код C"
 
-[[pin]]
-id = "crate:sha2@0.11.1"
-name = "sha2"
-kind = "crate"
-version = "0.11.1"
-pinned = "2026-11-04"
-published = "2026-10-12"
-locations = [
-    { file = "Cargo.lock", lock = "sha2" },
-    { file = "fuzz/Cargo.lock", lock = "sha2" },
-]
-upstream = { source = "crates.io", osv = "crates.io" }
-policy = "normal"
-note = "транзитивна: криптографія або код C"
 
 [[pin]]
 id = "crate:sha3"

@@ -3123,6 +3123,7 @@ dependencies = [
  "proptest",
  "rand_core",
  "serde_json",
+ "sha2 0.11.1",
  "snow",
  "subtle",
  "x25519-dalek",
