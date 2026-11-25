@@ -232,6 +232,54 @@ async fn own_announcement_and_other_versions_are_not_reported() {
     let _ = daemon.shutdown();
 }
 
+/// Інтерфейси локальної мережі для тесту fe80 і адреси fe80, які брати не можна.
+///
+/// Інтерфейс годиться, якщо в нього є IPv4-підмережа ширша за /31 і він не point-to-point: так відпадають
+/// тунелі й VPN-адаптери з однією адресою (WireGuard: `/32`).
+/// Повертає індекси придатних інтерфейсів (`scope_id`) і адреси fe80 непридатних: пара з такою адресою на
+/// придатному інтерфейсі нікуди не веде, а тест не повинен кликати адреси тунелю навіть так.
+fn lan_scopes() -> (Vec<u32>, Vec<std::net::Ipv6Addr>) {
+    let interfaces = if_addrs::get_if_addrs().unwrap_or_default();
+    let lan = |index: Option<u32>| {
+        interfaces.iter().any(|interface| {
+            interface.index == index
+                && !interface.is_loopback()
+                && !interface.is_p2p()
+                && matches!(&interface.addr, if_addrs::IfAddr::V4(v4) if v4.prefixlen <= 30)
+        })
+    };
+    let mut scopes = Vec::new();
+    let mut foreign = Vec::new();
+    for interface in &interfaces {
+        let if_addrs::IfAddr::V6(v6) = &interface.addr else {
+            continue;
+        };
+        if v6.ip.segments()[0] & 0xffc0 != 0xfe80 {
+            continue;
+        }
+        match interface.index {
+            Some(index) if lan(Some(index)) => scopes.push(index),
+            _ => foreign.push(v6.ip),
+        }
+    }
+    (scopes, foreign)
+}
+
+/// Пропуск, видимий у підсумку рецепта: рядок у виводі тесту й запис у файлі зі змінної `QRIER_SKIP_REPORT`
+/// (`just test`, `just test-windows`). Мовчазного пропуску не буває: без змінної лишається рядок у виводі.
+fn skipped(test: &str, reason: &str) {
+    use std::io::Write as _;
+    eprintln!("ПРОПУЩЕНО {test}: {reason}");
+    if let Some(path) = std::env::var_os("QRIER_SKIP_REPORT") {
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .expect("файл QRIER_SKIP_REPORT");
+        writeln!(file, "{test}: {reason}").expect("запис у QRIER_SKIP_REPORT");
+    }
+}
+
 /// Межі за адресою й загальна зняті: тест вмикає лише ту, яку перевіряє.
 fn unbounded() -> Limits {
     Limits {
@@ -652,8 +700,17 @@ async fn listeners_send_with_one_hop_only() {
 /// тест). Адреси fe80 беруться з анонсу власного вузла. `mdns-sd` кладе в анонс кожного інтерфейсу всі адреси fe80
 /// вузла, а отримувач чіпляє до них `scope_id` свого інтерфейсу, тож на машині з кількома інтерфейсами частина
 /// пар «адреса%інтерфейс» нікуди не веде. Транспорт пробує їх разом: з'єднання мусить вдатися, хоч би скільки
-/// було хибних пар, і в межах `connect_timeout`. Де адрес fe80 немає, тест каже це вголос і не падає; на
-/// Windows-хості `just test-windows` вимагає їх змінною `QRIER_REQUIRE_FE80=1`.
+/// було хибних пар, і в межах `connect_timeout`.
+///
+/// Тест бере лише пари на інтерфейсах локальної мережі ([`lan_scopes`]): не тунель і не адаптер з однією адресою
+/// IPv4 (/32, як тунель WireGuard). Інакше хибна пара «адреса%тунель» пішла б
+/// SYN-ом у тунель (рішення власника 2026-11-25: жоден тест не шле нічого через тунель з однією адресою
+/// навмисно; знахідка №22).
+///
+/// Де придатних адрес fe80 немає, тест не падає, а пропускається вголос: рядок «ПРОПУЩЕНО» у виводі й запис у
+/// файлі `QRIER_SKIP_REPORT`, який `just test` і `just test-windows` показують у підсумку (рішення власника
+/// 2026-11-25: на хості Windows IPv6 на Ethernet вимкнено навмисно). `QRIER_REQUIRE_FE80=1` робить відсутність
+/// адрес помилкою — для машини, де fe80 має бути.
 #[tokio::test(flavor = "current_thread")]
 async fn a_link_local_ipv6_address_with_a_scope_connects() {
     let (eph_a, eph_b) = ([0xe4; 16], [0xe5; 16]);
@@ -664,6 +721,7 @@ async fn a_link_local_ipv6_address_with_a_scope_connects() {
     a.set_identity(eph_a).unwrap();
     b.set_identity(eph_b).unwrap();
     let required = std::env::var("QRIER_REQUIRE_FE80").is_ok_and(|value| value == "1");
+    let (scopes, foreign) = lan_scopes();
     // Анонс приходить по одному інтерфейсу за раз: збирається кілька подій.
     let mut link_local = Vec::new();
     let _ = timeout(Duration::from_secs(8), async {
@@ -674,7 +732,8 @@ async fn a_link_local_ipv6_address_with_a_scope_connects() {
                 for socket in decode(&addr).unwrap() {
                     if let std::net::SocketAddr::V6(v6) = socket
                         && v6.ip().segments()[0] & 0xffc0 == 0xfe80
-                        && v6.scope_id() != 0
+                        && scopes.contains(&v6.scope_id())
+                        && !foreign.contains(v6.ip())
                         && !link_local.contains(&socket)
                     {
                         link_local.push(socket);
@@ -689,7 +748,10 @@ async fn a_link_local_ipv6_address_with_a_scope_connects() {
             !required,
             "немає жодної адреси fe80 зі scope в анонсі, а QRIER_REQUIRE_FE80=1"
         );
-        eprintln!("УВАГА: адрес IPv6 link-local на цій машині немає — шлях fe80 не перевірено");
+        skipped(
+            "a_link_local_ipv6_address_with_a_scope_connects",
+            "на хості немає link-local адреси (IPv6 fe80) на інтерфейсі локальної мережі — шлях fe80 не перевірено",
+        );
         return;
     }
     eprintln!("fe80 зі scope з анонсу: {link_local:?}");

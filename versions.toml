@@ -31,10 +31,12 @@
 #   pinned    — дата коміту, у якому версію закріплено (`just versions-dates` бере її з історії git);
 #   published — дата публікації закріпленої версії в реєстрі, або "unknown" разом із `published_unknown`
 #               (чому дати немає);
-#   young     — виняток із правила віку: { accepted = дата рішення, adr, reason }. Правило (ADR-0092, ревізія
-#               2026-11-24): pinned − published ≥ cooling_days; `just versions-check` перевіряє без мережі. Не
-#               діє для видів rust-target, android-api, resource, bundled, apt, host (tools/versions.py,
-#               AGE_EXEMPT).
+#   young     — виняток із правила віку: { accepted = дата рішення, adr, reason, until }. Правило (ADR-0092,
+#               ревізії 2026-11-24 і 2026-11-25): pinned − published ≥ cooling_days, інакше виняток, поки версії
+#               немає cooling_days днів; until = published + cooling_days − 1 (останній день молодості); після
+#               нього виняток знімається сам, і запис, що досі його має, — помилка. `just versions-check`
+#               перевіряє без мережі. Не діє для видів rust-target, android-api, resource, bundled, apt, host
+#               (tools/versions.py, AGE_EXEMPT).
 #
 # Приклади трьох політик:
 #   [[pin]]                                       # normal
@@ -231,7 +233,6 @@ name = "ml-dsa"
 kind = "cargo"
 version = "0.1.2"
 pinned = "2026-11-04"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 published = "2026-10-31"
 locations = [
     { cargo = "ml-dsa" },
@@ -245,7 +246,6 @@ name = "ml-kem"
 kind = "cargo"
 version = "0.3.4"
 pinned = "2026-11-04"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 published = "2026-10-31"
 locations = [
     { cargo = "ml-kem" },
@@ -311,7 +311,6 @@ name = "rfd"
 kind = "cargo"
 version = "0.18.0"
 pinned = "2026-11-11"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "названо власником 2026-11-24 серед уже закріплених молодих версій; не відкочується" }
 published = "2026-11-07"
 locations = [
     { cargo = "rfd" },
@@ -377,7 +376,6 @@ name = "zbus"
 kind = "cargo"
 version = "6.2.1"
 pinned = "2026-11-10"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 published = "2026-11-01"
 locations = [
     { cargo = "zbus" },
@@ -438,7 +436,6 @@ name = "mdns-sd"
 kind = "cargo"
 version = "0.21.7"
 pinned = "2026-11-10"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 published = "2026-11-02"
 locations = [
     { cargo = "mdns-sd" },
@@ -493,7 +490,6 @@ name = "toml_edit"
 kind = "cargo"
 version = "0.25.18"
 pinned = "2026-11-04"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 published = "2026-11-04"
 locations = [
     { cargo = "toml_edit" },
@@ -749,7 +745,6 @@ name = "der"
 kind = "crate"
 version = "0.8.3"
 pinned = "2026-11-04"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 published = "2026-10-25"
 locations = [
     { file = "Cargo.lock", lock = "der" },
@@ -929,7 +924,6 @@ name = "openssl-sys"
 kind = "crate"
 version = "0.9.118"
 pinned = "2026-11-05"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 published = "2026-11-01"
 locations = [
     { file = "Cargo.lock", lock = "openssl-sys" },
@@ -1197,8 +1191,7 @@ name = "rust"
 kind = "image"
 version = "1.100.0-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea"
 pinned = "2026-11-17"
-published = "unknown"
-published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
+published = "2026-11-12"
 locations = [
     { file = "Dockerfile", pattern = '^FROM rust:{version}' },
     { file = "android/Dockerfile", pattern = '^FROM rust:{version}' },
@@ -1206,6 +1199,8 @@ locations = [
 ]
 upstream = { source = "dockerhub", repo = "library/rust", name_filter = "bookworm", tag_regex = '\d+\.\d+\.\d+-bookworm' }
 policy = "normal"
+note = "published — поле Created закріпленого образу (docker image inspect, 2026-11-25): тег 1.100.0-bookworm на Docker Hub уже вказує на інший digest, тож дати закріпленого реєстр не дає"
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "образ Rust 1.100.0, названого власником 2026-11-24 серед уже закріплених молодих версій; дату знайдено 2026-11-25; не відкочується", until = "2026-11-25" }
 
 [[pin]]
 id = "tool:just"
@@ -1227,8 +1222,7 @@ name = "cargo-deny"
 kind = "tool"
 version = "0.20.2"
 pinned = "2026-11-04"
-published = "unknown"
-published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
+published = "2026-07-09"
 locations = [
     { file = "Dockerfile", pattern = 'cargo install --locked --version {version} cargo-deny' },
 ]
@@ -1298,7 +1292,6 @@ name = "rust-nightly"
 kind = "toolchain"
 version = "nightly-2026-11-01"
 pinned = "2026-11-04"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 published = "2026-11-01"
 locations = [
     { file = "Dockerfile", pattern = 'rustup toolchain install {version} ' },
@@ -1325,8 +1318,7 @@ name = "act"
 kind = "tool"
 version = "0.2.96"
 pinned = "2026-11-04"
-published = "unknown"
-published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
+published = "2026-11-03"
 locations = [
     { file = "Dockerfile", pattern = 'nektos/act/releases/download/v{version}/' },
 ]
@@ -1374,8 +1366,7 @@ name = "temurin-17"
 kind = "jdk"
 version = "17.0.21+9"
 pinned = "2026-11-16"
-published = "unknown"
-published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
+published = "2026-10-22"
 locations = [
     { file = "android/Dockerfile", pattern = 'JAVA_HOME=/opt/jdk-{version}' },
 ]
@@ -1389,7 +1380,7 @@ kind = "android-sdk"
 version = "16111833"
 pinned = "2026-11-16"
 published = "unknown"
-published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
+published_unknown = "репозиторій Google (repository2-*.xml) дат публікації не дає; перевірено з мережею 2026-11-25"
 locations = [
     { file = "android/Dockerfile", pattern = 'commandlinetools-linux-{version}_latest' },
 ]
@@ -1404,7 +1395,6 @@ kind = "gradle"
 version = "9.9.1"
 pinned = "2026-11-16"
 published = "2026-11-10"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "названо власником 2026-11-24 серед уже закріплених молодих версій; не відкочується" }
 locations = [
     { file = "android/Dockerfile", pattern = 'gradle-{version}-bin\.zip' },
     { file = "android/Dockerfile", pattern = 'GRADLE_HOME=/opt/gradle-{version}' },
@@ -1419,7 +1409,7 @@ kind = "android-sdk"
 version = "30.0.16248370"
 pinned = "2026-11-16"
 published = "unknown"
-published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
+published_unknown = "репозиторій Google (repository2-*.xml) дат публікації не дає; перевірено з мережею 2026-11-25"
 locations = [
     { file = "android/Dockerfile", pattern = '"ndk;{version}"' },
     { file = "android/Dockerfile", pattern = 'ANDROID_NDK_HOME=/opt/android-sdk/ndk/{version}' },
@@ -1434,7 +1424,7 @@ kind = "android-sdk"
 version = "36.0.0"
 pinned = "2026-11-16"
 published = "unknown"
-published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
+published_unknown = "репозиторій Google (repository2-*.xml) дат публікації не дає; перевірено з мережею 2026-11-25"
 locations = [
     { file = "android/Dockerfile", pattern = '"build-tools;{version}"' },
     { file = "android/app/build.gradle.kts", pattern = 'buildToolsVersion = "{version}"' },
@@ -1450,7 +1440,7 @@ kind = "android-sdk"
 version = "37.0"
 pinned = "2026-11-16"
 published = "unknown"
-published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
+published_unknown = "репозиторій Google (repository2-*.xml) дат публікації не дає; перевірено з мережею 2026-11-25"
 locations = [
     { file = "android/Dockerfile", pattern = '"platforms;android-{version}"' },
 ]
@@ -1497,7 +1487,7 @@ kind = "toolchain"
 version = "1.100.0"
 pinned = "2026-11-17"
 published = "2026-11-12"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "названо власником 2026-11-24 серед уже закріплених молодих версій; не відкочується" }
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "названо власником 2026-11-24 серед уже закріплених молодих версій; не відкочується", until = "2026-11-25" }
 locations = [
     { file = "rust-toolchain.toml", pattern = 'channel = "{version}"' },
     { file = "Cargo.toml", pattern = 'rust-version = "{version}"' },
@@ -1514,7 +1504,6 @@ name = "debian-snapshot"
 kind = "debian-snapshot"
 version = "20261104T212339Z"
 pinned = "2026-11-17"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 published = "2026-11-04"
 locations = [
     { file = "docker/debian-snapshot.sources", pattern = 'archive/debian/{version}' },
@@ -1530,7 +1519,7 @@ kind = "github-action"
 version = "v4"
 pinned = "2026-11-04"
 published = "unknown"
-published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
+published_unknown = "v4 — мажорний тег, що рухається, а не випуск: випуску з таким тегом на GitHub немає; перевірено з мережею 2026-11-25. Workflow лише для act (AGENTS.md §7)"
 locations = [
     { file = ".github/workflows/check.yml", pattern = 'uses: actions/checkout@{version}' },
 ]
@@ -1588,8 +1577,7 @@ name = "androidx.compose:compose-bom"
 kind = "maven"
 version = "2026.09.00"
 pinned = "2026-11-17"
-published = "unknown"
-published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
+published = "2026-09-09"
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"androidx\.compose:compose-bom:{version}' },
 ]
@@ -1604,8 +1592,7 @@ name = "androidx.compose.ui:ui"
 kind = "maven"
 version = "1.12.1"
 pinned = "2026-11-17"
-published = "unknown"
-published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
+published = "2026-09-09"
 locations = [
     { file = "android/app/gradle.lockfile", pattern = '^androidx\.compose\.ui:ui:{version}=' },
 ]
@@ -1619,8 +1606,7 @@ name = "androidx.compose.material3:material3"
 kind = "maven"
 version = "1.4.0"
 pinned = "2026-11-17"
-published = "unknown"
-published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
+published = "2025-09-24"
 locations = [
     { file = "android/app/gradle.lockfile", pattern = '^androidx\.compose\.material3:material3:{version}=' },
 ]
@@ -1646,8 +1632,7 @@ name = "androidx.lifecycle:lifecycle-viewmodel-compose"
 kind = "maven"
 version = "2.11.0"
 pinned = "2026-11-17"
-published = "unknown"
-published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
+published = "2026-06-17"
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"androidx\.lifecycle:lifecycle-viewmodel-compose:{version}' },
 ]
@@ -1660,8 +1645,7 @@ name = "androidx.lifecycle:lifecycle-runtime-compose"
 kind = "maven"
 version = "2.11.0"
 pinned = "2026-11-17"
-published = "unknown"
-published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
+published = "2026-06-17"
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"androidx\.lifecycle:lifecycle-runtime-compose:{version}' },
 ]
@@ -1728,13 +1712,13 @@ name = "org.robolectric:robolectric"
 kind = "maven"
 version = "4.18"
 pinned = "2026-11-17"
-published = "unknown"
-published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
+published = "2026-11-13"
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"org\.robolectric:robolectric:{version}' },
 ]
 upstream = { source = "maven", repo = "central", coordinate = "org.robolectric:robolectric", osv = "Maven", osv_name = "org.robolectric:robolectric" }
 policy = "normal"
+young = { accepted = "2026-11-25", adr = "ADR-0092", reason = "закріплено 2026-11-17, до правила поза Cargo (2026-11-24); дату знайдено 2026-11-25 з мережею; записано за рішенням власника 2026-11-24 щодо вже закріплених молодих версій; не відкочується", until = "2026-11-26" }
 
 [[pin]]
 id = "maven:androidx.test:core"
@@ -1756,7 +1740,7 @@ kind = "maven"
 version = "1.79.0"
 pinned = "2026-11-17"
 published = "2026-11-12"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "названо власником 2026-11-24 серед уже закріплених молодих версій; не відкочується" }
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "названо власником 2026-11-24 серед уже закріплених молодих версій; не відкочується", until = "2026-11-25" }
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"io\.github\.takahirom\.roborazzi:roborazzi:{version}' },
 ]
@@ -1770,7 +1754,7 @@ kind = "maven"
 version = "1.79.0"
 pinned = "2026-11-17"
 published = "2026-11-12"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "названо власником 2026-11-24 серед уже закріплених молодих версій; не відкочується" }
+young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "названо власником 2026-11-24 серед уже закріплених молодих версій; не відкочується", until = "2026-11-25" }
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"io\.github\.takahirom\.roborazzi:roborazzi-compose:{version}' },
 ]
@@ -1796,8 +1780,7 @@ name = "org.robolectric:android-all-instrumented"
 kind = "maven"
 version = "14-robolectric-10818077-i7"
 pinned = "2026-11-17"
-published = "unknown"
-published_unknown = "не отримано 2026-11-24: потрібна мережа (`just versions-dates --network`)"
+published = "2024-10-23"
 locations = [
     { file = "android/app/build.gradle.kts", pattern = '"org\.robolectric:android-all-instrumented:{version}' },
 ]
@@ -1897,7 +1880,6 @@ kind = "gradle-plugin"
 version = "9.5.1"
 pinned = "2026-11-17"
 published = "2026-11-05"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 locations = [
     { file = "android/build.gradle.kts", pattern = 'id\("com\.android\.application"\) version "{version}"' },
 ]
@@ -1911,7 +1893,6 @@ kind = "gradle-plugin"
 version = "9.5.1"
 pinned = "2026-11-17"
 published = "2026-11-05"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 locations = [
     { file = "android/build.gradle.kts", pattern = 'id\("com\.android\.lint"\) version "{version}"' },
 ]
@@ -1938,7 +1919,6 @@ kind = "maven"
 version = "32.5.1"
 pinned = "2026-11-17"
 published = "2026-11-05"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 locations = [
     { file = "android/lint-rules/build.gradle.kts", pattern = '"com\.android\.tools\.lint:lint-api:{version}' },
 ]
@@ -1952,7 +1932,6 @@ kind = "maven"
 version = "32.5.1"
 pinned = "2026-11-17"
 published = "2026-11-05"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 locations = [
     { file = "android/lint-rules/build.gradle.kts", pattern = '"com\.android\.tools\.lint:lint-checks:{version}' },
 ]
@@ -1966,7 +1945,6 @@ kind = "maven"
 version = "32.5.1"
 pinned = "2026-11-17"
 published = "2026-11-05"
-young = { accepted = "2026-11-24", adr = "ADR-0092", reason = "закріплено до правила 14 днів (ADR-0092 від 2026-11-17); знайдено перевіркою віку 2026-11-24; не відкочується" }
 locations = [
     { file = "android/lint-rules/build.gradle.kts", pattern = '"com\.android\.tools\.lint:lint-tests:{version}' },
 ]

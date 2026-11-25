@@ -26,10 +26,26 @@ clippy:
     cargo clippy --locked -p qrier-ffi --all-targets --features debug-diagnostics,test-support -- -D warnings
 
 # Усі тести workspace
+# Пропущені тести (наприклад, fe80 без адрес IPv6 link-local у контейнері) пишуть себе у файл QRIER_SKIP_REPORT,
+# і рецепт показує їх у підсумку: мовчазного пропуску не буває.
 test:
-    cargo test --workspace --locked
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export QRIER_SKIP_REPORT="${CARGO_TARGET_DIR:-$PWD/target}/qrier-skipped-tests.txt"
+    rm -f "$QRIER_SKIP_REPORT"
+    status=0
+    cargo test --workspace --locked || status=$?
     # Журнал діагностики між запусками є лише з фічею debug-diagnostics (debug-збірка застосунку).
-    cargo test --locked -p qrier-ffi --features debug-diagnostics --test journal
+    if [ "$status" -eq 0 ]; then
+        cargo test --locked -p qrier-ffi --features debug-diagnostics --test journal || status=$?
+    fi
+    if [ -s "$QRIER_SKIP_REPORT" ]; then
+        echo "Пропущено тестів: $(wc -l < "$QRIER_SKIP_REPORT")"
+        sed 's/^/  ПРОПУЩЕНО /' "$QRIER_SKIP_REPORT"
+    else
+        echo "Пропущено тестів: 0"
+    fi
+    exit "$status"
 
 # Ліцензії, вразливості, заборонені крейти, джерела. Виняток advisory без рядка `review-by` або з минулим
 # терміном є помилкою (ADR-0066): дата лежить у коментарі deny.toml, а не в пам'яті.
@@ -609,13 +625,12 @@ build-windows:
 # Тести крейтів із платформним кодом на Windows-хості (AGENTS.md §5, §7; рішення власника 2026-11-13): сховище з
 # точками падіння, keystore (DPAPI), LAN-транспорт, ядро й десктоп. Перед злиттям змін у цих крейтах — зелений.
 # На початку — попередження, якщо фізичний адаптер у публічній мережі (tools/network-check.ps1): тести LAN тоді
-# можуть падати через брандмауер. Рецепт від цього не зупиняється.
+# можуть падати через брандмауер. Рецепт від цього не зупиняється. Наприкінці — підсумок пропущених тестів
+# (tools/test-windows.ps1): тест fe80 без адрес IPv6 link-local не падає, а пропускається вголос (рішення власника
+# 2026-11-25: IPv6 на хості вимкнено навмисно).
 [windows]
 test-windows:
-    powershell -NoProfile -ExecutionPolicy Bypass -File tools/network-check.ps1
-    cargo test --locked -p qrier-store --features test-support
-    # Шлях IPv6 link-local зі scope на Windows обов'язковий (знахідка №15): без адреси fe80 тест падає.
-    $env:QRIER_REQUIRE_FE80 = "1"; cargo test --locked -p qrier-keystore -p qrier-transport-lan -p qrier-core -p qrier-desktop
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-windows.ps1
 
 # Linux-бінарники для приймання (docs/acceptance-stage1.md): release qrier-desktop і qrier-cli з контейнера в
 # dist/linux разом із SHA256SUMS. Бінарники прив'язані до glibc образу (bookworm, 2.36), але просять не новіше
