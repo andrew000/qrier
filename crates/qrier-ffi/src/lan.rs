@@ -34,10 +34,14 @@ pub(crate) type Factory = Arc<
         + Sync,
 >;
 
-/// Стан мережі від Kotlin: чи є Wi-Fi і дозвіл. Один на процес; переживає блокування.
+/// Стан мережі від Kotlin: чи є Wi-Fi і дозвіл, і підмережі інтерфейсу Wi-Fi. Один на процес; переживає
+/// блокування.
 #[derive(Default)]
 pub(crate) struct Gate {
     open: AtomicBool,
+    /// Підмережі для правила «лише своя підмережа» (ADR-0088, ревізія 2): з `LinkProperties` Wi-Fi; спільні з
+    /// кожним збудованим транспортом і змінюються без перебудови.
+    pub(crate) networks: Arc<qrier_transport_lan::SharedNetworks>,
     /// Покоління: кожен виклик [`Gate::set`] його збільшує, і [`Gated`] будує транспорт заново.
     generation: AtomicU64,
     changed: Notify,
@@ -172,6 +176,10 @@ fn code(error: &TransportError) -> String {
         TransportError::BadAddr => "адреса".to_owned(),
         TransportError::Unreachable => "недосяжно".to_owned(),
         TransportError::Closed => "закрито".to_owned(),
+        TransportError::TimedOut => "тайм-аут".to_owned(),
+        TransportError::Refused => "відмова".to_owned(),
+        TransportError::OutsideSubnet => "поза підмережею".to_owned(),
+        TransportError::NoAddress => "немає адреси".to_owned(),
         _ => "інше".to_owned(),
     }
 }
@@ -235,6 +243,11 @@ impl Transport for Gated {
                 Waited::Event(Ok(TransportEvent::PeerGone { ephemeral })) => {
                     self.seen.remove(&ephemeral);
                     return Ok(TransportEvent::PeerGone { ephemeral });
+                }
+                Waited::Event(Ok(TransportEvent::PeerOutside { ephemeral })) => {
+                    // Видимий і поза підмережею теж зникає разом із транспортом.
+                    self.seen.insert(ephemeral);
+                    return Ok(TransportEvent::PeerOutside { ephemeral });
                 }
                 Waited::Event(Ok(event)) => return Ok(event),
                 Waited::Event(Err(error)) => self.fail(&error),

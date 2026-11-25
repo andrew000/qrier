@@ -82,6 +82,9 @@ fun ScreenHost(
         if (state.currentState != top || state.targetState != top) {
             if (reduced || replaced) state.snapTo(top) else state.animateTo(top)
         }
+        // Знахідка №14: перехід, що почався жестом (seekTo) і закінчився анімацією, лишає стан у тому самому
+        // екрані; явний snapTo скидає все, що лишилося від пошуку, і наступний жест починається з нуля.
+        state.snapTo(top)
         arrived = top
         onArrived(top)
     }
@@ -92,6 +95,8 @@ fun ScreenHost(
     PredictiveBackHandler(enabled = gesturing || (backPops && stack.screens.size > 1 && settled && !locked)) { events ->
         val previous = stack.screens[stack.screens.size - 2]
         gesturing = true
+        // Кожен жест — з усталеного верхнього екрана й нульового прогресу (знахідка №14).
+        if (state.currentState != top || state.targetState != top) state.snapTo(top)
         try {
             events.collect { event -> if (!reduced) state.seekTo(event.progress, previous) }
             onBack()
@@ -133,6 +138,8 @@ fun ScreenHost(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    // Тести вимірюють, де стоїть екран під жестом «назад» (знахідка №14).
+                    .testTag("screen:" + (screen::class.simpleName ?: "?"))
                     .background(MaterialTheme.colorScheme.background)
                     .drawWithContent {
                         drawContent()

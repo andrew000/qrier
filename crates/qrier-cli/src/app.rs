@@ -953,6 +953,7 @@ fn describe(event: &CoreEvent) -> String {
     match event {
         CoreEvent::PeerSeen { ephemeral, .. } => format!("seen {}", hex(ephemeral)),
         CoreEvent::PeerGone { ephemeral, .. } => format!("gone {}", hex(ephemeral)),
+        CoreEvent::PeerOutside { ephemeral, .. } => format!("outside {}", hex(ephemeral)),
         CoreEvent::MeetingFinished {
             peer,
             role,
@@ -966,8 +967,10 @@ fn describe(event: &CoreEvent) -> String {
         ),
         CoreEvent::MessageReceived { from, .. } => format!("received {}", hex(from.as_bytes())),
         CoreEvent::Delivered { bundle_id } => format!("delivered {}", hex(bundle_id)),
-        CoreEvent::ConnectFailed { ephemeral, .. } => {
-            format!("connect {} failed", hex(ephemeral))
+        CoreEvent::ConnectFailed {
+            ephemeral, reason, ..
+        } => {
+            format!("connect {} failed {reason:?}", hex(ephemeral))
         }
         CoreEvent::LargeDeferred { count } => format!("large deferred {count}"),
         CoreEvent::HandedOver { bundle_ids } => ids_line("handed", bundle_ids),

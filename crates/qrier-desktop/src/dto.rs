@@ -176,6 +176,8 @@ pub struct Peer {
     pub since: u64,
     /// Підсумок останньої зустрічі з ним.
     pub last_meeting: Option<Meeting>,
+    /// Видно, але правило «лише своя підмережа» не дозволяє з'єднання з жодною його адресою (ADR-0088).
+    pub outside: bool,
 }
 
 /// Підсумок зустрічі.
@@ -202,6 +204,8 @@ pub struct Nearby {
     pub recent: Vec<Meeting>,
     /// Скільки з'єднань не вдалося.
     pub connect_failures: u32,
+    /// Причина останньої невдачі, без адрес.
+    pub last_failure: Option<qrier_core::run::ConnectFailure>,
     /// Скільки великих bundle чекають кращого лінка (останнє значення).
     pub large_deferred: u32,
 }

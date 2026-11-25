@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -319,5 +320,23 @@ class LayoutTest {
         assertEquals(1, backs)
         compose.onNode(hasText("Qrier")).assertExists()
         compose.onNode(hasText("Налаштування")).assertDoesNotExist()
+    }
+
+    /** «Вузли поруч» (ADR-0088, ревізія 2): сусід поза підмережею з поясненням; лічильник з відмінюванням і причиною. */
+    @Test
+    fun `nearby explains a peer outside the subnet and the last failure`() {
+        go(Screen.Conversations, Screen.Nearby, base = full.copy(nearby = FakeBridge.NEARBY, discovery = true))
+        show()
+        compose.onNodeWithTag("peer-outside", useUnmergedTree = true).performScrollTo()
+        compose.onNodeWithTag("failures", useUnmergedTree = true).performScrollTo().assertTextEquals("Не вдалося з'єднатися: 2 рази")
+        compose.onNodeWithTag("last-failure", useUnmergedTree = true).assertTextEquals("Остання причина: відкинуто правилом підмережі")
+    }
+
+    /** «Не вдалося з'єднатися: 1 разів» (власник, 2026-11-19): слово за числом, незалежно від мови системи. */
+    @Test
+    fun `times agrees with the number in Ukrainian`() {
+        val res = compose.activity.resources
+        val cases = mapOf(1 to "раз", 2 to "рази", 4 to "рази", 5 to "разів", 11 to "разів", 12 to "разів", 14 to "разів", 21 to "раз", 22 to "рази", 25 to "разів", 101 to "раз", 111 to "разів", 0 to "разів")
+        for ((n, word) in cases) assertEquals("$n", word, res.getString(io.github.qrier_dev.qrier.ui.Ukrainian.times(n)))
     }
 }

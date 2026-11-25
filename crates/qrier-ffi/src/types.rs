@@ -218,6 +218,45 @@ pub struct Peer {
     pub since: u64,
     /// Остання зустріч.
     pub last_meeting: Option<Meeting>,
+    /// Видно, але правило «лише своя підмережа» не дозволяє з'єднання з жодною його адресою (ADR-0088).
+    pub outside: bool,
+}
+
+/// Чому не вдалося з'єднатися: для діагностики, без адрес.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum FailureReason {
+    /// Жодна адреса не відповіла вчасно.
+    TimedOut,
+    /// Співрозмовник чи мережа відмовили.
+    Refused,
+    /// Відкинуто правилом «лише своя підмережа».
+    OutsideSubnet,
+    /// Немає придатної адреси.
+    NoAddress,
+    /// Інша причина.
+    Other,
+}
+
+impl From<qrier_core::run::ConnectFailure> for FailureReason {
+    fn from(reason: qrier_core::run::ConnectFailure) -> Self {
+        use qrier_core::run::ConnectFailure;
+        match reason {
+            ConnectFailure::TimedOut => Self::TimedOut,
+            ConnectFailure::Refused => Self::Refused,
+            ConnectFailure::OutsideSubnet => Self::OutsideSubnet,
+            ConnectFailure::NoAddress => Self::NoAddress,
+            ConnectFailure::Other => Self::Other,
+        }
+    }
+}
+
+/// Адреса інтерфейсу Wi-Fi з довжиною префікса — з `LinkProperties.linkAddresses` (ADR-0088, ревізія 2).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct LocalAddress {
+    /// Адреса текстом (`LinkAddress.address.hostAddress`); суфікс `%інтерфейс` дозволено.
+    pub address: String,
+    /// Довжина префікса.
+    pub prefix_length: u8,
 }
 
 /// «Вузли поруч».
@@ -229,6 +268,8 @@ pub struct Nearby {
     pub recent: Vec<Meeting>,
     /// Скільки з'єднань не вдалося.
     pub connect_failures: u32,
+    /// Причина останньої невдачі.
+    pub last_failure: Option<FailureReason>,
     /// Скільки великих bundle чекає кращого лінка.
     pub large_deferred: u32,
 }

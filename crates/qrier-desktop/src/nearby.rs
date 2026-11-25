@@ -16,6 +16,7 @@ pub struct Nearby {
     peers: BTreeMap<(u16, [u8; 16]), dto::Peer>,
     recent: Vec<dto::Meeting>,
     connect_failures: u32,
+    last_failure: Option<qrier_core::run::ConnectFailure>,
     large_deferred: u32,
 }
 
@@ -27,13 +28,14 @@ impl Nearby {
                 transport_id,
                 ephemeral,
             } => {
-                self.peers
-                    .entry((*transport_id, *ephemeral))
-                    .or_insert(dto::Peer {
-                        transport_id: *transport_id,
-                        since: now,
-                        last_meeting: None,
-                    });
+                self.see(*transport_id, *ephemeral, now, false);
+                true
+            }
+            CoreEvent::PeerOutside {
+                transport_id,
+                ephemeral,
+            } => {
+                self.see(*transport_id, *ephemeral, now, true);
                 true
             }
             CoreEvent::PeerGone {
@@ -69,8 +71,9 @@ impl Nearby {
                 }
                 true
             }
-            CoreEvent::ConnectFailed { .. } => {
+            CoreEvent::ConnectFailed { reason, .. } => {
                 self.connect_failures = self.connect_failures.saturating_add(1);
+                self.last_failure = Some(*reason);
                 true
             }
             CoreEvent::LargeDeferred { count } => {
@@ -79,6 +82,19 @@ impl Nearby {
             }
             _ => false,
         }
+    }
+
+    /// Співрозмовник видимий: досяжний чи поза підмережею. Час появи — перший, а не останній.
+    fn see(&mut self, transport_id: u16, ephemeral: [u8; 16], now: u64, outside: bool) {
+        self.peers
+            .entry((transport_id, ephemeral))
+            .or_insert(dto::Peer {
+                transport_id,
+                since: now,
+                last_meeting: None,
+                outside,
+            })
+            .outside = outside;
     }
 
     fn remember(&mut self, meeting: dto::Meeting) {
@@ -95,6 +111,7 @@ impl Nearby {
             peers: self.peers.values().cloned().collect(),
             recent: self.recent.clone(),
             connect_failures: self.connect_failures,
+            last_failure: self.last_failure,
             large_deferred: self.large_deferred,
         }
     }
@@ -156,13 +173,37 @@ mod tests {
             &CoreEvent::ConnectFailed {
                 transport_id: 1,
                 ephemeral: [2; 16],
+                reason: qrier_core::run::ConnectFailure::TimedOut,
             },
             600,
         );
         nearby.apply(&CoreEvent::LargeDeferred { count: 4 }, 600);
         let snapshot = nearby.snapshot();
         assert_eq!((snapshot.connect_failures, snapshot.large_deferred), (1, 4));
+        assert_eq!(
+            snapshot.last_failure,
+            Some(qrier_core::run::ConnectFailure::TimedOut)
+        );
         assert!(!nearby.apply(&CoreEvent::StorageWarning { percent: 95 }, 700));
+    }
+
+    /// Сусід поза підмережею видимий з позначкою, а `PeerSeen` після зміни мережі її знімає (ADR-0088).
+    #[test]
+    fn a_peer_outside_the_subnet_is_marked_and_cleared_by_a_later_sighting() {
+        let mut nearby = Nearby::default();
+        let outside = CoreEvent::PeerOutside {
+            transport_id: 1,
+            ephemeral: [5; 16],
+        };
+        assert!(nearby.apply(&outside, 100));
+        let peer = nearby.snapshot().peers[0].clone();
+        assert!(peer.outside && peer.since == 100);
+        assert!(nearby.apply(&seen(5), 200));
+        let peer = nearby.snapshot().peers[0].clone();
+        assert!(!peer.outside, "досяжний після зміни мережі");
+        assert_eq!(peer.since, 100, "час появи — перший");
+        assert!(nearby.apply(&outside, 300));
+        assert!(nearby.snapshot().peers[0].outside);
     }
 
     #[test]

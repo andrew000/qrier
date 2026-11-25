@@ -5,6 +5,7 @@ import io.github.qrier_dev.qrier.ffi.Contact
 import io.github.qrier_dev.qrier.ffi.CreateProgress
 import io.github.qrier_dev.qrier.ffi.DiagnosticEntry
 import io.github.qrier_dev.qrier.ffi.HistoryEntry
+import io.github.qrier_dev.qrier.ffi.LocalAddress
 import io.github.qrier_dev.qrier.ffi.Nearby
 import io.github.qrier_dev.qrier.ffi.NodeState
 import io.github.qrier_dev.qrier.ffi.PinKind
@@ -54,6 +55,9 @@ interface Bridge {
 
     /** Ворота Wi-Fi-транспорту (ADR-0097): є Wi-Fi і дозвіл — `true`. */
     fun setNetwork(ready: Boolean)
+
+    /** Адреси інтерфейсу Wi-Fi з префіксами для правила «лише своя підмережа» (ADR-0088, ревізія 2). */
+    fun setLocalNetworks(addresses: List<LocalAddress>)
 
     /** Подія платформи в журнал діагностики. */
     fun note(event: PlatformEvent)
@@ -107,5 +111,6 @@ class NodeBridge(private val node: QrierNode, override val persistentJournal: Pe
     override fun nearby(): Nearby = node.nearby()
     override fun discovery(): Boolean? = node.discovery()
     override fun setNetwork(ready: Boolean) = node.setNetwork(ready)
+    override fun setLocalNetworks(addresses: List<LocalAddress>) = node.setLocalNetworks(addresses)
     override fun note(event: PlatformEvent) = node.notePlatform(event)
 }

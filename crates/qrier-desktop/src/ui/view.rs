@@ -1188,13 +1188,13 @@ fn nearby(ui: &Ui, c: Colors) -> El<'_> {
         peers = peers.push(text(strings::NEARBY_NONE).size(14));
     }
     for peer in &snapshot.peers {
-        let mut entry = column![
-            text(strings::found_at(
-                &strings::transport(peer.transport_id),
-                &format::time(peer.since)
-            ))
-            .size(14)
-        ];
+        let transport = strings::transport(peer.transport_id);
+        let since = format::time(peer.since);
+        let mut entry = column![if peer.outside {
+            warning(text(strings::outside_at(&transport, &since)).size(14), c)
+        } else {
+            text(strings::found_at(&transport, &since)).size(14).into()
+        }];
         if let Some(meeting) = &peer.last_meeting {
             entry = entry.push(muted(meeting_line(meeting), c));
         }
@@ -1202,7 +1202,11 @@ fn nearby(ui: &Ui, c: Colors) -> El<'_> {
     }
     if snapshot.connect_failures > 0 {
         peers = peers.push(warning(
-            text(strings::connect_failures(snapshot.connect_failures)).size(14),
+            text(strings::connect_failures(
+                snapshot.connect_failures,
+                snapshot.last_failure,
+            ))
+            .size(14),
             c,
         ));
     }
@@ -1232,6 +1236,7 @@ fn nearby(ui: &Ui, c: Colors) -> El<'_> {
             c,
         ));
     }
+    items = items.push(muted(strings::LOCAL_ONLY, c));
     items.align_x(Horizontal::Left).into()
 }
 

@@ -99,6 +99,23 @@ impl SessionConfig {
     fn system(&self) -> Result<Box<dyn SecretStore>, KeystoreError> {
         (self.system_secrets)(&self.system_secrets_path())
     }
+
+    /// Каталог даних і файли секретів поруч із профілем дістають той самий заморожений момент, що й файли
+    /// профілю (ADR-0077, знахідка №16): інакше їхні мітки (на Windows — і час створення) видавали б час
+    /// створення й останніх операцій. Помилка тут операції не зриває: профіль уже записано.
+    fn freeze_data_dir(&self) {
+        let Ok(time) = qrier_store::frozen_time(&self.profile()) else {
+            return;
+        };
+        // Каталог профілю й файли в ньому: відкриття, навіть невдале, читає каталог і файл слотів.
+        let _ = qrier_store::refreeze_dir(&self.profile());
+        for path in [self.system_secrets_path(), self.insecure_secrets_path()] {
+            if path.is_file() {
+                let _ = qrier_store::freeze(&path, time);
+            }
+        }
+        let _ = qrier_store::freeze(&self.dir, time);
+    }
 }
 
 /// Що інтерфейс дізнається про відкритий вузол.
@@ -409,7 +426,10 @@ impl Session {
                 NodeParams::new(APP_POW),
                 now(),
                 &mut crate::rng::system_rng(),
-            )?;
+            );
+            // І після відмови: невдала спроба теж не має лишати слідів у мітках каталогу.
+            config.freeze_data_dir();
+            let opened = opened?;
             Ok::<_, SessionError>((opened, secrets.kind()))
         })
         .await
@@ -470,7 +490,9 @@ impl Session {
             return Err(SessionError::State);
         };
         open.forward.abort();
-        match open.core.close(now()).await {
+        let closed = open.core.close(now()).await;
+        self.config.freeze_data_dir();
+        match closed {
             // Цикл закінчився помилкою раніше, але сховище закрито: профіль заблоковано.
             Ok(()) | Err(ApiError::Run(_)) => Ok(()),
             Err(error) => Err(error.into()),
@@ -535,15 +557,16 @@ impl Session {
                 SlotKind::Profile => profile::replace_other,
                 SlotKind::Nuke => profile::set_nuke,
             };
-            action(
+            let done = action(
                 &config.profile(),
                 secrets.as_ref(),
                 Some(open_slot),
                 current_pin.as_bytes(),
                 new_pin.as_bytes(),
                 &mut crate::rng::system_rng(),
-            )
-            .map_err(|error| match error {
+            );
+            config.freeze_data_dir();
+            done.map_err(|error| match error {
                 CoreError::ShortPin => SessionError::ShortPin,
                 // Зайнятий PIN, PIN іншого профілю тощо — не мають відрізнятися від неправильного.
                 _ => SessionError::WrongPin,

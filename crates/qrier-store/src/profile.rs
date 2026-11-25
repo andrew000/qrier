@@ -430,6 +430,9 @@ impl ProfileDir {
         failpoint::hit("slots:before_rename");
         fs::rename(&temp, self.path.join(SLOTS_NAME))?;
         sync_dir(&self.path)?;
+        // Перейменування змінило час каталогу (а на Windows новий файл має свій час створення): усе в каталозі
+        // й сам каталог — знову заморожений момент (ADR-0077, знахідка №16).
+        crate::times::refreeze_dir(&self.path)?;
         failpoint::hit("slots:after_rename");
         Ok(())
     }
@@ -506,6 +509,7 @@ impl ProfileDir {
 
         fs::rename(&source, &target)?;
         sync_dir(&self.path)?;
+        crate::times::refreeze_dir(&self.path)?;
         failpoint::hit("takeover:after_rename");
         self.files[position] = target;
         Ok(())

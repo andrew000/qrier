@@ -522,3 +522,115 @@ async fn concurrent_set_pin_calls_are_serialized_and_never_touch_the_open_profil
         Err(SessionError::WrongPin)
     ));
 }
+
+/// Мітки часу всього в каталозі даних, разом із самими каталогами: (шлях, створення, зміна, доступ). Створення
+/// — лише на Windows: на Linux і Android час народження (`btime`) змінити не можна (ADR-0077). Журнали SQLite
+/// (`-wal`, `-shm`) живуть лише поки профіль відкрито й змінюються з кожним записом — їх пропущено.
+fn stamps(
+    dir: &Path,
+) -> Vec<(
+    String,
+    Option<std::time::SystemTime>,
+    std::time::SystemTime,
+    std::time::SystemTime,
+)> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(path) = stack.pop() {
+        let name = path.to_string_lossy().into_owned();
+        if name.ends_with("-wal") || name.ends_with("-shm") {
+            continue;
+        }
+        let metadata = std::fs::metadata(&path).unwrap();
+        if metadata.is_dir() {
+            stack.extend(
+                std::fs::read_dir(&path)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path()),
+            );
+        }
+        let created = if cfg!(windows) {
+            Some(metadata.created().unwrap())
+        } else {
+            None
+        };
+        out.push((
+            name,
+            created,
+            metadata.modified().unwrap(),
+            metadata.accessed().unwrap(),
+        ));
+    }
+    out
+}
+
+/// Усі мітки однакові в усіх файлах і каталогах: ні порядок створення, ні час операцій не видно. Поки профіль
+/// відкрито, час доступу відкритої бази веде ОС (Linux `relatime` оновлює його на першому читанні), тож він
+/// перевіряється лише після блокування (`open = false`).
+fn assert_one_moment(dir: &Path, state: &str, open: bool) {
+    let all = stamps(dir);
+    let (_, created, modified, _) = all[0].clone();
+    for (path, c, m, a) in &all {
+        assert_eq!(*m, modified, "{state}: час зміни {path}");
+        if !open {
+            assert_eq!(*a, modified, "{state}: час доступу {path}");
+        }
+        if let (Some(c), Some(created)) = (c, created) {
+            assert_eq!(*c, created, "{state}: час створення {path}");
+            assert_eq!(*c, modified, "{state}: створення = зміна, {path}");
+        }
+    }
+    assert!(
+        all.len() >= 6,
+        "{state}: каталог даних, профіль, два .qdb, слоти, секрети: {all:?}"
+    );
+}
+
+/// Знахідка №16 (власник, Windows 11): «Створено» двох файлів профілю різнилося на секунду й видавало, котрий
+/// створено другим. Тепер усі три мітки (на Windows — і час створення) однакові в усіх файлах і каталогах даних
+/// у чотирьох станах — без другого профілю, з ним, після заміни з першого й після заміни з другого — і
+/// лишаються такими після розблокування й PIN стирання (ADR-0077, ревізія 2026-11-19).
+#[tokio::test(flavor = "current_thread")]
+async fn every_file_and_directory_keeps_one_frozen_moment() {
+    let w = world("session frozen times", true);
+    create(&w, false).await.unwrap();
+    w.session.lock().await.unwrap();
+    let data = w.temp.path();
+    assert_one_moment(data, "без другого профілю", false);
+
+    w.session.unlock(pin("111111")).await.unwrap();
+    assert_one_moment(data, "розблоковано", true);
+    w.session
+        .set_pin(SlotKind::Profile, pin("111111"), pin("999999"))
+        .await
+        .unwrap();
+    assert_one_moment(data, "другий профіль, ще відкрито", true);
+    w.session.lock().await.unwrap();
+    assert_one_moment(data, "з другим профілем", false);
+
+    w.session.unlock(pin("111111")).await.unwrap();
+    w.session
+        .set_pin(SlotKind::Profile, pin("111111"), pin("888888"))
+        .await
+        .unwrap();
+    w.session
+        .set_pin(SlotKind::Nuke, pin("111111"), pin("777777"))
+        .await
+        .unwrap();
+    assert_one_moment(data, "PIN стирання, ще відкрито", true);
+    w.session.lock().await.unwrap();
+    assert_one_moment(data, "після заміни з X", false);
+
+    w.session.unlock(pin("888888")).await.unwrap();
+    w.session
+        .set_pin(SlotKind::Profile, pin("888888"), pin("555555"))
+        .await
+        .unwrap();
+    w.session.lock().await.unwrap();
+    assert_one_moment(data, "після заміни з Y", false);
+    assert!(
+        w.session.unlock(pin("000000")).await.is_err(),
+        "неправильний PIN"
+    );
+    assert_one_moment(data, "після невдалої спроби", false);
+}

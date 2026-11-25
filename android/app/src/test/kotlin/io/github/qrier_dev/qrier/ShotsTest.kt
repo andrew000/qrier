@@ -160,11 +160,11 @@ class ShotsTest {
     private val nearby = at(Screen.Conversations, Screen.Nearby).copy(nearby = FakeBridge.NEARBY, discovery = true)
     @Test fun nearby() = shoot("36-nearby", nearby)
     @Test fun nearbyDeaf() = shoot(
-        "37-nearby-deaf", nearby.copy(nearby = Nearby(emptyList(), emptyList(), 0u, 0u), discovery = false),
+        "37-nearby-deaf", nearby.copy(nearby = Nearby(emptyList(), emptyList(), 0u, null, 0u), discovery = false),
         Local(device = ONLINE, elapsed = { 30_000L }),
     ) { clickAll("Що перевірити") }
     @Test fun nearbyNoPermission() = shoot(
-        "38-nearby-no-permission", nearby.copy(nearby = Nearby(emptyList(), emptyList(), 0u, 0u), discovery = false),
+        "38-nearby-no-permission", nearby.copy(nearby = Nearby(emptyList(), emptyList(), 0u, null, 0u), discovery = false),
         Local(device = Device(net = NetState(running = true, wifi = true, permitted = false))),
     )
     @Test fun conversationsNoWifi() = shoot("39-conversations-no-wifi", at(Screen.Conversations), Local(device = Device(net = NetState(running = true))))

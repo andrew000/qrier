@@ -160,7 +160,7 @@
     <string name="about">Про застосунок</string>
     <string name="licenses">Ліцензії</string>
     <string name="about_text">Qrier %1$s. Вільне програмне забезпечення за ліцензією MIT.</string>
-    <string name="about_network">Мережа — лише локальна: застосунок з\'єднується тільки з адресами вашої Wi-Fi-мережі, не має DNS- і HTTP-клієнтів і не ходить в інтернет. Гарантію дає код застосунку, а не ОС: дозвіл «Інтернет» Android дає будь-якому застосунку з мережею. Дозволи видно в «Налаштування → Програми → Qrier → Дозволи».</string>
+    <string name="about_network">Мережа — лише ваша підмережа: застосунок з\'єднується тільки з пристроями у вашій підмережі Wi-Fi, а кожен його пакет має межу в один крок, тож не проходить через маршрутизатор. DNS- і HTTP-клієнтів немає, в інтернет застосунок не ходить. Гарантію дає код застосунку, а не ОС: дозвіл «Інтернет» Android дає будь-якому застосунку з мережею. Дозволи видно в «Налаштування → Програми → Qrier → Дозволи».</string>
     <string name="vault_level">Сховище ключа</string>
 
     <!-- Діагностика -->
@@ -181,6 +181,12 @@
     <string name="error_other">Не вдалося. Подробиці — у «Діагностиці».</string>
     <string name="stopped">Вузол зупинився; розблокуйте профіль знову.</string>
 
+    <!-- «Не вдалося з'єднатися: 1 разів» (власник, 2026-11-19). Слово за числом обирає Ukrainian.times, а не
+         plurals: правила plurals беруться з мови системи, і з англійською «2 рази» стало б «2 разу». -->
+    <string name="nearby_failures">Не вдалося з\'єднатися: %1$d %2$s</string>
+    <string name="times_one">раз</string>
+    <string name="times_few">рази</string>
+    <string name="times_many">разів</string>
     <plurals name="messages_count">
         <item quantity="one">%d повідомлення</item>
         <item quantity="few">%d повідомлення</item>
@@ -201,9 +207,16 @@
     <string name="meeting_broken">обірвана</string>
     <string name="meeting_dialer">кликав цей телефон</string>
     <string name="meeting_listener">кликали цей телефон</string>
-    <string name="nearby_failures">Невдалих з\'єднань: %1$d</string>
+    <string name="nearby_outside">Wi-Fi, видно з %1$s — з\'єднання не дозволене</string>
+    <string name="nearby_outside_why">Пристрій не у вашій підмережі. Qrier з\'єднується лише з пристроями у вашій підмережі, без маршрутизатора між вами.</string>
+    <string name="nearby_last_failure">Остання причина: %1$s</string>
+    <string name="failure_timed_out">тайм-аут</string>
+    <string name="failure_refused">відмова</string>
+    <string name="failure_outside_subnet">відкинуто правилом підмережі</string>
+    <string name="failure_no_address">немає придатної адреси</string>
+    <string name="failure_other">інша причина</string>
     <string name="nearby_deferred">Великих повідомлень чекає кращого зв\'язку: %1$d</string>
-    <string name="network_local_only">Мережа — лише локальна: застосунок з\'єднується тільки з адресами вашої Wi-Fi-мережі й не ходить в інтернет. Цю гарантію дає код застосунку, а не система Android: дозвіл «Інтернет» Android дає будь-якому застосунку з мережею.</string>
+    <string name="network_local_only">Мережа — лише ваша підмережа: застосунок з\'єднується тільки з пристроями у вашій підмережі Wi-Fi, а кожен його пакет має межу в один крок, тож не проходить через маршрутизатор. Цю гарантію дає код застосунку, а не система Android: дозвіл «Інтернет» Android дає будь-якому застосунку з мережею.</string>
     <string name="net_no_wifi">Wi-Fi вимкнено або телефон не підключено до мережі. Qrier працює як блокнот: повідомлення чекають у черзі.</string>
     <string name="net_no_permission">Немає дозволу на локальну мережу (група «Пристрої поблизу»). Без нього Qrier не бачить інших вузлів і працює як блокнот.</string>
     <string name="net_not_running">Вузол не працює у фоні: служба не запустилася. Відкрийте застосунок, коли він на екрані, або заблокуйте й розблокуйте профіль.</string>
@@ -234,6 +247,6 @@
     <string name="permission_notifications_text">Поки профіль відкрито, Qrier працює у фоні й показує два сповіщення: постійне — що вузол працює, з кнопкою «Заблокувати»; і «Нове повідомлення», коли воно прийшло. Ні імен, ні текстів у сповіщеннях немає, на екрані блокування їх не видно.</string>
     <string name="permission_notifications_without">Без дозволу вузол однаково працює у фоні, але про нові повідомлення ви дізнаєтеся, лише відкривши застосунок.</string>
     <string name="permission_network_title">Локальна мережа</string>
-    <string name="permission_network_text">Щоб знаходити інші вузли у вашій Wi-Fi-мережі й обмінюватися з ними повідомленнями, Android 17 вимагає дозволу на локальну мережу. В інтернет Qrier не ходить: він з\'єднується лише з адресами локальної мережі.</string>
+    <string name="permission_network_text">Щоб знаходити інші вузли у вашій Wi-Fi-мережі й обмінюватися з ними повідомленнями, Android 17 вимагає дозволу на локальну мережу. В інтернет Qrier не ходить: він з\'єднується лише з пристроями у вашій підмережі.</string>
     <string name="permission_network_without">Без дозволу Qrier працює як блокнот: профіль, картки й повідомлення в черзі є, але зв\'язку немає. Дозвіл можна дати пізніше в «Вузли поруч».</string>
 </resources>

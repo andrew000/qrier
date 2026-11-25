@@ -4,7 +4,8 @@
 //! кожну ротацію `ephemeral_id`. Вхідне з'єднання вважається незавершеним, доки цикл зустрічі не подасть
 //! [`qrier_transport::HandshakeSignal`]: незавершених одночасно не більше за [`Limits::pending`], і
 //! кожне закривається через [`Limits::handshake_timeout`]. TCP нічого не шифрує й не автентифікує: це
-//! робить Noise усередині. Правила описано в `docs/crates/qrier-transport-lan.md` і
+//! робить Noise усередині. З'єднання — лише з вузлами у своїй підмережі й через link-local, з TTL 1 і hop
+//! limit 1 на всіх сокетах (ADR-0088, ревізія 2). Правила описано в `docs/crates/qrier-transport-lan.md` і
 //! `docs/protocol/lan.md`.
 //!
 //! ```
@@ -22,7 +23,9 @@
 mod addr;
 mod admit;
 mod announce;
+pub mod hops;
 mod link;
+mod subnet;
 
 use core::future::Future;
 use std::collections::BTreeMap;
@@ -37,7 +40,7 @@ use qrier_transport::{
 };
 use tokio::net::{TcpListener, TcpStream};
 
-pub use addr::{MAX_ADDRS, decode, encode, local, ordered, rank, usable, usable_socket};
+pub use addr::{MAX_ADDRS, decode, encode, ordered, rank, usable, usable_socket};
 use admit::{Admission, AdmitLimits};
 pub use admit::{MAX_TRACKED_ADDRS, RATE_WINDOW};
 pub use announce::{
@@ -45,6 +48,10 @@ pub use announce::{
     version_matches,
 };
 use link::{PendingCount, TcpLink};
+#[cfg(not(target_os = "android"))]
+pub use subnet::SYSTEM_REFRESH;
+use subnet::Source;
+pub use subnet::{OnLink, SharedNetworks, Verdict, verdict};
 
 /// `transport_id` LAN у `prologue` Noise (`protocol/sync.md`).
 pub const TRANSPORT_ID: u16 = 1;
@@ -111,16 +118,41 @@ pub struct LanTransport {
     heard: Arc<AtomicBool>,
     /// Петлеві адреси дозволено: лише тести цього крейта (`allow_loopback`, фіча `test-support`).
     loopback: bool,
+    /// Звідки підмережі для правила «лише своя підмережа».
+    networks: Arc<Source>,
 }
 
 impl LanTransport {
     /// Запускає mDNS і перегляд служби. Анонсу й прослуховування ще немає: їх вмикає
-    /// [`Transport::set_identity`] за [`Presence::Announce`].
+    /// [`Transport::set_identity`] за [`Presence::Announce`]. Підмережі — з переліку інтерфейсів ОС; на
+    /// Android такого переліку немає, і без [`LanTransport::with_networks`] дозволено лише link-local.
     ///
     /// # Помилки
     ///
     /// [`TransportError::Discovery`], якщо mDNS не запустився.
     pub fn new(presence: Presence, limits: Limits) -> Result<Self, TransportError> {
+        #[cfg(not(target_os = "android"))]
+        let source = Source::system();
+        #[cfg(target_os = "android")]
+        let source = Source::Shared(SharedNetworks::new());
+        Self::build(presence, limits, source)
+    }
+
+    /// Як [`LanTransport::new`], але підмережі задає платформа: на Android — `LinkProperties` активної мережі
+    /// Wi-Fi через місток. Перелік спільний і змінюється без перебудови транспорту.
+    ///
+    /// # Помилки
+    ///
+    /// [`TransportError::Discovery`], якщо mDNS не запустився.
+    pub fn with_networks(
+        presence: Presence,
+        limits: Limits,
+        networks: Arc<SharedNetworks>,
+    ) -> Result<Self, TransportError> {
+        Self::build(presence, limits, Source::Shared(networks))
+    }
+
+    fn build(presence: Presence, limits: Limits, networks: Source) -> Result<Self, TransportError> {
         let daemon = ServiceDaemon::new().map_err(discovery)?;
         let browse = daemon.browse(SERVICE_TYPE).map_err(discovery)?;
         Ok(Self {
@@ -136,7 +168,14 @@ impl LanTransport {
             limits,
             heard: Arc::new(AtomicBool::new(false)),
             loopback: false,
+            networks: Arc::new(networks),
         })
+    }
+
+    /// Поточні підмережі, за якими транспорт вирішує, кого кликати й кого приймати.
+    #[must_use]
+    pub fn networks(&self) -> Vec<OnLink> {
+        self.networks.networks()
     }
 
     /// Ознака «демон mDNS чув хоч один анонс служби Qrier, включно з власним» (ADR-0084). Якщо за кілька
@@ -155,11 +194,22 @@ impl LanTransport {
     }
 
     /// Дозволяє з'єднання з петлевих адрес і на них (ADR-0088): лише тести цього крейта, що з'єднуються з
-    /// `127.0.0.1` чи `::1` в одному процесі. У застосунку петлеві адреси заборонено, як і будь-які
-    /// нелокальні.
+    /// `127.0.0.1` чи `::1` в одному процесі. У застосунку петлеві адреси заборонено.
     #[cfg(feature = "test-support")]
     pub fn allow_loopback(&mut self) {
         self.loopback = true;
+    }
+
+    /// Чи стоїть TTL 1 і hop limit 1 на кожному слухачі: лише тести цього крейта (фіча `test-support`).
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn listeners_limited(&self) -> bool {
+        !self.listeners.is_empty()
+            && self.listeners.iter().all(|listener| {
+                listener
+                    .local_addr()
+                    .is_ok_and(|addr| hops::limited(listener, addr.is_ipv6()))
+            })
     }
 
     /// Порт прослуховування, якщо вузол анонсується.
@@ -203,6 +253,8 @@ impl LanTransport {
         }
         let mut listeners = Vec::new();
         for listener in bind_listeners()? {
+            // TTL 1 і hop limit 1 ще до першого SYN: інакше відповідь вузлу за маршрутизатором пройшла б.
+            hops::limit(&listener, listener.local_addr()?.is_ipv6())?;
             listener.set_nonblocking(true)?;
             listeners.push(TcpListener::from_std(listener)?);
         }
@@ -252,19 +304,31 @@ impl LanTransport {
         {
             return None;
         }
-        // Лише локальні адреси (ADR-0088). Петлевих серед них немає: петлева адреса з чужого анонсу вела б на
-        // власну машину, а не до співрозмовника, і `127.0.0.1:порт` потрапило б до чужого локального
-        // процесу (ADR-0083). Глобальних анонс сусіда в LAN теж нести не має.
+        // Лише своя підмережа й link-local (ADR-0088, ревізія 2): решту адрес відкинуто ще до спроби. Петлевих
+        // з анонсу не беремо ніколи, навіть у тестах: петлева адреса з чужого анонсу вела б на власну машину, а
+        // `127.0.0.1:порт` — до чужого локального процесу (ADR-0083).
+        let networks = self.networks.networks();
+        let mut outside = false;
         let sockets = ordered(
             &service
                 .get_addresses()
                 .iter()
-                .filter(|ip| local(ip.to_ip_addr()))
+                .filter(|ip| !ip.to_ip_addr().to_canonical().is_loopback())
                 .map(|ip| socket_of(ip, service.get_port()))
+                .filter(|socket| match verdict(socket, &networks, self.loopback) {
+                    Verdict::Allowed => true,
+                    Verdict::Outside => {
+                        outside = true;
+                        false
+                    }
+                    Verdict::Unusable => false,
+                })
                 .collect::<Vec<_>>(),
         );
         if sockets.is_empty() {
-            return None;
+            // Видно, але з'єднатися правило не дозволяє: інтерфейс скаже про це, а старі адреси забуваються.
+            self.known.retain(|_, known| *known != ephemeral);
+            return outside.then_some(TransportEvent::PeerOutside { ephemeral });
         }
         for socket in &sockets {
             self.known.insert(socket.ip().to_canonical(), ephemeral);
@@ -279,8 +343,13 @@ impl LanTransport {
     /// Відмова закриває сокет одразу, до читання байтів: знищення потоку закриває сокет.
     fn on_accept(&self, stream: TcpStream, from: SocketAddr) -> Option<TransportEvent> {
         let from = canonical(from);
-        // Лише локальні адреси (ADR-0088): з будь-якої іншої з'єднання закривається одразу, до читання.
-        if !permitted(from.ip(), self.loopback) {
+        // Лише своя підмережа й link-local (ADR-0088, ревізія 2): з будь-якої іншої адреси з'єднання закривається
+        // одразу, до читання. Вузол за маршрутизатором сюди й не дійде: SYN-ACK слухача має TTL 1.
+        if verdict(&from, &self.networks.networks(), self.loopback) != Verdict::Allowed {
+            return None;
+        }
+        // Прийнятий сокет успадковує TTL 1 від слухача; не встановилось — з'єднання без межі не потрібне.
+        if hops::limit(&stream, from.is_ipv6()).is_err() {
             return None;
         }
         let admit = AdmitLimits {
@@ -308,11 +377,6 @@ impl Drop for LanTransport {
     }
 }
 
-/// Чи дозволено з'єднання з цією адресою: [`local`], а петлеві — лише коли їх дозволено тестам.
-fn permitted(ip: IpAddr, loopback: bool) -> bool {
-    local(ip) || (loopback && ip.to_canonical().is_loopback())
-}
-
 /// Слухач подвійного стеку бачить IPv4 як `::ffff:a.b.c.d`: для допуску й упізнавання — та сама адреса
 /// IPv4, що й у знайдених (ADR-0083).
 fn canonical(addr: SocketAddr) -> SocketAddr {
@@ -323,6 +387,51 @@ fn canonical(addr: SocketAddr) -> SocketAddr {
             .map_or(addr, |v4| SocketAddr::from((v4, v6.port()))),
         SocketAddr::V4(_) => addr,
     }
+}
+
+/// IPv6 link-local (`fe80::/10`).
+fn link_local_v6(socket: &SocketAddr) -> bool {
+    matches!(socket, SocketAddr::V6(v6) if v6.ip().segments()[0] & 0xffc0 == 0xfe80)
+}
+
+/// Наслідок одночасних спроб.
+enum Raced {
+    Connected(TcpStream, SocketAddr),
+    TimedOut,
+    Refused,
+}
+
+/// Одночасні спроби з'єднатися з кожною адресою; перша вдала перемагає, решта скасовуються. `TimedOut`, якщо
+/// хоч одна не встигла за `left`, інакше `Refused`.
+async fn race(sockets: &[SocketAddr], left: Duration) -> Raced {
+    let mut attempts = tokio::task::JoinSet::new();
+    for socket in sockets.iter().copied() {
+        attempts.spawn(async move { (socket, tokio::time::timeout(left, dial(socket)).await) });
+    }
+    let mut timed_out = false;
+    while let Some(done) = attempts.join_next().await {
+        match done {
+            Ok((socket, Ok(Ok(stream)))) => return Raced::Connected(stream, socket),
+            Ok((_, Err(_))) => timed_out = true,
+            Ok((_, Ok(Err(_)))) | Err(_) => {}
+        }
+    }
+    if timed_out {
+        Raced::TimedOut
+    } else {
+        Raced::Refused
+    }
+}
+
+/// Вихідне з'єднання з TTL 1 і hop limit 1, поставленими до першого SYN.
+async fn dial(socket: SocketAddr) -> std::io::Result<TcpStream> {
+    let tcp = if socket.is_ipv6() {
+        tokio::net::TcpSocket::new_v6()?
+    } else {
+        tokio::net::TcpSocket::new_v4()?
+    };
+    hops::limit(&tcp, socket.is_ipv6())?;
+    tcp.connect(socket).await
 }
 
 fn socket_of(ip: &mdns_sd::ScopedIp, port: u16) -> SocketAddr {
@@ -464,28 +573,73 @@ impl Transport for LanTransport {
         let known = self.known.clone();
         let budget = self.limits.connect_timeout;
         let loopback = self.loopback;
+        // Підмережі — на момент виклику, а не анонсу: мережа могла змінитися.
+        let networks = self.networks.networks();
         async move {
-            // Лише локальні адреси (ADR-0088): з будь-якої іншої з'єднання навіть не пробується. Якщо не
-            // лишилося жодної, цикл нижче не робить спроб і повертає `Unreachable`.
+            // Лише своя підмережа й link-local (ADR-0088, ревізія 2): з будь-якої іншої адреси з'єднання навіть
+            // не пробується. Якщо не лишилося жодної, причина — правило або непридатні адреси.
+            let mut outside = false;
             let sockets: Vec<SocketAddr> = sockets?
                 .into_iter()
-                .filter(|socket| permitted(socket.ip(), loopback))
+                .filter(|socket| match verdict(socket, &networks, loopback) {
+                    Verdict::Allowed => true,
+                    Verdict::Outside => {
+                        outside = true;
+                        false
+                    }
+                    Verdict::Unusable => false,
+                })
                 .collect();
+            if sockets.is_empty() {
+                return Err(if outside {
+                    TransportError::OutsideSubnet
+                } else {
+                    TransportError::NoAddress
+                });
+            }
             let deadline = tokio::time::Instant::now() + budget;
-            for (index, socket) in sockets.iter().copied().enumerate() {
+            // IPv6 link-local — окремо й разом (знахідка №15): `mdns-sd` кладе в анонс на кожному інтерфейсі всі
+            // адреси fe80 вузла (для /64 link-local усі вони «в підмережі» будь-якого інтерфейсу), а отримувач
+            // чіпляє до кожної `scope_id` інтерфейсу, яким анонс прийшов. Тож більшість пар «адреса%інтерфейс»
+            // нікуди не веде. По черзі вони з'їли б увесь бюджет; разом правильна відповідає за мілісекунди, а
+            // хибні не доходять до жодного вузла (інший канал), тож місця в ліміті адресата не займають.
+            let (link_local, routable): (Vec<SocketAddr>, Vec<SocketAddr>) =
+                sockets.iter().partition(|socket| link_local_v6(socket));
+            let rounds = routable.len() + usize::from(!link_local.is_empty());
+            let mut timed_out = 0;
+            for (index, socket) in routable.iter().copied().enumerate() {
                 // Адреси по черзі, а не разом: зайве з'єднання забирало б в адресата місце в ліміті частоти.
                 // Кожна дістає рівну частку решти часу, тож мертва перша адреса не з'їдає весь бюджет.
                 let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-                let share = left / u32::try_from(sockets.len() - index).unwrap_or(u32::MAX);
-                if let Ok(Ok(stream)) =
-                    tokio::time::timeout(share, TcpStream::connect(socket)).await
-                {
-                    let _ = stream.set_nodelay(true);
-                    let peer = known.get(&socket.ip().to_canonical()).copied();
-                    return Ok(Box::new(TcpLink::dialed(stream, peer)) as Box<dyn LinkIo>);
+                let share = left / u32::try_from(rounds - index).unwrap_or(u32::MAX);
+                match tokio::time::timeout(share, dial(socket)).await {
+                    Ok(Ok(stream)) => {
+                        let _ = stream.set_nodelay(true);
+                        let peer = known.get(&socket.ip().to_canonical()).copied();
+                        return Ok(Box::new(TcpLink::dialed(stream, peer)) as Box<dyn LinkIo>);
+                    }
+                    Ok(Err(_)) => {}
+                    Err(_) => timed_out += 1,
                 }
             }
-            Err(TransportError::Unreachable)
+            if !link_local.is_empty() {
+                let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+                match race(&link_local, left).await {
+                    Raced::Connected(stream, socket) => {
+                        let _ = stream.set_nodelay(true);
+                        let peer = known.get(&socket.ip().to_canonical()).copied();
+                        return Ok(Box::new(TcpLink::dialed(stream, peer)) as Box<dyn LinkIo>);
+                    }
+                    Raced::TimedOut => timed_out += 1,
+                    Raced::Refused => {}
+                }
+            }
+            // Причина без адрес — для діагностики: усі спроби вичерпали час чи хтось відмовив.
+            Err(if timed_out == rounds {
+                TransportError::TimedOut
+            } else {
+                TransportError::Refused
+            })
         }
     }
 }
@@ -493,6 +647,18 @@ impl Transport for LanTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Вихідний сокет має TTL 1 (IPv4) чи hop limit 1 (IPv6) уже на з'єднанні (ADR-0088, ревізія 2).
+    #[tokio::test(flavor = "current_thread")]
+    async fn dialed_sockets_carry_one_hop_only() {
+        let v4 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = dial(v4.local_addr().unwrap()).await.unwrap();
+        assert!(hops::limited(&stream, false));
+        if let Ok(v6) = std::net::TcpListener::bind("[::1]:0") {
+            let stream = dial(v6.local_addr().unwrap()).await.unwrap();
+            assert!(hops::limited(&stream, true));
+        }
+    }
 
     #[test]
     fn mapped_ipv4_sources_are_the_same_address_as_ipv4() {

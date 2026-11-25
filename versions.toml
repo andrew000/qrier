@@ -388,6 +388,30 @@ upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"
 
 [[pin]]
+id = "cargo:socket2"
+name = "socket2"
+kind = "cargo"
+version = "0.6.5"
+locations = [
+    { cargo = "socket2" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "TTL 1 і hop limit 1 на сокетах LAN (ADR-0088, ревізія 2); дозволено власником 2026-11-19"
+
+[[pin]]
+id = "cargo:if-addrs"
+name = "if-addrs"
+kind = "cargo"
+version = "0.15.0"
+locations = [
+    { cargo = "if-addrs" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "підмережі інтерфейсів на десктопі (ADR-0088, ревізія 2), не для Android; дозволено власником 2026-11-19"
+
+[[pin]]
 id = "cargo:toml_edit"
 name = "toml_edit"
 kind = "cargo"

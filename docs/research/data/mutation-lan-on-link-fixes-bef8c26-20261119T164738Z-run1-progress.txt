@@ -1,0 +1,37 @@
+2026-11-19T16:47:38Z begin всього=10 commit=bef8c266d3e8b58a27da534d37bc048ece6436ea змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-lan-on-link-fixes.txt
+2026-11-19T16:49:11Z control start qrier-core
+2026-11-19T16:49:14Z control qrier-core збірка=3s
+2026-11-19T16:49:47Z control qrier-core тестів=131 разом=36s найповільніший=17s secrets_freed_unzeroized_across_the_profile_lifecycle
+2026-11-19T16:49:47Z control start qrier-store
+2026-11-19T16:49:49Z control qrier-store збірка=2s
+2026-11-19T16:50:06Z control qrier-store тестів=180 разом=19s найповільніший=6s a_card_wakes_the_session_up_to_the_skip_limit
+2026-11-19T16:50:06Z control start qrier-transport-lan
+2026-11-19T16:50:07Z control qrier-transport-lan збірка=1s
+2026-11-19T16:50:22Z control qrier-transport-lan тестів=49 разом=16s найповільніший=8s a_link_local_ipv6_address_with_a_scope_connects
+2026-11-19T16:51:51Z прогрів worker=0 4s
+2026-11-19T16:51:54Z прогрів worker=3 18s
+2026-11-19T16:51:54Z прогрів worker=5 18s
+2026-11-19T16:51:54Z start worker=5 store/times | повторне заморожування пропускає файли
+2026-11-19T16:52:13Z прогрів worker=4 34s
+2026-11-19T16:52:13Z start worker=4 core/session | зміна PIN не заморожує
+2026-11-19T16:52:13Z прогрів worker=2 34s
+2026-11-19T16:52:13Z прогрів worker=1 34s
+2026-11-19T16:52:13Z start worker=2 lan/hops | межа: два кроки
+2026-11-19T16:52:13Z start worker=1 lan/subnet | мережа: IPv4 в IPv6 не зводиться
+2026-11-19T16:52:22Z done=1/10 worker=5 survived 28s (збірка 7s, найдовший тест 8s store_follows_the_model) store/times | повторне заморожування пропускає файли
+2026-11-19T16:52:22Z start worker=5 lan/subnet | інтерфейси: петлеві беруться
+2026-11-19T16:52:29Z done=2/10 worker=1 caught 16s (збірка 2s, найдовший тест 8s a_link_local_ipv6_address_with_a_scope_connects) lan/subnet | мережа: IPv4 в IPv6 не зводиться
+2026-11-19T16:52:37Z done=3/10 worker=5 survived 15s (збірка 0s, найдовший тест 8s a_link_local_ipv6_address_with_a_scope_connects) lan/subnet | інтерфейси: петлеві беруться
+2026-11-19T16:52:37Z start worker=5 lan/lib | петлеві з анонсу беруться
+2026-11-19T16:52:40Z done=4/10 worker=2 caught 27s (збірка 1s, найдовший тест 21s announcements_carry_no_loopback_addresses) lan/hops | межа: два кроки
+2026-11-19T16:52:40Z start worker=2 lan/lib | мертва адреса бере весь бюджет
+2026-11-19T16:52:48Z done=5/10 worker=4 survived 35s (збірка 2s, найдовший тест 17s secrets_freed_unzeroized_across_the_profile_lifecycle) core/session | зміна PIN не заморожує
+2026-11-19T16:52:48Z start worker=4 core/run | причина: тайм-аут як відмова
+2026-11-19T16:52:52Z done=6/10 worker=5 survived 15s (збірка 1s, найдовший тест 8s a_link_local_ipv6_address_with_a_scope_connects) lan/lib | петлеві з анонсу беруться
+2026-11-19T16:52:55Z done=7/10 worker=2 caught 15s (збірка 1s, найдовший тест 8s a_link_local_ipv6_address_with_a_scope_connects) lan/lib | мертва адреса бере весь бюджет
+2026-11-19T16:53:28Z done=8/10 worker=4 caught 40s (збірка 1s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | причина: тайм-аут як відмова
+2026-11-19T16:53:28Z start worker=4 lan/subnet | правило: IPv4 в IPv6 не зводиться
+2026-11-19T16:53:44Z done=9/10 worker=4 survived 16s (збірка 0s, найдовший тест 8s a_link_local_ipv6_address_with_a_scope_connects) lan/subnet | правило: IPv4 в IPv6 не зводиться
+2026-11-19T16:53:44Z start worker=4 lan/lib | причина: тайм-аут як відмова
+2026-11-19T16:54:00Z done=10/10 worker=4 survived 16s (збірка 0s, найдовший тест 8s a_link_local_ipv6_address_with_a_scope_connects) lan/lib | причина: тайм-аут як відмова
+2026-11-19T16:54:00Z finished найбільше_в_пам'яті=110МіБ

@@ -3252,9 +3252,11 @@ dependencies = [
 name = "qrier-transport-lan"
 version = "0.1.0"
 dependencies = [
+ "if-addrs",
  "mdns-sd",
  "qrier-transport",
  "qrier-transport-lan",
+ "socket2",
  "tokio",
 ]
 

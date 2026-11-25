@@ -1,12 +1,11 @@
 //! Сховище одного профілю: межі, відкриття, закриття, спільні допоміжні функції.
 
-use std::fs::{self, File, FileTimes};
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use rusqlite::{Connection, OptionalExtension};
 
-use crate::profile::SLOTS_NAME;
 use crate::schema::{Migration, migrate};
 use crate::{StoreError, conn, handoff};
 
@@ -224,26 +223,10 @@ fn created_at(conn: &Connection, before: u64) -> Result<u64, StoreError> {
     Ok(before)
 }
 
-/// Ставить обом файлам профілю й файлу слотів поруч (якщо він є) той самий час зміни й доступу —
-/// заморожений момент створення (`plan-store.md` §7.4, ADR-0077).
+/// Ставить обом файлам профілю, їхнім журналам, файлу слотів і каталогу профілю той самий заморожений момент
+/// створення: час зміни, доступу, а на Windows і створення (`plan-store.md` §7.4, ADR-0077, знахідка №16).
 fn align_times(path: &Path, other: Option<&Path>, created_at: u64) -> Result<(), StoreError> {
-    let time = SystemTime::UNIX_EPOCH + Duration::from_secs(created_at);
-    let times = FileTimes::new().set_modified(time).set_accessed(time);
-    File::options().write(true).open(path)?.set_times(times)?;
-    // Доданий під час роботи PIN примусу перейменовує другий файл за ключем decoy (ADR-0025, ADR-0096),
-    // тож старого імені вже немає. Перейменований файл заморожений раніше: `take_spare` лишає йому той
-    // самий час.
-    if let Some(other) = other
-        && other.exists()
-    {
-        File::options().write(true).open(other)?.set_times(times)?;
-    }
-    if let Some(slots) = path.parent().map(|dir| dir.join(SLOTS_NAME))
-        && slots.exists()
-    {
-        File::options().write(true).open(slots)?.set_times(times)?;
-    }
-    Ok(())
+    crate::times::freeze_profile(path, other, crate::times::moment(created_at))
 }
 
 #[cfg(feature = "test-support")]

@@ -15,13 +15,13 @@
 | --- | --- |
 | `Transport` | `transport_id`, `set_identity(ephemeral)`, `set_presence(Announce \| Passive)`, `next_event()`, `connect(&PeerAddr)` |
 | `LinkIo` | `AsyncRead + AsyncWrite + Unpin + Send`; `info()`, `peer()`, `handshake_signal()` |
-| `TransportEvent` | `PeerSeen { addr, ephemeral }`, `PeerGone { ephemeral }`, `Incoming(Box<dyn LinkIo>)` |
+| `TransportEvent` | `PeerSeen { addr, ephemeral }`, `PeerGone { ephemeral }`, `PeerOutside { ephemeral }` (видно, але жодна адреса не проходить правило транспорту), `Incoming(Box<dyn LinkIo>)` |
 | `LinkInfo` | `framing` (`Stream` \| `Frames { mtu }`), `class` (`Low { contact_bytes }` \| `High`), `transport_id`, `role` (`Dialer` \| `Listener`) |
 | `PeerAddr` | непрозора адреса: `transport_id` і байти, які розуміє лише транспорт, що її видав |
 | `HandshakeSignal` | `done()`: рукостискання Noise завершено, транспорт знімає обмеження незавершеного з'єднання |
 | `Presence` | `Announce` — анонс і прийом; `Passive` — лише пошук і вихідні з'єднання |
 | `dials_first(own, peer, presence)` | хто з'єднується першим |
-| `TransportError` | `Io`, `Discovery`, `BadAddr`, `Unreachable`, `Closed` |
+| `TransportError` | `Io`, `Discovery`, `BadAddr`, `Unreachable`, `Closed`; причини невдалого `connect` без адрес — `TimedOut`, `Refused`, `OutsideSubnet`, `NoAddress` |
 | `DynTransport`, `BoxFuture` | той самий трейт із майбутніми в купі, тож різні транспорти лежать в одному `Vec<Box<dyn DynTransport>>`; реалізовано для кожного `Transport` (ADR-0074) |
 
 Методи `Transport` повертають `impl Future + Send` (Rust ≥ 1.75), без `async_trait`. Такий трейт не можна тримати як `dyn`, тому для списку транспортів у `qrier-core` є обгортка `DynTransport`, яка пакує майбутні в `Box`; окремо її ніхто не реалізує. QUIC-транспорт пізнішого етапу (`qrier-transport-inet`) реалізує той самий трейт: QUIC-потік — теж `LinkIo` із `Framing::Stream`.

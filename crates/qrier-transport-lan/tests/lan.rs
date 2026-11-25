@@ -1,4 +1,7 @@
 //! Два транспорти в одному процесі: mDNS у мережі контейнера, TCP, межі незавершених з'єднань.
+//!
+//! Два транспорти одного процесу бачать один одного за адресами власної машини — вони у своїй підмережі
+//! (ADR-0088, ревізія 2). Справжні окремі вузли в різних мережах і за маршрутизатором перевіряє `just lan-test`.
 
 use std::time::Duration;
 
@@ -43,6 +46,8 @@ async fn announced_node_is_found_and_bytes_flow_both_ways() {
     let (eph_a, eph_b) = ([0x0a; 16], [0x0b; 16]);
     let mut a = LanTransport::new(Presence::Announce, Limits::default()).unwrap();
     let mut b = LanTransport::new(Presence::Passive, Limits::default()).unwrap();
+    a.allow_loopback();
+    b.allow_loopback();
     a.set_identity(eph_a).unwrap();
     b.set_identity(eph_b).unwrap();
     assert!(a.local_port().is_some());
@@ -161,6 +166,7 @@ async fn neighbour_sees_the_old_identity_go_and_the_new_one_come() {
     let (old, new) = ([0x5a; 16], [0x5b; 16]);
     let mut a = LanTransport::new(Presence::Announce, Limits::default()).unwrap();
     let mut b = LanTransport::new(Presence::Passive, Limits::default()).unwrap();
+    b.allow_loopback();
     a.set_identity(old).unwrap();
     b.set_identity([0x5c; 16]).unwrap();
     seen(&mut b, old).await;
@@ -183,6 +189,7 @@ async fn neighbour_sees_the_old_identity_go_and_the_new_one_come() {
 async fn own_announcement_and_other_versions_are_not_reported() {
     let own = [0x4a; 16];
     let mut a = LanTransport::new(Presence::Announce, Limits::default()).unwrap();
+    a.allow_loopback();
     a.set_identity(own).unwrap();
     // Чужий вузол із правильним ім'ям, але іншою версією, і наш вузол версії 1.
     let daemon = mdns_sd::ServiceDaemon::new().unwrap();
@@ -370,10 +377,9 @@ async fn a_dead_first_address_leaves_time_for_the_next() {
     b.allow_loopback();
     a.set_identity([0x1d; 16]).unwrap();
     let port = a.local_port().unwrap();
-    // 10.255.255.1 — приватна адреса, якої в мережі тесту немає: відповіді не буде, а ранг IPv4 ставить її
-    // першою. Публічна TEST-NET тут не годиться: правило лише локальних адрес відкидає її ще до спроби
-    // (ADR-0088).
-    let dead = std::net::SocketAddr::from(([10, 255, 255, 1], port));
+    // Мертва адреса — у власній підмережі (інакше правило відкидає її ще до спроби, ADR-0088): остання адреса
+    // вузла першої мережі IPv4, якої, найпевніше, ніхто не має. Ранг IPv4 ставить її першою.
+    let dead = std::net::SocketAddr::new(spare_v4(&a), port);
     if ipv6_available() {
         let live = std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, port));
         let addr = qrier_transport_lan::encode(&[live, dead]);
@@ -399,11 +405,39 @@ async fn a_dead_first_address_leaves_time_for_the_next() {
     let started = std::time::Instant::now();
     let refused = b.connect(&qrier_transport_lan::encode(&[dead])).await;
     assert!(refused.is_err());
+    // У мережі контейнера мертва адреса мовчить (ARP без відповіді довший за бюджет): причина — тайм-аут, а
+    // не відмова. На Windows-хості остання адреса підмережі може бути живою (маршрутизатор), тож лише Linux.
+    #[cfg(target_os = "linux")]
+    assert!(
+        matches!(refused, Err(qrier_transport::TransportError::TimedOut)),
+        "{:?}",
+        refused.err()
+    );
     assert!(
         started.elapsed() < Duration::from_secs(3),
         "{:?}",
         started.elapsed()
     );
+}
+
+/// Остання адреса вузла в першій власній мережі IPv4 з префіксом не довшим за /30, крім власної.
+fn spare_v4(transport: &LanTransport) -> std::net::IpAddr {
+    let net = transport
+        .networks()
+        .into_iter()
+        .find(|net| net.addr.is_ipv4() && net.prefix <= 30)
+        .expect("немає власної мережі IPv4");
+    let std::net::IpAddr::V4(own) = net.addr else {
+        unreachable!()
+    };
+    let host_bits = 32 - u32::from(net.prefix);
+    let last = (u32::from(own) | ((1u32 << host_bits) - 1)) - 1;
+    let last = if last == u32::from(own) {
+        last - 1
+    } else {
+        last
+    };
+    std::net::IpAddr::V4(last.into())
 }
 
 /// Анонс сусіда не несе петлевих адрес: `127.0.0.1` із чужого анонсу вела б до власної машини (ADR-0083).
@@ -415,6 +449,8 @@ async fn announcements_carry_no_loopback_addresses() {
     let (eph_a, eph_b) = ([0x9a; 16], [0x9b; 16]);
     let mut a = LanTransport::new(Presence::Announce, unbounded()).unwrap();
     let mut b = LanTransport::new(Presence::Announce, unbounded()).unwrap();
+    a.allow_loopback();
+    b.allow_loopback();
     a.set_identity(eph_a).unwrap();
     b.set_identity(eph_b).unwrap();
     let to_a = seen(&mut b, eph_a).await;
@@ -489,29 +525,58 @@ async fn a_shared_heard_flag_is_the_one_that_gets_set() {
     );
 }
 
-/// Правило лише локальних адрес (ADR-0088): на публічну адресу транспорт навіть не пробує з'єднатися, а
-/// з петлевою — ні в один бік, якщо тести її не дозволили. `PeerAddr` будується вручну, бо `encode` лише
-/// форматує, а не перевіряє.
+/// Правило «лише своя підмережа» (ADR-0088, ревізія 2): на адресу поза власними підмережами транспорт навіть
+/// не пробує з'єднатися, а з петлевою й власною — ні в один бік, якщо тести їх не дозволили. Причина —
+/// `OutsideSubnet`; адреса, яку взагалі не можна кликати, — `NoAddress`. `PeerAddr` будується вручну, бо
+/// `encode` лише форматує, а не перевіряє.
 #[tokio::test(flavor = "current_thread")]
-async fn public_and_loopback_addresses_are_never_dialed() {
+async fn addresses_outside_our_subnets_are_never_dialed() {
+    use qrier_transport::TransportError;
     let b = LanTransport::new(Presence::Passive, unbounded()).unwrap();
-    for socket in [
+    let networks = b.networks();
+    let own = networks.first().map(|net| net.addr);
+    let _ = own;
+    let mut cases: Vec<(String, bool)> = [
         "8.8.8.8:4000",
         "100.64.0.1:4000",
+        "10.255.255.1:4000",
         "[2001:db8::1]:4000",
         "[2a00:1450::1]:4000",
         "127.0.0.1:4000",
         "[::1]:4000",
-    ] {
+    ]
+    .iter()
+    .map(|socket| ((*socket).to_owned(), true))
+    .collect();
+    cases.push(("[fe80::1]:4000".to_owned(), false));
+    for (socket, outside) in cases {
         let socket: std::net::SocketAddr = socket.parse().unwrap();
-        let addr = qrier_transport_lan::encode(&[socket]);
+        // Адреса, яка випадково лежить у власній мережі машини тестів, тут нічого не перевіряє.
+        if networks
+            .iter()
+            .any(|net| net.addr != socket.ip() && net.contains(socket.ip()))
+        {
+            continue;
+        }
+        // `encode` відкидає непридатні адреси, тож запис будується вручну, як прийшов би з пошкодженого анонсу.
+        let addr = match socket {
+            std::net::SocketAddr::V6(v6) if !outside => {
+                let mut bytes = vec![6];
+                bytes.extend_from_slice(&v6.ip().octets());
+                bytes.extend_from_slice(&v6.port().to_be_bytes());
+                bytes.extend_from_slice(&v6.scope_id().to_be_bytes());
+                qrier_transport::PeerAddr::new(qrier_transport_lan::TRANSPORT_ID, bytes)
+            }
+            _ => qrier_transport_lan::encode(&[socket]),
+        };
         let started = std::time::Instant::now();
         let refused = b.connect(&addr).await;
-        assert!(
-            matches!(refused, Err(qrier_transport::TransportError::Unreachable)),
-            "{socket}: {:?}",
-            refused.err()
-        );
+        let expected = if outside {
+            matches!(refused, Err(TransportError::OutsideSubnet))
+        } else {
+            matches!(refused, Err(TransportError::NoAddress))
+        };
+        assert!(expected, "{socket}: {:?}", refused.err());
         assert!(
             started.elapsed() < Duration::from_millis(200),
             "{socket}: спроби з'єднання не було, а пройшло {:?}",
@@ -520,7 +585,7 @@ async fn public_and_loopback_addresses_are_never_dialed() {
     }
 }
 
-/// З петлевої адреси (нелокальної за правилом) транспорт з'єднання не приймає: сокет закривається одразу,
+/// З петлевої адреси (не своя підмережа за правилом) транспорт з'єднання не приймає: сокет закривається одразу,
 /// вхідного лінка немає.
 #[tokio::test(flavor = "current_thread")]
 async fn connections_from_a_non_local_address_are_closed_at_once() {
@@ -532,4 +597,132 @@ async fn connections_from_a_non_local_address_are_closed_at_once() {
     assert!(closed(&mut stranger).await, "і сокет закрито");
     assert_eq!(a.pending(), 0);
     assert_eq!(a.open(), 0);
+}
+
+/// Анонс, жодна адреса якого не проходить правило, дає `PeerOutside`, а не `PeerSeen`: сусіда видно, але
+/// кликати його нема куди (ADR-0088, ревізія 2). Тут у B порожній перелік підмереж (як на Android до перших
+/// `LinkProperties`), тож дозволено лише link-local. Де в анонсі є link-local (Windows із fe80), `PeerSeen` несе
+/// лише її; без link-local (контейнер) — `PeerOutside`.
+#[tokio::test(flavor = "current_thread")]
+async fn a_neighbour_with_no_address_in_our_subnets_is_reported_as_outside() {
+    let (eph_a, eph_b) = ([0xe1; 16], [0xe2; 16]);
+    let mut a = LanTransport::new(Presence::Announce, unbounded()).unwrap();
+    let mut b = LanTransport::with_networks(
+        Presence::Passive,
+        unbounded(),
+        qrier_transport_lan::SharedNetworks::new(),
+    )
+    .unwrap();
+    a.set_identity(eph_a).unwrap();
+    b.set_identity(eph_b).unwrap();
+    let event = timeout(WAIT, async {
+        loop {
+            match b.next_event().await.unwrap() {
+                TransportEvent::PeerOutside { ephemeral } if ephemeral == eph_a => return None,
+                TransportEvent::PeerSeen { ephemeral, addr } if ephemeral == eph_a => {
+                    return Some(addr);
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("анонс сусіда не почуто");
+    if let Some(addr) = event {
+        let sockets = decode(&addr).unwrap();
+        assert!(
+            sockets.iter().all(|socket| match socket.ip() {
+                std::net::IpAddr::V4(v4) => v4.is_link_local(),
+                std::net::IpAddr::V6(v6) => v6.segments()[0] & 0xffc0 == 0xfe80,
+            }),
+            "без підмереж лишається лише link-local: {sockets:?}"
+        );
+    }
+}
+
+/// TTL 1 і hop limit 1 стоять на всіх слухачах транспорту (ADR-0088, ревізія 2).
+#[tokio::test(flavor = "current_thread")]
+async fn listeners_send_with_one_hop_only() {
+    let mut a = LanTransport::new(Presence::Announce, unbounded()).unwrap();
+    a.set_identity([0xe3; 16]).unwrap();
+    assert!(a.listeners_limited(), "слухач без межі в один крок");
+}
+
+/// З'єднання саме через IPv6 link-local зі `scope_id` (знахідка №15: на Windows цей шлях не перевіряв жоден
+/// тест). Адреси fe80 беруться з анонсу власного вузла. `mdns-sd` кладе в анонс кожного інтерфейсу всі адреси fe80
+/// вузла, а отримувач чіпляє до них `scope_id` свого інтерфейсу, тож на машині з кількома інтерфейсами частина
+/// пар «адреса%інтерфейс» нікуди не веде. Транспорт пробує їх разом: з'єднання мусить вдатися, хоч би скільки
+/// було хибних пар, і в межах `connect_timeout`. Де адрес fe80 немає, тест каже це вголос і не падає; на
+/// Windows-хості `just test-windows` вимагає їх змінною `QRIER_REQUIRE_FE80=1`.
+#[tokio::test(flavor = "current_thread")]
+async fn a_link_local_ipv6_address_with_a_scope_connects() {
+    let (eph_a, eph_b) = ([0xe4; 16], [0xe5; 16]);
+    let mut a = LanTransport::new(Presence::Announce, unbounded()).unwrap();
+    let mut b = LanTransport::new(Presence::Passive, unbounded()).unwrap();
+    a.allow_loopback();
+    b.allow_loopback();
+    a.set_identity(eph_a).unwrap();
+    b.set_identity(eph_b).unwrap();
+    let required = std::env::var("QRIER_REQUIRE_FE80").is_ok_and(|value| value == "1");
+    // Анонс приходить по одному інтерфейсу за раз: збирається кілька подій.
+    let mut link_local = Vec::new();
+    let _ = timeout(Duration::from_secs(8), async {
+        loop {
+            if let TransportEvent::PeerSeen { addr, ephemeral } = b.next_event().await.unwrap()
+                && ephemeral == eph_a
+            {
+                for socket in decode(&addr).unwrap() {
+                    if let std::net::SocketAddr::V6(v6) = socket
+                        && v6.ip().segments()[0] & 0xffc0 == 0xfe80
+                        && v6.scope_id() != 0
+                        && !link_local.contains(&socket)
+                    {
+                        link_local.push(socket);
+                    }
+                }
+            }
+        }
+    })
+    .await;
+    if link_local.is_empty() {
+        assert!(
+            !required,
+            "немає жодної адреси fe80 зі scope в анонсі, а QRIER_REQUIRE_FE80=1"
+        );
+        eprintln!("УВАГА: адрес IPv6 link-local на цій машині немає — шлях fe80 не перевірено");
+        return;
+    }
+    eprintln!("fe80 зі scope з анонсу: {link_local:?}");
+    // Лише адреси fe80 в одному PeerAddr, як прийшли з анонсу.
+    let only = qrier_transport_lan::encode(&link_local);
+    let started = std::time::Instant::now();
+    let accepting = async {
+        timeout(WAIT, async {
+            loop {
+                if let TransportEvent::Incoming(link) = a.next_event().await.unwrap() {
+                    return link;
+                }
+            }
+        })
+        .await
+    };
+    let (dialed, accepted) = tokio::join!(b.connect(&only), accepting);
+    let elapsed = started.elapsed();
+    let accepted = match (&dialed, accepted) {
+        (Ok(_), Ok(link)) => link,
+        (dialed, accepted) => panic!(
+            "вихідне {:?}, вхідне {}",
+            dialed.as_ref().err(),
+            if accepted.is_ok() { "є" } else { "немає" }
+        ),
+    };
+    accepted.handshake_signal().done();
+    assert!(
+        elapsed < unbounded().connect_timeout,
+        "хибні пари з'їли бюджет: {elapsed:?}"
+    );
+    eprintln!(
+        "fe80 зі scope: з'єднано за {elapsed:?} з {} пар",
+        link_local.len()
+    );
 }

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use qrier_core::run::{CoreEvent, SyncRole};
 
-use crate::types::{Meeting, Nearby, Peer};
+use crate::types::{FailureReason, Meeting, Nearby, Peer};
 
 /// Скільки зустрічей із тими, хто вже зник, пам'ятає проєкція.
 pub(crate) const RECENT: usize = 20;
@@ -16,6 +16,7 @@ pub(crate) struct Projection {
     peers: BTreeMap<(u16, [u8; 16]), Peer>,
     recent: Vec<Meeting>,
     connect_failures: u32,
+    last_failure: Option<FailureReason>,
     large_deferred: u32,
 }
 
@@ -27,13 +28,14 @@ impl Projection {
                 transport_id,
                 ephemeral,
             } => {
-                self.peers
-                    .entry((*transport_id, *ephemeral))
-                    .or_insert(Peer {
-                        transport_id: *transport_id,
-                        since: now,
-                        last_meeting: None,
-                    });
+                self.see(*transport_id, *ephemeral, now, false);
+                true
+            }
+            CoreEvent::PeerOutside {
+                transport_id,
+                ephemeral,
+            } => {
+                self.see(*transport_id, *ephemeral, now, true);
                 true
             }
             CoreEvent::PeerGone {
@@ -69,8 +71,9 @@ impl Projection {
                 }
                 true
             }
-            CoreEvent::ConnectFailed { .. } => {
+            CoreEvent::ConnectFailed { reason, .. } => {
                 self.connect_failures = self.connect_failures.saturating_add(1);
+                self.last_failure = Some((*reason).into());
                 true
             }
             CoreEvent::LargeDeferred { count } => {
@@ -79,6 +82,19 @@ impl Projection {
             }
             _ => false,
         }
+    }
+
+    /// Співрозмовник видимий: досяжний чи поза підмережею. Час появи — перший, а не останній.
+    fn see(&mut self, transport_id: u16, ephemeral: [u8; 16], now: u64, outside: bool) {
+        self.peers
+            .entry((transport_id, ephemeral))
+            .or_insert(Peer {
+                transport_id,
+                since: now,
+                last_meeting: None,
+                outside,
+            })
+            .outside = outside;
     }
 
     fn remember(&mut self, meeting: Meeting) {
@@ -94,6 +110,7 @@ impl Projection {
             peers: self.peers.values().cloned().collect(),
             recent: self.recent.clone(),
             connect_failures: self.connect_failures,
+            last_failure: self.last_failure,
             large_deferred: self.large_deferred,
         }
     }
@@ -153,12 +170,26 @@ mod tests {
             &CoreEvent::ConnectFailed {
                 transport_id: 1,
                 ephemeral: [2; 16],
+                reason: qrier_core::run::ConnectFailure::Refused,
             },
             600,
         );
         nearby.apply(&CoreEvent::LargeDeferred { count: 4 }, 600);
         let snapshot = nearby.snapshot();
         assert_eq!((snapshot.connect_failures, snapshot.large_deferred), (1, 4));
+        assert_eq!(
+            snapshot.last_failure,
+            Some(crate::types::FailureReason::Refused)
+        );
+        // Поза підмережею — з позначкою; пізніший PeerSeen її знімає (ADR-0088).
+        let outside = CoreEvent::PeerOutside {
+            transport_id: 1,
+            ephemeral: [7; 16],
+        };
+        assert!(nearby.apply(&outside, 700));
+        assert!(nearby.snapshot().peers.iter().any(|peer| peer.outside));
+        assert!(nearby.apply(&seen(7), 800));
+        assert!(nearby.snapshot().peers.iter().all(|peer| !peer.outside));
         assert!(!nearby.apply(&CoreEvent::StorageWarning { percent: 95 }, 700));
     }
 

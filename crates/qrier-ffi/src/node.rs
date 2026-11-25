@@ -35,8 +35,8 @@ use crate::events::{EventSink, NodeEvent, event_of};
 use crate::lan::{Factory, Gate, Gated};
 use crate::nearby::Projection;
 use crate::types::{
-    CardPreview, Contact, HistoryEntry, Nearby, NodeState, Phase, PinKind, ProfileSizeChoice,
-    Request, Sent, Status, VaultInfo, VaultLevel,
+    CardPreview, Contact, HistoryEntry, LocalAddress, Nearby, NodeState, Phase, PinKind,
+    ProfileSizeChoice, Request, Sent, Status, VaultInfo, VaultLevel,
 };
 use crate::vault::{CreateProgress, SecretVault, VaultStore};
 
@@ -174,11 +174,17 @@ impl QrierNode {
 }
 
 /// Wi-Fi-транспорт телефона (ADR-0097): на кожне розблокування — новий [`Gated`] над `LanTransport` за
-/// спільними воротами вузла. Правило «лише локальні адреси» (ADR-0088) — у самому `LanTransport`.
+/// спільними воротами вузла. Правило «лише своя підмережа» (ADR-0088, ревізія 2) — у самому `LanTransport`,
+/// а підмережі — з воріт: їх задає Kotlin із `LinkProperties` Wi-Fi ([`QrierNode::set_local_networks`]).
 fn wifi(gate: &Arc<Gate>, journal: &Arc<Journal>) -> Transports {
     let (gate, journal) = (Arc::clone(gate), Arc::clone(journal));
-    let factory: Factory = Arc::new(|presence, heard| {
-        let mut lan = LanTransport::new(presence, qrier_transport_lan::Limits::default())?;
+    let networks = Arc::clone(&gate.networks);
+    let factory: Factory = Arc::new(move |presence, heard| {
+        let mut lan = LanTransport::with_networks(
+            presence,
+            qrier_transport_lan::Limits::default(),
+            Arc::clone(&networks),
+        )?;
         lan.set_heard(heard);
         Ok(Box::new(lan) as Box<dyn DynTransport>)
     });
@@ -194,6 +200,19 @@ fn wifi(gate: &Arc<Gate>, journal: &Arc<Journal>) -> Transports {
         );
         Ok((vec![Box::new(gated) as Box<dyn DynTransport>], Some(heard)))
     })
+}
+
+/// Підмережі з адрес `LinkProperties`: суфікс `%інтерфейс` відкидається, нерозібрані адреси й негодні префікси
+/// — теж (ADR-0088, ревізія 2).
+fn networks_of(addresses: &[LocalAddress]) -> Vec<qrier_transport_lan::OnLink> {
+    addresses
+        .iter()
+        .filter_map(|local| {
+            let text = local.address.split('%').next().unwrap_or_default();
+            let ip = text.parse::<std::net::IpAddr>().ok()?;
+            qrier_transport_lan::OnLink::new(ip, local.prefix_length)
+        })
+        .collect()
 }
 
 /// Гачки сесії: «вузли поруч», події для Kotlin, журнал діагностики.
@@ -325,6 +344,21 @@ impl QrierNode {
     /// заблокованому профілі: наступне розблокування побачить той самий стан.
     pub fn set_network(&self, ready: bool) {
         self.shared.gate.set(ready);
+    }
+
+    /// Адреси інтерфейсу Wi-Fi з префіксами (`LinkProperties.linkAddresses` активної мережі Wi-Fi) для
+    /// правила «лише своя підмережа» (ADR-0088, ревізія 2). Kotlin кличе на кожну зміну мережі; порожній
+    /// перелік — дозволено лише link-local. Нерозібрані адреси й негодні префікси відкидаються. У журнал —
+    /// лише кількість мереж, без адрес.
+    pub fn set_local_networks(&self, addresses: Vec<LocalAddress>) {
+        let networks = networks_of(&addresses);
+        let count = networks.len();
+        self.shared.gate.networks.set(networks);
+        self.shared.journal.push(DiagnosticEntry {
+            at: now(),
+            kind: DiagnosticKind::Wifi,
+            detail: format!("підмереж: {count}"),
+        });
     }
 
     /// Подія платформи в журнал діагностики: лише вид, без адрес і назв мереж.
@@ -868,5 +902,29 @@ impl QrierNode {
             .journal
             .set_persistent(enabled)
             .map_err(QrierError::other)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Адреси `LinkProperties` → підмережі: `%інтерфейс` відкидається, сміття й негодні префікси — теж.
+    #[test]
+    fn link_addresses_become_networks() {
+        let local = |address: &str, prefix_length| super::LocalAddress {
+            address: address.to_owned(),
+            prefix_length,
+        };
+        let networks = super::networks_of(&[
+            local("100.64.1.202", 24),
+            local("fe80::1%wlan0", 64),
+            local("not an address", 24),
+            local("10.0.0.1", 33),
+            local("127.0.0.1", 8),
+        ]);
+        let expected = [
+            qrier_transport_lan::OnLink::new("100.64.1.202".parse().unwrap(), 24).unwrap(),
+            qrier_transport_lan::OnLink::new("fe80::1".parse().unwrap(), 64).unwrap(),
+        ];
+        assert_eq!(networks, expected);
     }
 }

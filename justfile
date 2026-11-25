@@ -573,6 +573,12 @@ lan-test:
     docker compose --profile lan run --rm -e LAN_SCENARIO=timing lan-a bash tests/lan/prepare.sh
     docker compose --profile lan up lan-a-time lan-b-time
     docker compose --profile lan run --rm lan-a bash tests/lan/verify-timing.sh
+    docker compose --profile lan run --rm lan-a bash tests/lan/prepare.sh
+    docker compose --profile lan up lan-a-64 lan-b-64
+    docker compose --profile lan run --rm lan-a bash tests/lan/verify.sh
+    docker compose --profile lan run --rm lan-a bash tests/lan/prepare.sh
+    docker compose --profile lan up --exit-code-from lan-r-bob lan-r-router lan-r-alice lan-r-bob
+    docker compose --profile lan run --rm lan-a grep -q '^routed: ok' /lan/routed.result
 
 # Оцінка wake lock застосунку Android (android-lan, рішення власника 2026-11-19): два вузли в мережі lan, remeet
 # 900 с, події «вузли поруч» і секунди з wake lock на 60 с на годину (запуск на хості; tests/lan/wake-events.sh).
@@ -597,7 +603,8 @@ build-windows:
 test-windows:
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/network-check.ps1
     cargo test --locked -p qrier-store --features test-support
-    cargo test --locked -p qrier-keystore -p qrier-transport-lan -p qrier-core -p qrier-desktop
+    # Шлях IPv6 link-local зі scope на Windows обов'язковий (знахідка №15): без адреси fe80 тест падає.
+    $env:QRIER_REQUIRE_FE80 = "1"; cargo test --locked -p qrier-keystore -p qrier-transport-lan -p qrier-core -p qrier-desktop
 
 # Linux-бінарники для приймання (docs/acceptance-stage1.md): release qrier-desktop і qrier-cli з контейнера в
 # dist/linux разом із SHA256SUMS. Бінарники прив'язані до glibc образу (bookworm, 2.36), але просять не новіше
