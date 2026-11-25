@@ -206,6 +206,10 @@ pub struct HybridKemSecretKey {
     public: HybridKemPublicKey,
 }
 
+/// Усі поля затирають себе: зерно — `Zeroizing`, ключ — `Drop` усередині `x-wing` (фіча `zeroize`), відкритий
+/// ключ секретів не має (аудит `tests/zeroize_audit.rs`).
+impl zeroize::ZeroizeOnDrop for HybridKemSecretKey {}
+
 impl HybridKemSecretKey {
     /// Довжина зерна.
     pub const SEED_LEN: usize = x_wing::DECAPSULATION_KEY_SIZE;
