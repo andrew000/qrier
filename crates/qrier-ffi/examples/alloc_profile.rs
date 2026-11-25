@@ -163,8 +163,14 @@ fn receive(runs: usize) {
         let dir = temp(&format!("receive-{run}"));
         let mut a = party(&dir, "a");
         let mut b = party(&dir, "b");
-        let card_a = a.node.card(NOW + 86_400, &mut a.rng).expect("картка A");
-        let card_b = b.node.card(NOW + 86_400, &mut b.rng).expect("картка B");
+        let card_a = a
+            .node
+            .card(NOW, NOW + 86_400, &mut a.rng)
+            .expect("картка A");
+        let card_b = b
+            .node
+            .card(NOW, NOW + 86_400, &mut b.rng)
+            .expect("картка B");
         a.node.add_contact(&card_b, NOW).expect("контакт B");
         b.node.add_contact(&card_a, NOW).expect("контакт A");
         let b_id = b.node.node_id();

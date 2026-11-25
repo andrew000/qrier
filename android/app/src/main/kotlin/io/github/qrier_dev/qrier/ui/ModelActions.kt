@@ -39,8 +39,8 @@ class ModelActions(private val model: AppModel, private val platform: Platform =
     }
     override fun saveCard(days: UInt) = platform.saveCard(days)
     override fun pickCard() = platform.pickCard()
-    override fun addContact(mutual: Boolean, verified: Boolean, label: String) {
-        model.addContact(mutual, verified, label)
+    override fun addContact(mutual: Boolean, label: String) {
+        model.addContact(mutual, label)
     }
     override fun setLabel(node: String, label: String) {
         model.setLabel(node, label)

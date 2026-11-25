@@ -56,7 +56,8 @@ const SECOND_PIN_INDEX: u16 = 3;
 /// Друга половина секретів keystore: випадкові байти без значення (ADR-0098).
 const UNUSED_INDEX: u16 = 4;
 /// Контекст KDF ключа першого контакту (`qrier-core`, `profile.rs`).
-const CONTEXT_FIRST_CONTACT: &str = "qrier 2026-11-19 first-contact tag key v2";
+/// Секрет карток профілю (ADR-0102): з нього вузол виводить ключі карток і `route_hint`.
+const CONTEXT_FIRST_CONTACT: &str = "qrier 2026-11-25 card secret v3";
 /// Копія pepper поза купою: з нею тест виводить ключ першого контакту, щоб поставити його зразком.
 static PEPPER_COPY: Mutex<[u8; 32]> = Mutex::new([0u8; 32]);
 

@@ -159,8 +159,8 @@ fn wipe_destroys_the_secrets_first_and_nothing_opens_after() {
 fn card_file_round_trips_a_real_card() {
     let mut s = Setup::new("core card");
     s.create("111111");
-    let opened = s.open("111111").unwrap();
-    let card = opened.node.card(NOW + 86_400, &mut s.rng).unwrap();
+    let mut opened = s.open("111111").unwrap();
+    let card = opened.node.card(NOW, NOW + 86_400, &mut s.rng).unwrap();
     let file = card::encode(&card);
     assert_eq!(&file[..6], card::MAGIC);
     let back = card::decode(&file).unwrap();

@@ -152,7 +152,7 @@ fn insert_session(conn: &Connection, session: &Session, now: i64) -> Result<i64,
     )?)
 }
 
-fn load_pool(conn: &Connection) -> Result<Option<PreKeyPool>, StoreError> {
+pub(crate) fn load_pool(conn: &Connection) -> Result<Option<PreKeyPool>, StoreError> {
     let state: Option<Vec<u8>> = conn
         .query_row("SELECT state FROM prekey_pool WHERE id = 1", [], |row| {
             row.get(0)
@@ -166,7 +166,7 @@ fn load_pool(conn: &Connection) -> Result<Option<PreKeyPool>, StoreError> {
         .transpose()
 }
 
-fn save_pool(conn: &Connection, pool: &PreKeyPool) -> Result<(), StoreError> {
+pub(crate) fn save_pool(conn: &Connection, pool: &PreKeyPool) -> Result<(), StoreError> {
     conn.execute(
         "INSERT INTO prekey_pool (id, state) VALUES (1, ?1) \
          ON CONFLICT (id) DO UPDATE SET state = excluded.state",

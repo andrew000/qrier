@@ -97,7 +97,7 @@ interface Actions {
     fun nuke() {}
     fun saveCard(days: UInt) {}
     fun pickCard() {}
-    fun addContact(mutual: Boolean, verified: Boolean, label: String) {}
+    fun addContact(mutual: Boolean, label: String) {}
     fun setLabel(node: String, label: String) {}
     fun verify(node: String) {}
     fun send(node: String, text: String) {}
@@ -824,9 +824,10 @@ fun AddContactScreen(state: UiState, actions: Actions) {
                     SectionDivider()
                     CheckRow(stringResource(R.string.card_mutual), mutual) { mutual = it }
                 }
+                // Без звірки слів картка не додається (рішення власника 2026-11-25, ADR-0102).
                 Button(
-                    onClick = { actions.addContact(mutual, verified, label) },
-                    enabled = !preview.expired && !state.busy,
+                    onClick = { actions.addContact(mutual, label) },
+                    enabled = !preview.expired && verified && !state.busy,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) { Text(stringResource(R.string.add)) }
                 OutlinedButton(onClick = { actions.pickCard() }, modifier = Modifier.fillMaxWidth()) {

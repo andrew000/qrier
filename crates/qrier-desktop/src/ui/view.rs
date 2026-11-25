@@ -971,7 +971,10 @@ fn card_pane(ui: &Ui, c: Colors) -> El<'_> {
                     button(text(strings::ADD))
                         .padding([8, 16])
                         .style(theme::primary(c))
-                        .on_press_maybe((!preview.card.expired).then_some(Message::ConfirmAdd)),
+                        .on_press_maybe(
+                            (!preview.card.expired && preview.verified)
+                                .then_some(Message::ConfirmAdd)
+                        ),
                     button(text(strings::CANCEL))
                         .padding([8, 16])
                         .style(theme::flat(c))

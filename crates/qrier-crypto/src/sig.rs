@@ -29,8 +29,11 @@ const SIGNED_PREFIX: &[u8] = b"qrier hybrid-sig v1";
 /// Призначення identity-підпису. Інших застосувань identity-ключа немає.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SigDomain {
-    /// Pre-key bundle і контактна картка.
+    /// Pre-key bundle і контактна картка версії 1.
     PreKeyBundle,
+    /// Контактна картка версії 2: з окремим ключем `route_hint` (ADR-0102). Окремий домен, щоб підпис картки
+    /// однієї версії не перевірявся як підпис іншої.
+    PreKeyBundleV2,
     /// Групова операція.
     GroupOp,
     /// Пост каналу.
@@ -43,6 +46,7 @@ impl SigDomain {
             Self::PreKeyBundle => 1,
             Self::GroupOp => 2,
             Self::ChannelPost => 3,
+            Self::PreKeyBundleV2 => 4,
         }
     }
 }

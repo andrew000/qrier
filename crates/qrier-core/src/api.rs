@@ -136,12 +136,18 @@ impl Core {
         self.ask(|reply| Command::Send { to, text, reply }).await
     }
 
-    /// Додає контакт із картки; `mutual` — картками обмінялися взаємно.
+    /// Додає контакт із картки одразу звіреним — єдина дія додавання з картки (рішення власника 2026-11-25,
+    /// ADR-0102): картку з QR чи файлу додають лише після звірки шести слів, тож інтерфейс кличе це, коли
+    /// людина підтвердила, що слова збігаються. `mutual` — картками обмінялися взаємно.
     ///
     /// # Помилки
     ///
     /// [`ApiError`].
-    pub async fn add_contact(&self, card: PreKeyBundle, mutual: bool) -> Result<NodeId, ApiError> {
+    pub async fn add_verified_contact(
+        &self,
+        card: PreKeyBundle,
+        mutual: bool,
+    ) -> Result<NodeId, ApiError> {
         self.ask(|reply| Command::AddContact {
             card: Box::new(card),
             mutual,

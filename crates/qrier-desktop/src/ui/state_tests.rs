@@ -593,14 +593,18 @@ fn cards_go_through_preview_to_a_selected_contact() {
     ui.update(Message::CardPicked(Ok(Some(card))));
     assert_eq!(ui.main.pane, Pane::Card);
     ui.update(Message::PreviewLabel("Боб".to_owned()));
-    ui.update(Message::PreviewVerified(true));
     ui.update(Message::PreviewMutual(true));
+    // Без звірки слів не додати (ADR-0102).
+    assert!(
+        ui.update(Message::ConfirmAdd).is_empty(),
+        "без звірки не додати"
+    );
+    ui.update(Message::PreviewVerified(true));
     assert_eq!(
         ui.update(Message::ConfirmAdd),
         vec![Effect::AddContact {
             token: 4,
             mutual: true,
-            verified: true,
             label: "Боб".to_owned()
         }]
     );

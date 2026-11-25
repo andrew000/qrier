@@ -17,6 +17,7 @@ const SCHEMA_V3: &str = include_str!("fixtures/schema-v3.sql");
 const SCHEMA_V4: &str = include_str!("fixtures/schema-v4.sql");
 const SCHEMA_V5: &str = include_str!("fixtures/schema-v5.sql");
 const SCHEMA_V6: &str = include_str!("fixtures/schema-v6.sql");
+const SCHEMA_V7: &str = include_str!("fixtures/schema-v7.sql");
 /// Лише для фікстури: ключ відомий кожному.
 const FIXTURE_KEY: [u8; 32] = [0x5a; 32];
 
@@ -47,6 +48,26 @@ fn create_statements(text: &str) -> Vec<String> {
     statements
 }
 
+/// `ALTER TABLE <таблиця> ADD COLUMN <стовпець>;` тексту: SQLite дописує стовпець у збережений `CREATE TABLE`
+/// перед дужкою, що закриває стовпці, як `, <стовпець>)`.
+fn apply_alters(text: &str, statements: &mut [String]) {
+    for line in text.lines() {
+        let Some(rest) = line.strip_prefix("ALTER TABLE ") else {
+            continue;
+        };
+        let (table, column) = rest
+            .trim_end_matches(';')
+            .split_once(" ADD COLUMN ")
+            .expect("ALTER TABLE … ADD COLUMN …");
+        let create = statements
+            .iter_mut()
+            .find(|statement| statement.starts_with(&format!("CREATE TABLE {table} (")))
+            .expect("таблиця для ALTER");
+        let close = create.rfind(')').expect("дужка стовпців");
+        create.insert_str(close, &format!(", {column}"));
+    }
+}
+
 fn all_statements() -> Vec<String> {
     let mut statements = create_statements(SCHEMA_V1);
     statements.extend(create_statements(SCHEMA_V2));
@@ -54,6 +75,8 @@ fn all_statements() -> Vec<String> {
     statements.extend(create_statements(SCHEMA_V4));
     statements.extend(create_statements(SCHEMA_V5));
     statements.extend(create_statements(SCHEMA_V6));
+    statements.extend(create_statements(SCHEMA_V7));
+    apply_alters(SCHEMA_V7, &mut statements);
     statements
 }
 
@@ -80,6 +103,7 @@ fn schema_matches_the_frozen_text_byte_for_byte() {
     assert_eq!(MIGRATIONS[3].sql, SCHEMA_V4);
     assert_eq!(MIGRATIONS[4].sql, SCHEMA_V5);
     assert_eq!(MIGRATIONS[5].sql, SCHEMA_V6);
+    assert_eq!(MIGRATIONS[6].sql, SCHEMA_V7);
     assert_eq!(store.query_text("SELECT cast(1 AS TEXT)").unwrap(), "1");
     assert_eq!(
         store.query_text("PRAGMA cipher_provider").unwrap(),
@@ -188,7 +212,8 @@ fn newer_database_is_refused_and_not_changed() {
         MIGRATIONS[3],
         MIGRATIONS[4],
         MIGRATIONS[5],
-        Migration { to: 7, sql: NEXT },
+        MIGRATIONS[6],
+        Migration { to: 8, sql: NEXT },
     ];
     let temp = TempDir::new("newer");
     let path = temp.path().join("v2.qdb");
@@ -200,7 +225,7 @@ fn newer_database_is_refused_and_not_changed() {
     let error = Store::open_file(&path, None, &FIXTURE_KEY, Limits::default(), NOW).unwrap_err();
     assert!(matches!(
         error,
-        StoreError::SchemaTooNew { found: 7, known: 6 }
+        StoreError::SchemaTooNew { found: 8, known: 7 }
     ));
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }

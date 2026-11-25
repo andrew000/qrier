@@ -32,7 +32,7 @@ interface Bridge {
     suspend fun setPin(kind: PinKind, current: ByteArray, new: ByteArray)
     suspend fun exportCard(days: UInt): ByteArray
     suspend fun inspectCard(bytes: ByteArray): CardPreview
-    suspend fun addContact(token: ULong, mutual: Boolean, verified: Boolean, label: String): String
+    suspend fun addContact(token: ULong, mutual: Boolean, label: String): String
     suspend fun contacts(): List<Contact>
     suspend fun setLabel(node: String, label: String)
     suspend fun verify(node: String)
@@ -92,8 +92,8 @@ class NodeBridge(private val node: QrierNode, override val persistentJournal: Pe
     override suspend fun exportCard(days: UInt): ByteArray = node.exportCard(days)
     override suspend fun inspectCard(bytes: ByteArray): CardPreview = node.inspectCard(bytes)
 
-    override suspend fun addContact(token: ULong, mutual: Boolean, verified: Boolean, label: String): String =
-        node.addContact(token, mutual, verified, label)
+    override suspend fun addContact(token: ULong, mutual: Boolean, label: String): String =
+        node.addContact(token, mutual, label)
 
     override suspend fun contacts(): List<Contact> = node.contacts()
     override suspend fun setLabel(node: String, label: String) = this.node.setLabel(node, label)

@@ -505,7 +505,7 @@ fn card<R: CryptoRng + ?Sized>(
     options: &Options,
     env: &mut Env<'_, R>,
 ) -> Result<(), CliError> {
-    let node = open(
+    let mut node = open(
         profile,
         secrets,
         options,
@@ -515,7 +515,7 @@ fn card<R: CryptoRng + ?Sized>(
         env.rng,
     )?;
     let expires_at = env.now + options.days * SECONDS_PER_DAY;
-    let card = node.card(expires_at, env.rng)?;
+    let card = node.card(env.now, expires_at, env.rng)?;
     let node_id = node.node_id();
     close(node, env.now)?;
     write_new(Path::new(file), &card::encode(&card))?;

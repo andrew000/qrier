@@ -155,7 +155,21 @@ Card = identity (3200) ‖ prekey (1216) ‖ kind (1) ‖ first_contact_tag_key 
 prekey_id = BLAKE3(prekey)[0..8]
 ```
 
-`kind`: 0 для одноразового ключа, 1 для запасного. Картка не вміщується в один QR-код, тому QR містить зобов'язання, а картку передають окремо і звіряють із ним:
+`kind`: 0 для одноразового ключа, 1 для запасного.
+
+**Версія 2** (ADR-0102) — картки, які видають вузли з гілки `cards-v2`. Ключ першого контакту в ній свій для кожної картки (одноразовий), а `route_hint` дає окремий сталий ключ вузла. Підпис — у домені `PreKeyBundleV2`:
+
+```text
+Card v2 = identity (3200) ‖ prekey (1216) ‖ kind (1) ‖ first_contact_tag_key (32) ‖ route_hint_key (32) ‖
+          expires_at (8, LE) ‖ signature (3373)                                          // 7862 байти
+S                        = BLAKE3-derive_key("qrier 2026-11-25 card secret v3", pepper ‖ profile_key)
+route_hint_key           = BLAKE3-derive_key("qrier 2026-11-25 route-hint key v1", S)
+first_contact_tag_key(i) = BLAKE3-derive_key("qrier 2026-11-25 one-time card first-contact key v1", S ‖ i (8, LE))
+```
+
+Версію розрізняє довжина (7830 чи 7862). Вузол упізнає перші повідомлення лише за ключами своїх карток версії 2, що ще діють. За чужою карткою версії 1 написати першим не можна (ADR-0102, п. 5).
+
+Картка не вміщується в один QR-код, тому QR містить зобов'язання, а картку передають окремо і звіряють із ним:
 
 ```text
 Commitment = node_id (32) ‖ first_contact_tag_key (32) ‖ expires_at (8, LE) ‖ BLAKE3(Card)[0..16]   // 88 байтів
@@ -314,8 +328,8 @@ ack_commit             = BLAKE3(ack_secret (32))[0..16]
 | Значення | Ключ | Застосування |
 | --- | --- | --- |
 | `dest_tag`, pairwise | `tag_A→B` або `tag_B→A` з розгортання `SK` | усі повідомлення після першої відповіді; не змінюється кроками ratchet |
-| `dest_tag`, перший контакт (`first_contact_tag`) | `first_contact_tag_key` із картки адресата | повідомлення ініціатора, доки `Session::awaiting_reply()` |
-| `route_hint` | `first_contact_tag_key` із картки адресата | опційна підказка для контактів адресата |
+| `dest_tag`, перший контакт (`first_contact_tag`) | `first_contact_tag_key` із картки адресата (у версії 2 — одноразовий, свій для картки) | повідомлення ініціатора, доки `Session::awaiting_reply()` |
+| `route_hint` | `route_hint_key` з картки адресата версії 2; у версії 1 — `first_contact_tag_key` | опційна підказка для контактів адресата |
 
 `TagKey::window` повертає 5 тегів вікна ±2 доби, `TagKey::route_hint_window` 5 підказок. Вікно впізнавання протоколу зустрічі ширше й асиметричне, його задає `qrier-sync` (ADR-0059). Мітки `dest_tag` і `route_hint` різні, тому значення одного ключа в одній епосі не збігаються, і кур'єр не може зіставити `route_hint` із тегом першого повідомлення (ADR-0009). `AckSecret::verify` порівнює зобов'язання за сталий час і не потребує ключів.
 

@@ -106,6 +106,10 @@ mut model $MODEL "зміна PIN як PIN стирання" 's/setPin\(if \(flow
 mut model $MODEL "майстер зміни PIN не відкривається" 's/            Screen\.ChangePin -> PinFlow\(PinFlowKind\.CHANGE\)\n//' '*TwinsTest'
 
 # --- Гілка system-hygiene (ADR-0100).
+# Одноразові картки (ADR-0102): без звірки слів картка не додається.
+SCREENS="ui/Screens.kt"
+mut cards $SCREENS "додати без звірки" 's/enabled = !preview\.expired && verified && !state\.busy,/enabled = !preview.expired \&\& !state.busy,/' '*AddContactTest'
+
 HYG="ui/Hygiene.kt"
 mut hygiene $HYG "клавіатура вчиться" 's/info\.imeOptions = info\.imeOptions or EditorInfo\.IME_FLAG_NO_PERSONALIZED_LEARNING/info.imeOptions = info.imeOptions/' '*HygieneTest'
 mut hygiene $HYG "буфер без позначки чутливого" 's/        clip\.description\.extras = PersistableBundle\(\)\.apply \{ putBoolean\(EXTRA_IS_SENSITIVE, true\) \}\n//' '*HygieneTest'

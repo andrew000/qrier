@@ -41,6 +41,7 @@
 
 mod accept;
 mod ack;
+mod cards;
 mod conn;
 mod error;
 mod failpoint;
@@ -61,6 +62,7 @@ mod times;
 
 pub use accept::{Accepted, Incoming, MAX_COPIES, TTL_CEILING_SECONDS};
 pub use ack::{ACK_RETENTION_SECONDS, AckResult};
+pub use cards::OwnCard;
 pub use conn::PAGE_LEN;
 #[cfg(feature = "test-support")]
 pub use conn::set_memory_security;

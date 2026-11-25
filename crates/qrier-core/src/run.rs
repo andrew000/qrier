@@ -217,7 +217,7 @@ pub enum Command {
         /// Відповідь.
         reply: oneshot::Sender<Result<Sent, NodeError>>,
     },
-    /// Додати контакт із картки.
+    /// Додати контакт із картки звіреним (ADR-0102).
     AddContact {
         /// Картка.
         card: Box<PreKeyBundle>,
@@ -739,20 +739,20 @@ fn handle<R: CryptoRng + ?Sized>(node: &mut Node, command: Command, now: u64, rn
             mutual,
             reply,
         } => {
+            // Звірений одразу: інакшого додавання з картки немає (ADR-0102).
             let result = node.add_contact(&card, now).and_then(|()| {
                 let id = card.node_id();
-                if mutual {
-                    let mut marks = node.store().contact_marks(&id)?;
-                    marks.mutual = true;
-                    node.store_mut().set_contact_marks(&id, marks)?;
-                }
+                let mut marks = node.store().contact_marks(&id)?;
+                marks.verified = true;
+                marks.mutual |= mutual;
+                node.store_mut().set_contact_marks(&id, marks)?;
                 Ok(id)
             });
             let _ = reply.send(result);
             false
         }
         Command::MyCard { days, reply } => {
-            let _ = reply.send(node.card(now + days * 86_400, rng));
+            let _ = reply.send(node.card(now, now + days * 86_400, rng));
             false
         }
         Command::Verify { node: id, reply } => {

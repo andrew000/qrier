@@ -407,8 +407,9 @@ impl App {
         })
     }
 
-    /// Додає контакт із картки під токеном; `verified` ставить позначку разом із додаванням, `label` —
-    /// мітку (порожня — без мітки).
+    /// Додає контакт із картки під токеном одразу звіреним (рішення власника 2026-11-25, ADR-0102): інтерфейс
+    /// кличе це лише після того, як людина підтвердила, що слова збігаються. `label` — мітка (порожня — без
+    /// мітки).
     ///
     /// # Помилки
     ///
@@ -417,7 +418,6 @@ impl App {
         &self,
         token: u64,
         mutual: bool,
-        verified: bool,
         label: String,
     ) -> Result<String, Failure> {
         qrier_core::normalize_label(&label).map_err(|_| Failure::Label)?;
@@ -430,10 +430,7 @@ impl App {
             .ok_or(Failure::NoCard)?;
         let open = self.core().await?;
         let core = &open.core;
-        let node = core.add_contact(card, mutual).await?;
-        if verified {
-            core.verify(node).await?;
-        }
+        let node = core.add_verified_contact(card, mutual).await?;
         core.set_label(node, label).await?;
         Ok(hex(node.as_bytes()))
     }

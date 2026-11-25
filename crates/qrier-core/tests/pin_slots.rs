@@ -457,8 +457,9 @@ fn a_profile_whose_file_is_gone_answers_like_a_wrong_pin() {
     }
 }
 
-/// Ключ тегів першого контакту обох профілів виводиться однаково з pepper і ключа бази й не дорівнює
-/// другій половині секретів keystore (ADR-0098).
+/// Ключі карток обох профілів виводяться однаково: секрет карток — з pepper і ключа бази (ADR-0098), з нього
+/// ключ `route_hint` і ключ першого контакту картки за її номером (ADR-0102). Секрет карток не дорівнює
+/// другій половині секретів keystore і в картку не потрапляє.
 #[test]
 fn both_first_contact_keys_are_derived_the_same_way() {
     let mut p = Profile::twins("first contact");
@@ -468,21 +469,31 @@ fn both_first_contact_keys_are_derived_the_same_way() {
     let mut keys = Vec::new();
     for pin in [X, Y] {
         let unlocked = slots.unlock(pin.as_bytes(), secrets.pepper()).unwrap();
-        let expected = derive_key(
-            "qrier 2026-11-19 first-contact tag key v2",
+        let secret = derive_key(
+            "qrier 2026-11-25 card secret v3",
             &[secrets.pepper(), unlocked.profile_key().as_bytes()],
         );
-        let opened = p.open_with(pin, FAST).unwrap();
+        let route = derive_key("qrier 2026-11-25 route-hint key v1", &[&secret[..]]);
+        let first = derive_key(
+            "qrier 2026-11-25 one-time card first-contact key v1",
+            &[&secret[..], &0u64.to_le_bytes()],
+        );
+        let mut opened = p.open_with(pin, FAST).unwrap();
         let card = opened
             .node
-            .card(NOW + 86_400, &mut TestRng::new(b"card"))
-            .unwrap()
-            .verify(NOW)
+            .card(NOW, NOW + 86_400, &mut TestRng::new(b"card"))
             .unwrap();
+        let bytes = card.to_bytes();
+        let card = card.verify(NOW).unwrap();
         let key = *card.first_contact_tag_key().as_bytes();
         opened.node.into_store().close(NOW).unwrap();
-        assert_eq!(key, *expected, "{pin}");
-        assert_ne!(&key[..], &secrets.first_contact()[..], "{pin}");
+        assert_eq!(key, *first, "{pin}: перша картка — номер 0");
+        assert_eq!(card.route_hint_key().as_bytes(), &*route, "{pin}");
+        assert_ne!(&secret[..], &secrets.first_contact()[..], "{pin}");
+        assert!(
+            !bytes.windows(32).any(|window| window == &secret[..]),
+            "{pin}: секрету карток у картці немає"
+        );
         keys.push(key);
     }
     assert_ne!(keys[0], keys[1]);

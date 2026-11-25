@@ -155,10 +155,9 @@ impl Shell {
             Effect::AddContact {
                 token,
                 mutual,
-                verified,
                 label,
             } => Task::perform(
-                async move { reply(app.add_contact(token, mutual, verified, label).await) },
+                async move { reply(app.add_contact(token, mutual, label).await) },
                 Message::ContactAdded,
             ),
             Effect::LoadContacts => Task::perform(

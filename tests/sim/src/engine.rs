@@ -560,20 +560,28 @@ impl<'a> Sim<'a> {
         let mut graph_rng = draw::stream(seed, "graph", 0);
         let (edges, pairs) = contact_graph(scenario, trace, &mut graph_rng);
         let expires = start + scenario.run.card_valid_s;
-        let mut cards = Vec::with_capacity(scenario.nodes);
-        for peer in &mut peers[..scenario.nodes] {
-            cards.push(peer.node.card(expires, &mut peer.rng)?);
-        }
+        // Картки одноразові (ADR-0102): на кожне ребро кожна сторона видає свою.
         let mut neighbours = vec![Vec::new(); scenario.nodes];
         for &(a, b) in &edges {
-            peers[a as usize]
-                .node
-                .add_contact(&cards[b as usize], start)?;
-            peers[b as usize]
-                .node
-                .add_contact(&cards[a as usize], start)?;
+            let card_b = {
+                let peer = &mut peers[b as usize];
+                peer.node.card(start, expires, &mut peer.rng)?
+            };
+            let card_a = {
+                let peer = &mut peers[a as usize];
+                peer.node.card(start, expires, &mut peer.rng)?
+            };
+            peers[a as usize].node.add_contact(&card_b, start)?;
+            peers[b as usize].node.add_contact(&card_a, start)?;
             neighbours[a as usize].push(b);
             neighbours[b as usize].push(a);
+        }
+        let max_degree = neighbours.iter().map(Vec::len).max().unwrap_or(0);
+        if max_degree > qrier_core::MAX_OPEN_CARDS {
+            eprintln!(
+                "УВАГА: найбільший ступінь вузла {max_degree} > MAX_OPEN_CARDS {}: найдавніші картки витіснено",
+                qrier_core::MAX_OPEN_CARDS
+            );
         }
 
         let mut traffic_rng = draw::stream(seed, "traffic", 0);
