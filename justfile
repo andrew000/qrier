@@ -590,7 +590,7 @@ sim scenario="tests/sim/scenarios/sa-10x1.toml" out="dist/sim" *flags="":
     cargo build --release --locked -p qrier-sim
     commit=$(git -c safe.directory=/workspace rev-parse HEAD)
     # Невідстежувані файли не рахуються: результати попереднього прогону лягають у робоче дерево, а текст
-    # сценарію й так копіюється в результати разом із BLAKE3.
+    # сценарію й так копіюється в результати разом із його хешем (тегований SHA-256).
     if [ -n "$(git -c safe.directory=/workspace status --porcelain --untracked-files=no)" ]; then commit="$commit-dirty"; fi
     QRIER_COMMIT="$commit" QRIER_RUSTC="$(rustc --version)" "${CARGO_TARGET_DIR:-target}/release/qrier-sim" {{ scenario }} {{ out }} {{ flags }}
 

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use qrier_crypto::hash::tagged;
 use qrier_sim::draw;
 use qrier_sim::engine::Sim;
 use qrier_sim::report::{
@@ -87,7 +88,7 @@ fn run(args: &[String]) -> Result<(), String> {
 }
 
 /// Прапорці батьківського процесу: `--trace-only` і `--workers N`. Кількість процесів перекриває
-/// `run.workers` сценарію, але не входить у `scenario_blake3`: від неї не залежать ні слід, ні
+/// `run.workers` сценарію, але не входить у `scenario_sha256`: від неї не залежать ні слід, ні
 /// результати (тест `workers_do_not_change_the_results`), тож той самий файл сценарію лишається тим
 /// самим прогоном.
 fn parse_flags(flags: &[String]) -> Result<(bool, Option<usize>), String> {
@@ -111,10 +112,13 @@ fn parse_flags(flags: &[String]) -> Result<(bool, Option<usize>), String> {
     Ok((trace_only, workers))
 }
 
-/// Сценарій із тексту, BLAKE3 тексту, commit і rustc з оточення рецепта.
+/// Мітка хешу тексту сценарію (тегований SHA-256, ADR-0001; до 2026-11-25 — BLAKE3).
+const SCENARIO_LABEL: &str = "qrier-sim 2026-11-25 scenario v1";
+
+/// Сценарій із тексту, тегований SHA-256 тексту, commit і rustc з оточення рецепта.
 fn load(text: &str, origin: &str) -> Result<(Scenario, String, String, String), String> {
     let scenario = Scenario::parse(text).map_err(|error| format!("{origin}: {error}"))?;
-    let hash = hex(blake3::hash(text.as_bytes()).as_bytes());
+    let hash = hex(&tagged(SCENARIO_LABEL, &[text.as_bytes()]));
     let commit = std::env::var("QRIER_COMMIT").unwrap_or_else(|_| "unknown".to_owned());
     let rustc = std::env::var("QRIER_RUSTC").unwrap_or_else(|_| "unknown".to_owned());
     Ok((scenario, hash, commit, rustc))
@@ -246,7 +250,7 @@ fn run_all(
         .unwrap_or(scenario.run.workers)
         .min(scenario.run.seeds.len());
     let mut manifest = format!(
-        "# scenario={} commit={commit} rustc={rustc} scenario_blake3={scenario_hash} started={} workers={workers}\n",
+        "# scenario={} commit={commit} rustc={rustc} scenario_sha256={scenario_hash} started={} workers={workers}\n",
         scenario.run.name,
         stamp(started)
     );
@@ -278,7 +282,7 @@ fn run_all(
     write(&out.join("manifest.txt"), &manifest)?;
     if !trace_only && scenario.traffic.criterion_messages > 0 {
         let table = format!(
-            "# scenario={} commit={commit} rustc={rustc} scenario_blake3={scenario_hash}\n\n{}",
+            "# scenario={} commit={commit} rustc={rustc} scenario_sha256={scenario_hash}\n\n{}",
             scenario.run.name,
             criterion_table(&criteria)
         );
@@ -345,7 +349,7 @@ fn run_seed(context: &Context<'_>, seed: u64) -> Result<SeedResult, String> {
             .collect::<std::collections::BTreeSet<_>>()
             .len();
         let line = format!(
-            "seed={seed} trace_blake3={} contacts={} pairs={pairs} meeting_attempts={attempts} contact_s_p50={} contact_s_p95={} contact_s_max={} trace_ms={trace_ms}",
+            "seed={seed} trace_sha256={} contacts={} pairs={pairs} meeting_attempts={attempts} contact_s_p50={} contact_s_p95={} contact_s_max={} trace_ms={trace_ms}",
             header.trace_hash,
             trace.contacts.len(),
             p50.unwrap_or(0),
@@ -356,8 +360,8 @@ fn run_seed(context: &Context<'_>, seed: u64) -> Result<SeedResult, String> {
         manifest.push_str(&line);
         manifest.push('\n');
         if let Some(honest) = trace.honest_hash {
-            // Слід лише чесних вузлів (S5): має збігтися з `trace_blake3` того самого зерна в S1.
-            let honest = format!("seed={seed} trace_blake3_honest={}", hex(&honest));
+            // Слід лише чесних вузлів (S5): має збігтися з `trace_sha256` того самого зерна в S1.
+            let honest = format!("seed={seed} trace_sha256_honest={}", hex(&honest));
             println!("{honest}");
             manifest.push_str(&honest);
             manifest.push('\n');

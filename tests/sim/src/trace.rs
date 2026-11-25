@@ -35,11 +35,11 @@ pub struct Trace {
     pub contacts: Vec<Contact>,
     /// Кластери моделі «дім/робота».
     pub clusters: Option<crate::mobility::Clusters>,
-    /// BLAKE3 сліду: записується в маніфест.
+    /// Тегований SHA-256 сліду: записується в маніфест.
     pub hash: [u8; 32],
     /// Середня відносна швидкість пари `E[V*]`, м/с, за кроками сліду: лише для RWP, для V1.
     pub mean_relative_speed: Option<f64>,
-    /// BLAKE3 лише контактів між чесними вузлами (S5): збігається з `hash` сліду без спамерів, тож
+    /// Тегований SHA-256 лише контактів між чесними вузлами (S5): збігається з `hash` сліду без спамерів, тож
     /// доводить, що порівняння з S1 парне.
     pub honest_hash: Option<[u8; 32]>,
 }
@@ -213,17 +213,18 @@ pub fn build_with(scenario: &Scenario, rng: &mut TestRng, spammers: &mut TestRng
 }
 
 fn finish(contacts: Vec<Contact>, clusters: Option<crate::mobility::Clusters>) -> Trace {
-    let mut hasher = blake3::Hasher::new_derive_key("qrier-sim 2026-11-08 contact trace v1");
+    // Тегований SHA-256 (ADR-0001; до 2026-11-25 — BLAKE3 derive_key) над конкатенацією контактів.
+    let mut bytes = Vec::new();
     for contact in &contacts {
-        hasher.update(&contact.start.to_le_bytes());
-        hasher.update(&contact.a.to_le_bytes());
-        hasher.update(&contact.b.to_le_bytes());
-        hasher.update(&contact.end.to_le_bytes());
+        bytes.extend_from_slice(&contact.start.to_le_bytes());
+        bytes.extend_from_slice(&contact.a.to_le_bytes());
+        bytes.extend_from_slice(&contact.b.to_le_bytes());
+        bytes.extend_from_slice(&contact.end.to_le_bytes());
     }
     Trace {
         contacts,
         clusters,
-        hash: *hasher.finalize().as_bytes(),
+        hash: qrier_crypto::hash::tagged("qrier-sim 2026-11-25 contact trace v1", &[&bytes]),
         mean_relative_speed: None,
         honest_hash: None,
     }
