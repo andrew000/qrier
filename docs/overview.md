@@ -343,6 +343,24 @@ Docker Desktop на WSL2 не має межі диска: його віртуа�
 docker compose run --rm dev bash tools/disk-guard.sh "перевірка"
 ```
 
+- **`just disk`** (хост; рішення власника 2026-11-25) показує вільне місце, розмір файлу віртуального диска Docker (`*.vhdx` під `QRIER_DISK_PROBE`), `docker system df` і розмір кожного тому Qrier, а потім робить ту саму перевірку порогу.
+- **`just ci`, `just mutation`, `just build-repro`, `just android-apk-repro`** перевіряють поріг ще на старті, до будь-якої збірки.
+- **`just docker-prune`** прибирає лише кеш збірки образів і завислі образи; томи (кеші, мутаційні збірки, debug-ключ) не чіпає. Його не викликає жоден рецепт. Звідки зростання й скільки — `AGENTS.md` §4.
+
+### Debug-ключ Android
+
+Debug-APK підписано сталим ключем із тому `android-keys`. Інший ключ — інший підпис: APK не встановиться поверх наявного, а профіль на телефоні загубиться. Тому:
+- **копію ключа** власник тримає поза репозиторієм. `QRIER_KEYS_BACKUP` у `.env` вказує на каталог із `qrier-android-debug.keystore` (зразок — `.env.example`);
+- **`just android-key-check`** звіряє відбиток SHA-256 сертифіката ключа в томі й у копії (копія монтується лише для читання) і друкує обидва відбитки — вони публічні, їх видно в кожному підписаному APK. Тому чи копії немає, відбитки різні — відмова;
+- **`just android-apk`** спершу кличе `android-key-check`, а сам ключа не створює ніколи;
+- **відновлення тому з копії** (так зроблено 2026-11-25 після скидання даних Docker):
+
+  ```bash
+  docker run --rm -v qrier_android-keys:/android-keys -v "C:/Users/<користувач>/keys-backup:/backup:ro" --entrypoint bash qrier-android:local -c 'cp /backup/qrier-android-debug.keystore /android-keys/debug.keystore && chmod 600 /android-keys/debug.keystore'
+  ```
+
+  Потім `just android-key-check`.
+
 ### Реєстр версій
 
 Усі закріплені версії перелічено у `versions.toml` у корені ([ADR-0099](decisions/ADR-0099-versions-registry.md)): компілятор і цілі Rust, прямі залежності Cargo, транзитивні крейти з криптографією чи кодом C, OpenSSL, SQLCipher і SQLite всередині крейтів, інструменти й базові образи, дата знімка Debian, пакети Debian, JDK, Android SDK, NDK, Gradle, плагіни й залежності Gradle, інструменти хоста Windows, шрифт Inter і список BIP-39. Реєстр — покажчик: версії, як і раніше, стоять у своїх файлах, і жодна збірка `versions.toml` не читає. Хто змінює версію, змінює і запис, у тому самому коміті.
@@ -380,7 +398,9 @@ just versions-outdated
 | `just build-repro` | дві чисті збірки і порівняння sha256, результат у `dist/` | працює, запускається на хості |
 | `docker compose run --rm dev just build-linux` | release `qrier-desktop` і `qrier-cli` для Linux у `dist/linux` із `SHA256SUMS`; найстаріша Ubuntu — 22.04 | працює |
 | `docker compose run --rm dev just ui-shots` | знімки кожного екрана десктопа без вікна, програмним рендерером, в обох темах, у `docs/ui` (ADR-0084) | працює |
-| `just disk` або `docker compose run --rm dev just disk` | перевірка місця на диску даних Docker вручну | працює; на хості — з PowerShell і з Git Bash («Рецепти на Windows-хості») |
+| `just disk` | вільне місце на диску даних Docker, розмір віртуального диска, `docker system df`, томи Qrier, потім поріг 30 ГіБ | працює на хості — з PowerShell і з Git Bash («Рецепти на Windows-хості») |
+| `just docker-prune` | лише кеш збірки образів і завислі образи; томи не чіпає | працює на хості; автоматично не викликається |
+| `just android-key-check` | відбиток debug-ключа в томі `android-keys` дорівнює копії (`QRIER_KEYS_BACKUP`) | працює на хості; `just android-apk` кличе його сам |
 | `docker compose run --rm dev just s1-check <прогін>` | S1 побайтово як базова таблиця етапу 1 | працює |
 | `just build-windows` | release-збірка `qrier-cli` і `qrier-desktop` під Windows (MSVC) з асемблерним OpenSSL (NASM обов'язковий, перевірка `aesni_*`, `vpaes_*` і AESENC, ADR-0086) і їхні SHA-256; лише на Windows-хості, див. «Збірка під Windows» | працює, запускається на Windows-хості |
 | `just test-windows` | `cargo test` на Windows-хості для `qrier-store` (з `test-support`), `qrier-keystore`, `qrier-transport-lan`, `qrier-core`, `qrier-desktop`; перед злиттям змін у цих крейтах — зелений (`AGENTS.md` §7) | працює, лише на Windows-хості; тести LAN потребують дозволу брандмауера (розділ «Брандмауери»); рецепт попереджає, якщо фізичний адаптер у публічній мережі, і радить довірену |
