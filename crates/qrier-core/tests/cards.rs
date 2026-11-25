@@ -4,7 +4,7 @@
 mod common;
 
 use common::{DAY, HOUR, NOW, POW, Party, TestRng, meet, party, party_with};
-use qrier_core::{MAX_OPEN_CARDS, NodeParams};
+use qrier_core::{CARD_GRACE_SECONDS, MAX_OPEN_CARDS, NodeParams};
 use qrier_crypto::{PreKeyBundle, TagKey};
 
 /// Скільки повідомлень отримав `to` від будь-кого.
@@ -48,19 +48,57 @@ fn every_message_before_the_reply_arrives_and_then_the_card_retires() {
     let open = b.node.store().open_cards(NOW + HOUR).unwrap();
     assert_eq!(open.len(), 1);
     assert_eq!(open[0].peer, Some(a.id()), "картку погашено листом A");
-    // B відповідає, A переходить на теги сесії — картку знято.
+    // B відповідає, A переходить на теги сесії — картку знято: вона діє ще `CARD_GRACE_SECONDS` для листів,
+    // написаних до відповіді, і гасне.
     b.send(&a.id(), b"reply", NOW + 2 * HOUR);
     meet(&mut a, &mut b, NOW + 2 * HOUR);
     a.send(&b.id(), b"3", NOW + 3 * HOUR);
     meet(&mut a, &mut b, NOW + 3 * HOUR);
     assert_eq!(received(&b), 3);
-    assert!(
-        b.node
-            .store()
-            .open_cards(NOW + 3 * HOUR)
-            .unwrap()
-            .is_empty()
+    let gone = NOW + 3 * HOUR + CARD_GRACE_SECONDS;
+    assert_eq!(b.node.store().open_cards(gone - 1).unwrap().len(), 1);
+    assert!(b.node.store().open_cards(gone).unwrap().is_empty());
+}
+
+#[test]
+fn a_first_contact_letter_overtaken_by_the_reply_still_arrives() {
+    // Доставка в DTN не впорядкована (S1, ADR-0102): лист за ключем першого контакту, написаний до відповіді,
+    // може прийти пізніше за перший лист за тегами сесії. Картка діє й після переходу, доки такий лист живий.
+    let mut params = NodeParams::new(POW);
+    params.direct_copies = 2;
+    let (mut a, mut b) = (party_with("overtaken a", params), party("overtaken b"));
+    let (mut slow, mut back, mut fast) = (
+        party("overtaken slow"),
+        party("overtaken back"),
+        party("overtaken fast"),
     );
+    let card_b = b.card();
+    a.node.add_contact(&card_b, NOW).unwrap();
+    let card_a = a.card();
+    b.node.add_contact(&card_a, NOW).unwrap();
+    a.send(&b.id(), b"1", NOW);
+    meet(&mut a, &mut b, NOW);
+    // «2» — ще до відповіді, за ключем першого контакту. Одну копію бере повільний кур'єр, остання — в A,
+    // і віддати її A може лише адресату.
+    let late = a.send(&b.id(), b"2", NOW + 1);
+    meet(&mut a, &mut slow, NOW + 1);
+    assert_eq!(a.copies(&late), Some(1));
+    // Відповідь B доходить до A кур'єром, і A переходить на теги сесії.
+    b.send(&a.id(), b"reply", NOW + 2);
+    meet(&mut b, &mut back, NOW + 2);
+    meet(&mut back, &mut a, NOW + 3);
+    assert_eq!(a.bodies(), [b"reply".to_vec()]);
+    // «3» за тегами сесії доходить до B раніше за «2».
+    a.send(&b.id(), b"3", NOW + 4);
+    meet(&mut a, &mut fast, NOW + 4);
+    meet(&mut fast, &mut b, NOW + 5);
+    assert_eq!(b.bodies(), [b"1".to_vec(), b"3".to_vec()]);
+    // «2» приходить останнім і все одно доходить.
+    meet(&mut slow, &mut b, NOW + 6);
+    let mut bodies = b.bodies();
+    bodies.sort();
+    assert_eq!(bodies, [b"1".to_vec(), b"2".to_vec(), b"3".to_vec()]);
+    b.assert_consistent();
 }
 
 #[test]

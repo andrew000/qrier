@@ -412,6 +412,10 @@ async fn first_message_form_follows_the_heard_mark() {
         let (node, result) = core.stop().await;
         result.unwrap();
         let node = node.unwrap();
+        let marks = node.store().contact_marks(&to).unwrap();
+        // Додано з картки — отже, звірено, і та сама команда ставить позначку (ADR-0102).
+        assert!(marks.verified);
+        assert_eq!(marks.mutual, mutual);
         let meta = node.store().relay_meta(&sent.bundle_id).unwrap().unwrap();
         sizes.push(meta.size);
         node.into_store().close(NOW).unwrap();

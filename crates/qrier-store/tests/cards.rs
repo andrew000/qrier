@@ -96,17 +96,23 @@ fn a_used_card_does_not_count_and_stays_until_its_sender_moves_on() {
     assert_eq!(open[0].peer, Some(peer));
     assert_eq!(open[0].session, Some(41));
     // Повідомлення за тегами іншої сесії того самого відправника картку не знімає (ADR-0007).
-    assert_eq!(store.retire_card_of_session(42).unwrap(), 0);
-    assert_eq!(store.retire_card_of_session(41).unwrap(), 1);
-    assert_eq!(
+    assert_eq!(store.retire_card_of_session(42, NOW + DAY).unwrap(), 0);
+    // Знята картка діє ще до `until`: листи, написані до переходу, можуть бути в дорозі.
+    assert_eq!(store.retire_card_of_session(41, NOW + DAY).unwrap(), 1);
+    // Пізніший `until` строку не подовжує.
+    store.retire_card_of_session(41, NOW + 2 * DAY).unwrap();
+    assert_eq!(store.open_cards(NOW + DAY - 1).unwrap().len(), 3);
+    let indices = |store: &Store, now| {
         store
-            .open_cards(NOW)
+            .open_cards(now)
             .unwrap()
             .iter()
             .map(|card| card.index)
-            .collect::<Vec<_>>(),
-        [1, 2]
-    );
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(indices(&store, NOW + DAY), [1, 2]);
+    assert_eq!(store.sweep_cards(NOW + DAY).unwrap(), 1);
+    assert_eq!(indices(&store, NOW), [1, 2], "прибрано з таблиці");
 }
 
 #[test]

@@ -21,8 +21,8 @@ use qrier_store::{
     StoreError,
 };
 use qrier_sync::{
-    Command, Event, Input, LOCAL_LIMIT, LinkCaps, Outcome, PhaseStats, Reply, Role,
-    Session as Meet, Stage, execute,
+    CLOCK_SKEW_DAYS, Command, Event, Input, LOCAL_LIMIT, LinkCaps, Outcome, PhaseStats,
+    RECOGNITION_TTL_DAYS, Reply, Role, Session as Meet, Stage, execute,
 };
 use rand_core::CryptoRng;
 use zeroize::Zeroizing;
@@ -33,6 +33,10 @@ use crate::message;
 /// Скільки непогашених власних карток вузол тримає одночасно (ADR-0102): понад це найдавніша витісняється
 /// разом зі своїм одноразовим pre-key. Кожна займає у фільтрі адресата місце однієї сесії.
 pub const MAX_OPEN_CARDS: usize = 32;
+
+/// Скільки погашена картка ще діє після першого повідомлення за тегами її сесії (ADR-0102): листи за ключем
+/// першого контакту, написані до відповіді, живуть щонайбільше TTL від створення, плюс збитий годинник.
+pub const CARD_GRACE_SECONDS: u64 = (RECOGNITION_TTL_DAYS + CLOCK_SKEW_DAYS) * 86_400;
 
 /// Контекст KDF ключа `route_hint` вузла: сталий, однаковий у всіх його картках (ADR-0102).
 const CONTEXT_ROUTE: &str = "qrier 2026-11-25 route-hint key v1";
@@ -898,10 +902,14 @@ impl Node {
                     open_message(session, plain, &spec, rng)
                 });
                 if let Some(delivery) = keep_foreign(result)? {
-                    // Відправник уже пише за тегами цієї сесії: ключ першого контакту картки, що її створила,
-                    // більше не потрібен (ADR-0102). Лише цієї: за одночасного початку в другій сесії він може
-                    // ще чекати відповіді (ADR-0007).
-                    self.store.retire_card_of_session(delivery.sid)?;
+                    // Відправник уже пише за тегами цієї сесії: нових листів за ключем першого контакту картки,
+                    // що її створила, не буде (ADR-0102). Але давніші ще можуть бути в дорозі, тож картка діє
+                    // ще `CARD_GRACE_SECONDS`. Лише ця: за одночасного початку в другій сесії він може ще
+                    // чекати відповіді (ADR-0007).
+                    self.store.retire_card_of_session(
+                        delivery.sid,
+                        now.saturating_add(CARD_GRACE_SECONDS),
+                    )?;
                     return Ok(Some(delivery));
                 }
             }

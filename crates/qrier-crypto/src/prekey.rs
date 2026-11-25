@@ -760,6 +760,54 @@ mod tests {
         );
     }
 
+    /// Домен — частина підпису: тіло картки версії 2, підписане в домені версії 1, не проходить перевірки.
+    #[test]
+    fn a_version_2_body_signed_in_the_version_1_domain_is_refused() {
+        let (identity, _, first, prekey, mut rng) = fixture(b"v2 domain");
+        let route = TagKey::generate(&mut rng);
+        let signed = PreKeyBundle::signed_bytes(
+            identity.public(),
+            &prekey,
+            first.as_bytes(),
+            Some(route.as_bytes()),
+            EXPIRES,
+        );
+        let card = PreKeyBundle {
+            identity: identity.public().clone(),
+            prekey: prekey.clone(),
+            first_contact_tag_key: *first.as_bytes(),
+            route_hint_key: Some(*route.as_bytes()),
+            expires_at: EXPIRES,
+            signature: identity
+                .sign(SigDomain::PreKeyBundle, &signed, &mut rng)
+                .unwrap(),
+        };
+        assert_eq!(
+            card.verify(EXPIRES - 1).unwrap_err(),
+            CryptoError::Signature
+        );
+    }
+
+    /// Витіснена чи прострочена картка забирає свій невитрачений pre-key з пулу (ADR-0102); запасний лишається.
+    #[test]
+    fn a_discarded_one_time_key_leaves_the_pool() {
+        let (_, mut pool, _, prekey, mut rng) = fixture(b"discard");
+        let other = pool.generate_one_time(&mut rng).unwrap();
+        let id = PreKeyId::of(&prekey.key);
+        assert!(pool.has_one_time(id));
+        assert!(pool.discard_one_time(id));
+        assert!(!pool.has_one_time(id));
+        assert!(pool.find(id).is_none(), "ключа немає й для розшифрування");
+        assert!(!pool.discard_one_time(id), "другий раз — нічого");
+        assert!(pool.has_one_time(PreKeyId::of(&other.key)));
+        let last_resort = PreKeyId::of(pool.last_resort.public_key());
+        assert!(!pool.discard_one_time(last_resort));
+        assert!(
+            pool.find(last_resort).is_some(),
+            "запасний ключ не чіпається"
+        );
+    }
+
     #[test]
     fn other_lengths_are_refused() {
         let (card, _, _) = card_v2(b"lengths");
