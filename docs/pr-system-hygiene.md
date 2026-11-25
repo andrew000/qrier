@@ -52,7 +52,24 @@ IF DENIED: лише обробник паніки; core dump нативного 
 
 ## Перевірки
 
-ЗАПОВНИТИ
+Перевірки — на вершині ланцюжка (`sqlcipher-status`, код усіх гілок 1–4), якщо не сказано інше.
+
+| Перевірка | Результат |
+| --- | --- |
+| `just check` | зелений на кожній гілці перед комітом |
+| `just ci` | зелений («Job succeeded») на `9f8a0a8`; після нього змінено лише тест `qrier-store` (`134aa94`) і документи |
+| `just android-check` | зелений на кожній гілці; на вершині — lint і всі тести застосунку |
+| `just ffi-test` | зелений (`change-pin`; далі Rust містка не змінювався) |
+| `just test-windows` | зелений, **крім двох тестів `qrier-transport-lan`** (fe80 зі scope, «чужі анонси»). Код транспорту й `Cargo.lock` від `lan-on-link` не змінювалися, а на `lan-on-link` обидва були зелені. Змінилася мережа хоста: Ethernet тепер без адреси fe80, з'явився VPN-адаптер з однією адресою. Обидва тести падають так само й без навантаження контейнерів |
+| `just build-windows` | асемблерний OpenSSL, версії інструментів збігаються; `dist/windows-9f8a0a8/`: `qrier-cli.exe` `0026bd630ccf71a8d8bd9b74f9a3dd686751fabc60edc1762759f3617a113760`, `qrier-desktop.exe` `90e7badde6d84350143d17b0afc6a7784d7ab0fa63212b12f487246cde0db79e` |
+| `just build-repro` | 28 артефактів ідентичні |
+| `just android-apk-repro` | unsigned release-APK побайтово однаковий: `06b8215bc702eae0437990f8a783a1b1b07d7b9ce0ba1dc0d99de2403c616ce1` |
+| S1 | **побайтово як базова** (`run-9f8a0a8-20261124T203716Z`, `just s1-check`) |
+| Мутації Rust | змінені модулі (`store/profile`, `core/profile`, `core/session`, `core/crash`, `ffi/node`, `desktop/ui/state`): 129, виявлено 127, дві еквівалентні (`mutation-testing.md`, розділ «Ланцюжок 2026-11-24») |
+| Мутації Kotlin | нові (`model`, `hygiene`): 9 з 9 виявлено |
+| Знімки | перезібрано (`ui-shots`, `android-shots`) |
+| Debug-APK | **не зібрано**: сталий debug-ключ зник разом із даними Docker (том `qrier_android-keys`), а рецепт створив би новий ключ — APK не встановився б поверх наявного |
+| `versions-outdated` | **не зібрано**: брандмауер не пускає `python3` хоста в мережу (`pr-deps-age.md`, розділ «Мережа») |
 
 ## Що лишилось
 

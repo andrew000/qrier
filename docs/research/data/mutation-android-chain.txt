@@ -1,0 +1,12 @@
+# commit 9f8a0a839ab281b430c8b9a38e0a231ee4fb3a32, змінених файлів android/: 0, 2026-11-24T20:20:54Z
+# індекс|модуль|стан|мутація|тести
+17|model|caught|зміна PIN як PIN стирання|*TwinsTest
+18|model|caught|майстер зміни PIN не відкривається|*TwinsTest
+19|hygiene|caught|клавіатура вчиться|*HygieneTest
+20|hygiene|caught|буфер без позначки чутливого|*HygieneTest
+21|hygiene|caught|буфер не прибирається|*HygieneTest
+22|hygiene|caught|прибирається й чужий запис|*HygieneTest
+23|hygiene|caught|фон не відкладає прибирання|*HygieneTest
+24|hygiene|caught|автозаповнення бачить вікно|*HygieneTest
+25|hygiene|caught|поля копіюють повз наш буфер|*HygieneTest
+# готово: 25 мутацій у списку
