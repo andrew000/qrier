@@ -1141,6 +1141,15 @@ fun DiagnosticsScreen(state: UiState, local: Local, actions: Actions) {
                     }
                 }
             }
+            // Debug-збірка: журнал жесту «назад» (знахідка №14) — лише у збереженому файлі; тут стала примітка,
+            // щоб екран (і знімки) не залежав від того, скільки переходів уже було.
+            if (gestureJournal != null) {
+                item(key = "gesture") {
+                    Section(stringResource(R.string.diagnostics_gesture)) {
+                        Text(stringResource(R.string.diagnostics_gesture_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             if (state.diagnostics.isEmpty()) {
                 item(key = "empty") {
                     Box(Modifier.fillMaxWidth().heightIn(min = 240.dp)) {

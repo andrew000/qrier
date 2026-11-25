@@ -117,11 +117,15 @@ class FakeBridge(var phase: Phase = Phase.NO_PROFILE, var level: VaultLevel = Va
     override suspend fun requestConversation(node: String) = listOf(HistoryEntry.Received(1uL, NOW - 600u, "Привіт, це Остап із семінару."))
     override suspend fun acceptRequest(node: String) = call("accept")
     override suspend fun declineRequest(node: String) = call("decline")
+    /** Надсилання падає (знахідка №17: поле вводу й клавіатура після помилки). */
+    var failSend = false
+
     override suspend fun send(node: String, text: String): Sent {
         call("send")
+        if (failSend) throw QrierException.State()
         return Sent(9uL, "00".repeat(32))
     }
-    override suspend fun setPresence(passive: Boolean) = Unit
+    override suspend fun setPresence(passive: Boolean) = call("setPresence")
     override suspend fun status() = Status(31_457_280uL, 134_217_728uL, 23u, 536_870_912uL, false, VaultInfo(level, null))
     override fun diagnostics() = listOf(
         DiagnosticEntry(NOW - 120u, DiagnosticKind.OPENED, "Normal"),
