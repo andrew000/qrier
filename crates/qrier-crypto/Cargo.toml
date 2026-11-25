@@ -36,6 +36,9 @@ sha3 = { version = "=0.12.0", default-features = false, features = ["zeroize"] }
 sha2 = { version = "=0.11.1", default-features = false, features = ["zeroize"] }
 snow = { version = "=0.10.0", default-features = false, features = ["use-blake2", "use-chacha20poly1305", "use-curve25519", "use-getrandom"] }
 subtle = "=2.6.1"
+# Гібридний KEM X-Wing (draft-connolly-cfrg-xwing-kem-11): рішення власника 2026-11-25, REQUEST схвалено. Вектори двох
+# чернеток і крейта збігаються (research/crypto-v2.md, 1.1); `zeroize` затирає зерно й вмикає zeroize ml-kem і x25519-dalek.
+x-wing = { version = "=0.1.1", features = ["zeroize"] }
 x25519-dalek = { version = "=3.0.0", features = ["static_secrets", "zeroize"] }
 zeroize = "=1.9.1"
 

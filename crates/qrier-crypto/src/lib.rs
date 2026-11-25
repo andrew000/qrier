@@ -47,6 +47,7 @@ pub mod sender_keys;
 pub mod session;
 pub mod sig;
 pub mod tags;
+pub mod xwing;
 
 #[cfg(test)]
 mod test_rng;
