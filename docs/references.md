@@ -174,3 +174,14 @@
 - **[Ref 124]** Luby M. *LT Codes.* Proc. 43rd IEEE Symposium on Foundations of Computer Science (FOCS), 2002, p. 271–280. <https://doi.org/10.1109/SFCS.2002.1181950>
 - **[Ref 125]** Blockchain Commons. *BCR-2020-005: Uniform Resources (UR)* — розділ «Multipart URs» (фонтанний код над фрагментами для анімованих QR). <https://github.com/BlockchainCommons/Research/blob/master/papers/bcr-2020-005-ur.md>
 - **[Ref 126]** ISO/IEC 18004:2015. *Information technology — Automatic identification and data capture techniques — QR Code bar code symbology specification*, табл. 7 (обсяг даних за версією й рівнем корекції).
+- **[Ref 127]** D. Connolly, P. Schwabe, B. Westerbaan. *X-Wing: general-purpose hybrid post-quantum KEM.* Internet-Draft draft-connolly-cfrg-xwing-kem-11, 2026-09-23. <https://www.ietf.org/archive/id/draft-connolly-cfrg-xwing-kem-11.txt>. Розділи 5 (конструкція), 6 (безпека), додаток C (вектори)
+- **[Ref 128]** D. Connolly, R. Barnes. *Concrete Hybrid PQ/T Key Encapsulation Mechanisms.* Internet-Draft draft-irtf-cfrg-concrete-hybrid-kems-04, 2026-07-06. <https://www.ietf.org/archive/id/draft-irtf-cfrg-concrete-hybrid-kems-04.txt>. Розділ 4.2 (MLKEM768-X25519 = X-Wing), додаток B.2 (вектори)
+- **[Ref 129]** H. Krawczyk, P. Eronen. *HMAC-based Extract-and-Expand Key Derivation Function (HKDF).* RFC 5869, 2010. <https://www.rfc-editor.org/rfc/rfc5869>
+- **[Ref 130]** H. Krawczyk, M. Bellare, R. Canetti. *HMAC: Keyed-Hashing for Message Authentication.* RFC 2104, 1997. <https://www.rfc-editor.org/rfc/rfc2104>
+- **[Ref 131]** M. Nystrom. *Identifiers and Test Vectors for HMAC-SHA-224, HMAC-SHA-256, HMAC-SHA-384, and HMAC-SHA-512.* RFC 4231, 2005. <https://www.rfc-editor.org/rfc/rfc4231>
+- **[Ref 132]** NIST. *Secure Hash Standard (SHS).* FIPS 180-4, 2015. <https://doi.org/10.6028/NIST.FIPS.180-4>
+- **[Ref 133]** E. Rescorla. *The Transport Layer Security (TLS) Protocol Version 1.3.* RFC 8446, 2018. <https://www.rfc-editor.org/rfc/rfc8446>. Розділ 7.1 (розклад ключів на HKDF)
+- **[Ref 134]** M. Bellare, R. Canetti, H. Krawczyk. *Keying Hash Functions for Message Authentication.* CRYPTO 1996, LNCS 1109, p. 1–15. <https://doi.org/10.1007/3-540-68697-5_1>
+- **[Ref 135]** P. Wuille, J. Nick, T. Ruffing. *BIP 340: Schnorr Signatures for secp256k1.* Bitcoin Improvement Proposals, 2020, розділ «Design» (tagged hashes). <https://github.com/bitcoin/bips/blob/master/bip-0340.mediawiki>
+- **[Ref 136]** Q. Dang. *Recommendation for Applications Using Approved Hash Algorithms.* NIST SP 800-107 Rev. 1, 2012. <https://doi.org/10.6028/NIST.SP.800-107r1>. Табл. 1 (стійкість хеш-функцій)
+- **[Ref 137]** C. Percival, S. Josefsson. *The scrypt Password-Based Key Derivation Function.* RFC 7914, 2016. <https://www.rfc-editor.org/rfc/rfc7914>
