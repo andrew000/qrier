@@ -46,7 +46,7 @@ Qrier не обіцяє анонімності від глобального с�
 | Складова | Стан |
 | --- | --- |
 | Образ, `docker compose`, `justfile`, CI | готово |
-| `qrier-crypto` | готово: KDF, AEAD, гібридні KEM і підпис, ідентичність, контактна картка, сесії, PQ Double Ratchet, теги, Sender Keys, PoW, PIN-слоти, Noise ([опис](crates/qrier-crypto.md)) |
+| `qrier-crypto` | готово: KDF, AEAD, гібридні KEM і підпис, ідентичність, контактна картка, сесії, PQ Double Ratchet, теги, Sender Keys, PIN-слоти, Noise ([опис](crates/qrier-crypto.md)) |
 | `qrier-bundle` | готово: заголовок, класи розміру, padding, конверт, ACK, фрагменти файлів із деревом Меркла, транспортний кадр ([опис](crates/qrier-bundle.md), [формат](protocol/bundle.md)) |
 | `qrier-store` | готово: файли профілів однакового розміру, шифрована база SQLCipher, квоти, витіснення, ACK, сесії, pre-key, `inbox`, оцінки PRoPHET, доставка, надсилання ([опис](crates/qrier-store.md)) |
 | `qrier-sync` | готово: уся зустріч двох вузлів як стан-машина без вводу-виводу ([опис](crates/qrier-sync.md), [протокол](protocol/sync.md)) |
@@ -107,7 +107,7 @@ qrier/
 
 ## Як прочитати формат bundle
 
-Bundle є конвертом сталого розміру 1, 4, 16 або 64 KiB із відкритим заголовком 106 байтів: його читає кур'єр, не знаючи ні відправника, ні адресата. [protocol/bundle.md](protocol/bundle.md) наводить кожне поле зі зміщенням і приклади hex; ті самі приклади перевіряються тестами KAT у `crates/qrier-bundle/tests`.
+Bundle є конвертом сталого розміру 1, 4, 16 або 64 KiB із відкритим заголовком 98 байтів: його читає кур'єр, не знаючи ні відправника, ні адресата. [protocol/bundle.md](protocol/bundle.md) наводить кожне поле зі зміщенням і приклади hex; ті самі приклади перевіряються тестами KAT у `crates/qrier-bundle/tests`.
 
 ## Що відбувається під час зустрічі
 

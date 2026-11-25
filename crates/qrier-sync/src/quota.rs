@@ -22,10 +22,6 @@ pub const STRANGER_TAG_BUNDLES: u32 = 50;
 pub const CONTACT_TAG_BUNDLES: u32 = 500;
 /// Скільки перших повідомлень іде до `Event::Mine` за сесію (ADR-0007).
 pub const INITIATIONS: u32 = 8;
-/// Скільки перевірок доказу роботи виконується за сесію на вузькому лінку.
-pub const POW_CHECKS_LOW: u32 = 8;
-/// Скільки перевірок доказу роботи виконується за сесію на широкому лінку.
-pub const POW_CHECKS_HIGH: u32 = 64;
 
 /// Що робити з новим повідомленням доказів.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,17 +98,15 @@ impl ProofQuota {
 pub(crate) struct BundleQuota {
     variants_limit: u32,
     tag_limit: u32,
-    pow_limit: u32,
     ack_bundle_limit: u32,
     ack_bundles: u32,
     variants: BTreeMap<[u8; 16], u32>,
     tags: BTreeMap<[u8; 16], u32>,
-    pow: u32,
     initiations: u32,
 }
 
 impl BundleQuota {
-    pub(crate) const fn new(contact: bool, pow_limit: u32) -> Self {
+    pub(crate) const fn new(contact: bool) -> Self {
         Self {
             variants_limit: if contact {
                 CONTACT_VARIANTS
@@ -124,7 +118,6 @@ impl BundleQuota {
             } else {
                 STRANGER_TAG_BUNDLES
             },
-            pow_limit,
             ack_bundle_limit: if contact {
                 CONTACT_PROOFS
             } else {
@@ -133,7 +126,6 @@ impl BundleQuota {
             ack_bundles: 0,
             variants: BTreeMap::new(),
             tags: BTreeMap::new(),
-            pow: 0,
             initiations: 0,
         }
     }
@@ -168,15 +160,6 @@ impl BundleQuota {
             return false;
         }
         self.ack_bundles += 1;
-        true
-    }
-
-    /// Чи можна виконати ще одну перевірку доказу роботи.
-    pub(crate) const fn admit_pow(&mut self) -> bool {
-        if self.pow >= self.pow_limit {
-            return false;
-        }
-        self.pow += 1;
         true
     }
 
@@ -252,7 +235,7 @@ mod tests {
     #[test]
     fn variants_of_one_commit_stop_at_the_limit_for_each_kind_of_peer() {
         for (contact, limit) in [(false, STRANGER_VARIANTS), (true, CONTACT_VARIANTS)] {
-            let mut quota = BundleQuota::new(contact, 0);
+            let mut quota = BundleQuota::new(contact);
             for index in 0..limit {
                 assert!(quota.admit_header(Some(&[1; 16]), Some(&[index as u8; 16])));
             }
@@ -265,7 +248,7 @@ mod tests {
     #[test]
     fn bundles_of_one_tag_stop_at_the_limit_for_each_kind_of_peer() {
         for (contact, limit) in [(false, STRANGER_TAG_BUNDLES), (true, CONTACT_TAG_BUNDLES)] {
-            let mut quota = BundleQuota::new(contact, 0);
+            let mut quota = BundleQuota::new(contact);
             for index in 0..limit {
                 let commit = [index.to_le_bytes()[0], index.to_le_bytes()[1], 0, 0];
                 let commit: [u8; 16] = core::array::from_fn(|i| commit[i % 4]);
@@ -278,7 +261,7 @@ mod tests {
 
     #[test]
     fn a_refused_bundle_does_not_consume_the_other_counter() {
-        let mut quota = BundleQuota::new(false, 0);
+        let mut quota = BundleQuota::new(false);
         for _ in 0..STRANGER_VARIANTS {
             assert!(quota.admit_header(Some(&[1; 16]), Some(&[1; 16])));
         }
@@ -287,7 +270,7 @@ mod tests {
         }
         assert_eq!(quota.tags[&[1; 16]], STRANGER_VARIANTS);
         // Те саме в інший бік: межа тега не лічить варіант.
-        let mut quota = BundleQuota::new(false, 0);
+        let mut quota = BundleQuota::new(false);
         for index in 0..STRANGER_TAG_BUNDLES {
             assert!(quota.admit_header(Some(&[index as u8; 16]), Some(&[1; 16])));
         }
@@ -297,7 +280,7 @@ mod tests {
 
     #[test]
     fn my_own_tag_has_no_limit() {
-        let mut quota = BundleQuota::new(false, 0);
+        let mut quota = BundleQuota::new(false);
         for index in 0..=STRANGER_TAG_BUNDLES {
             let commit: [u8; 16] = core::array::from_fn(|i| index.to_le_bytes()[i % 4]);
             assert!(quota.admit_header(Some(&commit), None));
@@ -307,7 +290,7 @@ mod tests {
 
     #[test]
     fn an_ack_bundle_has_no_variants() {
-        let mut quota = BundleQuota::new(false, 0);
+        let mut quota = BundleQuota::new(false);
         for index in 0..STRANGER_TAG_BUNDLES {
             assert!(quota.admit_header(None, Some(&[1; 16])), "{index}");
         }
@@ -317,7 +300,7 @@ mod tests {
     #[test]
     fn ack_bundles_stop_at_the_limit_for_each_kind_of_peer() {
         for (contact, limit) in [(false, STRANGER_PROOFS), (true, CONTACT_PROOFS)] {
-            let mut quota = BundleQuota::new(contact, 0);
+            let mut quota = BundleQuota::new(contact);
             for _ in 0..limit {
                 assert!(quota.admit_ack_bundle());
             }
@@ -326,12 +309,8 @@ mod tests {
     }
 
     #[test]
-    fn pow_and_initiation_counters_stop_exactly() {
-        let mut quota = BundleQuota::new(false, POW_CHECKS_LOW);
-        for _ in 0..POW_CHECKS_LOW {
-            assert!(quota.admit_pow());
-        }
-        assert!(!quota.admit_pow());
+    fn initiation_counter_stops_exactly() {
+        let mut quota = BundleQuota::new(false);
         for _ in 0..INITIATIONS {
             assert!(quota.admit_initiation());
         }

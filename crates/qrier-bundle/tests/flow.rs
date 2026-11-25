@@ -76,7 +76,7 @@ fn seal(
     let padded = pad(envelope, class.plaintext_capacity(overhead).unwrap()).unwrap();
     let payload = session.encrypt(&padded, &prepared.aad(), rng).unwrap();
     assert_eq!(payload.len(), class.payload_capacity(), "точний клас");
-    prepared.seal(payload, rng).unwrap()
+    prepared.seal(payload).unwrap()
 }
 
 fn read(plaintext: &[u8]) -> (Vec<u8>, AckSecret) {
@@ -260,9 +260,7 @@ fn minted_variants_parse_but_the_addressee_rejects_them() {
     ];
     for variant in variants {
         let prepared = variant.prepare(&mut pair.rng).unwrap();
-        let minted = prepared
-            .seal(bundle.payload().to_vec(), &mut pair.rng)
-            .unwrap();
+        let minted = prepared.seal(bundle.payload().to_vec()).unwrap();
         // Для кур'єра це новий чинний bundle.
         let parsed = Bundle::from_bytes(&minted.to_bytes()).unwrap();
         assert_ne!(parsed.id(), bundle.id());
@@ -295,21 +293,7 @@ fn tampered_bytes_are_rejected_by_the_parser() {
     let tag = pair.b.send_tag_key().dest_tag(epoch());
     let (bundle, _) = send(&mut pair.b, tag, b"secret", &mut pair.rng);
     let bytes = bundle.to_bytes();
-    for position in [
-        0,
-        1,
-        33,
-        35,
-        67,
-        83,
-        91,
-        96,
-        97,
-        105,
-        106,
-        500,
-        bytes.len() - 1,
-    ] {
+    for position in [0, 1, 33, 35, 67, 83, 91, 96, 97, 98, 500, bytes.len() - 1] {
         let mut tampered = bytes.clone();
         tampered[position] ^= 1;
         assert!(Bundle::from_bytes(&tampered).is_err(), "байт {position}");
@@ -401,7 +385,7 @@ fn sender_keys_flow_through_bundles() {
         .unwrap();
         let padded = pad(&envelope, class.plaintext_capacity(OVERHEAD).unwrap()).unwrap();
         let payload = chain.encrypt(&padded, &prepared.aad()).unwrap();
-        let bundle = prepared.seal(payload, &mut rng).unwrap();
+        let bundle = prepared.seal(payload).unwrap();
 
         let parsed = Bundle::from_bytes(&bundle.to_bytes()).unwrap();
         let plain = receiver

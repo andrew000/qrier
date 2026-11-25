@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{DAY, HOUR, NOW, POW, Party, meet, party, party_with};
+use common::{DAY, HOUR, NOW, Party, meet, party, party_with};
 use qrier_core::{CARD_GRACE_SECONDS, MAX_OPEN_CARDS, NodeParams};
 
 /// Скільки повідомлень отримав `to` від будь-кого.
@@ -63,7 +63,7 @@ fn every_message_before_the_reply_arrives_and_then_the_card_retires() {
 fn a_first_contact_letter_overtaken_by_the_reply_still_arrives() {
     // Доставка в DTN не впорядкована (S1, ADR-0102): лист за ключем першого контакту, написаний до відповіді,
     // може прийти пізніше за перший лист за тегами сесії. Картка діє й після переходу, доки такий лист живий.
-    let mut params = NodeParams::new(POW);
+    let mut params = NodeParams::new();
     params.direct_copies = 2;
     let (mut a, mut b) = (party_with("overtaken a", params), party("overtaken b"));
     let (mut slow, mut back, mut fast) = (
@@ -105,7 +105,7 @@ fn crossed_sessions_keep_the_card_until_its_own_session_moves_on() {
     // Одночасний початок (ADR-0007): A і B пишуть першими кожен за карткою другого, і в обох дві сесії. Лист A,
     // написаний ще до того, як A дізнався про другу сесію, іде за ключем першого контакту картки B. Відповідь A в
     // другій сесії не означає, що в першій він уже перейшов на теги сесії: картку B не можна знімати за неї.
-    let mut params = NodeParams::new(POW);
+    let mut params = NodeParams::new();
     params.direct_copies = 2;
     let (mut a, mut b) = (party_with("crossed a", params), party("crossed b"));
     let (mut slow, mut fast) = (party("crossed slow"), party("crossed fast"));

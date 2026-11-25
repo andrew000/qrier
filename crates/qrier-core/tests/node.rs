@@ -3,8 +3,8 @@
 mod common;
 
 use common::{
-    DAY, HOUR, NOW, POW, Party, ROOM, STREAM, befriend, configs, meet, party, party_with,
-    rand_fill, store_common, talk,
+    DAY, HOUR, NOW, Party, ROOM, STREAM, befriend, configs, meet, party, party_with, rand_fill,
+    store_common, talk,
 };
 use qrier_bundle::{BundleParams, Envelope, Flags, Kind, SizeClass, pad, split_frames};
 use qrier_core::node::{BAN_SECONDS, LINK_ROTATION_SECONDS};
@@ -26,7 +26,7 @@ fn message_time() -> u64 {
 
 #[test]
 fn default_parameters_come_from_the_router() {
-    let params = NodeParams::new(POW);
+    let params = NodeParams::new();
     assert_eq!(Some(params.direct_copies), initial_copies(Kind::Direct));
     assert_eq!(Some(params.ack_copies), initial_copies(Kind::Ack));
     assert_eq!(Some(params.direct_ttl), ttl_of(Kind::Direct));
@@ -38,11 +38,11 @@ fn default_parameters_come_from_the_router() {
 
 #[test]
 fn run_parameters_reach_the_bundles() {
-    let mut params = NodeParams::new(POW);
+    let mut params = NodeParams::new();
     params.direct_copies = 6;
     params.direct_ttl = 3 * 86_400;
     let mut a = party_with("params a", params);
-    let mut acks = NodeParams::new(POW);
+    let mut acks = NodeParams::new();
     acks.ack_copies = 3;
     acks.ack_ttl = 86_400;
     let mut b = party_with("params b", acks);
@@ -304,7 +304,7 @@ fn random_bundle(seed: u64, tag: qrier_crypto::tags::DestTag) -> qrier_bundle::B
     .unwrap();
     let mut payload = vec![0; prepared.payload_capacity()];
     rand_fill(&mut rng, &mut payload);
-    prepared.seal(payload, &mut rng).unwrap()
+    prepared.seal(payload).unwrap()
 }
 
 fn hold(party: &mut Party, bundle: &qrier_bundle::Bundle) {
@@ -395,7 +395,7 @@ fn malformed_text_in_a_valid_session_is_not_stored() {
             let padded = pad(&envelope, room).unwrap();
             let wire = session.encrypt(&padded, &prepared.aad(), &mut rng).unwrap();
             Ok::<_, qrier_store::StoreError>(Outgoing {
-                bundle: prepared.seal(wire, &mut rng).unwrap(),
+                bundle: prepared.seal(wire).unwrap(),
                 copies: 8,
             })
         })
@@ -502,7 +502,7 @@ fn strategy_from_the_params_decides_the_relay() {
         (Strategy::SprayProphet, Some(4)),
         (Strategy::AddresseeOnly, None),
     ] {
-        let mut params = NodeParams::new(POW);
+        let mut params = NodeParams::new();
         params.strategy = strategy;
         let name = format!("strategy {strategy:?}");
         let mut a = party_with(&format!("{name} a"), params);
@@ -597,7 +597,7 @@ fn estimates_of_a_contact_spread_transitively() {
 }
 
 fn half_gamma() -> NodeParams {
-    let mut params = NodeParams::new(POW);
+    let mut params = NodeParams::new();
     params.gamma = 0.5;
     params
 }
@@ -654,7 +654,7 @@ struct LastCopy {
 }
 
 fn last_copy(name: &str, params: NodeParams) -> LastCopy {
-    let mut sender_params = NodeParams::new(POW);
+    let mut sender_params = NodeParams::new();
     sender_params.direct_copies = 2;
     let mut sender = party_with(&format!("{name} sender"), sender_params);
     let mut dest = party(&format!("{name} dest"));
@@ -690,7 +690,7 @@ fn last_copy(name: &str, params: NodeParams) -> LastCopy {
 
 #[test]
 fn last_copy_goes_to_the_contact_that_knows_the_destination_better() {
-    let mut w = last_copy("handoff", NodeParams::new(POW));
+    let mut w = last_copy("handoff", NodeParams::new());
     let at = NOW + 2 * HOUR;
     let (report, _) = meet(&mut w.holder, &mut w.better, at);
     assert_eq!(report.peer, Some(w.better.id()));
@@ -703,7 +703,7 @@ fn last_copy_goes_to_the_contact_that_knows_the_destination_better() {
 /// Вузол, що сам знає адресата краще, останньої копії не віддає: діє власна оцінка цієї зустрічі.
 #[test]
 fn last_copy_stays_when_the_holder_knows_the_destination_better() {
-    let mut w = last_copy("keep", NodeParams::new(POW));
+    let mut w = last_copy("keep", NodeParams::new());
     let dest = w.better.node.store().contacts().unwrap();
     let dest = dest
         .iter()
@@ -735,7 +735,7 @@ fn spoil_contact(party: &mut Party, contact: &qrier_crypto::NodeId) {
 
 #[test]
 fn suspect_contact_does_not_get_the_last_copy() {
-    let mut w = last_copy("suspect", NodeParams::new(POW));
+    let mut w = last_copy("suspect", NodeParams::new());
     let contact = w.better.id();
     spoil_contact(&mut w.holder, &contact);
     let at = NOW + 2 * HOUR;
@@ -747,7 +747,7 @@ fn suspect_contact_does_not_get_the_last_copy() {
 
 #[test]
 fn without_the_rule_the_statistics_do_not_matter() {
-    let mut params = NodeParams::new(POW);
+    let mut params = NodeParams::new();
     params.suspicion = None;
     let mut w = last_copy("norule", params);
     let contact = w.better.id();
@@ -800,7 +800,7 @@ fn courier_delivers_a_message_six_days_old() {
 
 #[test]
 fn sweep_runs_on_schedule_and_never_during_a_meeting() {
-    let mut params = NodeParams::new(POW);
+    let mut params = NodeParams::new();
     params.direct_ttl = 7_200;
     let mut a = party_with("gc a", params);
     let mut b = party("gc b");
@@ -836,7 +836,7 @@ fn sweep_runs_on_schedule_and_never_during_a_meeting() {
 
 #[test]
 fn sweep_budget_is_a_run_parameter_and_the_rest_goes_on_the_next_call() {
-    let mut params = NodeParams::new(POW);
+    let mut params = NodeParams::new();
     params.gc = Gc {
         interval: 100,
         budget: 2,
@@ -989,7 +989,7 @@ fn identity_is_required() {
     let error = qrier_core::Node::new(
         store,
         qrier_crypto::TagKey::generate(&mut rng),
-        NodeParams::new(POW),
+        NodeParams::new(),
         NOW,
         &mut rng,
     );

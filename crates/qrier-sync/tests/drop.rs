@@ -207,7 +207,7 @@ fn abort_in_the_middle_of_a_bundle_leaves_the_store_as_it_was() {
     peer.send(&mut session, &chunk_of(0, 0, false, &item[..1_000]));
     peer.send(&mut session, &chunk_of(0, 1, false, &item[1_000..2_000]));
     peer.send(&mut session, &[0x51, 0]);
-    let policy = qrier_sync::EvenSpray::default();
+    let policy = qrier_sync::EvenSpray;
     let mut rng = TestRng::new(b"serve");
     while let Some(command) = session.poll_command() {
         let reply = qrier_sync::execute(&mut b.store, command, &policy, NOW).unwrap();

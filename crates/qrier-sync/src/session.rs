@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use qrier_bundle::{AckProof, Bundle, Kind, SizeClass};
+use qrier_bundle::{AckProof, Bundle, SizeClass};
 use qrier_crypto::{Epoch, LinkKey, NodeId, TagKey};
 use qrier_store::{Accepted, PeerLabel};
 use rand_core::CryptoRng;
@@ -17,7 +17,7 @@ use crate::filter::{
 };
 use crate::framing::{Deframer, Encoder, Framing};
 use crate::link::{Link, Role};
-use crate::quota::{BundleQuota, POW_CHECKS_HIGH, POW_CHECKS_LOW, ProofQuota};
+use crate::quota::{BundleQuota, ProofQuota};
 use crate::reveal::{build_slots, candidates, contact_prefix, find_match};
 use crate::schedule::{Offer, Queue, message_cost, proofs_fitting, transfer_cost};
 use crate::transfer::{Assembly, Completed, HeaderView, Step};
@@ -120,14 +120,6 @@ impl LinkClass {
         match self {
             Self::Low { .. } => LOW_CHUNK_LEN,
             Self::High => MAX_PLAINTEXT - CHUNK_HEADER_LEN,
-        }
-    }
-
-    /// Скільки перевірок доказу роботи виконується за сесію.
-    const fn pow_checks(self) -> u32 {
-        match self {
-            Self::Low { .. } => POW_CHECKS_LOW,
-            Self::High => POW_CHECKS_HIGH,
         }
     }
 
@@ -400,8 +392,6 @@ struct Inbound {
     peer_done: bool,
     /// Чекають відповіді на `Admit`; значення є, якщо bundle уже завершився.
     admitting: BTreeMap<u16, Option<Completed>>,
-    /// Чекають перевірки доказу роботи.
-    pow: BTreeMap<u16, Unwritten>,
     /// Віддані викликачу через [`Event::Mine`]: кількість копій і довжина.
     mine: BTreeMap<u16, (u8, usize)>,
     batch: Vec<Unwritten>,
@@ -521,7 +511,7 @@ impl Session {
             reveal_sent: Vec::new(),
             revealed: None,
             proofs: None,
-            bundles: BundleQuota::new(false, caps.class.pow_checks()),
+            bundles: BundleQuota::new(false),
             reconcile_received: false,
             own_count_log2: 0,
             outbound: Outbound::default(),
@@ -633,7 +623,6 @@ impl Session {
                 transfer_id,
                 refusal,
             } => self.on_admit(transfer_id, refusal),
-            Reply::Pow { transfer_id, valid } => self.on_pow(transfer_id, valid),
             Reply::Accepted(results) => self.on_accepted(&results),
             Reply::CopiesSet => self.writes_pending = self.writes_pending.saturating_sub(1),
             Reply::Delivered { transfer_id } => {
@@ -896,7 +885,7 @@ impl Session {
         self.stage = Stage::Exchange;
         self.exchange_base = self.link_bytes();
         self.proofs = Some(ProofQuota::new(node.is_some()));
-        self.bundles = BundleQuota::new(node.is_some(), self.class.pow_checks());
+        self.bundles = BundleQuota::new(node.is_some());
         let send_limit = if node.is_some() {
             self.class.contact_proofs_to_send()
         } else {
@@ -1377,45 +1366,12 @@ impl Session {
             self.refuse(transfer_id, DeclineReason::InitiationLimit);
             return;
         }
-        self.route_foreign(Unwritten {
+        self.push_batch(Unwritten {
             transfer_id,
             bundle,
             copies,
             len,
         });
-    }
-
-    /// Чужий bundle: доказ роботи, де він є, далі пакет сховища.
-    fn route_foreign(&mut self, item: Unwritten) {
-        if item.bundle.kind() != Kind::Channel {
-            self.push_batch(item);
-            return;
-        }
-        if !self.bundles.admit_pow() {
-            self.inbound.unwritten = self.inbound.unwritten.saturating_sub(item.len);
-            self.refuse(item.transfer_id, DeclineReason::RateLimit);
-            return;
-        }
-        let transfer_id = item.transfer_id;
-        self.push_write(Command::VerifyPow {
-            transfer_id,
-            bundle: Box::new(item.bundle.clone()),
-        });
-        self.inbound.pow.insert(transfer_id, item);
-    }
-
-    fn on_pow(&mut self, transfer_id: u16, valid: bool) {
-        self.writes_pending = self.writes_pending.saturating_sub(1);
-        let Some(item) = self.inbound.pow.remove(&transfer_id) else {
-            return;
-        };
-        if valid {
-            self.push_batch(item);
-        } else {
-            self.inbound.unwritten = self.inbound.unwritten.saturating_sub(item.len);
-            self.refuse(transfer_id, DeclineReason::Invalid);
-            self.add_violations(1);
-        }
     }
 
     fn push_batch(&mut self, item: Unwritten) {

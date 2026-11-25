@@ -30,7 +30,6 @@ tokio = { version = "=1.54.1", default-features = false, features = ["rt", "io-u
 zeroize = "=1.9.1"
 
 [dev-dependencies]
-blake3 = { version = "=1.8.7", features = ["zeroize"] }
 qrier-cli = { path = ".", features = ["test-support"] }
 qrier-store = { path = "../qrier-store", features = ["test-support"] }
 tokio = { version = "=1.54.1", default-features = false, features = ["test-util"] }

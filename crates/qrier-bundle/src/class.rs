@@ -96,10 +96,10 @@ mod tests {
     #[test]
     fn sizes_and_capacities_match_the_format() {
         let expected = [
-            (SizeClass::K1, 1024, 918),
-            (SizeClass::K4, 4096, 3990),
-            (SizeClass::K16, 16_384, 16_278),
-            (SizeClass::K64, 65_536, 65_430),
+            (SizeClass::K1, 1024, 926),
+            (SizeClass::K4, 4096, 3998),
+            (SizeClass::K16, 16_384, 16_286),
+            (SizeClass::K64, 65_536, 65_438),
         ];
         for (class, bytes, capacity) in expected {
             assert_eq!(class.bytes(), bytes);
@@ -145,9 +145,9 @@ mod tests {
             BundleError::TooLarge
         );
         assert_eq!(SizeClass::smallest_for(0, 2442).unwrap(), SizeClass::K4);
-        assert_eq!(SizeClass::smallest_for(0, 5610).unwrap(), SizeClass::K16);
+        assert_eq!(SizeClass::smallest_for(0, 5642).unwrap(), SizeClass::K16);
         assert_eq!(
-            SizeClass::K1.plaintext_capacity(918).unwrap(),
+            SizeClass::K1.plaintext_capacity(926).unwrap(),
             0,
             "накладні витрати рівно на весь payload"
         );

@@ -3,9 +3,7 @@
 
 mod common;
 
-use common::{
-    KEY_A, NOW, POW, TempDir, TestRng, bundle_with, candidate, destination, stranger_hint,
-};
+use common::{KEY_A, NOW, TempDir, TestRng, bundle_with, candidate, destination, stranger_hint};
 use proptest::prelude::*;
 use qrier_bundle::{Bundle, Kind};
 use qrier_crypto::NodeId;
@@ -36,9 +34,7 @@ proptest! {
         let mut policy = MeetingPolicy::new(
             dest.hints.clone(),
             [(dest.node, p_own)].into_iter().collect(),
-            NOW,
-            POW,
-        );
+            NOW);
         policy.set_peer_estimates(&[(dest.node, p_peer)]);
         let mut item = candidate(left, if mine { dest.hint } else { stranger_hint() });
         item.peer_is_contact = contact;
@@ -71,9 +67,7 @@ proptest! {
             let mut policy = MeetingPolicy::new(
                 dest.hints.clone(),
                 [(dest.node, p_own)].into_iter().collect(),
-                NOW,
-                POW,
-            );
+                NOW);
             policy.set_peer_estimates(&[(dest.node, p_peer)]);
             let mut item = candidate(held[from], dest.hint);
             item.own = from == 0;
@@ -174,7 +168,7 @@ fn real_stores_keep_l_through_spray_and_hand_off() {
     let total = initial_copies(Kind::Direct).unwrap();
     let mut stores: Vec<_> = (0..6).map(|n| open(&format!("real-{n}"))).collect();
     hold(&mut stores[0].1, &item, total);
-    let spray = MeetingPolicy::new(Hints::default(), Default::default(), NOW, POW);
+    let spray = MeetingPolicy::new(Hints::default(), Default::default(), NOW);
     for (from, to) in [(0, 1), (0, 2), (1, 3), (0, 4)] {
         let (left, right) = stores.split_at_mut(to);
         pass_on(&mut left[from].1, &mut right[0].1, &spray, &id, None);
@@ -189,7 +183,6 @@ fn real_stores_keep_l_through_spray_and_hand_off() {
         dest.hints.clone(),
         [(dest.node, 0.1)].into_iter().collect(),
         NOW,
-        POW,
     );
     focus.set_peer_estimates(&[(dest.node, 0.6)]);
     let (left, right) = stores.split_at_mut(5);
@@ -213,7 +206,7 @@ fn real_store_keeps_the_last_copy_of_an_own_bundle() {
     let (_temp_a, mut a) = open("own-a");
     let (_temp_b, mut b) = open("own-b");
     a.queue_own(&item, 1, NOW).unwrap();
-    let mut focus = MeetingPolicy::new(dest.hints.clone(), Default::default(), NOW, POW);
+    let mut focus = MeetingPolicy::new(dest.hints.clone(), Default::default(), NOW);
     focus.set_peer_estimates(&[(dest.node, 0.9)]);
     pass_on(
         &mut a,

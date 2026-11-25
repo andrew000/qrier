@@ -11,8 +11,8 @@ use qrier_bundle::{
     AckProof, Bundle, BundleParams, CHUNK_LEN, Envelope, FileTree, Flags, Frame, Kind, SizeClass,
     merkle, pad,
 };
+use qrier_crypto::AckSecret;
 use qrier_crypto::tags::{AckCommit, DestTag, RouteHint};
-use qrier_crypto::{AckSecret, PowParams};
 use rand_core::Rng as _;
 use serde_json::{Value, json};
 
@@ -21,11 +21,6 @@ mod test_rng;
 use test_rng::TestRng;
 
 const NOW: u64 = 1_800_000_000;
-const POW: PowParams = PowParams {
-    mem_kib: 8,
-    iterations: 1,
-    difficulty_bits: 10,
-};
 
 fn bytes<const N: usize>(label: &str) -> [u8; N] {
     let mut out = [0u8; N];
@@ -66,7 +61,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         size_class: SizeClass::K1,
     }
     .prepare(&mut rng)?
-    .seal(payload("direct payload", SizeClass::K1), &mut rng)?;
+    .seal(payload("direct payload", SizeClass::K1))?;
 
     let group_seed = "bundle group";
     let mut rng = TestRng::new(group_seed.as_bytes());
@@ -82,7 +77,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         size_class: SizeClass::K4,
     }
     .prepare(&mut rng)?
-    .seal(payload("group payload", SizeClass::K4), &mut rng)?;
+    .seal(payload("group payload", SizeClass::K4))?;
 
     let channel_seed = "bundle channel";
     let mut rng = TestRng::new(channel_seed.as_bytes());
@@ -98,7 +93,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         size_class: SizeClass::K1,
     }
     .prepare(&mut rng)?
-    .seal_with_pow(payload("channel payload", SizeClass::K1), POW, 0, 100_000)?;
+    .seal(payload("channel payload", SizeClass::K1))?;
 
     let ack_seed = "bundle ack";
     let mut rng = TestRng::new(ack_seed.as_bytes());
@@ -125,7 +120,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     .encode(&mut frame)?;
 
     let document = json!({
-        "pow": { "mem_kib": POW.mem_kib, "iterations": POW.iterations, "difficulty_bits": POW.difficulty_bits },
         "bundles": [
             describe("direct", direct_seed, &direct),
             describe("group", group_seed, &group),

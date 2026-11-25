@@ -7,8 +7,8 @@ use qrier_bundle::{
     AckProof, Body, Bundle, BundleParams, CHUNK_LEN, Envelope, FileTree, Flags, Frame, Kind,
     SizeClass, merkle, pad, unpad,
 };
+use qrier_crypto::AckSecret;
 use qrier_crypto::tags::{AckCommit, DestTag, RouteHint};
-use qrier_crypto::{AckSecret, PowParams};
 use rand_core::Rng as _;
 use serde_json::Value;
 
@@ -83,7 +83,7 @@ fn direct_bundle() {
     }
     .prepare(&mut rng)
     .unwrap()
-    .seal(payload("direct payload", SizeClass::K1), &mut rng)
+    .seal(payload("direct payload", SizeClass::K1))
     .unwrap();
     assert_eq!(rebuilt, bundle);
 }
@@ -110,23 +110,15 @@ fn group_bundle_without_hint_or_commit() {
     }
     .prepare(&mut rng)
     .unwrap()
-    .seal(payload("group payload", SizeClass::K4), &mut rng)
+    .seal(payload("group payload", SizeClass::K4))
     .unwrap();
     assert_eq!(rebuilt, bundle);
 }
 
 #[test]
-fn channel_bundle_with_proof_of_work() {
-    let document = document();
-    let params = &document["pow"];
-    let pow = PowParams {
-        mem_kib: u32::try_from(params["mem_kib"].as_u64().unwrap()).unwrap(),
-        iterations: u32::try_from(params["iterations"].as_u64().unwrap()).unwrap(),
-        difficulty_bits: u8::try_from(params["difficulty_bits"].as_u64().unwrap()).unwrap(),
-    };
+fn channel_bundle() {
     let (case, bundle) = fixed("channel");
     assert_eq!(bundle.kind(), Kind::Channel);
-    bundle.verify_pow(pow).unwrap();
 
     let mut rng = rng_of(&case);
     let rebuilt = BundleParams {
@@ -142,7 +134,7 @@ fn channel_bundle_with_proof_of_work() {
     }
     .prepare(&mut rng)
     .unwrap()
-    .seal_with_pow(payload("channel payload", SizeClass::K1), pow, 0, 100_000)
+    .seal(payload("channel payload", SizeClass::K1))
     .unwrap();
     assert_eq!(rebuilt, bundle);
 }

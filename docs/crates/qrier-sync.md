@@ -30,7 +30,7 @@
 | `derive_link_keys`, `LinkKeys` | виведення ключів rekey |
 | `reveal_slot`, `contact_prefix` | слот розкриття і префікс контакту |
 | `reconcile_capacity`, `reconcile_log2` | довжина фільтра звіряння |
-| `STRANGER_PROOFS`, `CONTACT_PROOFS`, `STRANGER_IDLE_PROOFS`, `CONTACT_IDLE_PROOFS`, `STRANGER_VARIANTS`, `CONTACT_VARIANTS`, `STRANGER_TAG_BUNDLES`, `CONTACT_TAG_BUNDLES`, `INITIATIONS`, `POW_CHECKS_LOW`, `POW_CHECKS_HIGH`, `MAX_VIOLATIONS` | квоти за сесію (ADR-0044) |
+| `STRANGER_PROOFS`, `CONTACT_PROOFS`, `STRANGER_IDLE_PROOFS`, `CONTACT_IDLE_PROOFS`, `STRANGER_VARIANTS`, `CONTACT_VARIANTS`, `STRANGER_TAG_BUNDLES`, `CONTACT_TAG_BUNDLES`, `INITIATIONS`, `MAX_VIOLATIONS` | квоти за сесію (ADR-0044) |
 | `BATCH_BUNDLES`, `BATCH_MS`, `MAX_UNWRITTEN`, `LOW_CONTACT_BYTES` | межі пакета, пам'яті й типова оцінка контакту |
 | `SyncError` | помилки виклику; порушення з боку співрозмовника є станом, а не помилкою |
 
@@ -82,7 +82,7 @@ docker compose run --rm dev just test
 | Розрив | `tests/drop.rs` | `LinkLost` після кожного кадру повної зустрічі з повторною зустріччю; `Abort` посеред bundle лишає стан; завершене записується; сховище мовчить; пізні відповіді під час закриття і після нього; `abort` процесу в кожній точці прийому й запису копій |
 | Бюджет | `tests/budget.rs` | фази побайтово для обох `mtu`, звіряння, частка доказів, місце для тексту, кожна межа правила великих bundle, таблиця `research/sync-budget.md` |
 | Модель | `tests/model.rs` | дві сесії над двома сховищами, випадкові події, розрив на будь-якій фазі, на потоці й кадрах; після кожного кроку сховища узгоджені, копії зменшено лише за записом, повторна зустріч завершує все |
-| Політика | `tests/policy.rs` | класи, межі копій, остання копія, поля кандидата, порядок, ознака контакту, локальний пріоритет, відбір за тегами, справжній доказ роботи, `Admit`, рух на лінку не є простоєм, нічого після `Abort`, частка доказів на `High` |
+| Політика | `tests/policy.rs` | класи, межі копій, остання копія, поля кандидата, порядок, ознака контакту, локальний пріоритет, відбір за тегами, `Admit`, рух на лінку не є простоєм, нічого після `Abort`, частка доказів на `High` |
 | Розклад | `src/schedule.rs` | вартість за формулою, черга, кожна межа правила без мережі |
 | Збирання | `src/transfer.rs` | зміщення заголовка, порядок частин, відмова, межі класу, найдрібніші частини |
 | Кадри | `src/framing.rs` | BE, будь-який поділ потоку, перехід номера через нуль, час незавершеного потоку |

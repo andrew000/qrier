@@ -6,7 +6,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use qrier_core::NodeParams;
-use qrier_crypto::{PowParams, SessionConfig};
+use qrier_crypto::SessionConfig;
 use qrier_router::{Gc, Prophet, Strategy, Suspicion};
 use qrier_store::Limits;
 use toml_edit::{DocumentMut, Item, Table};
@@ -795,14 +795,6 @@ fn node_params(root: &Table) -> Result<(NodeParams, Suspicion), ScenarioError> {
     };
     session.finish()?;
 
-    let mut pow = node.sub("pow")?;
-    let parsed_pow = PowParams {
-        mem_kib: pow.u32("mem_kib")?,
-        iterations: pow.u32("iterations")?,
-        difficulty_bits: pow.u8("difficulty_bits")?,
-    };
-    pow.finish()?;
-
     let strategy = match node.str("strategy")? {
         "spray_prophet" => Strategy::SprayProphet,
         "addressee_only" => Strategy::AddresseeOnly,
@@ -825,7 +817,6 @@ fn node_params(root: &Table) -> Result<(NodeParams, Suspicion), ScenarioError> {
         suspicion: parsed_suspicion,
         gc: parsed_gc,
         session: parsed_session,
-        pow: parsed_pow,
         strategy,
     };
     node.finish()?;

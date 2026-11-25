@@ -9,9 +9,9 @@ use std::fs;
 
 use qrier_crypto::pin_slots::{CLAIM_LEN, MIN_MEM_KIB};
 use qrier_crypto::{
-    AckSecret, DestTag, Epoch, FirstMessage, HybridKemSecretKey, IdentityKeys, PowParams,
-    PreKeyBundle, PreKeyPool, RouteHint, SenderForm, SenderKeyChain, Session, SessionConfig,
-    SigDomain, SlotFile, SlotParams, TagKey, pow_solve,
+    AckSecret, DestTag, Epoch, FirstMessage, HybridKemSecretKey, IdentityKeys, PreKeyBundle,
+    PreKeyPool, RouteHint, SenderForm, SenderKeyChain, Session, SessionConfig, SigDomain, SlotFile,
+    SlotParams, TagKey,
 };
 use serde_json::{Value, json};
 
@@ -160,25 +160,6 @@ fn sender_key_case(case: u32) -> Result<Value, Box<dyn Error>> {
     }))
 }
 
-fn pow_case(case: u32) -> Result<Value, Box<dyn Error>> {
-    let challenge: [u8; 32] = seed(&format!("pow challenge {case}"));
-    let start = u64::from(case) * 1000;
-    let params = PowParams {
-        mem_kib: 8 + case * 8,
-        iterations: 1 + case,
-        difficulty_bits: 4,
-    };
-    let nonce = pow_solve(&challenge, params, start, 100_000)?;
-    Ok(json!({
-        "challenge": hex::encode(challenge),
-        "start": start,
-        "mem_kib": params.mem_kib,
-        "iterations": params.iterations,
-        "difficulty_bits": params.difficulty_bits,
-        "nonce": hex::encode(nonce),
-    }))
-}
-
 /// Крок випадку файлу слотів: з профілю, відкритого `by`, замінити інший профіль (`peer`) чи записати PIN
 /// стирання (`nuke`) новим `pin`.
 struct Step {
@@ -290,12 +271,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     fs::write(
         format!("{directory}/qrier-sender-key-v1.json"),
         serde_json::to_string_pretty(&sender_keys)? + "\n",
-    )?;
-
-    let pow = (0..3).map(pow_case).collect::<Result<Vec<_>, _>>()?;
-    fs::write(
-        format!("{directory}/qrier-pow-v1.json"),
-        serde_json::to_string_pretty(&pow)? + "\n",
     )?;
 
     let mut inits = Vec::new();

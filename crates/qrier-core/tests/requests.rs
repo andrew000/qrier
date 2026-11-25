@@ -5,7 +5,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::{HOUR, NOW, POW, Party, TempDir, TestRng, befriend, meet, party, party_with};
+use common::{HOUR, NOW, Party, TempDir, TestRng, befriend, meet, party, party_with};
 use qrier_core::api::{ApiError, Core};
 use qrier_core::profile::{self, Size};
 use qrier_core::run::{HistoryItem, RunConfig};
@@ -397,16 +397,8 @@ fn requests_behave_the_same_in_both_profiles() {
     profile::replace_other(&path, &secrets, None, b"111111", b"999999", &mut rng).unwrap();
     let mut results = Vec::new();
     for pin in [&b"111111"[..], b"999999"] {
-        let opened = profile::open(
-            &path,
-            &secrets,
-            pin,
-            FAST,
-            NodeParams::new(POW),
-            NOW,
-            &mut rng,
-        )
-        .unwrap();
+        let opened =
+            profile::open(&path, &secrets, pin, FAST, NodeParams::new(), NOW, &mut rng).unwrap();
         let mut receiver = Party {
             node: opened.node,
             rng: TestRng::new(pin),
@@ -548,7 +540,7 @@ fn an_open_request_is_not_a_contact_in_sync_until_accepted() {
 /// прийняття — ні, і передач йому не записано; після прийняття копія переходить на наступній зустрічі.
 #[test]
 fn an_open_request_gets_no_last_copy_and_no_handoffs_until_accepted() {
-    let mut sender_params = NodeParams::new(POW);
+    let mut sender_params = NodeParams::new();
     sender_params.direct_copies = 2;
     let mut sender = party_with("lc sender", sender_params);
     let mut dest = party("lc dest");
@@ -960,7 +952,7 @@ fn a_card_wakes_the_session_after_refused_messages() {
         let (_, _, delivered) = card_after_refused(
             &format!("skipped {refused_count}"),
             refused_count,
-            NodeParams::new(POW),
+            NodeParams::new(),
         );
         assert!(delivered, "{refused_count} відкинутих");
     }
@@ -974,7 +966,7 @@ fn a_card_wakes_the_session_after_refused_messages() {
 /// ADR-0085 як відоме обмеження; не виправлено (рішення власника 2026-11-15).
 #[test]
 fn beyond_the_skip_limit_the_session_does_not_recover() {
-    let mut params = NodeParams::new(POW);
+    let mut params = NodeParams::new();
     params.session.max_skip = 3;
     let (_, _, delivered) = card_after_refused("skip limit 3", 3, params);
     assert!(delivered, "на межі");

@@ -37,7 +37,7 @@ use qrier_core::node::{MeetingReport, Node, NodeParams};
 use qrier_core::pipe::{PipeConfig, run_meeting};
 use qrier_core::profile::{self, CoreError, Size};
 use qrier_core::run::{Command, CoreEvent, REMEET, RunConfig, RunError};
-use qrier_crypto::{CryptoError, NodeId, PowParams, SenderForm, SlotKind, SlotParams};
+use qrier_crypto::{CryptoError, NodeId, SenderForm, SlotKind, SlotParams};
 use qrier_keystore::{KeystoreError, SecretStore, insecure_file};
 use qrier_store::{ProfileSize, StoreError};
 use qrier_sync::{LinkClass, Role};
@@ -59,7 +59,6 @@ pub const INSECURE_WARNING: &str = "УВАГА: секрети профілю у
      хто скопіює цей файл разом із профілем, перебирає PIN офлайн";
 
 /// Доказ роботи потрібен лише каналам, а на етапі 1 їх немає (ADR-0011): значення не діють.
-const POW: PowParams = qrier_core::node::APP_POW;
 const SECONDS_PER_DAY: u64 = 86_400;
 
 /// Помилка команди.
@@ -544,7 +543,7 @@ fn open<R: CryptoRng + ?Sized>(
         store.as_ref(),
         pin.as_bytes(),
         options.slot_params(),
-        NodeParams::new(POW),
+        NodeParams::new(),
         now,
         rng,
     )?

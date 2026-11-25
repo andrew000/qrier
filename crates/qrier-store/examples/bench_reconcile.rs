@@ -50,10 +50,7 @@ impl Bloom {
 
     fn positions(&self, item: &[u8]) -> [usize; FILTER_HASHES] {
         let mut bytes = [0u8; FILTER_HASHES * 4];
-        blake3::Hasher::new_keyed(&self.salt)
-            .update(item)
-            .finalize_xof()
-            .fill(&mut bytes);
+        qrier_crypto::kdf::hkdf(&self.salt, &[item], &[b"qrier bench bloom"], &mut bytes);
         let total = self.bits.len() * 8;
         core::array::from_fn(|index| {
             let word = u32::from_le_bytes([
@@ -122,8 +119,10 @@ fn measure(bundles: u64, name: &str, repeats: usize, mut action: impl FnMut()) {
 }
 
 fn secret_of(number: u64) -> AckSecret {
-    let hash = blake3::hash(&number.to_le_bytes());
-    AckSecret::from_bytes(hash.as_bytes())
+    AckSecret::from_bytes(&qrier_crypto::hash::tagged(
+        "qrier bench secret",
+        &[&number.to_le_bytes()],
+    ))
 }
 
 /// Класи 70/20/8/2 % для 1/4/16/64 КіБ.
@@ -152,7 +151,7 @@ fn make_bundle(number: u64, tag: [u8; 16], rng: &mut TestRng) -> Bundle {
     .expect("параметри чинні");
     let mut payload = vec![0u8; prepared.payload_capacity()];
     rng.fill_bytes(&mut payload);
-    prepared.seal(payload, rng).expect("довжина чинна")
+    prepared.seal(payload).expect("довжина чинна")
 }
 
 fn random_tag(rng: &mut TestRng) -> [u8; 16] {

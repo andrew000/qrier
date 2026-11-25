@@ -8,13 +8,12 @@ use common::{
     drain_plain, events, expect_abort, framed, holds, local_with, reveal_message, revealed_contact,
     stranger, tagged_bundle, up_to_reveal, whole,
 };
-use qrier_bundle::{FrameLimits, HEADER_LEN, Kind, MAX_STREAM_LEN, SizeClass, split_frames};
+use qrier_bundle::{FrameLimits, HEADER_LEN, MAX_STREAM_LEN, SizeClass, split_frames};
 use qrier_store::Accepted;
 use qrier_sync::{
     AbortReason, CONTACT_TAG_BUNDLES, CONTACT_VARIANTS, Chunk, Command, DeclineReason, Event,
     Input, LinkCaps, MAX_PLAINTEXT, MAX_UNWRITTEN, MAX_VIOLATIONS, Message, Offer, OfferClass,
-    Outcome, POW_CHECKS_HIGH, POW_CHECKS_LOW, Reply, STRANGER_TAG_BUNDLES, STRANGER_VARIANTS,
-    Session,
+    Outcome, Reply, STRANGER_TAG_BUNDLES, STRANGER_VARIANTS, Session,
 };
 
 fn k1(seed: u64) -> qrier_bundle::Bundle {
@@ -290,10 +289,6 @@ fn answers_for_an_unknown_transfer_change_nothing() {
     let replies = [
         Reply::Delivered { transfer_id: 9 },
         Reply::NotMine { transfer_id: 9 },
-        Reply::Pow {
-            transfer_id: 9,
-            valid: true,
-        },
     ];
     for reply in replies {
         peer.reply(&mut session, reply);
@@ -329,7 +324,7 @@ fn messages_after_the_closing_one_in_the_same_read_are_ignored() {
 /// там непомітна (`docs/plan-sync.md` §13, ADR-0044, ADR-0045).
 #[test]
 fn published_limits_are_what_the_documents_say() {
-    let limits: [(&str, u64, u64); 17] = [
+    let limits: [(&str, u64, u64); 15] = [
         ("докази чужого", u64::from(qrier_sync::STRANGER_PROOFS), 256),
         (
             "докази контакту",
@@ -351,8 +346,6 @@ fn published_limits_are_what_the_documents_say() {
         ("тег чужого", u64::from(STRANGER_TAG_BUNDLES), 50),
         ("тег контакту", u64::from(CONTACT_TAG_BUNDLES), 500),
         ("перші повідомлення", u64::from(qrier_sync::INITIATIONS), 8),
-        ("доказ роботи Low", u64::from(POW_CHECKS_LOW), 8),
-        ("доказ роботи High", u64::from(POW_CHECKS_HIGH), 64),
         ("порушення", u64::from(MAX_VIOLATIONS), 8),
         ("пакет bundle", qrier_sync::BATCH_BUNDLES as u64, 16),
         ("пакет мс", qrier_sync::BATCH_MS, 250),
@@ -526,39 +519,6 @@ fn peer_quota_refusal_counts_as_a_violation_but_known_does_not() {
             store.count(|command| matches!(command, Command::AcceptBatch { .. })),
             0
         );
-    }
-}
-
-#[test]
-fn proof_of_work_checks_stop_at_the_limit_for_each_link() {
-    for (caps, limit, seed) in [
-        (common::STREAM_LOW, POW_CHECKS_LOW, b"pow low" as &[u8]),
-        (STREAM, POW_CHECKS_HIGH, b"pow high" as &[u8]),
-    ] {
-        let (mut session, mut peer) = stranger(caps, seed, 0);
-        let mut store = FakeStore {
-            pow_valid: true,
-            ..FakeStore::default()
-        };
-        let mut rng = TestRng::new(b"serve");
-        for index in 0..=limit {
-            let item = common::store_common::bundle_of_kind(
-                Spec::new(u64::from(index) + 1, u64::from(index) + 1),
-                Kind::Channel,
-            );
-            peer.send(&mut session, &whole(index as u16, &item));
-            store.serve(&mut session, &mut rng);
-        }
-        assert_eq!(
-            store.count(|command| matches!(command, Command::VerifyPow { .. })),
-            limit as usize
-        );
-        assert!(
-            drain_plain(&mut session, &mut peer)
-                .contains(&decline(limit as u16, DeclineReason::RateLimit))
-        );
-        // Перевищення лише відмовляє: дорогої роботи вже немає.
-        assert_eq!(session.violations(), 0);
     }
 }
 

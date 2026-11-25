@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{NOW, POW, TempDir, TestRng};
+use common::{NOW, TempDir, TestRng};
 use qrier_core::NodeParams;
 use qrier_core::card;
 use qrier_core::profile::{self, CoreError, Opened, Size};
@@ -60,7 +60,7 @@ impl Setup {
             &secrets,
             pin.as_bytes(),
             FAST,
-            NodeParams::new(POW),
+            NodeParams::new(),
             NOW,
             &mut self.rng,
         )
@@ -425,7 +425,7 @@ fn dead_slot_timing() {
                 &secrets,
                 pin.as_bytes(),
                 SlotParams::default(),
-                NodeParams::new(POW),
+                NodeParams::new(),
                 NOW,
                 &mut s.rng,
             );

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
 
-use common::{NOW, POW, TempDir, TestRng};
+use common::{NOW, TempDir, TestRng};
 use qrier_core::NodeParams;
 use qrier_core::profile::{self, CoreError, Size};
 use qrier_crypto::kdf::derive_key;
@@ -140,7 +140,7 @@ impl Profile {
             &secrets,
             pin.as_bytes(),
             params,
-            NodeParams::new(POW),
+            NodeParams::new(),
             NOW,
             &mut self.rng,
         )

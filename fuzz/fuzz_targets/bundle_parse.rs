@@ -12,14 +12,13 @@ use std::sync::OnceLock;
 use common::{TestRng, patched};
 use libfuzzer_sys::fuzz_target;
 use qrier_bundle::{AckProof, Bundle, BundleParams, Flags, HEADER_LEN, Kind, SizeClass};
-use qrier_crypto::kdf::derive_key;
 use qrier_crypto::tags::{AckCommit, DestTag};
 use rand_core::Rng;
+use sha2::{Digest, Sha256};
 
 const ID: core::ops::Range<usize> = 1..33;
 const ROUTE_HINT: core::ops::Range<usize> = 51..67;
 const HOPS: usize = 95;
-const POW: core::ops::Range<usize> = 97..105;
 
 fn fixtures() -> &'static [Vec<u8>] {
     static FIXTURES: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
@@ -44,7 +43,7 @@ fn fixtures() -> &'static [Vec<u8>] {
                     .unwrap();
                     let mut payload = vec![0u8; prepared.payload_capacity()];
                     rng.fill_bytes(&mut payload);
-                    prepared.seal(payload, &mut rng).unwrap().to_bytes()
+                    prepared.seal(payload).unwrap().to_bytes()
                 })
                 .collect();
         // Payload ACK релей читає без AEAD, тому цей шлях потребує власної чинної основи.
@@ -62,20 +61,23 @@ fn fixtures() -> &'static [Vec<u8>] {
     })
 }
 
-/// Обчислює `bundle_id` за описом у `protocol/bundle.md`, не звертаючись до коду розбору.
+/// Обчислює `bundle_id` за описом у `protocol/bundle.md` прямо крейтом `sha2`, не звертаючись ні до
+/// коду розбору, ні до `qrier_crypto::hash`: `SHA-256(SHA-256(tag) ‖ SHA-256(tag) ‖ immutable ‖ payload)`.
 fn expected_id(bytes: &[u8]) -> [u8; 32] {
-    *derive_key(
-        "qrier 2026-11-04 bundle-id v1",
-        &[
-            &bytes[0..1],     // version
-            &bytes[33..51],   // kind, flags, dest_tag
-            &bytes[67..95],   // ack_commit, created_at, ttl
-            &bytes[96..97],   // priority
-            &bytes[105..106], // size_class
-            &bytes[POW],
-            &bytes[HEADER_LEN..],
-        ],
-    )
+    let tag = Sha256::digest(b"qrier 2026-11-25 bundle-id v1");
+    let mut hasher = Sha256::new();
+    hasher.update(tag);
+    hasher.update(tag);
+    for part in [
+        &bytes[0..1],   // version
+        &bytes[33..51], // kind, flags, dest_tag
+        &bytes[67..95], // ack_commit, created_at, ttl
+        &bytes[96..98], // priority, size_class
+        &bytes[HEADER_LEN..],
+    ] {
+        hasher.update(part);
+    }
+    hasher.finalize().into()
 }
 
 fn check(bytes: &[u8]) -> bool {
@@ -94,7 +96,6 @@ fn check(bytes: &[u8]) -> bool {
         && bytes[67..83].iter().all(|byte| *byte == 0)
         && bytes[34] == 0
         && bytes[96] == 0
-        && bytes[POW].iter().all(|byte| *byte == 0)
         && bytes[HEADER_LEN + AckProof::LEN..]
             .iter()
             .all(|byte| *byte == 0);

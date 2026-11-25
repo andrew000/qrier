@@ -1,7 +1,7 @@
 //! Рішення однієї зустрічі: реалізація [`Policy`] для `qrier-sync` (ADR-0049, ADR-0050).
 
 use qrier_bundle::{Bundle, Kind, MAX_PRIORITY};
-use qrier_crypto::{NodeId, PowParams};
+use qrier_crypto::NodeId;
 use qrier_store::ContactStats;
 use qrier_sync::{Policy, RelayCandidate, RelayClass, RelayDecision};
 
@@ -47,21 +47,19 @@ pub struct MeetingPolicy {
     peer: Estimates,
     peer_suspect: bool,
     now: u64,
-    pow: PowParams,
     strategy: Strategy,
 }
 
 impl MeetingPolicy {
     /// `own` є оцінками цього вузла вже зі згасанням.
     #[must_use]
-    pub fn new(hints: Hints, own: Estimates, now: u64, pow: PowParams) -> Self {
+    pub fn new(hints: Hints, own: Estimates, now: u64) -> Self {
         Self {
             hints,
             own,
             peer: Estimates::default(),
             peer_suspect: false,
             now,
-            pow,
             strategy: Strategy::SprayProphet,
         }
     }
@@ -175,9 +173,5 @@ impl Policy for MeetingPolicy {
             Kind::Direct | Kind::Group | Kind::Channel => MAX_PRIORITY,
         };
         local.max(bundle.priority().min(MAX_PRIORITY))
-    }
-
-    fn pow_params(&self) -> PowParams {
-        self.pow
     }
 }

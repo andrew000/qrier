@@ -1,11 +1,12 @@
-//! Bundle: заголовок і payload, збирання, розбір, `bundle_id`, `challenge` для PoW.
+//! Bundle: заголовок і payload, збирання, розбір, `bundle_id`.
 //!
 //! ```text
 //! immutable := version ‖ kind ‖ flags ‖ dest_tag ‖ ack_commit ‖ created_at ‖ ttl ‖ priority ‖ size_class
 //! aad       := immutable
-//! challenge := BLAKE3-derive_key("qrier 2026-11-04 bundle-pow v1", immutable ‖ payload)
-//! bundle_id := BLAKE3-derive_key("qrier 2026-11-04 bundle-id v1", immutable ‖ pow ‖ payload)
+//! bundle_id := H_tag("qrier 2026-11-25 bundle-id v1", immutable ‖ payload)
 //! ```
+//!
+//! `H_tag` — тегований SHA-256 ([`qrier_crypto::hash::tagged`], ADR-0001).
 //!
 //! **`bundle_id` не є автентифікацією.** Це хеш без ключа: кур'єр може змінити поле, перерахувати
 //! ідентифікатор і отримати новий чинний bundle. Адресат відкине такий варіант, бо не зійдеться AAD,
@@ -33,7 +34,7 @@
 //! let prepared = params.prepare(&mut rng)?;
 //! // Тут payload дає `Session::encrypt` із `prepared.aad()`.
 //! let payload = vec![0u8; prepared.payload_capacity()];
-//! let bundle = prepared.seal(payload, &mut rng)?;
+//! let bundle = prepared.seal(payload)?;
 //!
 //! let bytes = bundle.to_bytes();
 //! assert_eq!(bytes.len(), 1024);
@@ -41,9 +42,8 @@
 //! # Ok::<(), qrier_bundle::BundleError>(())
 //! ```
 
-use qrier_crypto::kdf::derive_key;
+use qrier_crypto::hash::tagged;
 use qrier_crypto::tags::{AckCommit, DestTag, RouteHint};
-use qrier_crypto::{PowParams, pow_solve, pow_verify};
 use rand_core::CryptoRng;
 
 use crate::BundleError;
@@ -53,8 +53,7 @@ use crate::header::{
     validate_priority, validate_ttl,
 };
 
-const CONTEXT_ID: &str = "qrier 2026-11-04 bundle-id v1";
-const CONTEXT_POW: &str = "qrier 2026-11-04 bundle-pow v1";
+const CONTEXT_ID: &str = "qrier 2026-11-25 bundle-id v1";
 
 /// Незмінні поля майбутнього bundle.
 #[derive(Clone, Copy, Debug)]
@@ -140,7 +139,6 @@ impl PreparedBundle {
                 ttl: params.ttl.to_le_bytes(),
                 hops: 0,
                 priority: params.priority,
-                pow: [0u8; 8],
                 size_class: params.size_class.as_byte(),
             },
         })
@@ -171,41 +169,17 @@ impl PreparedBundle {
         }
     }
 
-    /// Збирає bundle без PoW: поле `pow` випадкове, тому кур'єр не бачить, чи є PoW.
+    /// Збирає bundle.
     ///
     /// # Помилки
     ///
     /// [`BundleError::PayloadSize`], якщо довжина payload не дорівнює ємності класу.
-    pub fn seal<R: CryptoRng + ?Sized>(
-        self,
-        payload: Vec<u8>,
-        rng: &mut R,
-    ) -> Result<Bundle, BundleError> {
+    pub fn seal(self, payload: Vec<u8>) -> Result<Bundle, BundleError> {
         self.check_payload(&payload)?;
-        Ok(self.finish(random(rng), payload))
+        Ok(self.finish(payload))
     }
 
-    /// Збирає bundle із доказом роботи. Параметри мають надходити з локальних сталих.
-    ///
-    /// # Помилки
-    ///
-    /// [`BundleError::PayloadSize`], а [`BundleError::Crypto`] за недопустимих параметрів або
-    /// вичерпання спроб.
-    pub fn seal_with_pow(
-        self,
-        payload: Vec<u8>,
-        params: PowParams,
-        start: u64,
-        max_attempts: u64,
-    ) -> Result<Bundle, BundleError> {
-        self.check_payload(&payload)?;
-        let challenge = challenge_of(&self.header, &payload);
-        let nonce = pow_solve(&challenge, params, start, max_attempts)?;
-        Ok(self.finish(nonce, payload))
-    }
-
-    pub(crate) fn finish(mut self, pow: [u8; 8], payload: Vec<u8>) -> Bundle {
-        self.header.pow = pow;
+    pub(crate) fn finish(mut self, payload: Vec<u8>) -> Bundle {
         self.header.bundle_id = id_of(&self.header, &payload);
         Bundle {
             header: self.header,
@@ -215,11 +189,7 @@ impl PreparedBundle {
 }
 
 fn id_of(header: &Header, payload: &[u8]) -> [u8; 32] {
-    *derive_key(CONTEXT_ID, &[&header.aad(), &header.pow, payload])
-}
-
-fn challenge_of(header: &Header, payload: &[u8]) -> [u8; 32] {
-    *derive_key(CONTEXT_POW, &[&header.aad(), payload])
+    tagged(CONTEXT_ID, &[&header.aad(), payload])
 }
 
 /// Перевірений bundle: об'єкта з неправильним `bundle_id` не існує.
@@ -263,10 +233,6 @@ impl Bundle {
         self.header.encode(&mut out);
         out.extend_from_slice(&self.payload);
         out
-    }
-
-    pub(crate) const fn pow(&self) -> &[u8; 8] {
-        &self.header.pow
     }
 
     /// Ідентифікатор: `hops` і `route_hint` до нього не входять.
@@ -348,20 +314,6 @@ impl Bundle {
         self.header.aad()
     }
 
-    /// Перевіряє доказ роботи. Параметри лише з локальних сталих (ADR-0011).
-    ///
-    /// # Помилки
-    ///
-    /// [`BundleError::Crypto`], якщо складність не досягнуто або параметри недопустимі.
-    pub fn verify_pow(&self, params: PowParams) -> Result<(), BundleError> {
-        pow_verify(
-            &challenge_of(&self.header, &self.payload),
-            &self.header.pow,
-            params,
-        )?;
-        Ok(())
-    }
-
     /// Збільшує лічильник переходів. На 255 лічильник лишається незмінним. `bundle_id` не змінюється.
     pub const fn increment_hops(&mut self) {
         self.header.hops = self.header.hops.saturating_add(1);
@@ -389,13 +341,6 @@ mod tests {
     use super::*;
     use crate::test_rng::TestRng;
     use proptest::prelude::*;
-    use qrier_crypto::CryptoError;
-
-    const POW: PowParams = PowParams {
-        mem_kib: 8,
-        iterations: 1,
-        difficulty_bits: 4,
-    };
 
     fn params() -> BundleParams {
         BundleParams {
@@ -419,15 +364,15 @@ mod tests {
         let mut rng = TestRng::new(label);
         let prepared = params.prepare(&mut rng).unwrap();
         let payload = payload_for(params.size_class, 0xab);
-        prepared.seal(payload, &mut rng).unwrap()
+        prepared.seal(payload).unwrap()
     }
 
-    /// `bundle_id` за фіксованих випадкових значень: той самий `pow` у всіх варіантах.
-    fn id_with(params: BundleParams, payload_byte: u8, pow: [u8; 8]) -> [u8; 32] {
+    /// `bundle_id` за фіксованих випадкових значень.
+    fn id_with(params: BundleParams, payload_byte: u8) -> [u8; 32] {
         let mut rng = TestRng::new(b"id");
         let prepared = params.prepare(&mut rng).unwrap();
         let payload = payload_for(params.size_class, payload_byte);
-        *prepared.finish(pow, payload).id()
+        *prepared.finish(payload).id()
     }
 
     #[test]
@@ -460,7 +405,7 @@ mod tests {
     /// Кожне незмінне поле і payload змінюють `bundle_id`.
     #[test]
     fn every_immutable_field_changes_the_id() {
-        let base = id_with(params(), 0xab, [1; 8]);
+        let base = id_with(params(), 0xab);
         let variants = [
             (
                 "kind",
@@ -520,16 +465,15 @@ mod tests {
             ),
         ];
         for (name, variant) in variants {
-            assert_ne!(id_with(variant, 0xab, [1; 8]), base, "{name}");
+            assert_ne!(id_with(variant, 0xab), base, "{name}");
         }
-        assert_ne!(id_with(params(), 0xab, [2; 8]), base, "pow");
-        assert_ne!(id_with(params(), 0xac, [1; 8]), base, "payload");
+        assert_ne!(id_with(params(), 0xac), base, "payload");
         // `route_hint` до ідентифікатора не входить.
         let other_hint = BundleParams {
             route_hint: Some(RouteHint::from_bytes([0x99; 16])),
             ..params()
         };
-        assert_eq!(id_with(other_hint, 0xab, [1; 8]), base);
+        assert_eq!(id_with(other_hint, 0xab), base);
     }
 
     /// `hops` і `route_hint` змінюються на місці, решта байтів виявляється.
@@ -565,8 +509,9 @@ mod tests {
             bytes
         };
         type Change = fn(&mut Header);
-        let cases: [(Change, BundleError); 8] = [
-            (|h| h.version = 2, BundleError::UnsupportedVersion),
+        let cases: [(Change, BundleError); 9] = [
+            (|h| h.version = 1, BundleError::UnsupportedVersion),
+            (|h| h.version = 3, BundleError::UnsupportedVersion),
             (|h| h.kind = 6, BundleError::UnknownKind),
             (|h| h.flags = 2, BundleError::UnknownFlags),
             (|h| h.priority = 4, BundleError::InvalidPriority),
@@ -592,7 +537,7 @@ mod tests {
             Bundle::from_bytes(&wrong_id).unwrap_err(),
             BundleError::IdMismatch
         );
-        for length in [0, 105, 106, 1023, 1025, 4095, 65_535, 65_537] {
+        for length in [0, 97, 98, 1023, 1025, 4095, 65_535, 65_537] {
             assert_eq!(
                 Bundle::from_bytes(&vec![0u8; length]).unwrap_err(),
                 BundleError::InvalidLength,
@@ -612,8 +557,6 @@ mod tests {
         let second = seal(without, b"random two");
         assert_ne!(first.route_hint(), second.route_hint());
         assert_ne!(first.ack_commit(), second.ack_commit());
-        assert_ne!(first.header.pow, second.header.pow);
-        assert_ne!(first.header.pow, [0u8; 8]);
         assert_ne!(first.route_hint().as_bytes(), &[0u8; 16]);
         assert_ne!(first.ack_commit().as_bytes(), &[0u8; 16]);
         assert_ne!(first.id(), second.id());
@@ -671,14 +614,7 @@ mod tests {
         for length in [0, 917, 919] {
             let prepared = params().prepare(&mut rng).unwrap();
             assert_eq!(
-                prepared.seal(vec![0; length], &mut rng).unwrap_err(),
-                BundleError::PayloadSize
-            );
-            let prepared = params().prepare(&mut rng).unwrap();
-            assert_eq!(
-                prepared
-                    .seal_with_pow(vec![0; length], POW, 0, 1)
-                    .unwrap_err(),
+                prepared.seal(vec![0; length]).unwrap_err(),
                 BundleError::PayloadSize
             );
         }
@@ -723,63 +659,11 @@ mod tests {
         let mut rng = TestRng::new(b"aad life");
         let prepared = params().prepare(&mut rng).unwrap();
         let aad = prepared.aad();
-        let mut bundle = prepared
-            .seal(payload_for(SizeClass::K1, 1), &mut rng)
-            .unwrap();
+        let mut bundle = prepared.seal(payload_for(SizeClass::K1, 1)).unwrap();
         assert_eq!(bundle.aad(), aad);
         bundle.increment_hops();
         bundle.strip_route_hint(&mut rng);
         assert_eq!(Bundle::from_bytes(&bundle.to_bytes()).unwrap().aad(), aad);
-    }
-
-    #[test]
-    fn proof_of_work_binds_the_addressee_and_the_payload() {
-        let mut rng = TestRng::new(b"pow");
-        let prepared = params().prepare(&mut rng).unwrap();
-        let bundle = prepared
-            .seal_with_pow(payload_for(SizeClass::K1, 5), POW, 0, 100_000)
-            .unwrap();
-        let parsed = Bundle::from_bytes(&bundle.to_bytes()).unwrap();
-        parsed.verify_pow(POW).unwrap();
-
-        // Без PoW поле випадкове і перевірку за такої складності майже напевно не проходить.
-        let harder = PowParams {
-            difficulty_bits: 32,
-            ..POW
-        };
-        assert_eq!(
-            parsed.verify_pow(harder).unwrap_err(),
-            BundleError::Crypto(CryptoError::Pow)
-        );
-
-        // `challenge` залежить від адресата, payload і незмінних полів, але не від змінних.
-        let base = challenge_of(&bundle.header, &bundle.payload);
-        let mut other = bundle.header.clone();
-        other.dest_tag = [0x99; 16];
-        assert_ne!(challenge_of(&other, &bundle.payload), base);
-        assert_ne!(challenge_of(&bundle.header, &[0u8; 918]), base);
-        let mut mutable = bundle.header.clone();
-        mutable.hops = 9;
-        mutable.route_hint = [0x99; 16];
-        mutable.pow = [0x99; 8];
-        mutable.bundle_id = [0x99; 32];
-        assert_eq!(challenge_of(&mutable, &bundle.payload), base);
-    }
-
-    #[test]
-    fn exhausted_proof_of_work_is_reported() {
-        let mut rng = TestRng::new(b"pow exhausted");
-        let prepared = params().prepare(&mut rng).unwrap();
-        let hard = PowParams {
-            difficulty_bits: 255,
-            ..POW
-        };
-        assert_eq!(
-            prepared
-                .seal_with_pow(payload_for(SizeClass::K1, 5), hard, 0, 2)
-                .unwrap_err(),
-            BundleError::Crypto(CryptoError::PowExhausted)
-        );
     }
 
     #[test]
@@ -834,7 +718,7 @@ mod tests {
             }
             .prepare(&mut rng)
             .unwrap();
-            let bundle = prepared.seal(payload_for(class, byte), &mut rng).unwrap();
+            let bundle = prepared.seal(payload_for(class, byte)).unwrap();
             let bytes = bundle.to_bytes();
             prop_assert_eq!(bytes.len(), class.bytes());
             let parsed = Bundle::from_bytes(&bytes).unwrap();

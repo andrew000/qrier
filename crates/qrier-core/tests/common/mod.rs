@@ -4,7 +4,7 @@
 
 use qrier_core::node::provision;
 use qrier_core::{Meeting, MeetingConfig, MeetingReport, Node, NodeParams};
-use qrier_crypto::{NodeId, PowParams, PreKeyBundle, SenderForm};
+use qrier_crypto::{NodeId, PreKeyBundle, SenderForm};
 use qrier_store::{Limits, PeerLabel, ProfileDir, Store};
 use qrier_sync::{Framing, LinkCaps, LinkClass, Role};
 
@@ -12,12 +12,6 @@ use qrier_sync::{Framing, LinkCaps, LinkClass, Role};
 pub mod store_common;
 
 pub use store_common::{KEY_A, NOW, TempDir, TestRng, rand_fill};
-
-pub const POW: PowParams = PowParams {
-    mem_kib: 8,
-    iterations: 1,
-    difficulty_bits: 4,
-};
 
 pub const HOUR: u64 = 3_600;
 pub const DAY: u64 = 86_400;
@@ -39,7 +33,7 @@ pub struct Party {
 }
 
 pub fn party(name: &str) -> Party {
-    party_with(name, NodeParams::new(POW))
+    party_with(name, NodeParams::new())
 }
 
 pub fn party_with(name: &str, params: NodeParams) -> Party {

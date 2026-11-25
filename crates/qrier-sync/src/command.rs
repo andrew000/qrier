@@ -127,13 +127,6 @@ pub enum Command {
         /// Мітка peer.
         peer: PeerLabel,
     },
-    /// Перевірити доказ роботи: окрема команда, щоб Argon2 не блокував стан-машину.
-    VerifyPow {
-        /// Номер передачі.
-        transfer_id: u16,
-        /// Bundle.
-        bundle: Box<Bundle>,
-    },
     /// Записати завершені чужі bundle однією транзакцією.
     AcceptBatch {
         /// Bundle.
@@ -185,13 +178,6 @@ pub enum Reply {
         transfer_id: u16,
         /// Причина відмови; `None` означає приймати далі.
         refusal: Option<DeclineReason>,
-    },
-    /// Відповідь на [`Command::VerifyPow`].
-    Pow {
-        /// Номер передачі.
-        transfer_id: u16,
-        /// Чи доказ правильний.
-        valid: bool,
     },
     /// Відповідь на [`Command::AcceptBatch`]: по одному результату на bundle.
     Accepted(Vec<Accepted>),
@@ -286,13 +272,6 @@ pub fn execute(
                 refusal,
             }
         }
-        Command::VerifyPow {
-            transfer_id,
-            bundle,
-        } => Reply::Pow {
-            transfer_id,
-            valid: bundle.verify_pow(policy.pow_params()).is_ok(),
-        },
         Command::AcceptBatch { items, source } => {
             let incoming: Vec<Incoming<'_>> = items
                 .iter()

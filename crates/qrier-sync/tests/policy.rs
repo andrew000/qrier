@@ -1,4 +1,4 @@
-//! Рішення політики: класи, копії, локальний пріоритет, відбір за тегами й доказ роботи.
+//! Рішення політики: класи, копії, локальний пріоритет, відбір за тегами.
 
 mod common;
 
@@ -8,8 +8,8 @@ use common::{
 };
 use core::cell::Cell;
 use qrier_bundle::{Bundle, BundleParams, Flags, Kind, SizeClass};
+use qrier_crypto::Epoch;
 use qrier_crypto::tags::{DestTag, RouteHint};
-use qrier_crypto::{Epoch, PowParams};
 use qrier_sync::{
     Command, EvenSpray, Event, Filter, Input, LinkClass, Offer, OfferClass, Outcome, Policy,
     RECIPIENT_HASHES, RECONCILE_HASHES, RelayCandidate, RelayClass, RelayDecision, Reply, execute,
@@ -20,7 +20,6 @@ struct Greedy {
     class: RelayClass,
     gives: u8,
     contact_seen: Cell<bool>,
-    pow: PowParams,
 }
 
 impl Greedy {
@@ -29,7 +28,6 @@ impl Greedy {
             class,
             gives,
             contact_seen: Cell::new(false),
-            pow: EvenSpray::default().pow,
         }
     }
 }
@@ -49,10 +47,6 @@ impl Policy for Greedy {
 
     fn priority_of(&self, _bundle: &Bundle, from_contact: bool) -> u8 {
         if from_contact { 0 } else { 2 }
-    }
-
-    fn pow_params(&self) -> PowParams {
-        self.pow
     }
 }
 
@@ -130,10 +124,6 @@ impl Policy for Refuses {
     fn priority_of(&self, _bundle: &Bundle, _from_contact: bool) -> u8 {
         3
     }
-
-    fn pow_params(&self) -> PowParams {
-        EvenSpray::default().pow
-    }
 }
 
 #[test]
@@ -147,7 +137,7 @@ fn policy_may_refuse_a_candidate() {
 /// Правила тестової політики окремо: на них спираються симулятор і решта тестів.
 #[test]
 fn even_spray_keeps_its_rules() {
-    let policy = EvenSpray::default();
+    let policy = EvenSpray;
     let candidate = |copies_left| RelayCandidate {
         id: [1; 32],
         created_at: NOW,
@@ -187,7 +177,7 @@ fn even_spray_keeps_its_rules() {
         .prepare(&mut rng)
         .unwrap();
         let payload = vec![0u8; prepared.payload_capacity()];
-        let item = prepared.seal(payload, &mut rng).unwrap();
+        let item = prepared.seal(payload).unwrap();
         assert_eq!(policy.priority_of(&item, false), priority);
     }
 }
@@ -240,10 +230,6 @@ impl Policy for Decides {
 
     fn priority_of(&self, _bundle: &Bundle, _from_contact: bool) -> u8 {
         3
-    }
-
-    fn pow_params(&self) -> PowParams {
-        EvenSpray::default().pow
     }
 }
 
@@ -433,7 +419,7 @@ fn sizes_within_small_budget(node: &mut common::Node, filter: Filter) -> Vec<u32
             byte_budget: 2_048,
             limit: 100,
         },
-        &EvenSpray::default(),
+        &EvenSpray,
         NOW,
     )
     .unwrap();
@@ -500,7 +486,7 @@ fn tag_scan_stops_at_its_limits_and_takes_only_matches() {
                 byte_budget,
                 limit,
             },
-            &EvenSpray::default(),
+            &EvenSpray,
             NOW,
         )
         .unwrap();
@@ -547,47 +533,6 @@ fn tag_scan_budget_follows_the_class_of_the_link() {
     )));
 }
 
-/// Справжній доказ роботи проходить `execute`, а зламаний ні.
-#[test]
-fn execute_accepts_a_real_proof_of_work_and_only_it() {
-    let policy = EvenSpray::default();
-    let prepared = BundleParams {
-        kind: Kind::Channel,
-        flags: Flags::NONE,
-        dest_tag: DestTag::from_bytes([3; 16]),
-        route_hint: None,
-        ack_commit: None,
-        created_at: NOW,
-        ttl: 86_400,
-        priority: 3,
-        size_class: SizeClass::K1,
-    }
-    .prepare(&mut TestRng::new(b"pow"))
-    .unwrap();
-    let payload = vec![0u8; prepared.payload_capacity()];
-    let good = prepared
-        .seal_with_pow(payload, policy.pow, 0, 100_000)
-        .unwrap();
-    let mut a = node("real pow");
-    let reply = execute(
-        &mut a.store,
-        Command::VerifyPow {
-            transfer_id: 1,
-            bundle: Box::new(good),
-        },
-        &policy,
-        NOW,
-    )
-    .unwrap();
-    assert!(matches!(
-        reply,
-        Reply::Pow {
-            transfer_id: 1,
-            valid: true
-        }
-    ));
-}
-
 /// Сховище вирішує про повтор і квоту за першою частиною: bundle не накопичується марно.
 #[test]
 fn admit_answers_from_the_store() {
@@ -603,7 +548,7 @@ fn admit_answers_from_the_store() {
                 size,
                 peer: common::label(9),
             },
-            &EvenSpray::default(),
+            &EvenSpray,
             NOW,
         )
         .unwrap()

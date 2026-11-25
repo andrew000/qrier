@@ -25,7 +25,7 @@ use tokio::task::JoinHandle;
 use zeroize::Zeroizing;
 
 use crate::api::{ApiError, Core};
-use crate::node::{APP_POW, NodeParams};
+use crate::node::NodeParams;
 use crate::profile::{self, CoreError, MIN_PIN_LEN, Size};
 use crate::run::{CoreEvent, MIN_REMEET_HIGH, MIN_REMEET_LOW, REMEET, RunConfig};
 use qrier_crypto::SlotParams;
@@ -423,7 +423,7 @@ impl Session {
                 secrets.as_ref(),
                 pin.as_bytes(),
                 config.slot_params,
-                NodeParams::new(APP_POW),
+                NodeParams::new(),
                 now(),
                 &mut crate::rng::system_rng(),
             );

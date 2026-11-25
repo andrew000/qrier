@@ -42,7 +42,6 @@ qrier-bundle = { path = "../qrier-bundle" }
 qrier-crypto = { path = "../qrier-crypto" }
 qrier-store = { path = "../qrier-store", features = ["test-support"] }
 qrier-sync = { path = "../qrier-sync" }
-blake3 = { version = "=1.8.7", features = ["zeroize"] }
 rand_core = "=0.10.1"
 qrier-core = { path = "../qrier-core", default-features = false, features = ["test-support"] }
 qrier-ffi = { path = ".", features = ["test-support", "witness"] }

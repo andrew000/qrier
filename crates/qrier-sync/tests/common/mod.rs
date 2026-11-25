@@ -899,7 +899,7 @@ pub fn tagged_bundle_at(
     .unwrap();
     let mut payload = vec![0u8; prepared.payload_capacity()];
     store_common::rand_fill(&mut rng, &mut payload);
-    prepared.seal(payload, &mut rng).unwrap()
+    prepared.seal(payload).unwrap()
 }
 
 /// Повідомлення сесії зі справжнім тегом адресата: його впізнає фільтр отримувача.
@@ -939,7 +939,7 @@ pub fn seal_tagged(
             continue;
         };
         let wire = session.encrypt(&padded, &prepared.aad(), rng).unwrap();
-        return prepared.seal(wire, rng).unwrap();
+        return prepared.seal(wire).unwrap();
     }
     panic!("повідомлення не вміщується в жоден клас");
 }
@@ -1010,8 +1010,6 @@ pub struct FakeStore {
     pub seen: Vec<Command>,
     /// Відмова на `Admit`.
     pub refusal: Option<qrier_sync::DeclineReason>,
-    /// Результат доказу роботи.
-    pub pow_valid: bool,
     /// Результат запису кожного bundle.
     pub accepted: Option<qrier_store::Accepted>,
 }
@@ -1037,10 +1035,6 @@ impl FakeStore {
                 Command::Admit { transfer_id, .. } => Reply::Admit {
                     transfer_id,
                     refusal: self.refusal,
-                },
-                Command::VerifyPow { transfer_id, .. } => Reply::Pow {
-                    transfer_id,
-                    valid: self.pow_valid,
                 },
                 Command::AcceptBatch { items, .. } => Reply::Accepted(
                     items

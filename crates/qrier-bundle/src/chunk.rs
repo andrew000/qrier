@@ -1,7 +1,7 @@
 //! Файли: поділ на фрагменти, перевірка кожного фрагмента й стан збирання.
 //!
 //! ```text
-//! cid := BLAKE3-derive_key("qrier 2026-11-04 cid v1", root ‖ file_len (8, LE))
+//! cid := H_tag("qrier 2026-11-25 cid v1", root ‖ file_len (8, LE))
 //! ```
 //!
 //! Прив'язка `file_len` не дає видати префікс за цілий файл. `cid` не залежить від адресата і лежить
@@ -31,14 +31,14 @@
 
 use std::collections::BTreeMap;
 
-use qrier_crypto::kdf::derive_key;
+use qrier_crypto::hash::tagged;
 use zeroize::Zeroizing;
 
 use crate::BundleError;
 use crate::header::Flags;
 use crate::merkle::{self, Hash};
 
-const CONTEXT_CID: &str = "qrier 2026-11-04 cid v1";
+const CONTEXT_CID: &str = "qrier 2026-11-25 cid v1";
 
 /// Довжина фрагмента; останній фрагмент файлу може бути коротшим.
 pub const CHUNK_LEN: usize = 61_440;
@@ -92,7 +92,7 @@ impl FilePolicy {
 pub struct Cid(pub [u8; 32]);
 
 fn cid_of(root: &Hash, file_len: u64) -> Cid {
-    Cid(*derive_key(CONTEXT_CID, &[root, &file_len.to_le_bytes()]))
+    Cid(tagged(CONTEXT_CID, &[root, &file_len.to_le_bytes()]))
 }
 
 /// Кількість фрагментів файлу дозволеної довжини. Менша за 2³² за межею [`MAX_DIRECT_FILE`].

@@ -14,7 +14,7 @@
 //! відправника: `session.send_tag_key().dest_tag(epoch)` на сесії адресата. Відправник упізнає його
 //! у вікні `session.recv_tag_key()`.
 //!
-//! Payload не зашифровано, бо релей мусить його прочитати. `ack_commit` і `pow` нульові, а
+//! Payload не зашифровано, бо релей мусить його прочитати. `ack_commit` нульовий, а
 //! доповнення складається з нулів: повторні ACK того самого секрету за однакових `dest_tag`, `ttl`
 //! і години `created_at` мають однаковий `bundle_id` і дедуплікуються. Для груп і каналів ACK немає.
 
@@ -107,7 +107,7 @@ impl AckProof {
         let prepared = PreparedBundle::new(&params, route_hint, [0u8; 16])?;
         let mut payload = vec![0u8; SizeClass::K1.payload_capacity()];
         payload[..Self::LEN].copy_from_slice(&self.to_bytes());
-        Ok(prepared.finish([0u8; 8], payload))
+        Ok(prepared.finish(payload))
     }
 
     /// Читає доказ із bundle підтвердження.
@@ -115,7 +115,7 @@ impl AckProof {
     /// # Помилки
     ///
     /// [`BundleError::UnsupportedKind`], якщо це не ACK; [`BundleError::InvalidEncoding`], якщо
-    /// формат не той: клас, нульові `ack_commit`, `flags`, `priority`, `pow` і доповнення. Інакше
+    /// формат не той: клас, нульові `ack_commit`, `flags`, `priority` і доповнення. Інакше
     /// кур'єр міг би зробити з одного ACK багато чинних варіантів і обійти дедуплікацію.
     pub fn from_bundle(bundle: &Bundle) -> Result<Self, BundleError> {
         if bundle.kind() != Kind::Ack {
@@ -125,7 +125,6 @@ impl AckProof {
             || bundle.ack_commit() != AckCommit::from_bytes([0u8; 16])
             || bundle.flags() != Flags::NONE
             || bundle.priority() != 0
-            || bundle.pow() != &[0u8; 8]
         {
             return Err(BundleError::InvalidEncoding);
         }
@@ -167,7 +166,7 @@ mod tests {
         .prepare(&mut rng)
         .unwrap();
         prepared
-            .seal(vec![9; SizeClass::K1.payload_capacity()], &mut rng)
+            .seal(vec![9; SizeClass::K1.payload_capacity()])
             .unwrap()
     }
 
@@ -285,7 +284,7 @@ mod tests {
     #[test]
     fn from_bundle_rejects_changed_fixed_fields() {
         let secret = [0x42; AckProof::LEN];
-        let build = |flags: Flags, priority: u8, pow: [u8; 8]| {
+        let build = |flags: Flags, priority: u8| {
             let params = BundleParams {
                 kind: Kind::Ack,
                 flags,
@@ -301,19 +300,15 @@ mod tests {
             payload[..AckProof::LEN].copy_from_slice(&secret);
             PreparedBundle::new(&params, [0; 16], [0; 16])
                 .unwrap()
-                .finish(pow, payload)
+                .finish(payload)
         };
         assert_eq!(
-            AckProof::from_bundle(&build(Flags::NONE, 0, [0; 8]))
+            AckProof::from_bundle(&build(Flags::NONE, 0))
                 .unwrap()
                 .to_bytes(),
             secret
         );
-        for changed in [
-            build(Flags::NO_RELAY, 0, [0; 8]),
-            build(Flags::NONE, 1, [0; 8]),
-            build(Flags::NONE, 0, [1, 0, 0, 0, 0, 0, 0, 0]),
-        ] {
+        for changed in [build(Flags::NO_RELAY, 0), build(Flags::NONE, 1)] {
             let parsed = Bundle::from_bytes(&changed.to_bytes()).unwrap();
             assert_eq!(
                 AckProof::from_bundle(&parsed).unwrap_err(),
@@ -350,7 +345,7 @@ mod tests {
             let prepared = PreparedBundle::new(&params, [0; 16], commit).unwrap();
             let mut payload = vec![fill; class.payload_capacity()];
             payload[..AckProof::LEN].copy_from_slice(&proof.to_bytes());
-            prepared.finish([0; 8], payload)
+            prepared.finish(payload)
         };
         assert_eq!(AckProof::from_bundle(&good).unwrap(), proof);
         AckProof::from_bundle(&build(SizeClass::K1, [0; 16], 0)).unwrap();

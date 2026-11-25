@@ -104,12 +104,6 @@ max_kem_every_k = 8
 max_skip = 1_000
 max_skipped_total = 2_000
 
-# Доказ роботи потрібен лише каналам, а на етапі 0 їх немає (ADR-0011): значення не діють.
-[node.pow]
-mem_kib = 8
-iterations = 1
-difficulty_bits = 4
-
 [limits]
 foreign_percent = 50
 peer_divisor = 8
