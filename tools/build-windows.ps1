@@ -11,6 +11,9 @@
 #    перезбирається один раз (`cargo clean -p openssl-sys`).
 # 5. Друкує SHA-256 і версії інструментів (tools/build-windows-report.ps1).
 #
+# OpenSSL налаштовує Windows-perl з OPENSSL_SRC_PERL (tools/windows-shell.ps1), а не perl MSYS, який стоїть
+# першим у PATH, коли just запущено з Git Bash.
+#
 # Лише засоби мови й зовнішні програми: модулі PowerShell можуть не завантажитися, якщо powershell.exe
 # запущено з PowerShell 7. Файл у UTF-8 з BOM: інакше Windows PowerShell 5.1 прочитає кирилицю як ANSI.
 
@@ -43,6 +46,16 @@ $env:PATH = "$nasmDir;$env:PATH"
 $env:OPENSSL_RUST_USE_NASM = '1'
 $nasmVersion = (& $nasm -v) -join ' '
 Say "NASM: $nasm ($nasmVersion)"
+
+# Perl для Configure OpenSSL — лише Windows-perl: perl MSYS із Git for Windows (першим у PATH, коли just
+# запущено з Git Bash) дає шляхи у стилі Unix, і Configure цілі VC-WIN64A на ньому падає. OPENSSL_SRC_PERL
+# задає tools/windows-shell.ps1 (оболонка рядків justfile); скрипт, запущений напряму, шукає так само.
+. ([System.IO.Path]::Combine($PSScriptRoot, 'windows-shell.ps1'))
+if (-not $env:OPENSSL_SRC_PERL) {
+    Fail ("Windows-perl (наприклад, Strawberry Perl) у PATH не знайдено: perl MSYS із Git for Windows OpenSSL для " +
+        "MSVC не налаштує. Вимоги до хоста — docs/overview.md, «Збірка під Windows».")
+}
+Say "Perl для OpenSSL: $env:OPENSSL_SRC_PERL"
 
 # 4. Перевірка: символи в libcrypto.lib і AESENC (66 0F 38 DC) у готовому exe.
 function Find-Bytes([string] $path, [byte[]] $needle) {

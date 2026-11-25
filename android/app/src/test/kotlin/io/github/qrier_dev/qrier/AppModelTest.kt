@@ -3,7 +3,13 @@ package io.github.qrier_dev.qrier
 import io.github.qrier_dev.qrier.ffi.Phase
 import io.github.qrier_dev.qrier.ffi.PinKind
 import io.github.qrier_dev.qrier.ffi.ProfileSizeChoice
+import io.github.qrier_dev.qrier.node.NetState
 import io.github.qrier_dev.qrier.ui.AppModel
+import io.github.qrier_dev.qrier.ui.Device
+import io.github.qrier_dev.qrier.ui.PermissionKind
+import io.github.qrier_dev.qrier.ui.UiState
+import io.github.qrier_dev.qrier.ui.deaf
+import io.github.qrier_dev.qrier.ui.netProblem
 import io.github.qrier_dev.qrier.ui.PinBuffer
 import io.github.qrier_dev.qrier.ui.Screen
 import io.github.qrier_dev.qrier.ui.ScreenStack
@@ -12,6 +18,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -117,5 +124,89 @@ class AppModelTest {
         val pin = buffer.take()
         assertArrayEquals("0123456789012345678".toByteArray(Charsets.US_ASCII), pin)
         assertEquals(0, buffer.length)
+    }
+
+    // --- Дозволи й «Вузли поруч» (ADR-0097) -------------------------------------------------------------
+
+    @Test
+    fun `after unlocking each missing permission gets one explanation screen per run`() {
+        val bridge = FakeBridge(Phase.LOCKED)
+        val model = model(bridge)
+        model.setMissing(setOf(PermissionKind.NOTIFICATIONS, PermissionKind.LOCAL_NETWORK))
+        model.unlock(FakeBridge.PIN.copyOf())
+        assertEquals(listOf(Screen.Conversations, Screen.Permission(PermissionKind.NOTIFICATIONS)), model.state.value.stack.screens)
+        // Чужий дозвіл не закриває екран.
+        model.permissionDone(PermissionKind.LOCAL_NETWORK)
+        assertEquals(Screen.Permission(PermissionKind.NOTIFICATIONS), model.state.value.screen)
+        model.permissionDone(PermissionKind.NOTIFICATIONS)
+        assertEquals(Screen.Permission(PermissionKind.LOCAL_NETWORK), model.state.value.screen)
+        // «Назад» — те саме, що «Не зараз».
+        assertTrue(model.back())
+        assertEquals(ScreenStack.of(Screen.Conversations), model.state.value.stack)
+        // Наступне розблокування в тому самому запуску вже не питає.
+        model.lock()
+        model.unlock(FakeBridge.PIN.copyOf())
+        assertEquals(ScreenStack.of(Screen.Conversations), model.state.value.stack)
+    }
+
+    @Test
+    fun `a double tap on «not now» closes one explanation, not two screens`() {
+        val model = model(FakeBridge(Phase.LOCKED))
+        model.setMissing(setOf(PermissionKind.NOTIFICATIONS))
+        model.unlock(FakeBridge.PIN.copyOf())
+        assertEquals(Screen.Permission(PermissionKind.NOTIFICATIONS), model.state.value.screen)
+        model.permissionDone(PermissionKind.NOTIFICATIONS)
+        model.permissionDone(PermissionKind.NOTIFICATIONS)
+        assertEquals(ScreenStack.of(Screen.Conversations), model.state.value.stack)
+    }
+
+    @Test
+    fun `nothing missing means no explanation screens`() {
+        val model = model(FakeBridge(Phase.LOCKED))
+        model.setMissing(emptySet())
+        model.unlock(FakeBridge.PIN.copyOf())
+        assertEquals(ScreenStack.of(Screen.Conversations), model.state.value.stack)
+    }
+
+    @Test
+    fun `creating a profile offers the permissions too`() {
+        val model = model(FakeBridge(Phase.NO_PROFILE))
+        model.setMissing(setOf(PermissionKind.LOCAL_NETWORK))
+        model.open(Screen.Create)
+        model.startCreatePin(ProfileSizeChoice.M256)
+        model.submitPin(FakeBridge.PIN.copyOf())
+        model.submitPin(FakeBridge.PIN.copyOf())
+        assertEquals(Screen.Permission(PermissionKind.LOCAL_NETWORK), model.state.value.screen)
+    }
+
+    @Test
+    fun `nearby reads the bridge snapshot and the discovery flag`() {
+        val bridge = FakeBridge(Phase.UNLOCKED)
+        val model = model(bridge)
+        model.open(Screen.Nearby)
+        assertEquals(Screen.Nearby, model.state.value.screen)
+        assertEquals(FakeBridge.NEARBY, model.state.value.nearby)
+        assertEquals(true, model.state.value.discovery)
+        bridge.heard = false
+        model.refresh()
+        assertEquals(false, model.state.value.discovery)
+    }
+
+    @Test
+    fun `the deaf hint waits twenty seconds after the gate opened`() {
+        val state = UiState(discovery = false)
+        val net = NetState(running = true, wifi = true, open = true, openedAt = 1_000L)
+        assertFalse(deaf(state, Device(net = net), now = 20_999L))
+        assertTrue(deaf(state, Device(net = net), now = 21_000L))
+        assertFalse(deaf(state.copy(discovery = true), Device(net = net), now = 60_000L))
+        assertFalse(deaf(state, Device(net = net.copy(open = false, openedAt = null)), now = 60_000L))
+    }
+
+    @Test
+    fun `the banner names what is missing, in order`() {
+        assertEquals(R.string.net_not_running, netProblem(Device(net = NetState())))
+        assertEquals(R.string.net_no_permission, netProblem(Device(net = NetState(running = true, wifi = true, permitted = false))))
+        assertEquals(R.string.net_no_wifi, netProblem(Device(net = NetState(running = true))))
+        assertNull(netProblem(Device(net = NetState(running = true, wifi = true, open = true))))
     }
 }

@@ -58,7 +58,7 @@ Qrier не обіцяє анонімності від глобального с�
 | `qrier-transport-lan` (етап 1) | готово: mDNS `_qrier._tcp` і TCP, ліміт незавершених рукостискань, пасивний режим ([опис](crates/qrier-transport-lan.md), [протокол](protocol/lan.md), [ADR-0069](decisions/ADR-0069-lan-over-tcp.md)) |
 | `qrier-desktop` (етап 1) | код готовий, приймання на двох машинах — за протоколом [acceptance-stage1.md](acceptance-stage1.md): нативний інтерфейс на iced без WebView (рішення власника 2026-11-11, [ADR-0084](decisions/ADR-0084-native-ui-iced.md)), дві панелі в стилі месенджера — контакти й розмова, плюс створення, розблокування, картка, вузли поруч, налаштування; [знімки екранів](ui/README.md), статуси «у черзі», «у кур'єрів», «доставлено», «строк минув» ([опис](crates/qrier-desktop.md)) |
 | `qrier-ffi` (етап 2) | готово: місток Rust ↔ Kotlin на UniFFI, пакет `io.github.qrier_dev.qrier.ffi`, аллокатор, що затирає всю купу Rust ([опис](crates/qrier-ffi.md), [ADR-0090](decisions/ADR-0090-ffi-bridge.md)) |
-| Android-застосунок (етап 2) | гілка `android-app`, без мережі: Kotlin + Compose над `qrier-ffi`, Android Keystore, панель PIN, прихована від служб спеціальних можливостей, екран ліцензій ([опис](android-app.md), [знімки](ui/android/README.md), [протокол приймання](acceptance-stage2.md)) |
+| Android-застосунок (етап 2) | гілка `android-app` (злито), без мережі; Wi-Fi — гілка `android-lan` ([ADR-0097](decisions/ADR-0097-android-wifi-gate.md)): Kotlin + Compose над `qrier-ffi`, Android Keystore, панель PIN, прихована від служб спеціальних можливостей, екран ліцензій ([опис](android-app.md), [знімки](ui/android/README.md), [протокол приймання](acceptance-stage2.md)) |
 | Симулятор `tests/sim` | критерій етапу 0 досягнуто: медіана доставки 93,3 % за 10 зернами S1 ([stage0-criterion.md](research/stage0-criterion.md)); зупинка С-В: S3–S9 (щільність, острови, Sybil, параметри, могильники, падіння) ([опис](crates/qrier-sim.md), [результати](research/simulation.md)); підсумок етапу — [stage0-summary.md](research/stage0-summary.md) |
 
 Десктоп-застосунок `qrier-desktop` (iced, без WebView) — остання гілка етапу 1; BLE, групи й Android належать до наступних етапів. Застосунок збирається для Linux у контейнері й для Windows на хості; критерій етапу 1 перевіряє власник за ручним протоколом [acceptance-stage1.md](acceptance-stage1.md).
@@ -259,6 +259,27 @@ docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim 
 
 Що означає кожен ключ сценарію і кожен файл результату, описано в [crates/qrier-sim.md](crates/qrier-sim.md); методику, таблиці й графіки — у [research/simulation.md](research/simulation.md).
 
+### Рецепти на Windows-хості
+
+Частину рецептів запускають на хості, а не в контейнері:
+- ті, що керують Docker: `build-repro`, `lan-test`, `mutation-clean`, рецепти `android-*`, `ffi-test`;
+- `disk`;
+- Windows-збірку й тести: `build-windows`, `test-windows`.
+
+На Windows вони однаково працюють із PowerShell і з Git Bash, без налаштувань (рішення власника 2026-11-19):
+
+- **Оболонка рядків.** Кожен рядок рецепта just виконує в `powershell.exe` після `tools/windows-shell.ps1` (`set windows-shell` у `justfile`), з якої б оболонки його не запустили.
+- **`bash` у рядку — це Git Bash.** У `PATH` Windows першим зазвичай стоїть `WindowsApps\bash.exe` — запускач WSL. З Docker Desktop дистрибутивом WSL за замовчуванням буває службовий `docker-desktop` без `/bin/bash`, і рядок падав із `execvpe(/bin/bash) failed`. Тому скрипт шукає `<Git>\bin\bash.exe` у такому порядку:
+  1. каталог із реєстру Git for Windows (`InstallPath`);
+  2. каталог `git.exe` із `PATH`;
+  3. `%ProgramFiles%\Git`, потім `%LOCALAPPDATA%\Programs\Git`.
+
+  `bash.exe` із `PATH` не береться ніколи. Якщо Git Bash не знайдено, рецепт зупиняється з переліком перевірених місць. Рецептам без `bash` (наприклад, `build-windows`) Git Bash не потрібен.
+- **Perl для OpenSSL — Windows-perl.** У Git Bash першим у `PATH` стоїть perl MSYS, а `Configure` OpenSSL для MSVC на ньому не працює (OpenSSL, `NOTES-WINDOWS.md`). Скрипт задає `OPENSSL_SRC_PERL` — перший perl із `PATH`, поряд із яким немає `msys-2.0.dll` чи `cygwin1.dll`. Задану вручну змінну він не змінює. Без Windows-perl `build-windows` зупиняється з поясненням.
+- **`.env`** justfile читає сам (`set dotenv-load`). Тож `just disk` на хості перевіряє той самий диск, що й у контейнері (`QRIER_DISK_PROBE`, розділ «Місце на диску»).
+
+Рецепти, які виконуються в контейнері (`docker compose run --rm dev just …`), на хості не запускаються: їхні рядки й `#!/usr/bin/env bash` розраховані на Linux.
+
 ### Збірка під Windows
 
 Єдиний виняток із правила «усе в контейнері» (`AGENTS.md` §4, рішення власника 2026-11-10): Windows-версія збирається на Windows-хості: крос-збірку OpenSSL і SQLCipher для MSVC у Linux-контейнері не налаштовано, і її вартість оцінено як 2–4 дні без гарантії ([plan-core.md](plan-core.md#питання-для-гілки-ui-як-збирається-windows-версія)).
@@ -267,8 +288,9 @@ docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim 
 | --- | --- |
 | `rustup`: тулчейн із `rust-toolchain.toml` (`1.100.0-x86_64-pc-windows-msvc`) ставиться сам під час першої збірки | `rustc` 1.99.1 |
 | Visual Studio 2026 або Build Tools із компонентами MSVC x64 (`VC.Tools.x86.x64`) і Windows 11 SDK | Visual Studio 2026, перевірено на 18.11.3 (набір інструментів 14.51.36231) і 18.12.0; Windows SDK 10.0.26100.0. Інша дрібна версія 18.x — лише примітка у звіті `build-windows`, не попередження |
-| Perl для `Configure` OpenSSL (`openssl-src`), у `PATH` | Strawberry Perl 5.42.3 (`C:\Strawberry\perl\bin`) |
+| Windows-perl для `Configure` OpenSSL (`openssl-src`), у `PATH`. Perl MSYS із Git for Windows не підходить; рецепт бере Windows-perl сам («Рецепти на Windows-хості») | Strawberry Perl 5.42.3 (`C:\Strawberry\perl\bin`) |
 | `just` | 1.59.0 |
+| Git for Windows (Git Bash) — лише для рецептів, рядки яких викликають `bash` на хості (`just disk`) | Git 2.56.0.windows.4 (перевірено 2026-11-19) |
 | **NASM** — обов'язковий: без нього OpenSSL збирається без асемблера, з табличним AES без constant-time (ADR-0086). Рецепт шукає його в `PATH`, а далі поряд зі Strawberry Perl (`c\bin\nasm.exe`) і додає в `PATH` лише на час збірки. Не знайдено — рецепт падає з поясненням | NASM 2.16.01 зі Strawberry Perl (`C:\Strawberry\c\bin\nasm.exe`), окремо не ставився |
 
 ```powershell
@@ -303,7 +325,7 @@ just android-clean    # видаляє томи android-target і android-gradle
 
 Docker Desktop на WSL2 не має межі диска: його віртуальний диск (`docker_data.vhdx`) росте до 1 ТБ, доки не скінчиться місце на диску хоста. Тоді рушій Docker падає посеред прогону. Так 2026-11-10 зламався мутаційний прогін, коли диск C: заповнився до нуля. Тому важкі рецепти перевіряють вільне місце самі (рішення власника 2026-11-10): `tools/disk-guard.sh`, поріг 30 ГіБ.
 
-- **Де перевіряється.** Усередині контейнера `df /` показує віртуальний диск Docker, а не диск хоста. Тож сервіси `dev`, `profile`, `repro` монтують лише для читання в `/host-disk` каталог із диска хоста, де Docker тримає свій диск. Шлях задає `QRIER_DISK_PROBE` у локальному `.env` (не комітиться; зразок — `.env.example`). Для Docker Desktop це `%LOCALAPPDATA%\Docker`, тобто, наприклад, `QRIER_DISK_PROBE=C:/Users/<користувач>/AppData/Local/Docker`. Без змінної перевіряється лише диск робочого каталогу, і кожна перевірка про це попереджає.
+- **Де перевіряється.** Усередині контейнера `df /` показує віртуальний диск Docker, а не диск хоста. Тож сервіси `dev`, `profile`, `repro` монтують лише для читання в `/host-disk` каталог із диска хоста, де Docker тримає свій диск. Шлях задає `QRIER_DISK_PROBE` у локальному `.env` (не комітиться; зразок — `.env.example`). Для Docker Desktop це `%LOCALAPPDATA%\Docker`, тобто, наприклад, `QRIER_DISK_PROBE=C:/Users/<користувач>/AppData/Local/Docker`. На хості (`just disk` з PowerShell чи Git Bash) той самий каталог перевіряється напряму. Без змінної перевіряється лише диск робочого каталогу, і кожна перевірка про це попереджає.
 - **Коли:**
   - `just mutation` — перед стартом, перед прогрівом кожного процесу й далі кожні 5 власних мутацій процесу (`MUTATION_DISK_CHECK_EVERY`). Якщо місця менше за поріг, процеси зупиняються перед наступною мутацією, решта мутацій дістає стан `stopped`, файл результату позначається «ЗУПИНЕНО», а прогін завершується з кодом 2;
   - `just sim`, `just sim-profile`, `just fuzz`, `just measure` і кожна збірка `just build-repro` — перед стартом, із кодом 1.
@@ -326,11 +348,12 @@ docker compose run --rm dev bash tools/disk-guard.sh "перевірка"
 | `docker compose run --rm dev just check` | усе перелічене вище; `clippy` двома проходами, плюс збірка fuzz-цілей | працює |
 | `docker compose run --rm ci just ci` | локальний прогін GitHub Actions через `act` | працює |
 | `just lan-test` | два контейнери без виходу назовні (маршрут за замовчуванням видалено, зовнішня адреса недосяжна): mDNS, зустріч TCP, повідомлення в обидва боки, ACK; потім те саме з пасивним вузлом; потім кур'єр: `alice` і `bob` у різних мережах Docker, `carol` в обох переносить повідомлення й ACK; пари лише з 169.254/16 і лише з fe80::/10; час доставки з типовим remeet 900 с — «доставлено» не пізніше 60 с в обидва боки й за одночасного надсилання (ADR-0083; запуск на хості) | працює |
+| `just lan-wake [секунд]` | два вузли в мережі `lan`, remeet 900 с: скільки разів на годину спрацьовує подія «вузли поруч» і скільки секунд тримався б wake lock застосунку Android (60 с на подію); дані — `research/data/android-wake-events.txt`. Оцінка в контейнерах, не замір батареї: перевірка на телефоні — `acceptance-stage2.md`, п. 16.9 (запуск на хості) | працює |
 | `docker compose run --rm dev just windows` | `cargo check` і `clippy` транспортних крейтів і `qrier-keystore` (DPAPI) під `x86_64-pc-windows-msvc` без лінкування; входить до `just check` | працює |
 | `just build-repro` | дві чисті збірки і порівняння sha256, результат у `dist/` | працює, запускається на хості |
 | `docker compose run --rm dev just build-linux` | release `qrier-desktop` і `qrier-cli` для Linux у `dist/linux` із `SHA256SUMS`; найстаріша Ubuntu — 22.04 | працює |
 | `docker compose run --rm dev just ui-shots` | знімки кожного екрана десктопа без вікна, програмним рендерером, в обох темах, у `docs/ui` (ADR-0084) | працює |
-| `docker compose run --rm dev just disk` | перевірка місця на диску даних Docker вручну | працює |
+| `just disk` або `docker compose run --rm dev just disk` | перевірка місця на диску даних Docker вручну | працює; на хості — з PowerShell і з Git Bash («Рецепти на Windows-хості») |
 | `docker compose run --rm dev just s1-check <прогін>` | S1 побайтово як базова таблиця етапу 1 | працює |
 | `just build-windows` | release-збірка `qrier-cli` і `qrier-desktop` під Windows (MSVC) з асемблерним OpenSSL (NASM обов'язковий, перевірка `aesni_*`, `vpaes_*` і AESENC, ADR-0086) і їхні SHA-256; лише на Windows-хості, див. «Збірка під Windows» | працює, запускається на Windows-хості |
 | `just test-windows` | `cargo test` на Windows-хості для `qrier-store` (з `test-support`), `qrier-keystore`, `qrier-transport-lan`, `qrier-core`, `qrier-desktop`; перед злиттям змін у цих крейтах — зелений (`AGENTS.md` §7) | працює, лише на Windows-хості; тести LAN потребують дозволу брандмауера (розділ «Брандмауери»); рецепт попереджає, якщо фізичний адаптер у публічній мережі, і радить довірену |
@@ -378,6 +401,7 @@ docker compose run --rm repro just _repro-compare
 - **Після оновлення старі PIN примусу й стирання перестали діяти** — так буває після першого нового додаткового PIN у профілі, створеному до оновлення ([upgrade-notes.md](upgrade-notes.md)).
 
 - **`Cannot connect to the Docker daemon`**: Docker не запущено.
+- **`execvpe(/bin/bash) failed` під час `just` на Windows-хості**: `bash` дістався запускачу WSL. Так було до 2026-11-19; тепер рядки рецептів беруть Git Bash самі («Рецепти на Windows-хості»). Якщо помилка повторюється, перевірте, що `justfile` і `tools/windows-shell.ps1` — з поточної гілки.
 - **Помилки через символи кінця рядка на Windows**: файл `.gitattributes` задає LF для всіх текстових файлів; якщо репозиторій клоновано до його появи, виконайте `git add --renormalize .`.
 - **Після зміни `Dockerfile` або `rust-toolchain.toml`** образ слід зібрати повторно: `docker compose build dev`.
 - **Пакети ОС в образах** (`apt`) беруться зі знімка `snapshot.debian.org` з датою в адресі (`docker/debian-snapshot.sources`, ADR-0089), тож той самий `Dockerfile` і через пів року дає той самий набір пакетів. Дату знімка й версії пакетів змінюють разом.

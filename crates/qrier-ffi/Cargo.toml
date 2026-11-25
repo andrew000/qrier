@@ -27,6 +27,9 @@ witness = []
 # Без Secret Service: на Android і в JVM-тестах секрети тримає SecretVault (Android Keystore).
 qrier-core = { path = "../qrier-core", default-features = false }
 qrier-keystore = { path = "../qrier-keystore", default-features = false }
+# Wi-Fi-транспорт телефона (ADR-0097): LAN-транспорт етапу 1 за воротами, які відчиняє Kotlin.
+qrier-transport = { path = "../qrier-transport" }
+qrier-transport-lan = { path = "../qrier-transport-lan" }
 tokio = { version = "=1.54.1", default-features = false, features = ["rt", "rt-multi-thread", "sync", "time"] }
 # Прив'язки Kotlin через proc-макроси (ADR-0090, docs/plan-ffi.md).
 uniffi = { version = "=0.32.2", default-features = false }
@@ -43,5 +46,4 @@ blake3 = { version = "=1.8.7", features = ["zeroize"] }
 rand_core = "=0.10.1"
 qrier-core = { path = "../qrier-core", default-features = false, features = ["test-support"] }
 qrier-ffi = { path = ".", features = ["test-support", "witness"] }
-qrier-transport = { path = "../qrier-transport" }
 tokio = { version = "=1.54.1", default-features = false, features = ["rt", "rt-multi-thread", "sync", "time", "macros", "io-util"] }

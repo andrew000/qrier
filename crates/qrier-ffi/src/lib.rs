@@ -26,6 +26,7 @@ mod convert;
 mod diagnostics;
 mod error;
 mod events;
+mod lan;
 mod nearby;
 mod node;
 mod types;
@@ -34,7 +35,7 @@ mod vault;
 #[cfg(feature = "test-support")]
 pub use alloc::zeroized_blocks;
 pub use alloc::{ZeroizingAlloc, wipe};
-pub use diagnostics::{DiagnosticEntry, DiagnosticKind, RING};
+pub use diagnostics::{DiagnosticEntry, DiagnosticKind, PlatformEvent, RING};
 pub use error::{QrierError, VaultError};
 pub use events::{EventSink, NodeEvent};
 #[cfg(feature = "test-support")]

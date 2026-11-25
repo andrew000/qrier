@@ -7,9 +7,13 @@ import io.github.qrier_dev.qrier.ffi.Contact
 import io.github.qrier_dev.qrier.ffi.DiagnosticEntry
 import io.github.qrier_dev.qrier.ffi.DiagnosticKind
 import io.github.qrier_dev.qrier.ffi.HistoryEntry
+import io.github.qrier_dev.qrier.ffi.Meeting
+import io.github.qrier_dev.qrier.ffi.Nearby
+import io.github.qrier_dev.qrier.ffi.Peer
 import io.github.qrier_dev.qrier.ffi.NodeState
 import io.github.qrier_dev.qrier.ffi.Phase
 import io.github.qrier_dev.qrier.ffi.PinKind
+import io.github.qrier_dev.qrier.ffi.PlatformEvent
 import io.github.qrier_dev.qrier.ffi.ProfileSizeChoice
 import io.github.qrier_dev.qrier.ffi.QrierException
 import io.github.qrier_dev.qrier.ffi.Request
@@ -37,6 +41,20 @@ class FakeBridge(var phase: Phase = Phase.NO_PROFILE, var level: VaultLevel = Va
     }
 
     override val persistentJournal: PersistentJournal? = null
+
+    /** Що Kotlin сказав воротам мережі й журналу (ADR-0097). */
+    val network = mutableListOf<Boolean>()
+    val notes = mutableListOf<PlatformEvent>()
+    var heard: Boolean? = true
+
+    override fun nearby() = NEARBY
+    override fun discovery() = heard
+    override fun setNetwork(ready: Boolean) {
+        network += ready
+    }
+    override fun note(event: PlatformEvent) {
+        notes += event
+    }
 
     override suspend fun state() = NodeState(phase, VaultInfo(level, null), 6u, 10_240u, 64u)
 
@@ -103,6 +121,15 @@ class FakeBridge(var phase: Phase = Phase.NO_PROFILE, var level: VaultLevel = Va
         val PIN = "135792468".toByteArray(Charsets.US_ASCII)
         const val NOW: ULong = 1_800_000_000uL
         val WORDS = listOf("abandon", "orbit", "velvet", "canyon", "lunar", "tiger")
+        val NEARBY = Nearby(
+            peers = listOf(
+                Peer(1u, NOW - 300uL, Meeting(NOW - 240uL, initiator = true, completed = true, received = 2uL, acked = 1uL)),
+                Peer(1u, NOW - 60uL, null),
+            ),
+            recent = listOf(Meeting(NOW - 3_600uL, initiator = false, completed = false, received = 0uL, acked = 0uL)),
+            connectFailures = 1u,
+            largeDeferred = 0u,
+        )
         val ALICE = Contact("aa".repeat(32), "Оля", listOf("brisk", "harbor", "maple", "quiet", "rocket", "sable"), true, true, true)
         val BOB = Contact("bb".repeat(32), null, listOf("cobalt", "meadow", "pixel", "summit", "tunnel", "violet"), false, false, false)
         val STRANGER = Request("cc".repeat(32), listOf("ember", "falcon", "glacier", "honey", "island", "jungle"), 1uL, NOW - 600u, NOW - 600u)

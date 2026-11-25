@@ -1,12 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Маніфест застосунку Qrier (docs/plan-android-app.md, пп. 2, 8, 9). Дозволів немає жодного: мережа, сповіщення
-  й фонова служба — гілка android-lan, камера — cards-v2. Єдиний uses-permission злитого маніфесту додає
-  androidx.core (DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION); тест маніфесту звіряє перелік.
+  Маніфест застосунку Qrier (docs/plan-android-app.md, пп. 2, 8, 9; ADR-0097). Дозволи — рівно перелік ADR-0097,
+  п. 6 (Wi-Fi, фонова служба, сповіщення); камера — гілка cards-v2. Ще один uses-permission злитого маніфесту додає
+  androidx.core (DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION); аудит APK (tools/android-audit.sh) звіряє перелік.
   Резервне копіювання вимкнено чотирма заходами (п. 9); усі файли — у noBackupFilesDir.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Сокети LAN-транспорту. В інтернет застосунок не ходить: транспорт приймає й кличе лише локальні адреси
+         (ADR-0088), DNS- і HTTP-клієнтів немає; гарантію дає код, а не ОС. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Стежити за мережею Wi-Fi (NetworkCallback) і прив'язати до неї процес. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- MulticastLock для mDNS; ще й передумова служби connectedDevice. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Android 17, target 37: доступ до локальної мережі — runtime-дозвіл (план етапу 2, п. 0.2). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- Частковий wake lock на час зустрічі з вимкненим екраном, із тайм-аутом. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".QrierApplication"
@@ -36,6 +51,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Фонова служба вузла, поки профіль відкрито (ADR-0097). Не експортована: дію «Заблокувати» шле
+             PendingIntent самого застосунку. -->
+        <service
+            android:name=".node.NodeService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- Профілі продуктивності (androidx.profileinstaller) не потрібні, а їхній приймач експортований:
              експортованим лишається лише лаунчер (docs/plan-android-app.md, п. 11). -->

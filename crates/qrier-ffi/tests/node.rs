@@ -13,8 +13,8 @@ use common::{
 };
 use qrier_core::profile::Size;
 use qrier_ffi::{
-    DiagnosticKind, FAST, HistoryEntry, NodeEvent, Phase, PinKind, ProfileSizeChoice, QrierError,
-    QrierNode, VaultLevel,
+    DiagnosticKind, FAST, HistoryEntry, NodeEvent, Phase, PinKind, PlatformEvent,
+    ProfileSizeChoice, QrierError, QrierNode, VaultLevel,
 };
 
 const PIN: &str = "481516";
@@ -414,6 +414,117 @@ fn locking_clears_the_diagnostics_ring() {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].kind, DiagnosticKind::Failed);
         assert_eq!(entries[0].detail, "unlock: wrongPin", "лише назва й код");
+    });
+}
+
+/// Події платформи (ADR-0097) — у журнал видом `platform` і лише фіксованим текстом; ворота мережі
+/// приймають стан і на заблокованому профілі, без помилок і без записів від імені Kotlin.
+#[test]
+fn platform_events_go_to_the_journal_as_fixed_words() {
+    let temp = TempDir::new("platform");
+    let (node, _events) = node(&temp, FakeVault::new(VaultLevel::Tee));
+    node.set_network(true);
+    node.set_network(false);
+    assert!(
+        node.diagnostics().is_empty(),
+        "ворота самі в журнал не пишуть"
+    );
+    for event in [
+        PlatformEvent::WifiAvailable,
+        PlatformEvent::WifiLost,
+        PlatformEvent::LocalNetworkGranted,
+        PlatformEvent::LocalNetworkDenied,
+        PlatformEvent::MulticastHeld,
+        PlatformEvent::MulticastFailed,
+        PlatformEvent::ServiceStarted,
+        PlatformEvent::ServiceStopped,
+        PlatformEvent::ServiceStartFailed,
+        PlatformEvent::BackgroundRestricted,
+        PlatformEvent::ProcessBound,
+        PlatformEvent::ProcessBindFailed,
+        PlatformEvent::OwnAnnounceHeard,
+        PlatformEvent::OwnAnnounceNotHeard,
+    ] {
+        node.note_platform(event);
+        let last = node.diagnostics().pop().unwrap();
+        assert_eq!(last.kind, DiagnosticKind::Platform);
+        assert_eq!(last.detail, event.text());
+    }
+    let texts: std::collections::BTreeSet<String> = node
+        .diagnostics()
+        .into_iter()
+        .map(|entry| entry.detail)
+        .collect();
+    assert_eq!(texts.len(), 14, "кожна подія — свій текст");
+    assert!(
+        texts
+            .iter()
+            .all(|text| !text.chars().any(|c| c.is_ascii_digit())),
+        "без чисел і адрес: {texts:?}"
+    );
+}
+
+/// Справжній LAN-транспорт за воротами (ADR-0097): профіль відкривається без мережі; ворота, відчинені
+/// Kotlin, запускають транспорт, і він чує власний анонс; зачинені — зупиняють; профіль працює далі.
+#[test]
+fn the_wifi_gate_starts_and_stops_the_real_lan_transport() {
+    runtime().block_on(async {
+        let temp = TempDir::new("wifi");
+        let recorder = Arc::new(Recorder::default());
+        let node = QrierNode::for_tests_with_wifi(
+            temp.config(),
+            FakeVault::new(VaultLevel::Tee),
+            recorder,
+            FILE_LEN,
+        )
+        .unwrap();
+        node.create(
+            pin(PIN),
+            ProfileSizeChoice::M256,
+            Arc::new(Progress::default()),
+        )
+        .await
+        .unwrap();
+        let wifi = |node: &QrierNode| -> Vec<String> {
+            node.diagnostics()
+                .into_iter()
+                .filter(|entry| entry.kind == DiagnosticKind::Wifi)
+                .map(|entry| entry.detail)
+                .collect()
+        };
+        let until = |node: &Arc<QrierNode>, what: &'static str| {
+            let node = Arc::clone(node);
+            async move {
+                for _ in 0..200 {
+                    if wifi(&node).iter().any(|detail| detail == what) {
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                panic!("у журналі немає «{what}»: {:?}", wifi(&node));
+            }
+        };
+        until(&node, "чекає на мережу").await;
+        assert_eq!(node.discovery(), Some(false));
+        node.set_network(true);
+        until(&node, "запущено").await;
+        for _ in 0..200 {
+            if node.discovery() == Some(true) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(node.discovery(), Some(true), "власний анонс почуто");
+        node.set_network(false);
+        until(&node, "зупинено").await;
+        assert_eq!(
+            node.discovery(),
+            Some(false),
+            "ознака скинута разом із транспортом"
+        );
+        // Профіль працює й без мережі.
+        assert!(node.status().await.is_ok());
+        node.lock().await.unwrap();
     });
 }
 

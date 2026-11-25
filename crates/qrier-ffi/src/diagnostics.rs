@@ -50,11 +50,72 @@ pub enum DiagnosticKind {
     Delivered,
     /// TTL власних повідомлень минув.
     Expired,
+    /// Wi-Fi-транспорт за воротами (ADR-0097): запущено, зупинено, збій — лише коди.
+    Wifi,
+    /// Подія платформи від Kotlin ([`PlatformEvent`]).
+    Platform,
+}
+
+/// Подія платформи для журналу (ADR-0097): стан мережі, дозволів і фонової служби. Лише вид — без адрес, назв
+/// мереж і текстів системних помилок.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum PlatformEvent {
+    /// З'явилася мережа Wi-Fi.
+    WifiAvailable,
+    /// Мережа Wi-Fi зникла.
+    WifiLost,
+    /// Дозвіл на локальну мережу дано.
+    LocalNetworkGranted,
+    /// Дозволу на локальну мережу немає.
+    LocalNetworkDenied,
+    /// MulticastLock узято.
+    MulticastHeld,
+    /// MulticastLock узяти не вдалося.
+    MulticastFailed,
+    /// Фонова служба стартувала.
+    ServiceStarted,
+    /// Фонова служба зупинилася.
+    ServiceStopped,
+    /// Система не дала стартувати фоновій службі.
+    ServiceStartFailed,
+    /// Система обмежує застосунок у фоні.
+    BackgroundRestricted,
+    /// Процес прив'язано до мережі Wi-Fi.
+    ProcessBound,
+    /// Прив'язати процес до мережі Wi-Fi не вдалося.
+    ProcessBindFailed,
+    /// Після відчинення воріт транспорт почув власний анонс.
+    OwnAnnounceHeard,
+    /// За 20 с після відчинення воріт транспорт не почув власного анонсу.
+    OwnAnnounceNotHeard,
+}
+
+impl PlatformEvent {
+    /// Текст запису журналу.
+    #[must_use]
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::WifiAvailable => "Wi-Fi є",
+            Self::WifiLost => "Wi-Fi немає",
+            Self::LocalNetworkGranted => "дозвіл на локальну мережу дано",
+            Self::LocalNetworkDenied => "дозволу на локальну мережу немає",
+            Self::MulticastHeld => "MulticastLock узято",
+            Self::MulticastFailed => "MulticastLock не вдалося",
+            Self::ServiceStarted => "служба стартувала",
+            Self::ServiceStopped => "служба зупинилася",
+            Self::ServiceStartFailed => "служба не стартувала",
+            Self::BackgroundRestricted => "система обмежує у фоні",
+            Self::ProcessBound => "процес прив'язано до Wi-Fi",
+            Self::ProcessBindFailed => "прив'язати процес до Wi-Fi не вдалося",
+            Self::OwnAnnounceHeard => "власний анонс почуто",
+            Self::OwnAnnounceNotHeard => "власного анонсу не чути",
+        }
+    }
 }
 
 impl DiagnosticKind {
     #[cfg(any(feature = "debug-diagnostics", test))]
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 16] = [
         Self::Opened,
         Self::Locked,
         Self::Stopped,
@@ -69,6 +130,8 @@ impl DiagnosticKind {
         Self::HandedOver,
         Self::Delivered,
         Self::Expired,
+        Self::Wifi,
+        Self::Platform,
     ];
 
     /// Стала назва: для файлу журналу.
@@ -89,6 +152,8 @@ impl DiagnosticKind {
             Self::HandedOver => "handedOver",
             Self::Delivered => "delivered",
             Self::Expired => "expired",
+            Self::Wifi => "wifi",
+            Self::Platform => "platform",
         }
     }
 

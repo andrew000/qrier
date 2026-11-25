@@ -26,6 +26,7 @@ import io.github.qrier_dev.qrier.ffi.VaultLevel
 import io.github.qrier_dev.qrier.ui.Actions
 import io.github.qrier_dev.qrier.ui.Clock
 import io.github.qrier_dev.qrier.ui.Local
+import io.github.qrier_dev.qrier.ui.PermissionKind
 import io.github.qrier_dev.qrier.ui.PinFlow
 import io.github.qrier_dev.qrier.ui.PinFlowKind
 import io.github.qrier_dev.qrier.ui.QrierApp
@@ -237,6 +238,9 @@ class LayoutTest {
             "діагностика" to { go(Screen.Unlock, Screen.Diagnostics, base = locked.copy(diagnostics = FakeBridge().diagnostics())) },
             "ліцензії" to { go(Screen.Conversations, Screen.Settings, Screen.Licenses) },
             "про застосунок" to { go(Screen.Conversations, Screen.Settings, Screen.About) },
+            "вузли поруч" to { go(Screen.Conversations, Screen.Nearby, base = full.copy(nearby = FakeBridge.NEARBY, discovery = true)) },
+            "дозвіл: мережа" to { go(Screen.Conversations, Screen.Permission(PermissionKind.LOCAL_NETWORK)) },
+            "дозвіл: сповіщення" to { go(Screen.Conversations, Screen.Permission(PermissionKind.NOTIFICATIONS)) },
         )
         go(Screen.Intro, base = noProfile)
         show()

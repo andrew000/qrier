@@ -10,7 +10,7 @@
     <!-- Вступ -->
     <string name="intro_title">Qrier</string>
     <string name="intro_text">Месенджер без інтернету, облікових записів і серверів. Повідомлення ходять від телефона до телефона й через тих, хто поруч, — зашифровані так, що кур\'єри не бачать ні тексту, ні адресата.</string>
-    <string name="intro_now">Поки що це лише профіль і картки: зв\'язок через Wi-Fi і Bluetooth з\'явиться в наступних версіях. Повідомлення стають у чергу й чекають.</string>
+    <string name="intro_now">Зв\'язок — через Wi-Fi у локальній мережі, без виходу в інтернет; Bluetooth з\'явиться в наступних версіях. Без мережі повідомлення стають у чергу й чекають.</string>
     <string name="intro_no_cloud">Застосунок не має доступу до інтернету й нічого не надсилає ні нам, ні комусь іншому. Резервних копій немає: профіль живе лише на цьому телефоні.</string>
     <string name="intro_next">Створити профіль</string>
     <string name="intro_accessibility">Застосунок свідомо недоступний для екранних читачів: екран PIN, тексти й контакти приховано від служб спеціальних можливостей.</string>
@@ -114,7 +114,7 @@
     <string name="storage_used">Заповнено %1$d%% (%2$s з %3$s); на телефоні профіль займає %4$s</string>
     <string name="presence">Присутність</string>
     <string name="passive">Пасивний режим</string>
-    <string name="passive_note">Пасивний вузол не оголошує себе в мережі. Діятиме, коли з\'явиться зв\'язок.</string>
+    <string name="passive_note">Пасивний вузол не оголошує себе в мережі: інші його не знаходять, але він сам з\'єднується з тими, хто оголошується.</string>
     <string name="locking">Блокування</string>
     <string name="locking_note">Блокування закриває профіль: ключі зникають із пам\'яті, тексти з екрана — теж.</string>
     <string name="lock_now">Заблокувати зараз</string>
@@ -145,7 +145,7 @@
     <string name="about">Про застосунок</string>
     <string name="licenses">Ліцензії</string>
     <string name="about_text">Qrier %1$s. Вільне програмне забезпечення за ліцензією MIT.</string>
-    <string name="about_network">Мережі цей застосунок не має: у маніфесті немає жодного дозволу. Гарантію дає код, а не ОС: дозволи можна перевірити в «Налаштування → Програми → Qrier → Дозволи».</string>
+    <string name="about_network">Мережа — лише локальна: застосунок з\'єднується тільки з адресами вашої Wi-Fi-мережі, не має DNS- і HTTP-клієнтів і не ходить в інтернет. Гарантію дає код застосунку, а не ОС: дозвіл «Інтернет» Android дає будь-якому застосунку з мережею. Дозволи видно в «Налаштування → Програми → Qrier → Дозволи».</string>
     <string name="vault_level">Сховище ключа</string>
 
     <!-- Діагностика -->
@@ -172,4 +172,53 @@
         <item quantity="many">%d повідомлень</item>
         <item quantity="other">%d повідомлення</item>
     </plurals>
+    <!-- Мережа (гілка android-lan, ADR-0097) -->
+    <string name="channel_service">Вузол працює</string>
+    <string name="channel_messages">Нові повідомлення</string>
+    <string name="notification_message">Нове повідомлення</string>
+    <string name="nearby_title">Вузли поруч</string>
+    <string name="nearby_note">Вузли знають одне одного лише за випадковими мітками, що змінюються кожні 15 хвилин: тут не видно, хто саме поруч. Будь-який із них може бути кур\'єром для ваших повідомлень.</string>
+    <string name="nearby_none">Зараз нікого не видно.</string>
+    <string name="nearby_found">Wi-Fi, знайдено о %1$s</string>
+    <string name="nearby_recent">Нещодавні зустрічі</string>
+    <string name="nearby_meeting">%1$s: %2$s, %3$s; отримано %4$d, підтверджено %5$d</string>
+    <string name="meeting_done">завершена</string>
+    <string name="meeting_broken">обірвана</string>
+    <string name="meeting_dialer">кликав цей телефон</string>
+    <string name="meeting_listener">кликали цей телефон</string>
+    <string name="nearby_failures">Невдалих з\'єднань: %1$d</string>
+    <string name="nearby_deferred">Великих повідомлень чекає кращого зв\'язку: %1$d</string>
+    <string name="network_local_only">Мережа — лише локальна: застосунок з\'єднується тільки з адресами вашої Wi-Fi-мережі й не ходить в інтернет. Цю гарантію дає код застосунку, а не система Android: дозвіл «Інтернет» Android дає будь-якому застосунку з мережею.</string>
+    <string name="net_no_wifi">Wi-Fi вимкнено або телефон не підключено до мережі. Qrier працює як блокнот: повідомлення чекають у черзі.</string>
+    <string name="net_no_permission">Немає дозволу на локальну мережу (група «Пристрої поблизу»). Без нього Qrier не бачить інших вузлів і працює як блокнот.</string>
+    <string name="net_not_running">Вузол не працює у фоні: служба не запустилася. Відкрийте застосунок, коли він на екрані, або заблокуйте й розблокуйте профіль.</string>
+    <string name="net_give_permission">Дати дозвіл</string>
+    <string name="net_deaf">Телефон не чує навіть власного оголошення в мережі, тож інші вузли його теж не знайдуть.</string>
+    <string name="net_deaf_more">Що перевірити</string>
+    <string name="net_deaf_less">Згорнути</string>
+    <string name="nearby_now">Видно зараз</string>
+    <string name="nearby_counters">Лічильники</string>
+    <string-array name="net_deaf_steps">
+        <item>Телефон і інші пристрої — в одній Wi-Fi-мережі, а не в гостьовій: гостьові мережі часто ізолюють пристрої один від одного.</item>
+        <item>Вимкніть «Енергозбереження» і перевірте, що для Qrier у «Налаштування → Програми → Qrier → Акумулятор» обрано «Без обмежень».</item>
+        <item>У налаштуваннях роутера вимкніть ізоляцію клієнтів (AP isolation), якщо вона є.</item>
+        <item>Вимкніть і ввімкніть Wi-Fi. Якщо не допомогло — заблокуйте й відкрийте профіль знову.</item>
+    </string-array>
+    <string name="network_section">Мережа й робота у фоні</string>
+    <string name="net_status">Стан мережі</string>
+    <string name="net_status_open">Wi-Fi: вузол працює в мережі</string>
+    <string name="background">Робота у фоні</string>
+    <string name="background_ok">Система не обмежує Qrier у фоні.</string>
+    <string name="background_optimized">Оптимізація батареї ввімкнена: з вимкненим екраном система може призупиняти Qrier. Для кур\'єра оберіть «Без обмежень».</string>
+    <string name="background_restricted">Система обмежує Qrier у фоні: з вимкненим екраном він не прийматиме й не переноситиме повідомлень.</string>
+    <string name="background_settings">Налаштування застосунку в системі</string>
+    <string name="notifications_off">Сповіщення вимкнено: про нові повідомлення Qrier не повідомить.</string>
+    <string name="permission_allow">Дозволити</string>
+    <string name="permission_later">Не зараз</string>
+    <string name="permission_notifications_title">Сповіщення</string>
+    <string name="permission_notifications_text">Поки профіль відкрито, Qrier працює у фоні й показує два сповіщення: постійне — що вузол працює, з кнопкою «Заблокувати»; і «Нове повідомлення», коли воно прийшло. Ні імен, ні текстів у сповіщеннях немає, на екрані блокування їх не видно.</string>
+    <string name="permission_notifications_without">Без дозволу вузол однаково працює у фоні, але про нові повідомлення ви дізнаєтеся, лише відкривши застосунок.</string>
+    <string name="permission_network_title">Локальна мережа</string>
+    <string name="permission_network_text">Щоб знаходити інші вузли у вашій Wi-Fi-мережі й обмінюватися з ними повідомленнями, Android 17 вимагає дозволу на локальну мережу. В інтернет Qrier не ходить: він з\'єднується лише з адресами локальної мережі.</string>
+    <string name="permission_network_without">Без дозволу Qrier працює як блокнот: профіль, картки й повідомлення в черзі є, але зв\'язку немає. Дозвіл можна дати пізніше в «Вузли поруч».</string>
 </resources>

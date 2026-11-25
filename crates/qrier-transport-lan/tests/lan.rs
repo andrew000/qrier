@@ -467,6 +467,28 @@ async fn own_announcement_alone_sets_the_heard_flag() {
     assert!(found.is_ok(), "власний анонс не почуто за {WAIT:?}");
 }
 
+/// Чужа ознака «чули mDNS» (`set_heard`, ADR-0097): ставиться саме вона, а не та, що була в транспорті.
+#[tokio::test(flavor = "current_thread")]
+async fn a_shared_heard_flag_is_the_one_that_gets_set() {
+    let mut a = LanTransport::new(Presence::Announce, Limits::default()).unwrap();
+    let own_flag = a.heard();
+    let shared = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    a.set_heard(std::sync::Arc::clone(&shared));
+    assert!(std::sync::Arc::ptr_eq(&a.heard(), &shared));
+    a.set_identity([0xd2; 16]).unwrap();
+    let found = timeout(WAIT, async {
+        while !shared.load(std::sync::atomic::Ordering::Relaxed) {
+            let _ = timeout(Duration::from_millis(200), a.next_event()).await;
+        }
+    })
+    .await;
+    assert!(found.is_ok(), "власний анонс не почуто за {WAIT:?}");
+    assert!(
+        !own_flag.load(std::sync::atomic::Ordering::Relaxed),
+        "стара ознака не змінюється"
+    );
+}
+
 /// Правило лише локальних адрес (ADR-0088): на публічну адресу транспорт навіть не пробує з'єднатися, а
 /// з петлевою — ні в один бік, якщо тести її не дозволили. `PeerAddr` будується вручну, бо `encode` лише
 /// форматує, а не перевіряє.

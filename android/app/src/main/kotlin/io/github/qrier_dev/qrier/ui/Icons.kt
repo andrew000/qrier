@@ -161,4 +161,24 @@ object QIcons {
     val Done = icon("done") {
         moveTo(5f, 12.5f); lineTo(10f, 17.5f); lineTo(19f, 7.5f)
     }
+
+    val Wifi = icon("wifi") {
+        moveTo(2f, 9f); arcToRelative(14f, 14f, 0f, false, true, 20f, 0f)
+        moveTo(5f, 12.5f); arcToRelative(9.5f, 9.5f, 0f, false, true, 14f, 0f)
+        moveTo(8.5f, 16f); arcToRelative(5f, 5f, 0f, false, true, 7f, 0f)
+        moveTo(12f, 20f); lineTo(12.01f, 20f)
+    }
+
+    val Bell = icon("bell") {
+        moveTo(6f, 8f); arcToRelative(6f, 6f, 0f, false, true, 12f, 0f)
+        curveTo(18f, 15f, 21f, 17f, 21f, 17f); lineTo(3f, 17f)
+        curveTo(3f, 17f, 6f, 15f, 6f, 8f)
+        moveTo(10.3f, 21f); arcToRelative(1.94f, 1.94f, 0f, false, false, 3.4f, 0f)
+    }
+
+    val Info = icon("info") {
+        moveTo(12f, 2f); arcToRelative(10f, 10f, 0f, true, true, 0f, 20f); arcToRelative(10f, 10f, 0f, true, true, 0f, -20f)
+        moveTo(12f, 16f); lineTo(12f, 12f)
+        moveTo(12f, 8f); lineTo(12.01f, 8f)
+    }
 }
