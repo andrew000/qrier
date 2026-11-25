@@ -33,9 +33,13 @@ services:
   ci:
     <<: *image
     working_dir: /workspace
+    # Запобіжник місця (tools/disk-guard.sh) на старті `just ci` дивиться на диск даних Docker, як у dev.
+    environment:
+      QRIER_DISK_PROBE: ${QRIER_DISK_PROBE:-}
     volumes:
       - .:/workspace:ro
       - /var/run/docker.sock:/var/run/docker.sock
+      - ${QRIER_DISK_PROBE:-./dist}:/host-disk:ro
 
   # Лише профільний прогін симулятора (just sim-profile): perf потребує CAP_SYS_ADMIN, тому окремий
   # сервіс, а не dev. Збірка з кадрами стека йде в окремий target, щоб не чіпати робочий.

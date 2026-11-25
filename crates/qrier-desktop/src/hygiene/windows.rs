@@ -15,7 +15,7 @@ use windows_sys::Win32::System::Diagnostics::Debug::{
 };
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR,
+    GetWindowDisplayAffinity, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR,
 };
 
 /// `CF_UNICODETEXT` (`Win32_System_Ole`, тут — числом, щоб не тягнути ще одну функцію крейта).
@@ -38,6 +38,15 @@ pub(super) fn exclude_from_capture(hwnd: isize) -> bool {
         SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) != 0
             || SetWindowDisplayAffinity(hwnd, WDA_MONITOR) != 0
     }
+}
+
+/// Що ОС каже про вікно: `WDA_NONE` (0), `WDA_MONITOR` (1) чи `WDA_EXCLUDEFROMCAPTURE` (0x11); `None` — не
+/// вдалося прочитати.
+pub(super) fn display_affinity(hwnd: isize) -> Option<u32> {
+    let mut affinity = 0u32;
+    // SAFETY: `hwnd` — вікно цього процесу; `affinity` живе на час виклику.
+    let ok = unsafe { GetWindowDisplayAffinity(hwnd as HWND, &raw mut affinity) } != 0;
+    ok.then_some(affinity)
 }
 
 /// Формат буфера за назвою; 0 — не зареєстровано.
@@ -160,9 +169,7 @@ pub(super) fn no_crash_reports() {
 
 #[cfg(test)]
 mod tests {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, GetWindowDisplayAffinity,
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow};
 
     use super::*;
 
@@ -189,13 +196,10 @@ mod tests {
         };
         assert!(!hwnd.is_null(), "тестове вікно не створено");
         assert!(exclude_from_capture(hwnd as isize));
-        let mut affinity = 0u32;
-        // SAFETY: `hwnd` — щойно створене вікно; `affinity` живе на час виклику.
-        assert_ne!(
-            unsafe { GetWindowDisplayAffinity(hwnd, &raw mut affinity) },
-            0
+        assert_eq!(
+            display_affinity(hwnd as isize),
+            Some(WDA_EXCLUDEFROMCAPTURE)
         );
-        assert_eq!(affinity, WDA_EXCLUDEFROMCAPTURE);
         // SAFETY: вікно створено цим тестом.
         unsafe { DestroyWindow(hwnd) };
     }

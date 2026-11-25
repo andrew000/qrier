@@ -10,6 +10,10 @@ set windows-shell := ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypas
 # Локальний .env (QRIER_DISK_PROBE): на хості його бачить tools/disk-guard.sh, у контейнері його вже передає compose.
 set dotenv-load
 
+# Копія сталого debug-ключа Android (рішення власника 2026-11-25): каталог із qrier-android-debug.keystore на хості;
+# задається в .env. Без неї android-key-check і android-apk відмовляють.
+keys_backup := env_var_or_default("QRIER_KEYS_BACKUP", "QRIER_KEYS_BACKUP-не-задано")
+
 default:
     @just --list
 
@@ -204,13 +208,22 @@ measure seed="1":
 # MUTATION_TEST_TIMEOUT 120 с, модельні MUTATION_MODEL_TIMEOUT 300 с. Стан: dist/mutation-progress.txt
 # Лише цей рецепт вмикає мутаційний режим: файли тестів у /dev/shm (ADR-0035).
 mutation *args:
+    bash tools/disk-guard.sh "мутації"
     bash docs/research/mutation/run.sh {{ args }}
 
-# Перевірка місця на диску даних Docker (tools/disk-guard.sh, поріг 30 ГіБ): перед важкою збіркою вручну,
-# наприклад перед перезбіркою образу. Запуск на хості (`just disk`, з PowerShell чи Git Bash) або в контейнері
-# (`docker compose run --rm dev just disk`); диск той самий — із QRIER_DISK_PROBE.
+# Вільне місце на диску даних Docker і скільки займає Docker: віртуальний диск (*.vhdx), образи, томи, кеш
+# збірки (tools/disk-report.sh, рішення власника 2026-11-25). Потім запобіжник tools/disk-guard.sh (поріг
+# 30 ГіБ): код 1, якщо місця менше. Запуск на хості (з PowerShell чи Git Bash); диск — із QRIER_DISK_PROBE.
 disk:
-    bash tools/disk-guard.sh "ручна перевірка"
+    bash tools/disk-report.sh
+
+# Прибирає лише кеш збірки образів і завислі образи (без тегу). Томи (кеші Cargo й Gradle, мутаційні збірки,
+# debug-ключ) не чіпає. Автоматично його не викликає жоден рецепт (рішення власника 2026-11-25). Місце
+# повертається всередину віртуального диска Docker, а не на диск хоста (docs/overview.md, «Місце на диску»).
+docker-prune:
+    docker builder prune --force
+    docker image prune --force
+    bash tools/disk-report.sh
 
 # Видаляє том мутаційних збірок (запуск на хості)
 mutation-clean:
@@ -309,7 +322,7 @@ _ffi-bindings:
 
 [private]
 _ffi-test: _ffi-bindings
-    cd android/bindings-test && gradle --offline --console=plain -PqrierLib="$(cat build/qrier-lib-dir)" test
+    cd android/bindings-test && gradle --offline --console=plain -PqrierLib="$(cat build/qrier-lib-dir)" test --rerun
 
 [private]
 _ffi-deps: _ffi-bindings
@@ -360,7 +373,7 @@ android-check:
 
 [private]
 _android-check: _android-app-native _android-app-licenses _android-host-lib
-    cd android && gradle --offline --console=plain :lint-rules:test :app:lintDebug :app:lintRelease :app:testDebugUnitTest -PqrierLib="$(cat app/build/qrier/host-lib-dir)"
+    cd android && gradle --offline --console=plain :lint-rules:test :app:lintDebug :app:lintRelease :app:testDebugUnitTest --rerun -PqrierLib="$(cat app/build/qrier/host-lib-dir)"
 
 # libqrier_ffi.so для JVM (linux-x86_64) з тими самими фічами, що й debug-збірка застосунку (debug-diagnostics), щоб
 # прив'язки debug-варіанта збігалися з нею: тест симетрії моделі над справжнім містком (ADR-0098, TwinsTest).
@@ -385,18 +398,27 @@ _android-shots: _android-app-native _android-app-licenses
     dir="$PWD/docs/ui/android" && cd android && gradle --offline --console=plain :app:testDebugUnitTest --tests '*ShotsTest' -PqrierShots="$dir"
     ls docs/ui/android
 
-# Debug-APK, підписаний сталим debug-ключем із тому android-keys, і unsigned release-APK — у dist/android/ із SHA-256
-android-apk:
+# Debug-APK, підписаний сталим debug-ключем із тому android-keys, і unsigned release-APK — у dist/android/ із SHA-256.
+# Спершу android-key-check: без ключа в томі чи з іншим ключем APK не збирається.
+android-apk: android-key-check
     docker compose run --rm android just _android-apk
+
+# Ключ у томі android-keys — той самий, що в копії власника (QRIER_KEYS_BACKUP у .env): відбитки сертифіката
+# однакові. Тому чи копії немає, відбитки різні — відмова; новий ключ не створюється ніколи (рішення власника
+# 2026-11-25). Друкуються лише відбитки. Запуск на хості; копія монтується лише для читання.
+android-key-check:
+    docker compose run --rm -v "{{ keys_backup }}:/backup:ro" android bash tools/android-key-check.sh
 
 [private]
 _android-apk: _android-app-native _android-app-licenses
     #!/usr/bin/env bash
     set -euo pipefail
     key=/android-keys/debug.keystore
+    # Ключ ніколи не створюється сам: новий ключ — новий підпис, APK не встановиться поверх наявного, профіль на
+    # телефоні загубиться (рішення власника 2026-11-25). Відновлення — з копії (just android-key-check).
     if [ ! -f "$key" ]; then
-        # Один раз на томі; ніколи в репозиторії, образі чи журналах (AGENTS.md §3).
-        keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Qrier debug" > /dev/null
+        echo "у томі android-keys немає debug-ключа: відновіть його з копії (docs/overview.md, «Debug-ключ Android»)" >&2
+        exit 1
     fi
     (cd android && gradle --offline --console=plain :app:assembleDebug :app:assembleRelease -PqrierDebugKeystore="$key")
     commit=$(git -c safe.directory=/workspace rev-parse --short HEAD)
@@ -408,6 +430,7 @@ _android-apk: _android-app-native _android-app-licenses
 # Відтворюваність unsigned release-APK (К5): дві збірки з нуля (--rerun-tasks) над тими самими .so і порівняння
 # sha256. Самі .so двічі відтворювані окремо (just android-repro).
 android-apk-repro:
+    bash tools/disk-guard.sh "android-apk-repro"
     docker compose run --rm android just _android-apk-repro
 
 [private]
@@ -575,6 +598,7 @@ check: versions-check fmt clippy boundaries windows test deny doc fuzz-build
 
 # Локальний прогін GitHub Actions у тому самому образі: docker compose run --rm ci just ci
 ci:
+    bash tools/disk-guard.sh "ci"
     act workflow_dispatch -j check --var ACT=true --pull=false -P ubuntu-latest=qrier-dev:local --container-daemon-socket -
 
 # Два контейнери в окремій docker-мережі (запуск на хості): mDNS, зустріч TCP, доставка в обидва боки й ACK;
@@ -648,6 +672,7 @@ build-linux:
 
 # Дві чисті release-збірки і порівняння sha256 (запуск на хості)
 build-repro:
+    bash tools/disk-guard.sh "build-repro"
     docker compose build repro
     docker compose run --rm repro just _repro-clean
     docker compose run --rm repro just _repro-once a

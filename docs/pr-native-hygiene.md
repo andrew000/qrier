@@ -32,7 +32,7 @@
 - `qrier-core/tests/crash.rs`: після `harden_process` процес не `dumpable`, межа core dump 0 (до виклику — `dumpable`).
 - `qrier-desktop/tests/hygiene.rs`: Ctrl+A, Ctrl+C у полі під `Private` → наш запис і прибирання рівно після строку, один раз. Без `Private` тест падає (перевірено). `PROTECT_WINDOW` лише для випускної збірки під Windows. На Windows тест буфера — лише з `QRIER_CLIPBOARD_TEST=1`, бо буфер хоста синхронізує віддалений доступ; без неї — видимий пропуск.
 - `hygiene::windows` (Windows): тестове вікно отримує `WDA_EXCLUDEFROMCAPTURE`; формати буфера реєструються; режим помилок.
-- **Аудит:** `just build-windows` вимагає в `qrier-desktop.exe` імпорти `SetWindowDisplayAffinity`, `SetClipboardData`, `SetErrorMode`.
+- **Аудит:** `just build-windows` запускає випускний `qrier-desktop.exe` на 5 с і вимагає від ОС `GetWindowDisplayAffinity = 0x11`. Перевірено в обидва боки: з вимкненим захистом рецепт падає (`affinity=0x0`). Перевірка імпортів, яку спершу додано, нічого не доводила (імпорт лишається й без виклику) — замінено.
 - **Мутації:** `core/crash` (3 нові), `desktop/hygiene/mod` (5 нових).
 
 ## Перевірки

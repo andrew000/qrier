@@ -129,6 +129,7 @@
 | `QRIER_DESKTOP_DIR` | каталог даних |
 | `QRIER_DESKTOP_THEME=dark` | темна тема на старті |
 | `QRIER_DESKTOP_EXIT_AFTER=<с>` | закрити вікно самому (перевірка запуску) |
+| `QRIER_DESKTOP_PROTECTION_REPORT=<файл>` | записати після старту, що ОС каже про вікно (`protect_window=… affinity=…`); аудит `just build-windows` (ADR-0100) |
 | `ICED_BACKEND` | рендерер |
 
 ## Тести
