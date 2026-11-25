@@ -149,6 +149,8 @@ IF DENIED: лишається лише обробник паніки (п. 1 «З
   - На Windows тест чіпав би справжній буфер хоста, а його може синхронізувати програма віддаленого доступу. Тож там тест іде лише з `QRIER_CLIPBOARD_TEST=1`, а без неї — пропуск, видимий у підсумку `just test-windows`.
 - **Модуль `hygiene::windows`** (лише Windows): невидиме тестове вікно отримує `WDA_EXCLUDEFROMCAPTURE` (перевірка — `GetWindowDisplayAffinity`); формати буфера реєструються; режим помилок має `SEM_NOGPFAULTERRORBOX`.
 - **Аудит випускної збірки** (`just build-windows`).
-  - `qrier-desktop.exe` мусить імпортувати `SetWindowDisplayAffinity`, `SetClipboardData` і `SetErrorMode`.
-  - Виклик `SetWindowDisplayAffinity` стоїть під сталою `PROTECT_WINDOW`. Випускна збірка з LTO викидає гілку з хибною сталою. Якщо захист вимкнути, імпорт зникне, і рецепт упаде.
+  - Рецепт запускає зібраний `qrier-desktop.exe` з порожнім тимчасовим каталогом даних, виходом за 5 с і змінною `QRIER_DESKTOP_PROTECTION_REPORT`. Застосунок пише у файл, що ОС каже про його вікно (`GetWindowDisplayAffinity`).
+  - Вимога — `protect_window=true affinity=0x11` (`WDA_EXCLUDEFROMCAPTURE`), інакше рецепт падає.
+  - Перевірено в обидва боки: звичайна збірка — `affinity=0x11`; збірка з `PROTECT_WINDOW = false` — рецепт падає з `affinity=0x0`.
+  - Спершу аудит шукав в exe імпорт `SetWindowDisplayAffinity`, але імпорт лишався й тоді, коли виклик вимкнено (перевірено). Тож від цього відмовились.
 - **Ручні перевірки** — протокол етапу 1, розділ 11, пп. 4–7.

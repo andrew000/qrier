@@ -9,8 +9,8 @@
 #    `qrier-desktop.exe` — інструкція AESENC. Чого бракує — помилка рецепта. openssl-src не перезбирає OpenSSL,
 #    коли змінюється лише NASM, тож збірку `no-asm` у кеші виявляє саме ця перевірка; тоді OpenSSL
 #    перезбирається один раз (`cargo clean -p openssl-sys`).
-# 5. Перевіряє гігієну випускної збірки: `qrier-desktop.exe` імпортує SetWindowDisplayAffinity (вікно поза
-#    знімками екрана й Recall), SetClipboardData і SetErrorMode (ADR-0100).
+# 5. Перевіряє гігієну випускної збірки: запускає `qrier-desktop.exe` на 5 с із тимчасовим каталогом даних і
+#    вимагає, щоб ОС бачила його вікно як WDA_EXCLUDEFROMCAPTURE (ADR-0100).
 # 6. Друкує SHA-256 і версії інструментів (tools/build-windows-report.ps1).
 #
 # OpenSSL налаштовує Windows-perl з OPENSSL_SRC_PERL (tools/windows-shell.ps1), а не perl MSYS, який стоїть
@@ -129,14 +129,25 @@ if ($problem) {
 }
 
 # 5. Гігієна випускної збірки (рішення власника 2026-11-25, ADR-0100): вікно ховається від знімків екрана й Recall
-#    лише у випускній збірці, тож `qrier-desktop.exe` мусить імпортувати SetWindowDisplayAffinity (виклик є лише
-#    під `not(debug_assertions)`), а буфер і WER — у всіх збірках: SetClipboardData, SetErrorMode.
-foreach ($import in 'SetWindowDisplayAffinity', 'SetClipboardData', 'SetErrorMode') {
-    if (-not (Find-Bytes $script:DesktopExe ([System.Text.Encoding]::ASCII.GetBytes($import)))) {
-        Fail "у qrier-desktop.exe немає імпорту $import: гігієна випускної збірки не ввімкнена (ADR-0100)"
-    }
+#    лише у випускній збірці. Імпорт SetWindowDisplayAffinity цього не доводить: він лишається в exe і тоді, коли
+#    виклик вимкнено (перевірено). Тож exe запускається: порожній тимчасовий каталог даних, вихід сам за 5 с, і
+#    застосунок пише, що ОС каже про його вікно (GetWindowDisplayAffinity). Вимога — 0x11 (WDA_EXCLUDEFROMCAPTURE).
+$auditDir = Join-Path ([System.IO.Path]::GetTempPath()) ("qrier-audit-" + [System.Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $auditDir | Out-Null
+$report = Join-Path $auditDir 'protection.txt'
+$env:QRIER_DESKTOP_DIR = Join-Path $auditDir 'data'
+$env:QRIER_DESKTOP_EXIT_AFTER = '5'
+$env:QRIER_DESKTOP_PROTECTION_REPORT = $report
+$process = Start-Process -FilePath $script:DesktopExe -PassThru
+$finished = $process.WaitForExit(60000)
+Remove-Item Env:\QRIER_DESKTOP_DIR, Env:\QRIER_DESKTOP_EXIT_AFTER, Env:\QRIER_DESKTOP_PROTECTION_REPORT
+if (-not $finished) { $process.Kill(); Remove-Item -Recurse -Force $auditDir; Fail 'qrier-desktop.exe не закрився сам за 60 с (аудит гігієни)' }
+$text = if (Test-Path -LiteralPath $report) { (Get-Content -LiteralPath $report -Raw).Trim() } else { '' }
+Remove-Item -Recurse -Force $auditDir
+if ($text -ne 'protect_window=true affinity=0x11') {
+    Fail "вікно випускної збірки не сховане від знімків: «$text», а треба «protect_window=true affinity=0x11» (ADR-0100)"
 }
-Say '  гігієна: qrier-desktop.exe імпортує SetWindowDisplayAffinity, SetClipboardData, SetErrorMode'
+Say "  гігієна: вікно випускної збірки — WDA_EXCLUDEFROMCAPTURE ($text)"
 
 # 6. Звіт.
 & powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-windows-report.ps1

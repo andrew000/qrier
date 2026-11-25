@@ -276,6 +276,7 @@ fn window_hygiene() -> Task<Message> {
             if hygiene::PROTECT_WINDOW {
                 hygiene::protect_window(window);
             }
+            hygiene::report_protection(window);
         })
         .then(move |()| {
             if hygiene::PROTECT_WINDOW {

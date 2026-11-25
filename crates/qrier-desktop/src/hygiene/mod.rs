@@ -25,9 +25,42 @@ mod windows;
 pub const CLEAR_AFTER: Duration = Duration::from_secs(60);
 
 /// Чи ховається вікно від знімків екрана й Recall: лише випускна збірка під Windows (рішення власника
-/// 2026-11-25). Аудит — `just build-windows` перевіряє, що `qrier-desktop.exe` імпортує
-/// `SetWindowDisplayAffinity`.
+/// 2026-11-25). Аудит — `just build-windows` запускає випускний exe з [`PROTECTION_REPORT_VARIABLE`] і вимагає
+/// у звіті `affinity=0x11` (`WDA_EXCLUDEFROMCAPTURE`).
 pub const PROTECT_WINDOW: bool = cfg!(all(windows, not(debug_assertions)));
+
+/// Змінна середовища: шлях до файлу, куди застосунок після старту запише фактичний стан захисту вікна
+/// (`protect_window=… affinity=…`). Для аудиту `just build-windows`; без змінної нічого не пишеться.
+pub const PROTECTION_REPORT_VARIABLE: &str = "QRIER_DESKTOP_PROTECTION_REPORT";
+
+/// Якщо задано [`PROTECTION_REPORT_VARIABLE`], записує, що ОС каже про вікно: `GetWindowDisplayAffinity` на
+/// Windows, `none` деінде.
+pub fn report_protection(window: &dyn iced::window::Window) {
+    let Some(path) = std::env::var_os(PROTECTION_REPORT_VARIABLE) else {
+        return;
+    };
+    #[cfg(windows)]
+    let affinity = {
+        use iced::window::raw_window_handle::RawWindowHandle;
+        window
+            .window_handle()
+            .ok()
+            .and_then(|handle| match handle.as_raw() {
+                RawWindowHandle::Win32(win32) => windows::display_affinity(win32.hwnd.get()),
+                _ => None,
+            })
+    };
+    #[cfg(not(windows))]
+    let affinity: Option<u32> = {
+        let _ = window;
+        None
+    };
+    let affinity = affinity.map_or_else(|| "none".to_owned(), |value| format!("{value:#x}"));
+    let _ = std::fs::write(
+        path,
+        format!("protect_window={PROTECT_WINDOW} affinity={affinity}\n"),
+    );
+}
 
 /// Наш запис у буфері, який треба прибрати.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
