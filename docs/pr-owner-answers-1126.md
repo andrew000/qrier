@@ -68,6 +68,7 @@ ADR-0092, ревізія 2026-11-25 (друга); `AGENTS.md` §4, §5; `docs/ov
 | Перевірка | Результат |
 | --- | --- |
 | `just check` | зелений; «Пропущено тестів: 0» — fe80 у `dev` пройшов |
-| `just ci` | ЗАПОВНИТИ |
+| `just ci` | «Job succeeded»; у `act` тест fe80 обов'язковий (`QRIER_REQUIRE_FE80=1`) і пройшов |
+| `just android-check` | зелений (`--rerun`) |
 | `just test-windows` | зелений; пропущено 1 — тест буфера без `QRIER_CLIPBOARD_TEST=1` |
 | Знімки | `ui-shots`: змінилась довідка (`8b-responsibility`). `android-shots`: довідка Android поміщає новий текст VPN нижче видимої частини, знімки без змін |
