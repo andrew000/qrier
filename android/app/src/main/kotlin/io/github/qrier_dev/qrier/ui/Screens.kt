@@ -769,7 +769,7 @@ fun MyCardScreen(state: UiState, actions: Actions) {
     Page(topBar = { QTopBar(stringResource(R.string.my_card), onBack = { actions.back() }) }) { padding ->
         ScrollBody(padding) {
             if (state.fingerprint.isEmpty()) {
-                FingerprintCard(stringResource(R.string.my_fingerprint), List(6) { "······" })
+                FingerprintCard(stringResource(R.string.my_fingerprint), List(12) { "······" })
             } else {
                 FingerprintCard(stringResource(R.string.my_fingerprint), state.fingerprint, stringResource(R.string.my_fingerprint_note))
             }
@@ -871,7 +871,7 @@ fun RequestsScreen(state: UiState, actions: Actions) {
                     )
                 }
                 items(state.requests, key = { it.nodeId }) { request ->
-                    val name = request.fingerprint.take(2).joinToString(" ")
+                    val name = request.fingerprint.take(2).joinToString(" ").ifEmpty { stringResource(R.string.request_unknown) }
                     Row(
                         modifier = Modifier.animated(this).fillMaxWidth().height(ROW_HEIGHT)
                             .clickable { actions.open(Screen.Request(request.nodeId)) }.padding(horizontal = 16.dp),
@@ -927,7 +927,12 @@ fun RequestScreen(state: UiState, node: String, actions: Actions) {
                 Text(stringResource(R.string.request_explain), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             item(key = "fingerprint") {
-                FingerprintCard(stringResource(R.string.request_fingerprint), request?.fingerprint ?: List(6) { "······" })
+                val words = request?.fingerprint.orEmpty()
+                if (words.isEmpty()) {
+                    FingerprintCard(stringResource(R.string.request_fingerprint), List(12) { "······" }, stringResource(R.string.fingerprint_computing))
+                } else {
+                    FingerprintCard(stringResource(R.string.request_fingerprint), words)
+                }
             }
             items(state.conversation.size, key = { index -> keyOf(state.conversation[index], index) }) { index ->
                 Box(Modifier.animated(this)) { Bubble(state.conversation[index]) }

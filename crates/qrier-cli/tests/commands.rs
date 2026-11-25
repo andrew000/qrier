@@ -337,7 +337,7 @@ fn short_first_message_needs_the_sender_card_on_the_other_side() {
     let ivan = lines[0].split(' ').nth(1).unwrap().to_owned();
     assert!(
         lines[0].starts_with(&format!(
-            "request {ivan} messages 1 first {NOW} last {NOW} fingerprint "
+            "request {ivan} messages 1 first {NOW} last {NOW} fingerprint -"
         )),
         "{requests}"
     );
@@ -524,7 +524,7 @@ fn pin_prompt_goes_only_to_the_prompt_stream() {
     }
 }
 
-/// Відбиток із шести слів: власний (за PIN) і чужий (за `node_id`, без профілю) однакові для того
+/// Відбиток із дванадцяти слів: власний (за PIN) і чужий (за `node_id`, без профілю) однакові для того
 /// самого вузла (рішення власника 2026-11-10).
 #[test]
 fn own_fingerprint_matches_the_one_computed_from_node_id() {
@@ -535,7 +535,7 @@ fn own_fingerprint_matches_the_one_computed_from_node_id() {
         .run(&["fingerprint", &profile, &secrets], "888888\n")
         .unwrap();
     let words = own.trim().strip_prefix("fingerprint ").unwrap().to_owned();
-    assert_eq!(words.split(' ').count(), 6, "{own}");
+    assert_eq!(words.split(' ').count(), 12, "{own}");
 
     let args = vec!["fingerprint".to_owned(), node_id];
     let mut input = &b""[..];

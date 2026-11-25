@@ -194,7 +194,7 @@ fun EmptyState(icon: ImageVector, title: String, text: String, action: String? =
 }
 
 /**
- * Відбиток окремою карткою: шість слів великим шрифтом у два рядки по три. Шрифт зменшується, якщо рядок не
+ * Відбиток окремою карткою: дванадцять слів великим шрифтом у три рядки по чотири (сітка 4 × 3). Шрифт зменшується, якщо рядок не
  * влазить (вузький екран, збільшений шрифт системи), — слова не обрізаються й не переносяться.
  */
 @Composable
@@ -205,7 +205,8 @@ fun FingerprintCard(title: String, words: List<String>, note: String? = null) {
     ) {
         Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            for (line in words.chunked(3)) {
+            // Сітка 4 × 3: дванадцять слів по чотири в рядку (макети 03, 08, 09).
+            for (line in words.chunked(4)) {
                 BasicText(
                     line.joinToString(" "),
                     maxLines = 1,

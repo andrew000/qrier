@@ -163,10 +163,14 @@ fn labeled<'a>(label: impl text::IntoFragment<'a>, field: impl Into<El<'a>>, c: 
 }
 
 fn fingerprint<'a>(words: &[String]) -> El<'a> {
-    let [first, second] = format::fingerprint_lines(words);
+    if words.is_empty() {
+        return text(strings::FINGERPRINT_COMPUTING).size(15).into();
+    }
+    let [first, second, third] = format::fingerprint_lines(words);
     column![
         text(first).size(18).font(INTER_SEMIBOLD),
-        text(second).size(18).font(INTER_SEMIBOLD)
+        text(second).size(18).font(INTER_SEMIBOLD),
+        text(third).size(18).font(INTER_SEMIBOLD)
     ]
     .spacing(2)
     .into()

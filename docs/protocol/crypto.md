@@ -2,7 +2,7 @@
 
 Специфікація конструкцій `qrier-crypto`. Цитування `[Ref N]` ведуть до [списку літератури](../references.md), рішення описано в [ADR](../decisions/). Документ доповнюється разом із кодом: нижче наведено лише реалізоване.
 
-**Реалізовано:** примітиви, KDF, AEAD, гібридний KEM X-Wing, гібридний підпис, ідентичність, контактна картка, початок сесії, PQ Double Ratchet, теги, `ack_commit`, Sender Keys, PoW, PIN-слоти, обгортка Noise. Повний дизайн наведено в [plan-crypto.md](../plan-crypto.md); заміну криптографії 2026-11-25 (X-Wing, SHA-256 замість BLAKE3) — у [research/crypto-v2.md](../research/crypto-v2.md).
+**Реалізовано:** примітиви, KDF, AEAD, гібридний KEM X-Wing, гібридний підпис, ідентичність, контактна картка, початок сесії, PQ Double Ratchet, теги, `ack_commit`, Sender Keys, PIN-слоти, обгортка Noise, відбиток. Повний дизайн наведено в [plan-crypto.md](../plan-crypto.md); заміну криптографії 2026-11-25 (X-Wing, SHA-256 замість BLAKE3) — у [research/crypto-v2.md](../research/crypto-v2.md).
 
 ## Вибір примітивів
 
@@ -17,7 +17,7 @@
 | Хеш, Node ID | SHA-256 із міткою (BIP-340) | FIPS 180-4 [Ref 132]; [Ref 135] | `sha2` 0.11.1 |
 | KDF | HKDF-SHA-256 | RFC 5869 [Ref 129] | `hkdf` 0.13.0 |
 | PRF, MAC | HMAC-SHA-256 | RFC 2104 [Ref 130] | `hmac` 0.13.0 |
-| Доказ роботи, ключ від PIN, відбиток | Argon2id | RFC 9106 [Ref 10] | `argon2` 0.6.0 |
+| Ключ від PIN, відбиток | Argon2id | RFC 9106 [Ref 10] | `argon2` 0.6.0 |
 | Шифрування лінка | Noise XX, IK на SHA-256 | ревізія 34 [Ref 14] | `snow` 0.10.0 з власним резолвером |
 
 `ml-kem` і `ml-dsa`, за їхньою документацією, не проходили незалежного аудиту [Ref 43]. У `ml-dsa` у 2026 році виправлено три вади, усі до закріпленої версії [Ref 36], [Ref 37], [Ref 38]. Версії закріплено знаком `=`, вектори ACVP [Ref 39] проганяються на кожному оновленні. `sha3` — пряма залежність лише заради фічі `zeroize`: стани SHA3 у `ml-kem` і комбайнері X-Wing затираються.
@@ -153,6 +153,19 @@ IdentitySeed   = signing_seed (64) ‖ AuthKemSecretKey seed (64)     // 128 б�
 ```
 
 Людям `node_id` показується відбитком: дванадцять слів BIP-39 зі 132 бітів Argon2id від `node_id` (ADR-0075).
+
+```text
+fp    = Argon2id(P = node_id, S = "qrier 2026-11-25 fingerprint v1", m = 64 МіБ, t = 3, p = 1, версія 0x13, T = 17)
+words = BIP39_EN[fp, по 11 бітів від старшого біта першого байта], 12 слів = 132 біти; молодші 4 біти fp не входять
+```
+
+Перший рядок [`fingerprint-v1.tsv`](../../crates/qrier-core/tests/vectors/fingerprint-v1.tsv) (слова звірено незалежно, `tests/vectors/README.md` крейта `qrier-core`):
+
+```text
+node_id = 00…00 (32 нулі)
+fp      = b3786fc83693d9ed1e2f67c6ee0c597216
+words   = recall sell velvet honey diesel walk judge undo shoulder idea bind tomorrow
+```
 
 Випадок 0 у [`qrier-hybrid-sig-v1.json`](../../crates/qrier-crypto/tests/vectors/qrier-hybrid-sig-v1.json) має такий Node ID:
 
@@ -409,22 +422,7 @@ signature  = c84bc1495ba405d33c41c47c2408ba7bda66a26464a32b660f257796d151ef6c
 
 ## Доказ роботи
 
-```text
-hash := Argon2id(password = nonce (8), salt = challenge (32), m = mem_kib, t = iterations, p = 1, версія 0x13, вихід 32 байти)
-успіх: leading_zero_bits(hash) ≥ difficulty_bits
-```
-
-Нульові біти лічаться від старшого біта першого байта. Значення `mem_kib`, `iterations` і `difficulty_bits` не зафіксовано: їх оберуть вимірюванням на цільовому обладнанні (ADR-0011). Викликач бере їх із локальних сталих, а не з пакета. Перевірка коштує одне обчислення Argon2, тому в протоколі йде після квот на peer.
-
-Випадок 0 у [`qrier-pow-v1.json`](../../crates/qrier-crypto/tests/vectors/qrier-pow-v1.json). Параметри в цих векторах малі й фіксують лише формат:
-
-```text
-challenge = 2ef3587e98b33c44a6b7ec3c06c71d17096798229e2a0b20d10ab948585c2f8b
-m = 8 КіБ, t = 1, d = 4
-nonce     = 1200000000000000
-```
-
-Ці вектори фіксують формат і не є незалежною перевіркою правильності. Сам Argon2id перевірено вектором RFC 9106 §5.3 [Ref 10].
+Заготовку прибрано 2026-11-25 (рішення власника, ADR-0011, ревізія): модуля `pow`, поля `pow` у заголовку bundle і векторів `qrier-pow-v1.json` більше немає. Функцію не обрано: SHA-256 для доказу роботи не годиться, бо ASIC для нього масово виготовляються для біткойна; вимога до майбутньої функції — memory-hard.
 
 ## PIN-слоти
 

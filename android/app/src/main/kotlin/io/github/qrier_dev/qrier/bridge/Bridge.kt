@@ -42,6 +42,8 @@ interface Bridge {
     suspend fun conversation(node: String): List<HistoryEntry>
     suspend fun requests(): List<Request>
     suspend fun requestConversation(node: String): List<HistoryEntry>
+    /** Відбиток відкритого запиту: зі сховища або порахований зараз (ADR-0075); порожній — відкрили інший. */
+    suspend fun requestFingerprint(node: String): List<String>
     suspend fun acceptRequest(node: String)
     suspend fun declineRequest(node: String)
     suspend fun send(node: String, text: String): Sent
@@ -107,6 +109,7 @@ class NodeBridge(private val node: QrierNode, override val persistentJournal: Pe
     override suspend fun conversation(node: String): List<HistoryEntry> = this.node.conversation(node)
     override suspend fun requests(): List<Request> = node.requests()
     override suspend fun requestConversation(node: String): List<HistoryEntry> = this.node.requestConversation(node)
+    override suspend fun requestFingerprint(node: String): List<String> = this.node.requestFingerprint(node)
     override suspend fun acceptRequest(node: String) = this.node.acceptRequest(node)
     override suspend fun declineRequest(node: String) = this.node.declineRequest(node)
     override suspend fun send(node: String, text: String): Sent = this.node.send(node, text)

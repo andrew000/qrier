@@ -50,7 +50,7 @@ pub struct CardPreview {
     pub token: u64,
     /// `node_id`, hex.
     pub node_id: String,
-    /// Відбиток із шести слів.
+    /// Відбиток із дванадцяти слів; порожній — ще не порахований (ADR-0075).
     pub fingerprint: Vec<String>,
     /// Коли картка перестає діяти, секунди Unix.
     pub expires_at: u64,

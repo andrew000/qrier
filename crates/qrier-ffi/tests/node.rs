@@ -62,7 +62,7 @@ fn lifecycle_goes_through_the_android_keystore() {
         let status = node.status().await.unwrap();
         assert_eq!(status.vault.level, VaultLevel::StrongBox);
         assert_eq!(status.profile_bytes, FILE_LEN);
-        assert_eq!(node.my_fingerprint().await.unwrap().len(), 6);
+        assert_eq!(node.my_fingerprint().await.unwrap().len(), 12);
 
         // Загорнуті секрети лежать файлом, а не відкритим текстом.
         let wrapped = std::fs::read(temp.0.join("secrets")).unwrap();
@@ -235,6 +235,8 @@ fn cards_travel_between_two_nodes_by_token() {
         assert_eq!(contacts.len(), 1);
         assert_eq!(contacts[0].label.as_deref(), Some("Аліса"));
         assert!(contacts[0].verified && contacts[0].mutual);
+        // Відбиток, який показав екран звірки, записано разом із контактом (ADR-0075).
+        assert_eq!(contacts[0].fingerprint, preview.fingerprint);
         assert_eq!(
             b.add_contact(preview.token, true, String::new()).await,
             Err(QrierError::NoCard),

@@ -38,7 +38,7 @@
 | | `accept_request(node, now)` | рядок у `accepted`, позначки `heard` без `verified` і `mutual`; сесія й історія лишаються; одна транзакція |
 | | `decline_request(node, now)` | видаляє `inbox`, дірки, лічильник розмови, позначки й мітку; сесії лишає сплячими (п. 11); додає до `declined`; одна транзакція |
 | | `is_request`, `is_contact`, `accepted`, `is_declined`, `declined_at` | читання |
-| `qrier-core` | `Core::requests()` | `RequestInfo`: `node_id`, відбиток із шести слів, кількість повідомлень, час першого й останнього |
+| `qrier-core` | `Core::requests()` | `RequestInfo`: `node_id`, відбиток (з 2026-11-25 — збережений відбиток із дванадцяти слів або `None`, доки запит не відкрили: `Core::request_fingerprint`, ADR-0075), кількість повідомлень, час першого й останнього |
 | | `Core::request_conversation(node)` | повідомлення запиту; не запит — `NodeError::NoRequest` |
 | | `Core::accept_request`, `Core::decline_request` | як у сховищі; не запит — `NodeError::NoRequest` |
 | | `Core::send` запиту | `NodeError::PendingRequest`, доки запит не прийнято. Перевіряє `Node::send_recorded`, тож те саме діє для `send` у `qrier-cli`; симулятор надсилає через `Node::send` і контактам |

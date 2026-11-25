@@ -616,7 +616,14 @@ class AppModel(
             }
             is Screen.Request -> {
                 val history = bridge.requestConversation(screen.node)
-                val requests = bridge.requests()
+                var requests = bridge.requests()
+                // Відбиток запиту рахується лише тоді, коли його відкрили (ADR-0075); далі він у сховищі.
+                if (requests.any { it.nodeId == screen.node && it.fingerprint.isEmpty() }) {
+                    val words = bridge.requestFingerprint(screen.node)
+                    if (words.isNotEmpty()) {
+                        requests = requests.map { if (it.nodeId == screen.node) it.copy(fingerprint = words) else it }
+                    }
+                }
                 return { it.copy(conversation = history, requests = requests) }
             }
             Screen.MyCard -> {

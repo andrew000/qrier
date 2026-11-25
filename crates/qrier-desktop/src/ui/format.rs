@@ -113,11 +113,14 @@ pub fn short_time(unix: u64, now: u64) -> String {
     short_time_at(unix, local_offset(unix), now, local_offset(now))
 }
 
-/// Відбиток: шість слів, по три в рядку для читання вголос.
+/// Відбиток: дванадцять слів, по чотири в рядку для читання вголос (сітка 4 × 3, макети `08`, `21`).
 #[must_use]
-pub fn fingerprint_lines(words: &[String]) -> [String; 2] {
-    let half = words.len().min(3);
-    [words[..half].join(" "), words[half..].join(" ")]
+pub fn fingerprint_lines(words: &[String]) -> [String; 3] {
+    let mut lines: [String; 3] = Default::default();
+    for (line, chunk) in lines.iter_mut().zip(words.chunks(4)) {
+        *line = chunk.join(" ");
+    }
+    lines
 }
 
 /// Назва контакта: мітка, а без неї — перші два слова відбитка (відповідь власника 4).
@@ -129,9 +132,13 @@ pub fn contact_name(contact: &Contact) -> String {
         .unwrap_or_else(|| fingerprint_name(&contact.fingerprint))
 }
 
-/// Перші два слова відбитка: назва вузла без мітки, зокрема запиту від незнайомого.
+/// Перші два слова відбитка: назва вузла без мітки, зокрема запиту від незнайомого. Без відбитка (запит,
+/// якого ще не відкривали, ADR-0075) — «Невідомий відправник».
 #[must_use]
 pub fn fingerprint_name(words: &[String]) -> String {
+    if words.is_empty() {
+        return crate::strings::REQUEST_UNKNOWN.to_owned();
+    }
     words.iter().take(2).cloned().collect::<Vec<_>>().join(" ")
 }
 
@@ -216,9 +223,12 @@ mod tests {
         let mut contact = Contact {
             node_id: String::new(),
             label: None,
-            fingerprint: ["ясен", "ліс", "дим", "сад", "ріка", "мед"]
-                .map(str::to_owned)
-                .to_vec(),
+            fingerprint: [
+                "ясен", "ліс", "дим", "сад", "ріка", "мед", "сіль", "дуб", "лан", "вир", "гай",
+                "степ",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
             verified: false,
             mutual: false,
             heard: false,
@@ -231,8 +241,18 @@ mod tests {
         assert_eq!(initials(""), "");
         assert_eq!(
             fingerprint_lines(&contact.fingerprint),
-            ["ясен ліс дим".to_owned(), "сад ріка мед".to_owned()]
+            [
+                "ясен ліс дим сад".to_owned(),
+                "ріка мед сіль дуб".to_owned(),
+                "лан вир гай степ".to_owned()
+            ]
         );
-        assert_eq!(fingerprint_lines(&[]), [String::new(), String::new()]);
+        assert_eq!(
+            fingerprint_lines(&[]),
+            [String::new(), String::new(), String::new()]
+        );
+        contact.label = None;
+        contact.fingerprint.clear();
+        assert_eq!(contact_name(&contact), "Невідомий відправник");
     }
 }

@@ -306,7 +306,7 @@ fn cards_are_exported_previewed_and_added_by_token() {
     let bytes = run(bob.app.export_card(30)).unwrap();
     let preview = run(alice.app.inspect_card(&bytes)).unwrap();
     assert_eq!(preview.fingerprint, run(bob.app.my_fingerprint()).unwrap());
-    assert_eq!(preview.fingerprint.len(), 6);
+    assert_eq!(preview.fingerprint.len(), 12);
     assert!(!preview.expired && !preview.known);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

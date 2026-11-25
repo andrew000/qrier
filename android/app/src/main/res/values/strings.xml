@@ -75,7 +75,7 @@
 
     <!-- Картки -->
     <string name="my_fingerprint">Мій відбиток</string>
-    <string name="my_fingerprint_note">Співрозмовник має побачити ті самі шість слів у себе. Звіряйте їх вголос, а не через картку.</string>
+    <string name="my_fingerprint_note">Співрозмовник має побачити ті самі дванадцять слів у себе. Звіряйте їх вголос, а не через картку.</string>
     <string name="card_days">Строк дії картки</string>
     <string name="days_7">7 діб</string>
     <string name="days_30">30 діб</string>
@@ -85,7 +85,7 @@
     <string name="card_known">Цей контакт уже є: картку буде оновлено.</string>
     <string name="card_expired">Строк дії картки минув.</string>
     <string name="card_expires">Діє до %1$s</string>
-    <string name="card_compare">Звірте ці шість слів із тими, що співрозмовник бачить у себе.</string>
+    <string name="card_compare">Звірте ці дванадцять слів із тими, що співрозмовник бачить у себе.</string>
     <string name="card_verified">Відбиток звірено вголос — слова збігаються</string>
     <string name="card_mutual">Ми обмінялися картками взаємно</string>
     <string name="add">Додати</string>
@@ -103,6 +103,8 @@
     <string name="request_title">Запит від незнайомого</string>
     <string name="request_explain">Відправник надіслав вам свою картку разом із повідомленням. Прийміть, щоб відповісти, або відхиліть.</string>
     <string name="request_fingerprint">Відбиток відправника</string>
+    <string name="request_unknown">Невідомий відправник</string>
+    <string name="fingerprint_computing">Рахуємо відбиток…</string>
     <string name="accept">Прийняти</string>
     <string name="decline">Відхилити</string>
     <string name="decline_confirm">Відхилити запит? Повідомлення буде видалено, а наступні від цього вузла не прийматимуться.</string>

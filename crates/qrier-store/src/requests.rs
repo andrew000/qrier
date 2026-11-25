@@ -284,7 +284,7 @@ impl Store {
     }
 
     /// Відхиляє запит однією транзакцією: видаляє повідомлення, дірки, лічильник розмови, позначки, мітку,
-    /// оцінку PRoPHET, статистику передач і власну історію відправника (`secure_delete` затирає сторінки) і
+    /// відбиток, оцінку PRoPHET, статистику передач і власну історію відправника (`secure_delete` затирає сторінки) і
     /// додає його до списку відхилених.
     ///
     /// Сесії відправника лишаються «сплячими» (рішення власника 2026-11-15, ADR-0085, ревізія): вони не дають
@@ -321,6 +321,7 @@ impl Store {
             [key],
         )?;
         tx.execute("DELETE FROM outbox WHERE peer = ?1", [key])?;
+        tx.execute("DELETE FROM fingerprints WHERE node_id = ?1", [key])?;
         tx.execute(
             "INSERT INTO declined (node_id, declined_at) VALUES (?1, ?2) \
              ON CONFLICT (node_id) DO UPDATE SET declined_at = excluded.declined_at",

@@ -264,9 +264,12 @@ async fn a_message_sent_through_core_is_delivered_and_acknowledged() {
             .iter()
             .any(|c| c.node_id == alice_id && c.marks.heard && c.marks.mutual)
     );
-    // Відбиток для звірення: власний у A той самий, що B рахує з node_id A.
-    assert_eq!(core_a.my_fingerprint(), Core::fingerprint(&alice_id));
-    assert_ne!(core_a.my_fingerprint(), Core::fingerprint(&bob_id));
+    // Відбиток для звірення: власний у A той самий, що B рахує з node_id A. Профіль тесту створено без
+    // відбитка, тож перший виклик рахує й записує його, а другий бере зі сховища.
+    let mine = core_a.my_fingerprint().await.unwrap();
+    assert_eq!(mine, Core::fingerprint(alice_id).await.unwrap());
+    assert_eq!(core_a.my_fingerprint().await.unwrap(), mine);
+    assert_ne!(mine, Core::fingerprint(bob_id).await.unwrap());
     assert_eq!(core_a.node_id(), alice_id);
     core_a.verify(bob_id).await.unwrap();
     let contacts = core_a.contacts().await.unwrap();
@@ -274,6 +277,13 @@ async fn a_message_sent_through_core_is_delivered_and_acknowledged() {
         contacts
             .iter()
             .any(|c| c.node_id == bob_id && c.marks.verified)
+    );
+    // Відбиток контакта записано разом із карткою, список бере його зі сховища (ADR-0075).
+    let bob_words = Core::fingerprint(bob_id).await.unwrap();
+    assert!(
+        contacts
+            .iter()
+            .any(|c| c.node_id == bob_id && c.fingerprint == Some(bob_words))
     );
 
     let (node_a, result_a) = core_a.stop().await;
