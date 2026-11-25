@@ -112,23 +112,56 @@ DTN-доставкою через кур'єрів і транспортами LA
 ## 5. Justfile — єдина точка входу
 
 Усі команди живуть у `justfile`; CI і compose викликають їх, не дублюють логіку.
-Мінімальний набір рецептів:
+Рецепти (повний перелік з описами — `just --list`; як запускати кожен — `docs/overview.md`, «Рецепти»):
 
 ```
-just fmt         # cargo fmt --all -- --check
-just clippy      # cargo clippy двічі, -D warnings: --workspace --all-targets, потім --workspace
-just test        # cargo test --workspace --locked
-just deny        # cargo deny check
-just doc         # cargo doc --workspace --no-deps, warnings = помилка
-just fuzz-build  # cargo +nightly fuzz build — усі цілі мають збиратися
-just fuzz <t>    # cargo fuzz run <target> -- -max_total_time=3600
-just mutation    # мутаційна перевірка за docs/research/mutation-testing.md
-just sim         # запуск симулятора з параметрами за замовчуванням
-just check       # fmt + clippy (два проходи) + test + deny + doc + fuzz-build
-just build-repro # відтворювана release-збірка (див. §6) + sha256 артефактів
-just build-windows # release-збірка qrier-cli і qrier-desktop на Windows-хості (виняток §4): NASM обов'язковий, перевірка aesni_/vpaes_ і AESENC (ADR-0086) + sha256
-just test-windows  # cargo test на Windows-хості: qrier-store, qrier-keystore, qrier-transport-lan, qrier-core, qrier-desktop
-just ci          # act workflow_dispatch -j check --var ACT=true (локальний прогін GitHub Actions)
+# Перевірки (у контейнері dev, якщо не сказано інше)
+just check         # versions-check + fmt + clippy (два проходи) + boundaries + windows + test + deny + doc + fuzz-build
+just fmt           # cargo fmt --all -- --check
+just clippy        # cargo clippy двічі, -D warnings: --workspace --all-targets, потім --workspace
+just test          # cargo test --workspace --locked
+just deny          # cargo deny check; прострочений review-by винятку — помилка (ADR-0066)
+just doc           # cargo doc --workspace --no-deps, warnings = помилка
+just boundaries    # межі залежностей §2
+just windows       # cargo check і clippy транспортів і qrier-keystore під x86_64-pc-windows-msvc без лінкування
+just versions-check    # versions.toml збігається з файлами (ADR-0099); без мережі
+just versions-outdated # нові версії, охолодження, політики, попередження; з мережею, звіт у dist/
+just ci            # act workflow_dispatch -j check --var ACT=true (сервіс ci)
+
+# Фаззинг, мутації, покриття, виміри
+just fuzz <t> [секунд]   # cargo +nightly fuzz run, типово 3600 с
+just fuzz-build          # усі fuzz-цілі мають збиратися
+just fuzz-cmin <t>       # мінімізація корпусу
+just fuzz-coverage [крейт]
+just mutation            # мутаційна перевірка за docs/research/mutation-testing.md
+just mutation-clean      # том мутаційних збірок (хост)
+just store-coverage | sync-coverage | router-coverage | cli-coverage
+just measure | bench-store | sync-budget | ffi-alloc-cost
+
+# Симулятор
+just sim [сценарій] [каталог] [прапорці]   # типово sa-10x1
+just s1-check <прогін>                     # S1 побайтово з базовою таблицею
+just sim-profile | sim-plots
+
+# Збірки
+just build-repro     # дві чисті release-збірки й порівняння sha256 (§6; хост)
+just build-linux     # release qrier-desktop і qrier-cli для Linux у dist/linux
+just build-windows   # release на Windows-хості (виняток §4): NASM обов'язковий, aesni_/vpaes_ і AESENC (ADR-0086) + sha256
+just test-windows    # cargo test на Windows-хості: qrier-store, qrier-keystore, qrier-transport-lan, qrier-core, qrier-desktop
+just ui-shots        # знімки екранів десктопа
+
+# Android (хост; образ android)
+just android-image | android-native | android-repro | android-clean
+just android-check   # lint, JVM- і Robolectric-тести
+just android-shots   # знімки екранів
+just android-apk     # debug-APK (сталий debug-ключ) і unsigned release-APK у dist/android/ + SHA-256
+just android-apk-repro | android-audit | android-deps
+just ffi-test | ffi-deps   # JVM-тести Kotlin-прив'язок (§7)
+
+# Мережа й інше
+just lan-test        # два контейнери без виходу назовні, кур'єр (хост)
+just lan-wake        # події «вузли поруч» і wake lock за годину (хост)
+just demo | disk | clean
 ```
 
 ## 6. Відтворювані збірки
@@ -157,6 +190,7 @@ just ci          # act workflow_dispatch -j check --var ACT=true (локальн
 - Коміти **без підпису** (без GPG/SSH signing, `commit.gpgsign=false`), без Co-authored-by і без згадок інструментів у повідомленні.
 - Remote: `git@github.com:andrew000/qrier.git` (приватний). Push: `master` — після злиття; робоча гілка етапу 1 — після кожної зупинки (план, PR), щоб власник бачив код на remote до злиття (рішення власника 2026-11-10); force-push заборонений. PR-описи лишаються в `docs/pr-<crate>.md` (GitHub PR не використовуються).
 - **GitHub Actions на remote вимкнено і не вмикаються.** Workflow `check.yml` існує лише для `act`: тригер `workflow_dispatch`, job під умовою `if: ${{ vars.ACT == 'true' }}`: `just ci` передає `--var ACT=true`, а на GitHub такої змінної немає (умова `env.ACT` на рівні job неможлива). CI = `just ci` локально, перед кожним злиттям у `master`.
+- **Версії на початку гілки** (рішення власника 2026-11-19, ADR-0099). На початку кожної нової гілки — `just versions-outdated`, і підсумок іде у звіт власникові: що оновилось, що з цього стосується безпеки, що заблоковано політикою (`hold-until`, `security-exception`, охолодження 14 днів). Самі оновлення — лише окремою гілкою після рішення власника. Строки перегляду з політик (`until` у `versions.toml`, зокрема 2027-02-01 для rusqlite/sqlcipher-src і RUSTSEC-2026-0459) звіт показує окремим рядком, коли до дати лишається менше 30 днів.
 - Не чіпати `AGENTS.md` без запиту.
 
 ### Правила етапу 1 (рішення власника 2026-11-10)

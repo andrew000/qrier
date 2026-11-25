@@ -17,7 +17,7 @@ use crate::dto;
 use crate::strings;
 use crate::ui::format;
 use crate::ui::state::{
-    AUTOLOCK_MINUTES, Message, Pane, PinField, SIZES, ThemeChoice, Ui, size_mib,
+    AUTOLOCK_MINUTES, HoldTarget, Message, Pane, PinField, SIZES, ThemeChoice, Ui, size_mib,
 };
 use crate::ui::theme::{self, Colors};
 
@@ -73,8 +73,8 @@ struct KindOption(SlotKind);
 
 impl fmt::Display for KindOption {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(if self.0 == SlotKind::Duress {
-            strings::PIN_DURESS
+        f.write_str(if self.0 == SlotKind::Profile {
+            strings::PIN_SECOND
         } else {
             strings::PIN_NUKE
         })
@@ -592,6 +592,7 @@ fn right(ui: &Ui, c: Colors) -> El<'_> {
         },
         Pane::Card => panel(card_pane(ui, c)),
         Pane::Settings => panel(settings(ui, c)),
+        Pane::Responsibility => panel(responsibility(c)),
         Pane::Nearby => panel(nearby(ui, c)),
     };
     let has_banner = ui.banner.is_some() || ui.firewall;
@@ -1046,7 +1047,10 @@ fn settings(ui: &Ui, c: Colors) -> El<'_> {
         c,
     ));
 
-    let kinds = vec![KindOption(SlotKind::Duress), KindOption(SlotKind::Nuke)];
+    // Другий профіль і PIN стирання (ADR-0098): ті самі тексти й поля в обох профілях; вікно не знає й не
+    // каже, чи є другий профіль чи PIN стирання.
+    let kinds = vec![KindOption(SlotKind::Profile), KindOption(SlotKind::Nuke)];
+    let second = main.pin_kind == SlotKind::Profile;
     let mut pin = column![
         title(strings::EXTRA_PIN),
         pick_list(kinds, Some(KindOption(main.pin_kind)), |k: KindOption| {
@@ -1055,26 +1059,25 @@ fn settings(ui: &Ui, c: Colors) -> El<'_> {
         .padding(6)
     ]
     .spacing(10);
-    if main.pin_kind == SlotKind::Duress {
-        pin = pin.push(warning(text(strings::DURESS_WARNING).size(14), c));
+    if second {
+        pin = pin
+            .push(text(strings::SECOND_NOTE).size(14))
+            .push(warning(text(strings::SECOND_WARNING).size(14), c));
+    } else {
+        pin = pin.push(text(strings::NUKE_PIN_NOTE).size(14));
     }
-    // Один нейтральний рядок, однаковий завжди: вікно не знає й не каже, чи є вже такий PIN.
-    pin = pin.push(muted(
-        if main.pin_kind == SlotKind::Duress {
-            strings::DURESS_REPLACE
-        } else {
-            strings::NUKE_REPLACE
-        },
-        c,
-    ));
     pin = pin
         .push(labeled(
-            strings::YOUR_PIN,
+            strings::CURRENT_PIN,
             pin_input("", &main.normal_pin, PinField::Normal, main.adding_pin),
             c,
         ))
         .push(labeled(
-            strings::new_pin(min),
+            if second {
+                strings::second_pin(min)
+            } else {
+                strings::nuke_pin(min)
+            },
             pin_input("", &main.new_pin, PinField::New, main.adding_pin),
             c,
         ))
@@ -1082,15 +1085,32 @@ fn settings(ui: &Ui, c: Colors) -> El<'_> {
             strings::NEW_PIN_REPEAT,
             pin_input("", &main.repeat_pin, PinField::Repeat, main.adding_pin),
             c,
-        ))
-        .push(
-            button(text(strings::ADD_PIN).size(14))
+        ));
+    if second {
+        pin = pin
+            .push(hold_button(
+                strings::REPLACE_SECOND_HOLD,
+                HoldTarget::ReplaceSecond,
+                c,
+            ))
+            .push(progress_bar(0.0..=1.0, ui.hold_progress(HoldTarget::ReplaceSecond)).girth(6));
+    } else {
+        pin = pin.push(
+            button(text(strings::SET_NUKE).size(14))
                 .padding([8, 14])
                 .style(theme::primary(c))
                 .on_press_maybe((!main.adding_pin).then_some(Message::SubmitAddPin)),
-        )
+        );
+    }
+    pin = pin
         .push(notice_line(main.notice.as_ref()))
-        .push(error_line(main.error.as_ref(), c));
+        .push(error_line(main.error.as_ref(), c))
+        .push(
+            button(text(strings::RESPONSIBILITY).size(14))
+                .padding([6, 10])
+                .style(button::text)
+                .on_press(Message::Open(Pane::Responsibility)),
+        );
     items = items.push(card(pin, c));
 
     if let Some(status) = &main.status {
@@ -1112,26 +1132,53 @@ fn settings(ui: &Ui, c: Colors) -> El<'_> {
         ));
     }
 
-    // Утримання 2 с: натискання й відпускання ловить mouse_area над «кнопкою»-контейнером.
-    let hold = mouse_area(
-        container(text(strings::NUKE_HOLD).size(14).color(iced::Color::WHITE))
-            .padding([10, 16])
-            .style(move |_| theme::bubble(c.danger, iced::Color::WHITE)),
-    )
-    .on_press(Message::HoldPress)
-    .on_release(Message::HoldRelease)
-    .on_exit(Message::HoldRelease);
     items = items.push(card(
         column![
             title(strings::NUKE_TITLE),
             text(strings::NUKE_NOTE).size(14),
-            hold,
-            progress_bar(0.0..=1.0, ui.hold_progress()).girth(6)
+            hold_button(strings::NUKE_HOLD, HoldTarget::Wipe, c),
+            progress_bar(0.0..=1.0, ui.hold_progress(HoldTarget::Wipe)).girth(6)
         ]
         .spacing(10),
         c,
     ));
     items.into()
+}
+
+/// Кнопка з утриманням 2 с: натискання й відпускання ловить `mouse_area` над «кнопкою»-контейнером.
+fn hold_button<'a>(label: &'a str, target: HoldTarget, c: Colors) -> El<'a> {
+    mouse_area(
+        container(text(label).size(14).color(iced::Color::WHITE))
+            .padding([10, 16])
+            .style(move |_| theme::bubble(c.danger, iced::Color::WHITE)),
+    )
+    .on_press(Message::HoldPress(target))
+    .on_release(Message::HoldRelease)
+    .on_exit(Message::HoldRelease)
+    .into()
+}
+
+/// Довідка «Відповідальність людини» (ADR-0098): однакова в обох профілях.
+fn responsibility<'a>(c: Colors) -> El<'a> {
+    let mut items = column![
+        title(strings::RESPONSIBILITY).size(20),
+        text(strings::RESPONSIBILITY_INTRO).size(14)
+    ]
+    .spacing(14);
+    for (heading, body) in strings::RESPONSIBILITY_ITEMS {
+        items = items.push(card(
+            column![title(heading), text(body).size(14)].spacing(8),
+            c,
+        ));
+    }
+    items
+        .push(
+            button(text(strings::BACK_TO_SETTINGS).size(14))
+                .padding([8, 14])
+                .style(theme::primary(c))
+                .on_press(Message::Open(Pane::Settings)),
+        )
+        .into()
 }
 
 fn nearby(ui: &Ui, c: Colors) -> El<'_> {

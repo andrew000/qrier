@@ -1,4 +1,5 @@
-//! Профіль через ядро: створення, відкриття за PIN, слоти duress і nuke, стирання; файл картки.
+//! Профіль через ядро: створення, відкриття за PIN, другий профіль і PIN стирання (ADR-0098), стирання;
+//! файл картки.
 
 mod common;
 
@@ -72,16 +73,29 @@ impl Setup {
         id
     }
 
-    fn add_pin(&mut self, normal: &str, kind: SlotKind, pin: &str) -> Result<(), CoreError> {
+    /// Дія з PIN без відкритого профілю (як `qrier-cli`): з профілю, який відкриває `current`.
+    fn set_pin(&mut self, current: &str, kind: SlotKind, pin: &str) -> Result<(), CoreError> {
         let (path, secrets) = (self.profile(), self.secrets());
-        profile::add_pin(
+        let action = match kind {
+            SlotKind::Profile => profile::replace_other,
+            SlotKind::Nuke => profile::set_nuke,
+        };
+        action(
             &path,
             &secrets,
-            normal.as_bytes(),
-            kind,
+            None,
+            current.as_bytes(),
             pin.as_bytes(),
             &mut self.rng,
         )
+    }
+
+    /// Позиція запису профілю, який відкриває `pin`.
+    fn slot(&mut self, pin: &str) -> u8 {
+        let opened = self.open(pin).unwrap();
+        let slot = opened.slot;
+        opened.node.into_store().close(NOW).unwrap();
+        slot
     }
 }
 
@@ -96,28 +110,28 @@ fn created_profile_opens_with_its_pin_only() {
 }
 
 #[test]
-fn duress_pin_opens_an_empty_decoy_and_leaves_the_real_profile() {
-    let mut s = Setup::new("core duress");
-    let real = s.create("111111");
-    s.add_pin("111111", SlotKind::Duress, "999999").unwrap();
-    let decoy = s.node_id("999999");
-    assert_ne!(decoy, real, "decoy має власну ідентичність");
-    assert_eq!(s.node_id("999999"), decoy, "і зберігає її між відкриттями");
-    assert_eq!(s.node_id("111111"), real, "справжній профіль недоторканий");
-    assert!(
-        matches!(
-            s.add_pin("999999", SlotKind::Nuke, "555555"),
-            Err(CoreError::WrongPin)
-        ),
-        "PIN додає лише Normal"
-    );
+fn a_second_profile_has_its_own_identity_and_the_same_rights() {
+    let mut s = Setup::new("core second profile");
+    let first = s.create("111111");
+    s.set_pin("111111", SlotKind::Profile, "999999").unwrap();
+    let second = s.node_id("999999");
+    assert_ne!(second, first, "другий профіль має власну ідентичність");
+    assert_eq!(s.node_id("999999"), second, "і зберігає її між відкриттями");
+    assert_eq!(s.node_id("111111"), first, "перший профіль недоторканий");
+    // Рівноправність (ADR-0098): PIN стирання й заміна — і з другого профілю.
+    s.set_pin("999999", SlotKind::Nuke, "555555").unwrap();
+    s.set_pin("999999", SlotKind::Profile, "222222").unwrap();
+    let replaced = s.node_id("222222");
+    assert_ne!(replaced, first, "перший профіль замінено новим");
+    assert!(matches!(s.open("111111"), Err(CoreError::WrongPin)));
+    assert_eq!(s.node_id("999999"), second);
 }
 
 #[test]
 fn nuke_pin_wipes_and_opens_a_fresh_profile_that_looks_normal() {
     let mut s = Setup::new("core nuke");
     let real = s.create("111111");
-    s.add_pin("111111", SlotKind::Nuke, "000000").unwrap();
+    s.set_pin("111111", SlotKind::Nuke, "000000").unwrap();
     let fresh = s.node_id("000000");
     assert_ne!(fresh, real);
     assert!(
@@ -223,17 +237,17 @@ async fn closing_the_core_locks_the_profile_and_it_reopens_by_pin() {
     assert_eq!(s.node_id("111111"), id);
 }
 
-/// PIN примусу додається, поки вузол працює над тим самим профілем (Я5): сховище тримає лише свій файл,
-/// а `add_pin` пише файл слотів і другий файл.
+/// Другий профіль замінюється, поки вузол працює над першим (Я5): сховище тримає лише свій файл, а
+/// `replace_other` пише файл слотів і другий файл.
 #[tokio::test(flavor = "current_thread")]
 async fn a_pin_is_added_while_the_node_runs() {
     let mut s = Setup::new("core add while running");
     let real = s.create("111111");
     let opened = s.open("111111").unwrap();
     let core = running(opened, TestRng::new(b"add run"));
-    s.add_pin("111111", SlotKind::Duress, "999999").unwrap();
+    s.set_pin("111111", SlotKind::Profile, "999999").unwrap();
     core.close(NOW + 5).await.unwrap();
-    assert_ne!(s.node_id("999999"), real, "decoy відкривається");
+    assert_ne!(s.node_id("999999"), real, "другий профіль відкривається");
     assert_eq!(s.node_id("111111"), real);
 }
 
@@ -258,38 +272,59 @@ async fn wiping_through_the_core_leaves_nothing_to_open() {
     assert!(s.open("222222").is_ok());
 }
 
-/// Відповідь власника 6: у decoy «додати PIN» відповідає так само, як неправильний PIN справжнього
-/// профілю, — та сама помилка й затримка одного порядку (обидва шляхи проходять Argon2 над слотами).
+/// ADR-0098: PIN другого профілю як «поточний» у відкритому профілі відповідає так само, як неправильний
+/// PIN, — та сама помилка, затримка одного порядку (обидва шляхи — одне Argon2id над слотами), і нічого не
+/// змінюється. Інакше заміна з X знищила б сам X. Однаково з X і з Y.
 #[test]
-fn adding_a_pin_from_the_decoy_looks_like_a_wrong_pin() {
-    let mut s = Setup::new("core decoy add");
+fn the_other_profiles_pin_in_an_open_profile_looks_like_a_wrong_pin() {
+    let mut s = Setup::new("core other pin");
     s.create("111111");
-    s.add_pin("111111", SlotKind::Duress, "999999").unwrap();
-    let mut decoy = Vec::new();
-    let mut wrong = Vec::new();
-    for _ in 0..3 {
-        let started = std::time::Instant::now();
-        let from_decoy = s.add_pin("999999", SlotKind::Duress, "555555");
-        decoy.push(started.elapsed());
-        let started = std::time::Instant::now();
-        let from_wrong = s.add_pin("888888", SlotKind::Duress, "555555");
-        wrong.push(started.elapsed());
-        assert!(matches!(from_decoy, Err(CoreError::WrongPin)));
-        assert!(matches!(from_wrong, Err(CoreError::WrongPin)));
-        assert_eq!(
-            from_decoy.unwrap_err().to_string(),
-            from_wrong.unwrap_err().to_string()
+    s.set_pin("111111", SlotKind::Profile, "999999").unwrap();
+    let before = snapshot(&s);
+    for (own, other) in [("111111", "999999"), ("999999", "111111")] {
+        let open_slot = Some(s.slot(own));
+        let mut from_other = Vec::new();
+        let mut wrong = Vec::new();
+        for kind in [SlotKind::Profile, SlotKind::Nuke, SlotKind::Profile] {
+            let action = match kind {
+                SlotKind::Profile => profile::replace_other,
+                SlotKind::Nuke => profile::set_nuke,
+            };
+            let (path, secrets) = (s.profile(), s.secrets());
+            let started = std::time::Instant::now();
+            let by_other = action(
+                &path,
+                &secrets,
+                open_slot,
+                other.as_bytes(),
+                b"555555",
+                &mut s.rng,
+            );
+            from_other.push(started.elapsed());
+            let started = std::time::Instant::now();
+            let by_wrong = action(&path, &secrets, open_slot, b"888888", b"555555", &mut s.rng);
+            wrong.push(started.elapsed());
+            assert!(matches!(by_other, Err(CoreError::WrongPin)), "{own}");
+            assert!(matches!(by_wrong, Err(CoreError::WrongPin)), "{own}");
+            assert_eq!(
+                by_other.unwrap_err().to_string(),
+                by_wrong.unwrap_err().to_string()
+            );
+        }
+        let (other, wrong) = (
+            from_other.iter().min().unwrap(),
+            wrong.iter().min().unwrap(),
         );
+        let ratio = other.as_secs_f64() / wrong.as_secs_f64();
+        assert!(
+            (1.0 / 3.0..=3.0).contains(&ratio),
+            "{own}: PIN іншого профілю {other:?}, неправильний PIN {wrong:?}"
+        );
+        assert_eq!(snapshot(&s), before, "{own}: профіль змінено");
     }
-    let (decoy, wrong) = (decoy.iter().min().unwrap(), wrong.iter().min().unwrap());
-    let ratio = decoy.as_secs_f64() / wrong.as_secs_f64();
-    assert!(
-        (1.0 / 3.0..=3.0).contains(&ratio),
-        "decoy {decoy:?}, неправильний PIN {wrong:?}"
-    );
 }
 
-/// Байти файлу слотів і перелік файлів профілю: що `add_pin` нічого не змінив.
+/// Байти файлу слотів і перелік файлів профілю: що дія з PIN нічого не змінила.
 fn snapshot(s: &Setup) -> (Vec<u8>, Vec<String>) {
     let slots = std::fs::read(s.profile().join("slots.bin")).unwrap();
     let mut names: Vec<String> = std::fs::read_dir(s.profile())
@@ -300,64 +335,57 @@ fn snapshot(s: &Setup) -> (Vec<u8>, Vec<String>) {
     (slots, names)
 }
 
-/// Знахідка №12 (2026-11-18): новий PIN, що вже відкриває слот іншого виду чи основний, відмовляється,
-/// і профіль не змінюється ні на байт. Основний PIN `add_pin` змінити не
-/// може: другий запис `Normal` створити не можна, а функції зміни PIN ядро не має.
+/// Знахідка №12 (2026-11-18), ADR-0098: новий PIN, що вже відкриває цей профіль чи запис іншого виду,
+/// відмовляється, і профіль не змінюється ні на байт; однаково з X і з Y. PIN відкритого профілю дії не
+/// змінюють: функції зміни PIN ядро не має.
 #[test]
 fn a_new_pin_that_already_opens_a_slot_is_refused_and_changes_nothing() {
     let mut s = Setup::new("core pin in use");
-    let real = s.create("111111");
-    s.add_pin("111111", SlotKind::Duress, "999999").unwrap();
-    s.add_pin("111111", SlotKind::Nuke, "000000").unwrap();
-    let decoy = s.node_id("999999");
+    let x = s.create("111111");
+    s.set_pin("111111", SlotKind::Profile, "999999").unwrap();
+    s.set_pin("111111", SlotKind::Nuke, "000000").unwrap();
+    let y = s.node_id("999999");
     let before = snapshot(&s);
-    // PIN того самого виду — це заміна (ADR-0096), тож тут лише чужі види й основний.
-    for (kind, taken) in [
-        (SlotKind::Duress, "111111"),
-        (SlotKind::Nuke, "111111"),
-        (SlotKind::Duress, "000000"),
-        (SlotKind::Nuke, "999999"),
-    ] {
-        let result = s.add_pin("111111", kind, taken);
-        assert!(result.is_err(), "{kind:?} з {taken}: {result:?}");
-        assert_eq!(snapshot(&s), before, "{kind:?} з {taken}: профіль змінено");
+    // PIN того самого виду — це заміна (ADR-0096), тож тут лише свій PIN і PIN іншого виду.
+    for (own, other) in [("111111", "999999"), ("999999", "111111")] {
+        for (kind, taken) in [
+            (SlotKind::Profile, own),
+            (SlotKind::Nuke, own),
+            (SlotKind::Profile, "000000"),
+            (SlotKind::Nuke, other),
+        ] {
+            let result = s.set_pin(own, kind, taken);
+            assert!(result.is_err(), "{own}: {kind:?} з {taken}: {result:?}");
+            assert_eq!(
+                snapshot(&s),
+                before,
+                "{own}: {kind:?} з {taken}: профіль змінено"
+            );
+        }
     }
-    assert!(
-        matches!(
-            s.add_pin("111111", SlotKind::Normal, "222222"),
-            Err(CoreError::Crypto(_))
-        ),
-        "другого основного PIN немає"
-    );
-    assert_eq!(snapshot(&s), before);
-    assert_eq!(
-        s.node_id("111111"),
-        real,
-        "основний PIN відкриває той самий профіль"
-    );
-    assert_eq!(s.node_id("999999"), decoy, "PIN примусу — той самий decoy");
+    assert_eq!(s.node_id("111111"), x, "PIN X відкриває той самий профіль");
+    assert_eq!(s.node_id("999999"), y, "PIN Y відкриває той самий профіль");
 }
 
-/// Знахідка №12, побічна (2026-11-18): другий PIN примусу замінює decoy, а запис першого лишається в
-/// файлі слотів. Перший PIN примусу відповідає так само, як неправильний PIN (ADR-0072; рішення власника
-/// 2026-11-18, п. 2), а не помилкою сховища.
+/// Знахідка №12, побічна (2026-11-18): заміна другого профілю робить його старий PIN таким самим, як
+/// неправильний (ADR-0072; рішення власника 2026-11-18, п. 2), а не помилкою сховища.
 #[test]
-fn a_replaced_duress_pin_answers_like_a_wrong_pin() {
-    let mut s = Setup::new("core second duress");
+fn a_replaced_second_profile_pin_answers_like_a_wrong_pin() {
+    let mut s = Setup::new("core second replaced");
     let real = s.create("111111");
-    s.add_pin("111111", SlotKind::Duress, "999999").unwrap();
+    s.set_pin("111111", SlotKind::Profile, "999999").unwrap();
     let first = s.node_id("999999");
-    s.add_pin("111111", SlotKind::Duress, "888888").unwrap();
+    s.set_pin("111111", SlotKind::Profile, "888888").unwrap();
     assert_ne!(
         s.node_id("888888"),
         first,
-        "другий PIN примусу відкриває новий decoy"
+        "новий PIN другого профілю відкриває новий профіль"
     );
     assert_eq!(s.node_id("111111"), real);
     let old = s.open("999999");
     assert!(
         matches!(old, Err(CoreError::WrongPin)),
-        "старий PIN примусу: {:?}",
+        "старий PIN другого профілю: {:?}",
         old.map(|opened| opened.node.node_id())
     );
 }
@@ -382,15 +410,8 @@ fn dead_slot_timing() {
     .unwrap();
     let add = |s: &mut Setup, pin: &str| {
         let (path, secrets) = (s.profile(), s.secrets());
-        profile::add_pin(
-            &path,
-            &secrets,
-            b"111111",
-            SlotKind::Duress,
-            pin.as_bytes(),
-            &mut s.rng,
-        )
-        .unwrap();
+        profile::replace_other(&path, &secrets, None, b"111111", pin.as_bytes(), &mut s.rng)
+            .unwrap();
     };
     add(&mut s, "999999");
     add(&mut s, "888888");

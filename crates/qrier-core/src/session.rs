@@ -5,8 +5,8 @@
 //!
 //! Команди життєвого циклу — вільні функції [`crate::profile`] у блокувальному потоці tokio (Argon2, запис
 //! 2·`S`), тож потік інтерфейсу не блокується. PIN приходить у [`Zeroizing`] і назад не повертається
-//! ніколи. Будь-яка відмова PIN — однакова [`SessionError::WrongPin`], і для неправильного PIN, і для «додати
-//! PIN» у decoy (ADR-0072).
+//! ніколи. Будь-яка відмова PIN — однакова [`SessionError::WrongPin`] (ADR-0072); дії обох профілів однакові
+//! (ADR-0098).
 //!
 //! Подій інтерфейсу модуль не знає: події ядра йдуть у [`SessionHooks::on_event`], а перетворення в події
 //! вікна лишається інтерфейсу.
@@ -217,6 +217,8 @@ pub struct Unlocked {
     /// Механізм секретів, яким відкрито профіль.
     pub keystore: Kind,
     forward: JoinHandle<()>,
+    /// Позиція запису відкритого профілю: [`Session::set_pin`] діє лише з нього.
+    slot: u8,
 }
 
 enum Inner {
@@ -377,8 +379,8 @@ impl Session {
         self.open(&mut inner, pin).await
     }
 
-    /// Розблоковує профіль. `Duress` відкриває decoy, `Nuke` — стирає й відкриває новий; зовні все
-    /// однаково (ADR-0072).
+    /// Розблоковує профіль. Обидва профілі відкриваються однаково, `Nuke` — стирає й відкриває новий;
+    /// зовні все однаково (ADR-0072, ADR-0098).
     ///
     /// # Помилки
     ///
@@ -431,6 +433,7 @@ impl Session {
             run_for: None,
             started_unix: now(),
         };
+        let slot = opened.slot;
         let (core, mut events) =
             Core::spawn(opened.node, transports, run, crate::rng::system_rng());
         (self.hooks.on_open)();
@@ -449,6 +452,7 @@ impl Session {
             core,
             keystore: kind,
             forward,
+            slot,
         });
         Ok(())
     }
@@ -506,39 +510,42 @@ impl Session {
         Ok(())
     }
 
-    /// Додає PIN примусу чи стирання. У decoy відповідь та сама, що на неправильний PIN: `add_pin` приймає
-    /// лише сесію `Normal`.
+    /// Додатковий PIN із відкритого профілю (ADR-0098): замінити другий профіль (`SlotKind::Profile`) або
+    /// записати PIN стирання (`SlotKind::Nuke`). Однаково з будь-якого профілю. `current_pin` має
+    /// відкривати саме відкритий профіль; будь-яка інша відмова — та сама [`SessionError::WrongPin`].
     ///
     /// # Помилки
     ///
     /// [`SessionError::WrongPin`]; [`SessionError::ShortPin`] для нового PIN; [`SessionError::State`].
-    pub async fn add_pin(
+    pub async fn set_pin(
         &self,
         kind: SlotKind,
-        normal_pin: Zeroizing<String>,
+        current_pin: Zeroizing<String>,
         new_pin: Zeroizing<String>,
     ) -> Result<(), SessionError> {
-        if kind == SlotKind::Normal {
-            return Err(SessionError::State);
-        }
         let inner = self.inner.lock().await;
-        if !matches!(*inner, Inner::Unlocked(_)) {
+        let Inner::Unlocked(open) = &*inner else {
             return Err(SessionError::State);
-        }
+        };
+        let open_slot = open.slot;
         let config = self.config.clone();
         tokio::task::spawn_blocking(move || {
             let secrets = existing_secrets(&config).map_err(|_| SessionError::WrongPin)?;
-            profile::add_pin(
+            let action = match kind {
+                SlotKind::Profile => profile::replace_other,
+                SlotKind::Nuke => profile::set_nuke,
+            };
+            action(
                 &config.profile(),
                 secrets.as_ref(),
-                normal_pin.as_bytes(),
-                kind,
+                Some(open_slot),
+                current_pin.as_bytes(),
                 new_pin.as_bytes(),
                 &mut crate::rng::system_rng(),
             )
             .map_err(|error| match error {
                 CoreError::ShortPin => SessionError::ShortPin,
-                // Зайнятий PIN, немає вільних слотів тощо — для decoy теж не мають відрізнятися.
+                // Зайнятий PIN, PIN іншого профілю тощо — не мають відрізнятися від неправильного.
                 _ => SessionError::WrongPin,
             })
         })

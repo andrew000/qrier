@@ -61,12 +61,12 @@ pub enum ProfileSizeChoice {
     G1,
 }
 
-/// Додатковий PIN.
+/// Що записує дія з PIN відкритого профілю (ADR-0098).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum PinKind {
-    /// PIN примусу: відкриває decoy.
-    Duress,
-    /// PIN стирання: знищує профіль і відкриває новий.
+    /// Новий другий профіль зі своїм PIN: старий другий профіль знищується.
+    SecondProfile,
+    /// PIN стирання: знищує обидва профілі й відкриває новий.
     Nuke,
 }
 

@@ -94,12 +94,12 @@ class InputRaceTest {
         return taps
     }
 
-    /** Відкриває «PIN примусу» з налаштувань і вводить ваш PIN і новий PIN; лишається ввести його ще раз. */
+    /** Відкриває «PIN стирання» з налаштувань і вводить поточний PIN і новий PIN; лишається ввести його ще раз. */
     private fun upToTheLastStep(): List<Offset> {
         show()
         model.open(Screen.Settings)
         compose.waitForIdle()
-        model.open(Screen.ExtraPin(nuke = false))
+        model.open(Screen.ExtraPin(nuke = true))
         compose.waitForIdle()
         val keys = keyCentres()
         type("135792468")
@@ -127,7 +127,7 @@ class InputRaceTest {
         compose.waitForIdle()
 
         assertTrue("жоден дотик не припав на перехід", taps > 0)
-        assertEquals("addPin", 1, bridge.calls["addPin"] ?: 0)
+        assertEquals("setPin", 1, bridge.calls["setPin"] ?: 0)
         assertEquals("lock", 0, bridge.calls["lock"] ?: 0)
         assertEquals(listOf(Screen.Conversations, Screen.Settings), model.state.value.stack.screens)
         assertEquals(null, model.state.value.pinFlow)

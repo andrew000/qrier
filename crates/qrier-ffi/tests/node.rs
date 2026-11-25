@@ -75,19 +75,26 @@ fn lifecycle_goes_through_the_android_keystore() {
         assert!(wrong_pin(node.unlock(vec![0xff; 6]).await), "не UTF-8");
         node.unlock(pin(PIN)).await.unwrap();
 
-        node.add_pin(PinKind::Duress, pin(PIN), pin("777777"))
+        node.set_pin(PinKind::SecondProfile, pin(PIN), pin("777777"))
             .await
             .unwrap();
         assert!(wrong_pin(
-            node.add_pin(PinKind::Nuke, pin("000000"), pin("888888"))
+            node.set_pin(PinKind::Nuke, pin("000000"), pin("888888"))
+                .await
+        ));
+        // PIN другого профілю, введений у цьому, — як неправильний (ADR-0098).
+        assert!(wrong_pin(
+            node.set_pin(PinKind::Nuke, pin("777777"), pin("888888"))
                 .await
         ));
         node.lock().await.unwrap();
         node.unlock(pin("777777")).await.unwrap();
-        // У decoy додати PIN — так само, як неправильний PIN (ADR-0072).
+        // Другий профіль рівноправний: PIN стирання записується й з нього.
+        node.set_pin(PinKind::Nuke, pin("777777"), pin("888888"))
+            .await
+            .unwrap();
         assert!(wrong_pin(
-            node.add_pin(PinKind::Nuke, pin("777777"), pin("888888"))
-                .await
+            node.set_pin(PinKind::Nuke, pin(PIN), pin("888888")).await
         ));
         node.lock().await.unwrap();
         node.unlock(pin(PIN)).await.unwrap();
@@ -528,9 +535,10 @@ fn the_wifi_gate_starts_and_stops_the_real_lan_transport() {
     });
 }
 
-/// Цикл вузла закінчився сам: Kotlin отримує `Stopped`, журнал — запис.
+/// Цикл вузла закінчився сам: Kotlin отримує `Stopped`, а кільце журналу очищається, як на блокуванні
+/// (ADR-0098, п. 7): другий профіль, відкритий після цього, не бачить подій першого.
 #[test]
-fn a_node_that_stops_by_itself_says_so() {
+fn a_node_that_stops_by_itself_says_so_and_leaves_no_journal() {
     runtime().block_on(async {
         let temp = TempDir::new("stopped");
         let events = Arc::new(Recorder::default());
@@ -558,20 +566,32 @@ fn a_node_that_stops_by_itself_says_so() {
                 .wait(&NodeEvent::Stopped, Duration::from_secs(30))
                 .await
         );
+        assert!(node.diagnostics().is_empty(), "кільце очищено");
+        // Із профілю, чий вузол зупинився сам, — другий профіль; потім його розблокування.
+        node.set_pin(PinKind::SecondProfile, pin(PIN), pin("777777"))
+            .await
+            .unwrap();
+        node.lock().await.unwrap();
+        events.events.lock().unwrap().clear();
+        node.unlock(pin("777777")).await.unwrap();
         assert!(
-            node.diagnostics()
-                .iter()
-                .any(|entry| entry.kind == DiagnosticKind::Stopped)
+            events
+                .wait(&NodeEvent::Stopped, Duration::from_secs(30))
+                .await
+        );
+        assert!(
+            node.diagnostics().is_empty(),
+            "другий профіль не бачить подій першого"
         );
     });
 }
 
-/// Знахідка №12 (2026-11-18), місток: новий PIN, що вже відкриває слот (основний, примусу, стирання), —
-/// та сама відповідь, що й неправильний PIN; два `add_pin`, викликані до завершення першого,
-/// серіалізуються; основний PIN після всього відкриває той самий профіль. Функції зміни основного PIN
-/// місток не має (у `QrierNode` немає жодного методу, що переписує слот `Normal`).
+/// Знахідка №12 (2026-11-18), місток: новий PIN, що вже відкриває запис (цього профілю, стирання), — та сама
+/// відповідь, що й неправильний PIN; два `set_pin`, викликані до завершення першого, серіалізуються; PIN
+/// відкритого профілю після всього відкриває той самий профіль. Функції зміни PIN відкритого профілю
+/// місток не має (у `QrierNode` немає жодного методу, що переписує власний запис).
 #[test]
-fn add_pin_never_touches_the_main_pin_and_overlapping_calls_are_serialized() {
+fn set_pin_never_touches_the_open_profile_and_overlapping_calls_are_serialized() {
     runtime().block_on(async {
         let temp = TempDir::new("add pin race");
         let vault = FakeVault::new(VaultLevel::Tee);
@@ -586,23 +606,26 @@ fn add_pin_never_touches_the_main_pin_and_overlapping_calls_are_serialized() {
         let real = node.my_fingerprint().await.unwrap();
 
         assert!(
-            wrong_pin(node.add_pin(PinKind::Duress, pin(PIN), pin(PIN)).await),
-            "новий PIN = основний"
+            wrong_pin(
+                node.set_pin(PinKind::SecondProfile, pin(PIN), pin(PIN))
+                    .await
+            ),
+            "новий PIN = PIN цього профілю"
         );
-        let (duress, nuke) = tokio::join!(
-            node.add_pin(PinKind::Duress, pin(PIN), pin("777777")),
-            node.add_pin(PinKind::Nuke, pin(PIN), pin("888888")),
+        let (second, nuke) = tokio::join!(
+            node.set_pin(PinKind::SecondProfile, pin(PIN), pin("777777")),
+            node.set_pin(PinKind::Nuke, pin(PIN), pin("888888")),
         );
-        duress.unwrap();
+        second.unwrap();
         nuke.unwrap();
-        // Той самий вид — заміна (ADR-0096), тож тут — основний і PIN іншого виду.
+        // Той самий вид — заміна (ADR-0096), тож тут — PIN цього профілю й PIN іншого виду.
         for (kind, taken) in [
             (PinKind::Nuke, PIN),
             (PinKind::Nuke, "777777"),
-            (PinKind::Duress, "888888"),
+            (PinKind::SecondProfile, "888888"),
         ] {
             assert!(
-                wrong_pin(node.add_pin(kind, pin(PIN), pin(taken)).await),
+                wrong_pin(node.set_pin(kind, pin(PIN), pin(taken)).await),
                 "{taken}"
             );
         }
@@ -612,14 +635,173 @@ fn add_pin_never_touches_the_main_pin_and_overlapping_calls_are_serialized() {
         assert_ne!(
             node.my_fingerprint().await.unwrap(),
             real,
-            "PIN примусу — decoy"
+            "PIN другого профілю — інший профіль"
         );
         node.lock().await.unwrap();
         node.unlock(pin(PIN)).await.unwrap();
         assert_eq!(
             node.my_fingerprint().await.unwrap(),
             real,
-            "основний PIN — той самий профіль"
+            "PIN цього профілю — той самий профіль"
+        );
+        node.lock().await.unwrap();
+    });
+}
+
+// --- Рівноправні профілі (ADR-0098) ---------------------------------------------------------------------
+
+/// Вигляд каталогу даних без вмісту: імена — лише за формою (32 шістнадцяткові цифри стають `<hex>`),
+/// розміри й час зміни.
+fn look(dir: &std::path::Path) -> Vec<(String, u64, std::time::SystemTime)> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(path) = stack.pop() {
+        for entry in std::fs::read_dir(&path).unwrap() {
+            let entry = entry.unwrap();
+            let metadata = entry.metadata().unwrap();
+            if metadata.is_dir() {
+                stack.push(entry.path());
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let shape = match name.split_once('.') {
+                Some((stem, extension))
+                    if stem.len() == 32 && stem.chars().all(|c| c.is_ascii_hexdigit()) =>
+                {
+                    format!("<hex>.{extension}")
+                }
+                _ => name,
+            };
+            let relative = entry
+                .path()
+                .parent()
+                .unwrap()
+                .strip_prefix(dir)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            out.push((
+                format!("{relative}/{shape}"),
+                metadata.len(),
+                metadata.modified().unwrap(),
+            ));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Скільки записів файлу слотів змінилося.
+fn changed_slots(before: &[u8], after: &[u8]) -> usize {
+    const HEADER: usize = 42;
+    const SLOT: usize = 104;
+    assert_eq!(before[..HEADER], after[..HEADER], "заголовок слотів");
+    (0..8)
+        .filter(|i| {
+            before[HEADER + i * SLOT..HEADER + (i + 1) * SLOT]
+                != after[HEADER + i * SLOT..HEADER + (i + 1) * SLOT]
+        })
+        .count()
+}
+
+/// Що видно з одного кроку сценарію: відповідь і текст, записи журналу (вид і текст), фаза, скільки
+/// записів слотів змінилося, як змінився вигляд каталогу.
+#[derive(Debug, PartialEq)]
+struct Seen {
+    answer: Result<(), (QrierError, String)>,
+    journal: Vec<(DiagnosticKind, String)>,
+    phase: Phase,
+    slots_changed: usize,
+    files_changed: bool,
+}
+
+/// ADR-0098, тест симетрії на рівні містка (рішення власника 2026-11-19): той самий сценарій дій із PIN
+/// з профілю X і з профілю Y. Усе, що бачить Kotlin і що видно в каталозі поза вмістом, збігається:
+/// відповіді й тексти, журнал, фаза, кількість змінених записів слотів, вигляд файлів. Час відмов — того
+/// самого порядку (точні заміри — release, план, розділ 11).
+#[test]
+fn both_profiles_see_the_same_through_the_bridge() {
+    runtime().block_on(async {
+        let temp = TempDir::new("twins bridge");
+        let (node, _events) = node(&temp, FakeVault::new(VaultLevel::Tee));
+        node.create(
+            pin(PIN),
+            ProfileSizeChoice::M256,
+            Arc::new(Progress::default()),
+        )
+        .await
+        .unwrap();
+        node.set_pin(PinKind::SecondProfile, pin(PIN), pin("777777"))
+            .await
+            .unwrap();
+        let slots_path = temp.0.join("profile").join("slots.bin");
+        let mut sides = Vec::new();
+        for (own, other) in [(PIN, "777777"), ("777777", PIN)] {
+            node.lock().await.unwrap();
+            node.unlock(pin(own)).await.unwrap();
+            let steps: [(PinKind, &str, &str); 9] = [
+                (PinKind::SecondProfile, own, "12"),
+                (PinKind::SecondProfile, other, "555555"),
+                (PinKind::SecondProfile, "424242", "555555"),
+                (PinKind::SecondProfile, own, own),
+                (PinKind::Nuke, own, own),
+                (PinKind::Nuke, own, other),
+                (PinKind::Nuke, own, "000000"),
+                (PinKind::SecondProfile, own, "000000"),
+                (PinKind::SecondProfile, own, other),
+            ];
+            let mut seen = Vec::new();
+            let mut refusals = Vec::new();
+            for (kind, current, new) in steps {
+                let (slots_before, look_before) =
+                    (std::fs::read(&slots_path).unwrap(), look(&temp.0));
+                let started = std::time::Instant::now();
+                let answer = node.set_pin(kind, pin(current), pin(new)).await;
+                let elapsed = started.elapsed();
+                if answer == Err(QrierError::WrongPin) {
+                    refusals.push(elapsed);
+                }
+                seen.push(Seen {
+                    answer: answer.map_err(|error| {
+                        let text = error.to_string();
+                        (error, text)
+                    }),
+                    journal: node
+                        .diagnostics()
+                        .into_iter()
+                        .map(|entry| (entry.kind, entry.detail))
+                        .collect(),
+                    phase: node.state().await.unwrap().phase,
+                    slots_changed: changed_slots(
+                        &slots_before,
+                        &std::fs::read(&slots_path).unwrap(),
+                    ),
+                    files_changed: look(&temp.0) != look_before,
+                });
+            }
+            sides.push((seen, refusals));
+        }
+        let [(x, x_time), (y, y_time)] = <[_; 2]>::try_from(sides).unwrap();
+        assert_eq!(x, y, "X і Y бачать різне");
+        // Сценарій справді щось перевіряє: відмови, PIN стирання, заміна, і жодна дія не змінює вигляду
+        // файлів (розміри й час зміни ті самі, ADR-0077).
+        assert_eq!(x[0].answer.as_ref().unwrap_err().0, QrierError::ShortPin);
+        for step in &x[1..=5] {
+            assert_eq!(step.answer.as_ref().unwrap_err().0, QrierError::WrongPin);
+            assert_eq!(step.slots_changed, 0);
+        }
+        assert_eq!((x[6].answer.is_ok(), x[6].slots_changed), (true, 1));
+        assert_eq!(x[7].answer.as_ref().unwrap_err().0, QrierError::WrongPin);
+        assert_eq!((x[8].answer.is_ok(), x[8].slots_changed), (true, 1));
+        assert!(
+            x.iter().all(|step| !step.files_changed),
+            "вигляд файлів змінився"
+        );
+        let min = |samples: &[Duration]| samples.iter().min().copied().unwrap();
+        let ratio = min(&y_time).as_secs_f64() / min(&x_time).as_secs_f64();
+        assert!(
+            (1.0 / 3.0..=3.0).contains(&ratio),
+            "X {x_time:?}, Y {y_time:?}"
         );
         node.lock().await.unwrap();
     });

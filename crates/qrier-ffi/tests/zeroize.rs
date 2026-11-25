@@ -15,8 +15,8 @@
 
 mod common;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use common::{FakeVault, Progress, TempDir, node};
 use qrier_ffi::{PinKind, ProfileSizeChoice, VaultLevel};
@@ -50,8 +50,15 @@ fn rescued(index: u16) -> usize {
 
 const PIN_INDEX: u16 = 0;
 const PEPPER_INDEX: u16 = 1;
+/// Ключ тегів першого контакту відкритого профілю: виводиться з pepper і ключа бази (ADR-0098).
 const FIRST_CONTACT_INDEX: u16 = 2;
 const SECOND_PIN_INDEX: u16 = 3;
+/// Друга половина секретів keystore: випадкові байти без значення (ADR-0098).
+const UNUSED_INDEX: u16 = 4;
+/// Контекст KDF ключа першого контакту (`qrier-core`, `profile.rs`).
+const CONTEXT_FIRST_CONTACT: &str = "qrier 2026-11-19 first-contact tag key v2";
+/// Копія pepper поза купою: з нею тест виводить ключ першого контакту, щоб поставити його зразком.
+static PEPPER_COPY: Mutex<[u8; 32]> = Mutex::new([0u8; 32]);
 
 /// PIN довгий і незвичний: випадково в купі він не трапиться.
 const PIN: &[u8] = b"58392017461583920174";
@@ -60,8 +67,22 @@ const SECOND_PIN: &[u8] = b"90817263544536271809";
 /// Kotlin бачить розгорнуті секрети у `wrapSecrets`; тест бере їх звідти як зразки.
 fn remember_secrets(plain: &[u8]) {
     watch(PEPPER_INDEX, &plain[..32]);
-    watch(FIRST_CONTACT_INDEX, &plain[32..]);
+    watch(UNUSED_INDEX, &plain[32..]);
+    PEPPER_COPY.lock().unwrap().copy_from_slice(&plain[..32]);
     SEEN_SECRETS.store(true, Ordering::Relaxed);
+}
+
+/// Ключ першого контакту профілю, який відкриває `pin`: з файлу слотів і pepper, без купи (масиви на стеку).
+fn watch_first_contact(data: &std::path::Path, pin: &[u8]) {
+    let pepper = *PEPPER_COPY.lock().unwrap();
+    let bytes = std::fs::read(data.join("profile").join("slots.bin")).unwrap();
+    let slots = qrier_crypto::SlotFile::from_bytes(&bytes).unwrap();
+    let unlocked = slots.unlock(pin, &pepper).unwrap();
+    let derived = qrier_crypto::kdf::derive_key(
+        CONTEXT_FIRST_CONTACT,
+        &[&pepper, unlocked.profile_key().as_bytes()],
+    );
+    watch(FIRST_CONTACT_INDEX, &derived[..]);
 }
 
 /// Секрети пройшли через `SecretVault` і стали зразками.
@@ -76,6 +97,11 @@ fn assert_nothing_live(step: &str, secrets_too: bool) {
             live(FIRST_CONTACT_INDEX),
             0,
             "{step}: ключ першого контакту в живій купі"
+        );
+        assert_eq!(
+            live(UNUSED_INDEX),
+            0,
+            "{step}: друга половина секретів у живій купі"
         );
     }
     if let Err(problem) = witness::sound() {
@@ -126,6 +152,7 @@ fn pins_and_unwrapped_secrets_are_wiped_on_the_rust_side() {
             "секрети пройшли через SecretVault"
         );
         assert_nothing_live("після create", false);
+        watch_first_contact(&temp.0, PIN);
 
         node.lock().await.unwrap();
         assert_nothing_live("після lock", true);
@@ -139,10 +166,10 @@ fn pins_and_unwrapped_secrets_are_wiped_on_the_rust_side() {
             "свідок бачить ключ першого контакту у відкритому вузлі"
         );
 
-        node.add_pin(PinKind::Duress, PIN.to_vec(), SECOND_PIN.to_vec())
+        node.set_pin(PinKind::SecondProfile, PIN.to_vec(), SECOND_PIN.to_vec())
             .await
             .unwrap();
-        assert_nothing_live("після addPin", false);
+        assert_nothing_live("після setPin", false);
 
         node.lock().await.unwrap();
         assert_nothing_live("після другого lock", true);
@@ -178,6 +205,7 @@ fn pins_and_unwrapped_secrets_are_wiped_on_the_rust_side() {
     for (index, what) in [
         (PEPPER_INDEX, "pepper"),
         (FIRST_CONTACT_INDEX, "ключ першого контакту"),
+        (UNUSED_INDEX, "друга половина секретів"),
     ] {
         let rescued = rescued(index);
         eprintln!("{what}: звільнених блоків, затертих аллокатором, — {rescued}");

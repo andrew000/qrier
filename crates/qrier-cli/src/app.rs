@@ -10,7 +10,7 @@
 //! qrier-cli fingerprint <node_id> | fingerprint <профіль> <секрети>
 //! qrier-cli send <профіль> <секрети> <node_id> <текст> [--short]
 //! qrier-cli inbox <профіль> <секрети>
-//! qrier-cli pin <профіль> <секрети> --duress|--nuke
+//! qrier-cli pin <профіль> <секрети> --second-profile|--nuke
 //! qrier-cli wipe <профіль> <секрети>
 //! qrier-cli run <профіль> <секрети> [--passive] [--seconds N] [--remeet N]
 //! qrier-cli meet <профіль A> <секрети A> <профіль B> <секрети B>
@@ -275,11 +275,11 @@ pub fn usage() -> String {
         "  qrier-cli inbox <профіль> <секрети>",
         "  qrier-cli requests <профіль> <секрети>",
         "  qrier-cli accept <профіль> <секрети> <node_id> | decline <профіль> <секрети> <node_id>",
-        "  qrier-cli pin <профіль> <секрети> --duress|--nuke",
+        "  qrier-cli pin <профіль> <секрети> --second-profile|--nuke",
         "  qrier-cli wipe <профіль> <секрети>",
         "  qrier-cli run <профіль> <секрети> [--passive] [--seconds N] [--remeet N]",
         "  qrier-cli meet <профіль A> <секрети A> <профіль B> <секрети B>",
-        "PIN читається зі стандартного вводу, по рядку на профіль; `pin` бере PIN Normal і новий.",
+        "PIN читається зі стандартного вводу, по рядку на профіль; `pin` бере поточний PIN і новий.",
         "У `run` наступні рядки вводу — команди `send <node_id> <текст>`.",
         "Без keystore ОС секрети — лише у файлі з явним --insecure-secrets-file.",
     ]
@@ -361,7 +361,7 @@ impl Options {
                 "--passive" => options.passive = true,
                 "--mutual" => options.mutual = true,
                 "--insecure-secrets-file" => options.insecure = true,
-                "--duress" => options.slot = Some(SlotKind::Duress),
+                "--second-profile" => options.slot = Some(SlotKind::Profile),
                 "--nuke" => options.slot = Some(SlotKind::Nuke),
                 "--seconds" => {
                     options.seconds =
@@ -465,7 +465,7 @@ fn init<R: CryptoRng + ?Sized>(
     Ok(())
 }
 
-/// Відкриває профіль за PIN. `Duress` відкривається так само, як `Normal`; `Nuke` стирає профіль і
+/// Відкриває профіль за PIN. Обидва профілі відкриваються однаково (ADR-0098); `Nuke` стирає профіль і
 /// відкриває новий порожній — зовні це звичайне відкриття.
 fn open<R: CryptoRng + ?Sized>(
     profile_path: &str,
@@ -741,7 +741,8 @@ fn decide<R: CryptoRng + ?Sized>(
     Ok(())
 }
 
-/// Додає PIN `Duress` або `Nuke`: зі вводу PIN `Normal`, потім новий.
+/// Замінює другий профіль (`--second-profile`) або записує PIN стирання (`--nuke`) з профілю, який
+/// відкриває поточний PIN (ADR-0098): зі вводу поточний PIN, потім новий.
 fn pin<R: CryptoRng + ?Sized>(
     profile_path: &str,
     secrets_path: &str,
@@ -750,15 +751,19 @@ fn pin<R: CryptoRng + ?Sized>(
 ) -> Result<(), CliError> {
     let kind = options
         .slot
-        .ok_or_else(|| CliError::Usage("pin: потрібне --duress або --nuke".into()))?;
-    let normal = env.pin(PIN)?;
+        .ok_or_else(|| CliError::Usage("pin: потрібне --second-profile або --nuke".into()))?;
+    let current = env.pin(PIN)?;
     let new = env.pin("Новий PIN: ")?;
     let store = secrets(secrets_path, options, env.out)?;
-    profile::add_pin(
+    let action = match kind {
+        SlotKind::Profile => profile::replace_other,
+        SlotKind::Nuke => profile::set_nuke,
+    };
+    action(
         Path::new(profile_path),
         store.as_ref(),
-        normal.as_bytes(),
-        kind,
+        None,
+        current.as_bytes(),
         new.as_bytes(),
         env.rng,
     )?;

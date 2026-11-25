@@ -21,7 +21,7 @@ qrier-cli inbox <профіль> <секрети>
 qrier-cli requests <профіль> <секрети>
 qrier-cli accept <профіль> <секрети> <node_id>
 qrier-cli decline <профіль> <секрети> <node_id>
-qrier-cli pin <профіль> <секрети> --duress|--nuke
+qrier-cli pin <профіль> <секрети> --second-profile|--nuke
 qrier-cli wipe <профіль> <секрети>
 qrier-cli run <профіль> <секрети> [--passive] [--seconds N] [--remeet N]
 qrier-cli meet <профіль A> <секрети A> <профіль B> <секрети B>
@@ -29,7 +29,7 @@ qrier-cli meet <профіль A> <секрети A> <профіль B> <сек�
 
 | Команда | Що робить | Вивід |
 | --- | --- | --- |
-| `init` | профіль `Normal` з одним PIN (`profile::create`); секрети — у keystore ОС або, лише з прапорцем, у запасний файл | `node_id <hex>` |
+| `init` | профіль з одним PIN (`profile::create`); секрети — у keystore ОС або, лише з прапорцем, у запасний файл | `node_id <hex>` |
 | `card` | файл картки `.qrier-card` (ADR-0073) на запасному pre-key, строк 30 діб або `--days` | `node_id <hex>` |
 | `add-contact` | розбір файла картки (`card::decode`, фаззований); підпис і строк перевіряє сховище; `--mutual` — картками обмінялися взаємно (ADR-0071) | `contact <hex>` |
 | `verify` | позначка `verified` після звірення відбитка | `verified <hex>` |
@@ -38,7 +38,7 @@ qrier-cli meet <профіль A> <секрети A> <профіль B> <сек�
 | `inbox` | отримані повідомлення контактів; повідомлення неприйнятих запитів не показуються | `<node_id> <lamport> <sent_at> <текст>` на рядок |
 | `requests` | запити від незнайомих (ADR-0085): рядок запиту, далі його повідомлення | `request <node_id> messages <n> first <t> last <t> fingerprint <шість слів>`, далі рядки як у `inbox` |
 | `accept`, `decline` | приймає або відхиляє запит тією самою логікою ядра, що й вікно (`Node::accept_request`, `Node::decline_request`); не запит — помилка | `accepted <node_id>` або `declined <node_id>` |
-| `pin` | додає PIN `Duress` або `Nuke`: зі вводу спершу PIN `Normal`, потім новий (ADR-0072) | `pin Duress` або `pin Nuke` |
+| `pin` | з профілю, який відкриває поточний PIN, замінює другий профіль (`--second-profile`) або записує PIN стирання (`--nuke`): зі вводу спершу поточний PIN, потім новий (ADR-0098) | `pin Profile` або `pin Nuke` |
 | `wipe` | знищує секрети, потім файли профілю | `wiped` |
 | `run` | вузол над `qrier-core::Core` і LAN-транспортом: анонс або `--passive`; повторна зустріч не частіше ніж раз на `--remeet` (типово 900 с), після нового власного повідомлення — раніше (30 с); працює `--seconds` або, без прапорця, до кінця вводу | рядки подій (нижче) |
 | `meet` | два профілі в одному процесі, кожен у своєму потоці, з'єднані `tokio::io::duplex` | рядок на вузол: результат, отримано, підтверджено, байтів |

@@ -7,11 +7,11 @@
 use std::error::Error;
 use std::fs;
 
-use qrier_crypto::pin_slots::{MIN_MEM_KIB, SPARE_LEN};
+use qrier_crypto::pin_slots::{CLAIM_LEN, MIN_MEM_KIB};
 use qrier_crypto::{
     AckSecret, DestTag, Epoch, FirstMessage, HybridKemSecretKey, IdentityKeys, PowParams,
     PreKeyBundle, PreKeyPool, RouteHint, SenderForm, SenderKeyChain, Session, SessionConfig,
-    SigDomain, SlotFile, SlotKind, SlotParams, TagKey, pow_solve,
+    SigDomain, SlotFile, SlotParams, TagKey, pow_solve,
 };
 use serde_json::{Value, json};
 
@@ -176,6 +176,14 @@ fn pow_case(case: u32) -> Result<Value, Box<dyn Error>> {
     }))
 }
 
+/// Крок випадку файлу слотів: з профілю, відкритого `by`, замінити інший профіль (`peer`) чи записати PIN
+/// стирання (`nuke`) новим `pin`.
+struct Step {
+    by: &'static str,
+    action: &'static str,
+    pin: &'static str,
+}
+
 fn pin_slots_case(case: u32) -> Result<Value, Box<dyn Error>> {
     let pepper: [u8; 32] = seed(&format!("pin pepper {case}"));
     let rng_seed = format!("pin rng {case}");
@@ -184,46 +192,60 @@ fn pin_slots_case(case: u32) -> Result<Value, Box<dyn Error>> {
         iterations: 1,
         parallelism: 1,
     };
-    // Випадок 3 — заміна: другий PIN примусу займає місце першого (ADR-0096).
-    let extra: &[(&str, SlotKind)] = match case {
-        0 => &[],
-        1 => &[("duress pin 1", SlotKind::Duress)],
-        2 => &[
-            ("duress pin 2", SlotKind::Duress),
-            ("nuke pin 2", SlotKind::Nuke),
+    let first = ["x pin 0", "x pin 1", "x pin 2", "x pin 3"][case as usize];
+    let step = |by, action, pin| Step { by, action, pin };
+    // Випадок 3 — заміни з обох боків: Y замінюється з X, потім X — з нового Y (ADR-0098).
+    let steps: Vec<Step> = match case {
+        0 => vec![],
+        1 => vec![step(first, "peer", "y pin 1")],
+        2 => vec![
+            step(first, "peer", "y pin 2"),
+            step("y pin 2", "nuke", "nuke pin 2"),
         ],
-        _ => &[
-            ("duress pin 3a", SlotKind::Duress),
-            ("nuke pin 3", SlotKind::Nuke),
-            ("duress pin 3b", SlotKind::Duress),
+        _ => vec![
+            step(first, "peer", "y pin 3a"),
+            step(first, "peer", "y pin 3b"),
+            step("y pin 3b", "nuke", "nuke pin 3"),
+            step("y pin 3b", "peer", "x pin 3b"),
         ],
     };
-    let dead: &[&str] = if case == 3 { &["duress pin 3a"] } else { &[] };
-    let normal_pin = format!("normal pin {case}");
-    let spare: [u8; 32] = seed(&format!("pin spare {case}"));
-    let spare: [u8; SPARE_LEN] = spare[..SPARE_LEN].try_into()?;
+    let dead: &[&str] = if case == 3 {
+        &["x pin 3", "y pin 3a"]
+    } else {
+        &[]
+    };
 
     let mut rng = TestRng::new(rng_seed.as_bytes());
-    let (mut file, session) = SlotFile::create(normal_pin.as_bytes(), &pepper, params, &mut rng)?;
-    for (pin, kind) in extra {
-        file.set_slot(&session, pin.as_bytes(), &pepper, *kind, &spare, &mut rng)?;
+    let (mut file, _) = SlotFile::create(first.as_bytes(), &pepper, params, &mut rng)?;
+    let mut json_steps = Vec::new();
+    for (number, Step { by, action, pin }) in steps.iter().enumerate() {
+        let session = file.unlock(by.as_bytes(), &pepper)?;
+        let claim: [u8; 32] = seed(&format!("pin claim {case} {number}"));
+        let claim: [u8; CLAIM_LEN] = claim[..CLAIM_LEN].try_into()?;
+        if *action == "peer" {
+            file.replace_peer(&session, pin.as_bytes(), &pepper, &claim, &mut rng)?;
+        } else {
+            file.set_nuke(&session, pin.as_bytes(), &pepper, &mut rng)?;
+        }
+        json_steps.push(json!({
+            "by": hex::encode(by),
+            "action": action,
+            "pin": hex::encode(pin),
+            "claim": hex::encode(claim),
+        }));
     }
 
-    let mut pins = vec![normal_pin.as_str()];
-    pins.extend(
-        extra
-            .iter()
-            .map(|(pin, _)| *pin)
-            .filter(|pin| !dead.contains(pin)),
-    );
+    let mut pins = vec![first];
+    pins.extend(steps.iter().map(|step| step.pin));
     let mut records = Vec::new();
-    for pin in pins {
+    for pin in pins.into_iter().filter(|pin| !dead.contains(pin)) {
         let opened = file.unlock(pin.as_bytes(), &pepper)?;
         records.push(json!({
             "pin": hex::encode(pin),
             "kind": format!("{:?}", opened.kind()),
             "slot": opened.slot(),
             "profile_key": hex::encode(opened.profile_key().as_bytes()),
+            "claim": hex::encode(opened.claim()),
         }));
     }
     Ok(json!({
@@ -232,7 +254,8 @@ fn pin_slots_case(case: u32) -> Result<Value, Box<dyn Error>> {
         "mem_kib": params.mem_kib,
         "iterations": params.iterations,
         "parallelism": params.parallelism,
-        "spare": hex::encode(spare),
+        "first": hex::encode(first),
+        "steps": json_steps,
         "records": records,
         "dead": dead.iter().map(hex::encode).collect::<Vec<_>>(),
         "file": hex::encode(file.to_bytes()),
@@ -242,11 +265,11 @@ fn pin_slots_case(case: u32) -> Result<Value, Box<dyn Error>> {
 fn main() -> Result<(), Box<dyn Error>> {
     let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
 
-    // `qrier-pin-slots-v1.json` заморожено: його записав код до ADR-0096 (резерв нульовий, вид інших
-    // записів невідомий). Тест перевіряє, що такі файли й далі відкриваються. Нові записи — у `-r2`.
+    // `qrier-pin-slots-v1.json` і `-v1-r2.json` заморожено: файли версії 1 (до ADR-0096 і після). Тест
+    // перевіряє, що новий код не відкриває їх жодним PIN (ADR-0098). Версія 2 — у `-v2.json`.
     let pin_slots = (0..4).map(pin_slots_case).collect::<Result<Vec<_>, _>>()?;
     fs::write(
-        format!("{directory}/qrier-pin-slots-v1-r2.json"),
+        format!("{directory}/qrier-pin-slots-v2.json"),
         serde_json::to_string_pretty(&pin_slots)? + "\n",
     )?;
 

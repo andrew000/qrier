@@ -156,7 +156,8 @@ class ActionRaceTest {
         model.submitPin(FakeBridge.PIN.copyOf())
         model.submitPin(pin("246802"))
         model.submitPin(pin("246802"))
-        assertEquals(1, bridge.calls["addPin"])
+        model.confirmPin()
+        assertEquals(1, bridge.calls["setPin"])
         model.lock()
         model.lock()
         bridge.gate!!.complete(Unit)
@@ -177,7 +178,7 @@ class ActionRaceTest {
         val first = FakeBridge.PIN.copyOf()
         model.submitPin(first)
         assertEquals(2, flow().step)
-        // «Назад» на кроці 2 — крок 1; уведений ваш PIN затерто.
+        // «Назад» на кроці 2 — крок 1; уведений поточний PIN затерто.
         assertTrue(model.back())
         assertEquals(1, flow().step)
         assertTrue(first.all { it == 0.toByte() })
@@ -188,15 +189,15 @@ class ActionRaceTest {
         model.submitPin(pin("864200"))
         assertEquals(2, flow().step)
         assertEquals(R.string.new_pins_differ, flow().message)
-        assertEquals(0, bridge.calls["addPin"] ?: 0)
+        assertEquals(0, bridge.calls["setPin"] ?: 0)
         // Закороткий «PIN» (подвійний «✓» з порожнім буфером) — не крок.
         model.submitPin(ByteArray(0))
         assertEquals(2, flow().step)
         model.submitPin(pin("246802"))
         model.submitPin(pin("246802"))
-        assertEquals(1, bridge.calls["addPin"])
+        assertEquals(1, bridge.calls["setPin"])
         assertEquals(listOf(Screen.Conversations, Screen.Settings), model.state.value.stack.screens)
-        assertEquals(R.string.nuke_added, model.state.value.notice)
+        assertEquals(R.string.nuke_set, model.state.value.notice)
         assertEquals(null, model.state.value.pinFlow)
         assertTrue("усі PIN, що бачив місток, затерто", bridge.seenPins.all { array -> array.all { it == 0.toByte() } })
     }

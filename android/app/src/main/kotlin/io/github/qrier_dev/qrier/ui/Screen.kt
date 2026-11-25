@@ -20,6 +20,9 @@ sealed interface Screen {
     data class Label(val node: String) : Screen
     data object Settings : Screen
     data class ExtraPin(val nuke: Boolean) : Screen
+
+    /** Довідка «Відповідальність людини» (ADR-0098): однакова в обох профілях. */
+    data object Responsibility : Screen
     data object Diagnostics : Screen
     data object Nearby : Screen
 

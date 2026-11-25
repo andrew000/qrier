@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use iced::{Pixels, Settings};
 use qrier_core::SlotKind;
 use qrier_desktop::dto::{self, HistoryEntry, SentStatus};
-use qrier_desktop::ui::state::{Message, Pane, PinField, ThemeChoice, Ui};
+use qrier_desktop::ui::state::{HoldTarget, Message, Pane, PinField, ThemeChoice, Ui};
 use qrier_desktop::ui::{theme, view};
 use qrier_desktop::{INTER_REGULAR, INTER_SEMIBOLD};
 
@@ -269,9 +269,9 @@ fn screens() -> Vec<(&'static str, Ui, f32)> {
     let mut settings = main_window(t0);
     settings.update(Message::Open(Pane::Settings));
     settings.update(Message::Status(Ok(status(false))));
-    settings.update(Message::PinKind(SlotKind::Duress));
+    settings.update(Message::PinKind(SlotKind::Profile));
     settings.update(Message::Tick(t0 + Duration::from_secs(1)));
-    settings.update(Message::HoldPress);
+    settings.update(Message::HoldPress(HoldTarget::Wipe));
     settings.update(Message::Tick(t0 + Duration::from_secs(1)));
     settings.update(Message::Tick(t0 + Duration::from_millis(1800)));
     shots.push(("8-settings", settings, 1690.0));
@@ -282,6 +282,12 @@ fn screens() -> Vec<(&'static str, Ui, f32)> {
     nuke.update(Message::Status(Ok(status(false))));
     nuke.update(Message::PinKind(SlotKind::Nuke));
     shots.push(("8a-settings-nuke", nuke, 1690.0));
+
+    // Довідка «Відповідальність людини» (ADR-0098).
+    let mut help = main_window(t0);
+    help.update(Message::Open(Pane::Settings));
+    help.update(Message::Open(Pane::Responsibility));
+    shots.push(("8b-responsibility", help, 900.0));
 
     let mut nearby = main_window(t0);
     nearby.update(Message::Open(Pane::Nearby));

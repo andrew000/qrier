@@ -166,65 +166,137 @@ fn lifecycle_goes_from_creation_to_lock_unlock_and_wipe() {
     run(again.lock()).unwrap();
 }
 
-/// Відповідь власника 6: «додати PIN» у decoy відповідає так само, як неправильний PIN, — той самий текст
-/// для фронтенду й затримка одного порядку.
+/// Відповіді одного сценарію дій із PIN з відкритого профілю: тексти й коди фронтенду, тривалість відмов.
+fn pin_scenario(app: &App, own: &str, other: &str) -> (Vec<Option<dto::Failure>>, Vec<Duration>) {
+    let mut answers = Vec::new();
+    let mut refusals = Vec::new();
+    let steps: [(SlotKind, &str, &str); 9] = [
+        (SlotKind::Profile, own, "12"),
+        // PIN другого профілю, введений у цьому, — як неправильний: інакше заміна знищила б відкритий.
+        (SlotKind::Profile, other, "555555"),
+        (SlotKind::Profile, "424242", "555555"),
+        (SlotKind::Profile, own, own),
+        (SlotKind::Nuke, own, own),
+        (SlotKind::Nuke, own, other),
+        (SlotKind::Nuke, own, "000000"),
+        (SlotKind::Profile, own, "000000"),
+        // Чинний PIN другого профілю — дозволено (рішення власника 2026-11-19, питання 3).
+        (SlotKind::Profile, own, other),
+    ];
+    for (kind, current, new) in steps {
+        let started = Instant::now();
+        let result = run(app.set_pin(kind, pin(current), pin(new)));
+        let elapsed = started.elapsed();
+        if matches!(result, Err(Failure::WrongPin)) {
+            refusals.push(elapsed);
+        }
+        answers.push(result.err().map(|failure| failure.to_dto()));
+    }
+    (answers, refusals)
+}
+
+/// ADR-0098: профілі рівноправні. Той самий сценарій із профілю X і з профілю Y дає ті самі відповіді:
+/// коди й тексти, фазу, а час відмов — того самого порядку. Після сценарію обидва PIN відкривають свої
+/// профілі, а замінений профіль — новий.
 #[test]
-fn adding_a_pin_from_the_decoy_is_indistinguishable_from_a_wrong_pin() {
-    let h = created("decoy");
+fn both_profiles_answer_every_pin_action_the_same() {
+    let h = created("twins");
     run(h
         .app
-        .add_pin(SlotKind::Duress, pin("111111"), pin("999999")))
+        .set_pin(SlotKind::Profile, pin("111111"), pin("999999")))
     .unwrap();
-    assert_eq!(
-        run(h.app.add_pin(SlotKind::Duress, pin("111111"), pin("12"))),
-        Err(Failure::ShortPin)
-    );
-    assert_eq!(
-        run(h
-            .app
-            .add_pin(SlotKind::Normal, pin("111111"), pin("555555"))),
-        Err(Failure::State)
-    );
-
-    let mut wrong = Vec::new();
-    for _ in 0..3 {
-        let started = Instant::now();
-        let failure = run(h.app.add_pin(SlotKind::Nuke, pin("888888"), pin("555555"))).unwrap_err();
-        wrong.push((started.elapsed(), failure.to_dto()));
+    let mut sides = Vec::new();
+    for (own, other) in [("111111", "999999"), ("999999", "111111")] {
+        run(h.app.lock()).unwrap();
+        run(h.app.unlock(pin(other))).unwrap();
+        let before = run(h.app.my_fingerprint()).unwrap();
+        run(h.app.lock()).unwrap();
+        run(h.app.unlock(pin(own))).unwrap();
+        let mine = run(h.app.my_fingerprint()).unwrap();
+        let (answers, refusals) = pin_scenario(&h.app, own, other);
+        assert_eq!(run(h.app.state()).phase, dto::Phase::Unlocked, "{own}");
+        assert_eq!(
+            run(h.app.my_fingerprint()).unwrap(),
+            mine,
+            "{own}: свій профіль той самий"
+        );
+        run(h.app.lock()).unwrap();
+        run(h.app.unlock(pin(other))).unwrap();
+        assert_ne!(
+            run(h.app.my_fingerprint()).unwrap(),
+            before,
+            "{own}: другий профіль замінено новим"
+        );
+        sides.push((answers, refusals));
     }
-    run(h.app.lock()).unwrap();
-    run(h.app.unlock(pin("999999"))).unwrap();
-    assert_eq!(
-        run(h.app.state()).phase,
-        dto::Phase::Unlocked,
-        "decoy відкрито"
-    );
-    let mut decoy = Vec::new();
-    for _ in 0..3 {
-        let started = Instant::now();
-        // У decoy користувач вводить свій (decoy) PIN — і чує те саме, що на неправильний.
-        let failure = run(h.app.add_pin(SlotKind::Nuke, pin("999999"), pin("555555"))).unwrap_err();
-        decoy.push((started.elapsed(), failure.to_dto()));
+    let [(x, x_time), (y, y_time)] = <[_; 2]>::try_from(sides).unwrap();
+    assert_eq!(x, y, "відповіді з X і з Y");
+    let wrong = dto::Failure {
+        code: "wrongPin",
+        message: "PIN не підходить".into(),
+    };
+    assert_eq!(x[0].as_ref().unwrap().code, "shortPin");
+    for (index, answer) in x.iter().enumerate().take(6).skip(1) {
+        assert_eq!(answer.as_ref(), Some(&wrong), "крок {index}");
     }
-    for ((_, a), (_, b)) in wrong.iter().zip(&decoy) {
-        assert_eq!(a, b);
-        assert_eq!(a.code, "wrongPin");
-        assert_eq!(a.message, "PIN не підходить");
-    }
-    let min = |samples: &[(Duration, dto::Failure)]| samples.iter().map(|s| s.0).min().unwrap();
-    let ratio = min(&decoy).as_secs_f64() / min(&wrong).as_secs_f64();
+    assert_eq!(x[6], None, "PIN стирання");
+    assert_eq!(x[7].as_ref(), Some(&wrong), "новий PIN = PIN стирання");
+    assert_eq!(x[8], None, "чинний PIN другого профілю");
+    // Час відмов: менший із замірів кожного боку — того самого порядку (налагоджувальна збірка, шум
+    // великий; точні заміри — release, розділ 11 плану).
+    let min = |samples: &[Duration]| samples.iter().min().copied().unwrap();
+    let ratio = min(&y_time).as_secs_f64() / min(&x_time).as_secs_f64();
     assert!(
         (1.0 / 3.0..=3.0).contains(&ratio),
-        "decoy {:?}, неправильний PIN {:?}",
-        min(&decoy),
-        min(&wrong)
+        "X {x_time:?}, Y {y_time:?}"
     );
     // Відмова розблокування — той самий текст.
     run(h.app.lock()).unwrap();
     assert_eq!(
         run(h.app.unlock(pin("777777"))).unwrap_err().to_dto(),
-        wrong[0].1
+        wrong
     );
+}
+
+/// Профіль версії 1 (фікстура `qrier-core/tests/fixtures/legacy-slots`: основний PIN, PIN примусу, PIN
+/// стирання): жоден PIN його не відкриває, відповідь — як на неправильний, старий PIN стирання не стирає.
+/// Кроки з `docs/upgrade-notes.md` (видалити каталог даних) повертають екран створення, і новий профіль
+/// створюється. Тест виконується й на Windows (`just test-windows`).
+#[test]
+fn a_version_1_data_dir_is_removed_by_hand_and_created_anew() {
+    let temp = TempDir::new("version 1");
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../qrier-core/tests/fixtures/legacy-slots");
+    let profile = temp.path().join("profile");
+    std::fs::create_dir_all(&profile).unwrap();
+    for entry in std::fs::read_dir(fixture.join("profile")).unwrap() {
+        let entry = entry.unwrap();
+        std::fs::copy(entry.path(), profile.join(entry.file_name())).unwrap();
+    }
+    std::fs::copy(
+        fixture.join("secrets"),
+        temp.path().join("secrets.insecure"),
+    )
+    .unwrap();
+    let app = App::new(config(temp.path()), Arc::new(|_| {}));
+    assert_eq!(run(app.state()).phase, dto::Phase::Locked);
+    for old in ["111111", "999999", "888888", "000000", "123456"] {
+        assert_eq!(run(app.unlock(pin(old))), Err(Failure::WrongPin), "{old}");
+    }
+    assert!(
+        temp.path().join("secrets.insecure").exists(),
+        "старий PIN стирання нічого не стер"
+    );
+    drop(app);
+
+    // upgrade-notes.md: застосунок закрито, каталог даних видалено цілком.
+    std::fs::remove_dir_all(temp.path()).unwrap();
+    let app = App::new(config(temp.path()), Arc::new(|_| {}));
+    assert_eq!(run(app.state()).phase, dto::Phase::NoProfile);
+    run(app.create(pin("222222"), ProfileSize::M256, true, |_, _| {})).unwrap();
+    run(app.lock()).unwrap();
+    run(app.unlock(pin("222222"))).unwrap();
+    run(app.lock()).unwrap();
 }
 
 #[test]

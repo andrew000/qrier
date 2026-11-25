@@ -140,12 +140,15 @@ class BindingsTest {
         assertFailsWith<QrierException.WrongPin> { node.unlock(pin("000000")) }
         assertFailsWith<QrierException.State> { node.lock() }
         node.unlock(pin("481516"))
-        node.addPin(PinKind.DURESS, pin("481516"), pin("777777"))
+        node.setPin(PinKind.SECOND_PROFILE, pin("481516"), pin("777777"))
+        // PIN другого профілю як поточний — як неправильний (ADR-0098).
+        assertFailsWith<QrierException.WrongPin> {
+            node.setPin(PinKind.NUKE, pin("777777"), pin("888888"))
+        }
         node.lock()
         node.unlock(pin("777777"))
-        assertFailsWith<QrierException.WrongPin> {
-            node.addPin(PinKind.NUKE, pin("777777"), pin("888888"))
-        }
+        // Другий профіль рівноправний: PIN стирання записується й з нього.
+        node.setPin(PinKind.NUKE, pin("777777"), pin("888888"))
         node.lock()
         node.unlock(pin("481516"))
         node.nuke()

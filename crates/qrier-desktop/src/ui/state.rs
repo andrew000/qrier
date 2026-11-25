@@ -92,6 +92,17 @@ pub enum Pane {
     Requests,
     /// Один запит від незнайомого.
     Request,
+    /// Довідка «Відповідальність людини» (ADR-0098).
+    Responsibility,
+}
+
+/// Що підтверджує утримання кнопки 2 с.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HoldTarget {
+    /// Знищити все на пристрої.
+    Wipe,
+    /// Замінити другий профіль (ADR-0098).
+    ReplaceSecond,
 }
 
 /// Поле PIN.
@@ -190,9 +201,9 @@ pub enum Message {
     PinKind(SlotKind),
     /// Додати PIN.
     SubmitAddPin,
-    /// Кнопку знищення натиснуто.
-    HoldPress,
-    /// Кнопку знищення відпущено або курсор вийшов.
+    /// Кнопку з утриманням натиснуто.
+    HoldPress(HoldTarget),
+    /// Кнопку з утриманням відпущено або курсор вийшов.
     HoldRelease,
     /// Тема.
     Theme(ThemeChoice),
@@ -451,7 +462,7 @@ impl Default for Main {
             editing_label: None,
             status: None,
             nearby: dto::Nearby::default(),
-            pin_kind: SlotKind::Duress,
+            pin_kind: SlotKind::Profile,
             normal_pin: Zeroizing::default(),
             new_pin: Zeroizing::default(),
             repeat_pin: Zeroizing::default(),
@@ -487,6 +498,8 @@ pub struct Ui {
     /// Кнопку натиснуто, відлік почнеться з наступного такту.
     hold_pending: bool,
     hold_fired: bool,
+    /// Яку кнопку утримують.
+    hold_target: HoldTarget,
     unlocked_at: Option<Instant>,
     /// Банер: заповнення або зупинка вузла.
     pub banner: Option<String>,
@@ -514,6 +527,7 @@ impl Ui {
             hold: None,
             hold_pending: false,
             hold_fired: false,
+            hold_target: HoldTarget::Wipe,
             unlocked_at: None,
             banner: None,
             firewall: false,
@@ -548,9 +562,12 @@ impl Ui {
             && draft.len() <= self.max_text_bytes()
     }
 
-    /// Частка утримання кнопки знищення від 0 до 1.
+    /// Частка утримання кнопки `target` від 0 до 1.
     #[must_use]
-    pub fn hold_progress(&self) -> f32 {
+    pub fn hold_progress(&self, target: HoldTarget) -> f32 {
+        if self.hold_target != target {
+            return 0.0;
+        }
         if self.hold_fired {
             return 1.0;
         }
@@ -729,7 +746,7 @@ impl Ui {
                     self.main.selected = None;
                 }
                 match pane {
-                    Pane::Chat | Pane::Request => Vec::new(),
+                    Pane::Chat | Pane::Request | Pane::Responsibility => Vec::new(),
                     Pane::Requests => vec![Effect::LoadRequests],
                     Pane::Card => vec![Effect::LoadMine],
                     Pane::Settings => vec![Effect::LoadStatus],
@@ -927,13 +944,14 @@ impl Ui {
             Message::SubmitAddPin => self.submit_add_pin(),
             Message::PinAdded(kind, result) => {
                 self.main.adding_pin = false;
+                self.reset_hold(HoldTarget::ReplaceSecond);
                 match result {
                     Ok(()) => {
                         self.main.notice = Some(
-                            if kind == SlotKind::Duress {
-                                strings::DURESS_ADDED
+                            if kind == SlotKind::Profile {
+                                strings::SECOND_READY
                             } else {
-                                strings::NUKE_ADDED
+                                strings::NUKE_SET
                             }
                             .to_owned(),
                         );
@@ -942,8 +960,9 @@ impl Ui {
                     Err(failure) => self.fail(failure),
                 }
             }
-            Message::HoldPress => {
-                if self.hold.is_none() && !self.hold_fired {
+            Message::HoldPress(target) => {
+                if self.hold.is_none() && !self.hold_fired && !self.main.adding_pin {
+                    self.hold_target = target;
                     self.hold_pending = true;
                 }
                 Vec::new()
@@ -1051,7 +1070,18 @@ impl Ui {
             && !self.hold_fired
         {
             self.hold_fired = true;
-            effects.push(Effect::Nuke);
+            match self.hold_target {
+                HoldTarget::Wipe => effects.push(Effect::Nuke),
+                HoldTarget::ReplaceSecond => {
+                    self.main.pin_kind = SlotKind::Profile;
+                    let submitted = self.submit_add_pin();
+                    if submitted.is_empty() {
+                        // Нові PIN не збігаються: дії немає, кнопку можна утримувати знову.
+                        self.reset_hold(HoldTarget::ReplaceSecond);
+                    }
+                    effects.extend(submitted);
+                }
+            }
         }
         let idle = now.saturating_duration_since(self.last_activity);
         if self.unlocked()
@@ -1208,6 +1238,15 @@ impl Ui {
             size: self.create.size,
             insecure: needs_file && self.create.consent,
         }]
+    }
+
+    /// Скидає утримання кнопки `target`, якщо утримують саме її.
+    fn reset_hold(&mut self, target: HoldTarget) {
+        if self.hold_target == target {
+            self.hold = None;
+            self.hold_pending = false;
+            self.hold_fired = false;
+        }
     }
 
     fn submit_add_pin(&mut self) -> Vec<Effect> {

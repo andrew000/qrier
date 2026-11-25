@@ -25,7 +25,7 @@
 | `sender_keys` | `SenderKeyChain`, `SenderKeyDistribution`, `SenderKeyReceiver`, `chain_id_of` |
 | `tags` | `TagKey`, `Epoch`, `DestTag`, `RouteHint`, `AckSecret`, `AckCommit` |
 | `pow` | `PowParams`, `pow_solve`, `pow_verify` |
-| `pin_slots` | `SlotFile`, `SlotParams`, `SlotKind`, `Unlocked`, `ProfileKey` |
+| `pin_slots` | `SlotFile` (`create`, `from_bytes`, `unlock`, `replace_peer`, `set_nuke`, `change_pin`), `SlotParams`, `SlotKind` (`Profile`, `Nuke`), `Unlocked` (`kind`, `slot`, `profile_key`, `claim`), `ProfileKey`, `CLAIM_LEN`; версія файлу 2 (ADR-0098) |
 | `noise` | `NoiseHandshake`, `NoiseTransport`, `LinkKey`, `NoisePrologue`, `InitiatorPattern`, `ResponderPattern` |
 | `kdf` | `derive_key` |
 | `aead` | `seal`, `open`, `xseal`, `xopen` |
@@ -45,7 +45,8 @@
 - Приватний ключ X25519 ratchet є в стані лише від кроку надсилання до наступного кроку отримання.
 - Необов'язкові ключі ratchet (`send_header`, `recv_header`, `send_chain`, `recv_chain`, `dh_secret`), seed розкапсуляції ML-KEM і `Session::pending` — `Option<Box<…>>`, а не `Option<Zeroizing<…>>`: у `None` без `Box` 32 неініційовані байти, куди переміщення `Session` копіює рештки стека, і вони потрапляли в буфери купи без затирання (ADR-0093).
 - Файл PIN-слотів має сталий розмір 874 байти; кожна спроба виконує одне обчислення Argon2id і рівно 8 спроб AEAD. Параметри Argon2id поза межами відхиляються до будь-якого обчислення. Pepper обов'язковий на рівні типів.
-- Сесія не `Normal` не може додавати записи, а `change_pin` переписує лише власний запис.
+- Обидва профільні записи мають вид `Profile` і ті самі поля; позиції трьох записів задаються під час створення й не змінюються. `replace_peer` і `set_nuke` змінюють рівно один запис і роблять ту саму роботу з будь-якого профілю; `change_pin` переписує лише власний запис. Сесія `Nuke`, застаріла чи з іншого файлу — `SlotDenied` (ADR-0098).
+- Файл іншої версії розбирається, розблокування робить ту саму роботу, але відповідь завжди `WrongPin`.
 
 ## Формати даних
 

@@ -27,7 +27,8 @@ interface Bridge {
     suspend fun unlock(pin: ByteArray)
     suspend fun lock()
     suspend fun nuke()
-    suspend fun addPin(kind: PinKind, normal: ByteArray, new: ByteArray)
+    /** Замінити другий профіль чи записати PIN стирання з відкритого профілю (ADR-0098). */
+    suspend fun setPin(kind: PinKind, current: ByteArray, new: ByteArray)
     suspend fun exportCard(days: UInt): ByteArray
     suspend fun inspectCard(bytes: ByteArray): CardPreview
     suspend fun addContact(token: ULong, mutual: Boolean, verified: Boolean, label: String): String
@@ -83,7 +84,7 @@ class NodeBridge(private val node: QrierNode, override val persistentJournal: Pe
     override suspend fun unlock(pin: ByteArray) = node.unlock(pin)
     override suspend fun lock() = node.lock()
     override suspend fun nuke() = node.nuke()
-    override suspend fun addPin(kind: PinKind, normal: ByteArray, new: ByteArray) = node.addPin(kind, normal, new)
+    override suspend fun setPin(kind: PinKind, current: ByteArray, new: ByteArray) = node.setPin(kind, current, new)
     override suspend fun exportCard(days: UInt): ByteArray = node.exportCard(days)
     override suspend fun inspectCard(bytes: ByteArray): CardPreview = node.inspectCard(bytes)
 

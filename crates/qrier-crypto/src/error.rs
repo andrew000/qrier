@@ -48,8 +48,6 @@ pub enum CryptoError {
     PinInUse,
     /// Сесія не має права на цю зміну файлу слотів.
     SlotDenied,
-    /// У файлі слотів немає вільних записів.
-    SlotsFull,
     /// Помилка рукостискання або транспорту Noise.
     Noise,
 }
@@ -76,7 +74,6 @@ impl fmt::Display for CryptoError {
             Self::WrongPin => "неправильний PIN",
             Self::PinInUse => "цей PIN уже використовується",
             Self::SlotDenied => "сесія не має права на цю зміну",
-            Self::SlotsFull => "немає вільних записів",
             Self::Noise => "помилка Noise",
         })
     }

@@ -25,7 +25,7 @@
 | --- | --- |
 | `suspend state()` | фаза, сховище секретів (`VaultInfo`: рівень і примітка), межі вводу |
 | `suspend create(pin: ByteArray, size, progress)` | створює й відкриває профіль; секрети — завжди в Android Keystore |
-| `suspend unlock(pin)`, `lock()`, `nuke()`, `addPin(kind, normal, new)` | життєвий цикл (`qrier_core::session`) |
+| `suspend unlock(pin)`, `lock()`, `nuke()`, `setPin(kind, current, new)` (`PinKind.SECOND_PROFILE` чи `NUKE`; ADR-0098) | життєвий цикл (`qrier_core::session`) |
 | `suspend exportCard(days)`, `inspectCard(bytes)`, `addContact(token, mutual, verified, label)` | картки під одноразовим токеном |
 | `suspend contacts()`, `setLabel`, `verify`, `myFingerprint()` | контакти |
 | `suspend conversation(node)`, `requests()`, `requestConversation`, `acceptRequest`, `declineRequest`, `send(node, text)` | розмови й запити (ADR-0085) |

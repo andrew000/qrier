@@ -41,7 +41,7 @@ Qrier не обіцяє анонімності від глобального с�
 
 Етап 0 (ядро без радіо) закрито 2026-11-10, тег `v0.1.0-stage0` ([підсумок](research/stage0-summary.md)). Зараз іде **етап 1**: два комп'ютери в одній LAN без інтернету обмінюються повідомленнями через десктоп-застосунок (`AGENTS.md` §1). Зроблено прискорення симулятора (`perf-sim`), LAN-транспорт (`transport-lan`) і `qrier-core` (гілка `core`); далі UI.
 
-> **Ще не для реального використання.** Секрети профілю (pepper і ключ тегів першого контакту) лежать у keystore ОС: DPAPI під Windows, служба Secret Service під Linux (gnome-keyring, KeePassXC, KWallet). Без сеансу D-Bus, зокрема в контейнері, `qrier-cli` працює лише з прапорцем `--insecure-secrets-file`, тобто зі звичайним файлом із правами 0600, і щоразу друкує попередження. Хто скопіює такий файл разом із профілем, може перебирати PIN офлайн ([ADR-0072](decisions/ADR-0072-keystore-and-profiles.md)). Незалежного аудиту не було.
+> **Ще не для реального використання.** Секрет профілю — pepper — лежить у keystore ОС (ключ тегів першого контакту з ADR-0098 виводиться з нього й ключа бази): DPAPI під Windows, служба Secret Service під Linux (gnome-keyring, KeePassXC, KWallet). Без сеансу D-Bus, зокрема в контейнері, `qrier-cli` працює лише з прапорцем `--insecure-secrets-file`, тобто зі звичайним файлом із правами 0600, і щоразу друкує попередження. Хто скопіює такий файл разом із профілем, може перебирати PIN офлайн ([ADR-0072](decisions/ADR-0072-keystore-and-profiles.md)). Незалежного аудиту не було.
 
 | Складова | Стан |
 | --- | --- |
@@ -52,7 +52,7 @@ Qrier не обіцяє анонімності від глобального с�
 | `qrier-sync` | готово: уся зустріч двох вузлів як стан-машина без вводу-виводу ([опис](crates/qrier-sync.md), [протокол](protocol/sync.md)) |
 | `qrier-router` | готово: spray-and-wait, PRoPHET, порядок передачі, вибір лінка, планування очищення, ACK-статистика ([опис](crates/qrier-router.md)) |
 | `qrier-cli` | готово: оболонка над `qrier-core`, команди `init`, `card`, `add-contact`, `verify`, `send`, `inbox`, `pin`, `wipe`, `run`, `meet` ([опис](crates/qrier-cli.md)) |
-| `qrier-core` (етап 1) | готово: вузол (перенесено з `qrier-cli`), `Message` v1, профілі з PIN normal, duress і nuke, файл картки `.qrier-card`, цикл над кількома транспортами, API команд і подій для UI ([опис](crates/qrier-core.md)) |
+| `qrier-core` (етап 1) | готово: вузол (перенесено з `qrier-cli`), `Message` v1, два рівноправні профілі й PIN стирання (ADR-0098), файл картки `.qrier-card`, цикл над кількома транспортами, API команд і подій для UI ([опис](crates/qrier-core.md)) |
 | `qrier-keystore` (етап 1) | готово: DPAPI (Windows), Secret Service (Linux, власний клієнт поверх `zbus`), запасний файл за явним прапорцем ([опис](crates/qrier-keystore.md)) |
 | `qrier-transport` (етап 1) | готово: трейти `Transport` і `LinkIo`, правило «хто кличе», сигнал рукостискання ([опис](crates/qrier-transport.md)) |
 | `qrier-transport-lan` (етап 1) | готово: mDNS `_qrier._tcp` і TCP, ліміт незавершених рукостискань, пасивний режим ([опис](crates/qrier-transport-lan.md), [протокол](protocol/lan.md), [ADR-0069](decisions/ADR-0069-lan-over-tcp.md)) |
@@ -291,6 +291,7 @@ docker compose run --rm dev just sim tests/sim/scenarios/s1-100x7.toml dist/sim 
 | Windows-perl для `Configure` OpenSSL (`openssl-src`), у `PATH`. Perl MSYS із Git for Windows не підходить; рецепт бере Windows-perl сам («Рецепти на Windows-хості») | Strawberry Perl 5.42.3 (`C:\Strawberry\perl\bin`) |
 | `just` | 1.59.0 |
 | Git for Windows (Git Bash) — лише для рецептів, рядки яких викликають `bash` на хості (`just disk`) | Git 2.56.0.windows.4 (перевірено 2026-11-19) |
+| Python 3.11 або новіший (`tomllib`) — лише для `just versions-check` і `just versions-outdated` на хості («Реєстр версій»); у контейнері є свій | Python 3.12.16 (перевірено 2026-11-19), уже стояв на хості, окремо не ставився |
 | **NASM** — обов'язковий: без нього OpenSSL збирається без асемблера, з табличним AES без constant-time (ADR-0086). Рецепт шукає його в `PATH`, а далі поряд зі Strawberry Perl (`c\bin\nasm.exe`) і додає в `PATH` лише на час збірки. Не знайдено — рецепт падає з поясненням | NASM 2.16.01 зі Strawberry Perl (`C:\Strawberry\c\bin\nasm.exe`), окремо не ставився |
 
 ```powershell
@@ -336,6 +337,24 @@ Docker Desktop на WSL2 не має межі диска: його віртуа�
 docker compose run --rm dev bash tools/disk-guard.sh "перевірка"
 ```
 
+### Реєстр версій
+
+Усі закріплені версії перелічено у `versions.toml` у корені ([ADR-0099](decisions/ADR-0099-versions-registry.md)): компілятор і цілі Rust, прямі залежності Cargo, транзитивні крейти з криптографією чи кодом C, OpenSSL, SQLCipher і SQLite всередині крейтів, інструменти й базові образи, дата знімка Debian, пакети Debian, JDK, Android SDK, NDK, Gradle, плагіни й залежності Gradle, інструменти хоста Windows, шрифт Inter і список BIP-39. Реєстр — покажчик: версії, як і раніше, стоять у своїх файлах, і жодна збірка `versions.toml` не читає. Хто змінює версію, змінює і запис, у тому самому коміті.
+
+```powershell
+just versions-check
+```
+
+Без мережі, входить у `just check`: кожен запис справді стоїть у своїх місцях, а в Dockerfile-ах, файлах Gradle, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `justfile`, `deny.toml` і workflow немає закріпленої версії без запису; так само `tools/build-windows-report.ps1` (інструменти хоста) і шляхи `build-tools/` у `tools/*.sh`. Поза перевіркою — `spikes/`.
+
+```powershell
+just versions-outdated
+```
+
+З мережею, близько двох хвилин. Для кожного запису — найновіша версія, дата публікації, чи минуло 14 днів охолодження (ADR-0092), що можна взяти зараз, політика (`hold-until`, `security-exception`) і чинні попередження OSV; плюс `cargo update --dry-run` і `cargo deny check advisories`, строки перегляду винятків і, якщо щось недоступне, перелік адрес для брандмауера. Звіт — `dist/versions-outdated-<дата>.md`; у репозиторії рецепт нічого не змінює. Обидва рецепти однаково працюють із PowerShell, Git Bash і контейнера (`docker compose run --rm dev just versions-outdated`); на хості потрібен Python 3.11+ («Збірка під Windows»).
+
+Адреси, до яких іде `versions-outdated` (HTTPS, порт 443): `crates.io`, `index.crates.io` (crates.io і `cargo update`), `github.com` (база RUSTSEC для `cargo deny`), `api.github.com` (релізи OpenSSL, SQLCipher, Inter, `act`, Git for Windows, `actions/checkout`), `api.osv.dev` (попередження), `hub.docker.com` (образ `rust`), `sources.debian.org` (пакети bookworm), `repo1.maven.org` і `dl.google.com` (Maven Central, Google Maven, репозиторій Android SDK), `services.gradle.org`, `static.rust-lang.org` (stable і nightly), `api.adoptium.net` (JDK). На кожен хост — одна повторна спроба; далі хост у звіті як недоступний, і рецепт завершується кодом 2 (AGENTS.md §4). Відповідь 4xx/5xx (наприклад, ліміт запитів `api.github.com` без входу — 60 на годину) — окремий розділ звіту й код 3: дані таких рядків неповні.
+
 ### Рецепти
 
 | Команда | Призначення | Стан |
@@ -345,7 +364,9 @@ docker compose run --rm dev bash tools/disk-guard.sh "перевірка"
 | `docker compose run --rm dev just test` | тести | працює |
 | `docker compose run --rm dev just deny` | ліцензії, вразливості, джерела залежностей | працює |
 | `docker compose run --rm dev just doc` | документація, попередження є помилками | працює |
-| `docker compose run --rm dev just check` | усе перелічене вище; `clippy` двома проходами, плюс збірка fuzz-цілей | працює |
+| `docker compose run --rm dev just check` | усе перелічене вище; `clippy` двома проходами, плюс збірка fuzz-цілей і `versions-check` | працює |
+| `just versions-check` | реєстр `versions.toml` збігається з файлами, незареєстрованих закріплень немає; без мережі, входить до `just check` («Реєстр версій») | працює; на хості й у контейнері |
+| `just versions-outdated` | нові версії, дати, охолодження, політики, попередження OSV, `cargo update --dry-run`, `cargo deny`; звіт у `dist/` («Реєстр версій») | працює; з мережею, на хості й у контейнері |
 | `docker compose run --rm ci just ci` | локальний прогін GitHub Actions через `act` | працює |
 | `just lan-test` | два контейнери без виходу назовні (маршрут за замовчуванням видалено, зовнішня адреса недосяжна): mDNS, зустріч TCP, повідомлення в обидва боки, ACK; потім те саме з пасивним вузлом; потім кур'єр: `alice` і `bob` у різних мережах Docker, `carol` в обох переносить повідомлення й ACK; пари лише з 169.254/16 і лише з fe80::/10; час доставки з типовим remeet 900 с — «доставлено» не пізніше 60 с в обидва боки й за одночасного надсилання (ADR-0083; запуск на хості) | працює |
 | `just lan-wake [секунд]` | два вузли в мережі `lan`, remeet 900 с: скільки разів на годину спрацьовує подія «вузли поруч» і скільки секунд тримався б wake lock застосунку Android (60 с на подію); дані — `research/data/android-wake-events.txt`. Оцінка в контейнерах, не замір батареї: перевірка на телефоні — `acceptance-stage2.md`, п. 16.9 (запуск на хості) | працює |
@@ -394,6 +415,14 @@ docker compose run --rm repro just _repro-once b
 ```bash
 docker compose run --rm repro just _repro-compare
 ```
+
+### Два профілі: відповідальність людини
+
+На пристрої може бути два профілі зі своїми PIN, контактами й повідомленнями (ADR-0098). Вони рівноправні: застосунок однаково поводиться в обох і ніде не показує, чи є другий. Котрий «справжній», знає лише людина. Чого застосунок зробити не може, лишається на вас — те саме написано в довідці «Відповідальність людини» в налаштуваннях обох застосунків:
+- **Наповнення.** Обидва профілі мають виглядати живими: кілька контактів, листування, використання. Порожній чи давно не відкритий профіль сам по собі підозрілий.
+- **Порядок створення.** Той, хто має копію диска чи пам'яті телефона, може встановити, котрий профіль створено пізніше й котрий використовують частіше. Не вважайте, що це приховано.
+- **Знищення.** Будь-хто, хто відкрив будь-який профіль, може знищити другий: досить поточного PIN і утримання кнопки 2 с. Захисту від цього немає — він відрізняв би профілі.
+- **Мережа.** Не відкривайте обидва профілі в одній мережі, де є людина, що знає обидві особи: вона пов'яже їх за адресою пристрою й часом появи.
 
 ### Розв'язання типових проблем
 

@@ -1,0 +1,1785 @@
+# Реєстр закріплених версій Qrier (ADR-0099). Покажчик, а не джерело: версії стоять у своїх файлах
+# (Cargo.toml, Cargo.lock, rust-toolchain.toml, Dockerfile-и, файли Gradle, скрипти), і жодна збірка цей файл
+# не читає. `just versions-check` (входить у `just check`, без мережі) звіряє кожен запис із його місцями й
+# перевіряє, що сканери не знайшли в тих файлах закріпленої версії без запису. `just versions-outdated` (з
+# мережею) показує нові версії, дати, охолодження й попередження; нічого не змінює.
+#
+# Схема запису [[pin]]:
+#   id        — унікальний: «вид:назва», за кількох версій однієї назви — «вид:назва@версія»;
+#   name      — назва так, як у джерелі (крейт, пакет, координата Maven «група:артефакт», образ);
+#   kind      — cargo (пряма залежність), crate (транзитивна з криптографією чи кодом C), bundled (код
+#               усередині крейта), toolchain, rust-target, tool, image, debian-snapshot, apt, jdk, android-sdk,
+#               android-api, gradle, gradle-plugin, maven, github-action, host (інструмент хоста Windows),
+#               resource (вбудований файл);
+#   version   — закріплена версія (для образу — «тег@sha256:digest»);
+#   locations — де закріплено. Види місць:
+#                 { cargo = "назва" }              — кожен Cargo.toml, що оголошує залежність, пише «=версія»,
+#                                                     і відповідний Cargo.lock має саме її;
+#                 { file = "…", lock = "назва" }   — Cargo.lock має пакет цієї версії;
+#                 { file = "…", pattern = '…' }   — регулярний вираз; {version} замінюється на версію;
+#                 { file = "…", sha256 = "…" }     — вміст файлу (ресурси);
+#                 { deny = "RUSTSEC-…" }           — виняток у deny.toml з review-by = until;
+#   upstream  — де шукати нові версії: source = crates.io | maven (repo = central | google, coordinate) |
+#               github (repo) | dockerhub | debian (package, suite) | rust-stable | rust-nightly | gradle |
+#               adoptium | android-repo (prefix; archive_build — номер збірки архіву; major — лише номер
+#               API) | bundled | manual | none; osv — екосистема OSV для попереджень (crates.io, Maven,
+#               Debian:12);
+#   policy    — normal (оновлення не раніше ніж через 14 днів після публікації, ADR-0092);
+#               hold-until (до дати until за рішенням у adr не оновлювати);
+#               security-exception (чинне попередження прийнято до дати перегляду until; advisory, adr);
+#   note      — примітка.
+#
+# Приклади трьох політик:
+#   [[pin]]                                       # normal
+#   id = "cargo:blake3" … policy = "normal"
+#   [[pin]]                                       # hold-until
+#   id = "cargo:rusqlite" … policy = "hold-until", until = "2027-02-01", adr = "ADR-0024"
+#   [[pin]]                                       # security-exception
+#   id = "cargo:libsqlite3-sys" … policy = "security-exception", until = "2027-02-01", adr = "ADR-0066",
+#   advisory = "RUSTSEC-2026-0459", і місце { deny = "RUSTSEC-2026-0459" }
+#
+# Поза реєстром: spikes/ — історичні експерименти (spike SQLCipher/LibTomCrypt), жоден рецепт їх не збирає;
+# їхні Cargo.lock — копії стану на час експерименту. Транзитивні залежності Maven поза прямими — у
+# gradle.lockfile й verification-metadata.xml; транзитивні крейти без криптографії й коду C — у Cargo.lock.
+
+schema = 1
+cooling_days = 14
+# excluded — довідково: сканери tools/versions.py у ці каталоги не заходять (CARGO_MANIFESTS, CARGO_LOCKS).
+excluded = [
+    { path = "spikes/", reason = "історичні експерименти, не збираються рецептами" },
+]
+
+[[pin]]
+id = "cargo:postcard"
+name = "postcard"
+kind = "cargo"
+version = "1.1.3"
+locations = [
+    { cargo = "postcard" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:rand_core"
+name = "rand_core"
+kind = "cargo"
+version = "0.10.1"
+locations = [
+    { cargo = "rand_core" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:serde"
+name = "serde"
+kind = "cargo"
+version = "1.0.229"
+locations = [
+    { cargo = "serde" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:zeroize"
+name = "zeroize"
+kind = "cargo"
+version = "1.9.1"
+locations = [
+    { cargo = "zeroize" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:blake3"
+name = "blake3"
+kind = "cargo"
+version = "1.8.7"
+locations = [
+    { cargo = "blake3" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:getrandom"
+name = "getrandom"
+kind = "cargo"
+version = "0.4.3"
+locations = [
+    { cargo = "getrandom" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:hex"
+name = "hex"
+kind = "cargo"
+version = "0.4.3"
+locations = [
+    { cargo = "hex" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:proptest"
+name = "proptest"
+kind = "cargo"
+version = "1.12.0"
+locations = [
+    { cargo = "proptest" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:serde_json"
+name = "serde_json"
+kind = "cargo"
+version = "1.0.154"
+locations = [
+    { cargo = "serde_json" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:tokio"
+name = "tokio"
+kind = "cargo"
+version = "1.54.1"
+locations = [
+    { cargo = "tokio" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:argon2"
+name = "argon2"
+kind = "cargo"
+version = "0.6.0"
+locations = [
+    { cargo = "argon2" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:chacha20poly1305"
+name = "chacha20poly1305"
+kind = "cargo"
+version = "0.11.0"
+locations = [
+    { cargo = "chacha20poly1305" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:ed25519-dalek"
+name = "ed25519-dalek"
+kind = "cargo"
+version = "3.0.0"
+locations = [
+    { cargo = "ed25519-dalek" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:ml-dsa"
+name = "ml-dsa"
+kind = "cargo"
+version = "0.1.2"
+locations = [
+    { cargo = "ml-dsa" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:ml-kem"
+name = "ml-kem"
+kind = "cargo"
+version = "0.3.4"
+locations = [
+    { cargo = "ml-kem" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:snow"
+name = "snow"
+kind = "cargo"
+version = "0.10.0"
+locations = [
+    { cargo = "snow" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:subtle"
+name = "subtle"
+kind = "cargo"
+version = "2.6.1"
+locations = [
+    { cargo = "subtle" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:x25519-dalek"
+name = "x25519-dalek"
+kind = "cargo"
+version = "3.0.0"
+locations = [
+    { cargo = "x25519-dalek" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:iced"
+name = "iced"
+kind = "cargo"
+version = "0.14.0"
+locations = [
+    { cargo = "iced" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:rfd"
+name = "rfd"
+kind = "cargo"
+version = "0.18.0"
+locations = [
+    { cargo = "rfd" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:jiff"
+name = "jiff"
+kind = "cargo"
+version = "0.2.39"
+locations = [
+    { cargo = "jiff" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:iced_test"
+name = "iced_test"
+kind = "cargo"
+version = "0.14.0"
+locations = [
+    { cargo = "iced_test" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:uniffi"
+name = "uniffi"
+kind = "cargo"
+version = "0.32.2"
+locations = [
+    { cargo = "uniffi" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:windows-sys"
+name = "windows-sys"
+kind = "cargo"
+version = "0.61.2"
+locations = [
+    { cargo = "windows-sys" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:zbus"
+name = "zbus"
+kind = "cargo"
+version = "6.2.1"
+locations = [
+    { cargo = "zbus" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:futures-core"
+name = "futures-core"
+kind = "cargo"
+version = "0.3.34"
+locations = [
+    { cargo = "futures-core" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:libsqlite3-sys"
+name = "libsqlite3-sys"
+kind = "cargo"
+version = "0.38.2"
+locations = [
+    { deny = "RUSTSEC-2026-0459" },
+    { cargo = "libsqlite3-sys" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "security-exception"
+until = "2027-02-01"
+adr = "ADR-0066"
+advisory = "RUSTSEC-2026-0459"
+note = "виправлення лише в 0.40.0 через sqlcipher-src; перехід утримано до ревізії ADR-0024 (та сама дата)"
+
+[[pin]]
+id = "cargo:rusqlite"
+name = "rusqlite"
+kind = "cargo"
+version = "0.40.2"
+locations = [
+    { cargo = "rusqlite" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "hold-until"
+until = "2027-02-01"
+adr = "ADR-0024"
+note = "перехід на rusqlite 0.41+ / sqlcipher-src відкладено рішенням власника до ревізії"
+
+[[pin]]
+id = "cargo:mdns-sd"
+name = "mdns-sd"
+kind = "cargo"
+version = "0.21.7"
+locations = [
+    { cargo = "mdns-sd" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:libfuzzer-sys"
+name = "libfuzzer-sys"
+kind = "cargo"
+version = "0.4.13"
+locations = [
+    { cargo = "libfuzzer-sys" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "cargo:toml_edit"
+name = "toml_edit"
+kind = "cargo"
+version = "0.25.18"
+locations = [
+    { cargo = "toml_edit" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "crate:android-activity"
+name = "android-activity"
+kind = "crate"
+version = "0.6.1"
+locations = [
+    { file = "Cargo.lock", lock = "android-activity" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:basic-toml"
+name = "basic-toml"
+kind = "crate"
+version = "0.1.10"
+locations = [
+    { deny = "RUSTSEC-2026-0374" },
+    { file = "Cargo.lock", lock = "basic-toml" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "security-exception"
+until = "2027-05-31"
+adr = "ADR-0090"
+advisory = "RUSTSEC-2026-0374"
+note = "транзитивна: криптографія або код C; unmaintained, лише в генераторі прив'язок (uniffi_bindgen)"
+
+[[pin]]
+id = "crate:blake2@0.10.6"
+name = "blake2"
+kind = "crate"
+version = "0.10.6"
+locations = [
+    { file = "Cargo.lock", lock = "blake2" },
+    { file = "fuzz/Cargo.lock", lock = "blake2" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:blake2@0.11.0"
+name = "blake2"
+kind = "crate"
+version = "0.11.0"
+locations = [
+    { file = "Cargo.lock", lock = "blake2" },
+    { file = "fuzz/Cargo.lock", lock = "blake2" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:block-buffer@0.10.4"
+name = "block-buffer"
+kind = "crate"
+version = "0.10.4"
+locations = [
+    { file = "Cargo.lock", lock = "block-buffer" },
+    { file = "fuzz/Cargo.lock", lock = "block-buffer" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:block-buffer@0.12.1"
+name = "block-buffer"
+kind = "crate"
+version = "0.12.1"
+locations = [
+    { file = "Cargo.lock", lock = "block-buffer" },
+    { file = "fuzz/Cargo.lock", lock = "block-buffer" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:chacha20@0.9.1"
+name = "chacha20"
+kind = "crate"
+version = "0.9.1"
+locations = [
+    { file = "Cargo.lock", lock = "chacha20" },
+    { file = "fuzz/Cargo.lock", lock = "chacha20" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:chacha20@0.10.2"
+name = "chacha20"
+kind = "crate"
+version = "0.10.2"
+locations = [
+    { file = "Cargo.lock", lock = "chacha20" },
+    { file = "fuzz/Cargo.lock", lock = "chacha20" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:chacha20poly1305"
+name = "chacha20poly1305"
+kind = "crate"
+version = "0.10.1"
+locations = [
+    { file = "Cargo.lock", lock = "chacha20poly1305" },
+    { file = "fuzz/Cargo.lock", lock = "chacha20poly1305" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:cipher@0.4.4"
+name = "cipher"
+kind = "crate"
+version = "0.4.4"
+locations = [
+    { file = "Cargo.lock", lock = "cipher" },
+    { file = "fuzz/Cargo.lock", lock = "cipher" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:cipher@0.5.2"
+name = "cipher"
+kind = "crate"
+version = "0.5.2"
+locations = [
+    { file = "Cargo.lock", lock = "cipher" },
+    { file = "fuzz/Cargo.lock", lock = "cipher" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:crypto-common@0.1.7"
+name = "crypto-common"
+kind = "crate"
+version = "0.1.7"
+locations = [
+    { file = "Cargo.lock", lock = "crypto-common" },
+    { file = "fuzz/Cargo.lock", lock = "crypto-common" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:crypto-common@0.2.2"
+name = "crypto-common"
+kind = "crate"
+version = "0.2.2"
+locations = [
+    { file = "Cargo.lock", lock = "crypto-common" },
+    { file = "fuzz/Cargo.lock", lock = "crypto-common" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:curve25519-dalek@4.1.3"
+name = "curve25519-dalek"
+kind = "crate"
+version = "4.1.3"
+locations = [
+    { file = "Cargo.lock", lock = "curve25519-dalek" },
+    { file = "fuzz/Cargo.lock", lock = "curve25519-dalek" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:curve25519-dalek@5.0.0"
+name = "curve25519-dalek"
+kind = "crate"
+version = "5.0.0"
+locations = [
+    { file = "Cargo.lock", lock = "curve25519-dalek" },
+    { file = "fuzz/Cargo.lock", lock = "curve25519-dalek" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:curve25519-dalek-derive"
+name = "curve25519-dalek-derive"
+kind = "crate"
+version = "0.1.1"
+locations = [
+    { file = "Cargo.lock", lock = "curve25519-dalek-derive" },
+    { file = "fuzz/Cargo.lock", lock = "curve25519-dalek-derive" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:der"
+name = "der"
+kind = "crate"
+version = "0.8.3"
+locations = [
+    { file = "Cargo.lock", lock = "der" },
+    { file = "fuzz/Cargo.lock", lock = "der" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:digest@0.10.7"
+name = "digest"
+kind = "crate"
+version = "0.10.7"
+locations = [
+    { file = "Cargo.lock", lock = "digest" },
+    { file = "fuzz/Cargo.lock", lock = "digest" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:digest@0.11.3"
+name = "digest"
+kind = "crate"
+version = "0.11.3"
+locations = [
+    { file = "Cargo.lock", lock = "digest" },
+    { file = "fuzz/Cargo.lock", lock = "digest" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:ed25519"
+name = "ed25519"
+kind = "crate"
+version = "3.0.0"
+locations = [
+    { file = "Cargo.lock", lock = "ed25519" },
+    { file = "fuzz/Cargo.lock", lock = "ed25519" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:fiat-crypto@0.2.9"
+name = "fiat-crypto"
+kind = "crate"
+version = "0.2.9"
+locations = [
+    { file = "Cargo.lock", lock = "fiat-crypto" },
+    { file = "fuzz/Cargo.lock", lock = "fiat-crypto" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:fiat-crypto@0.3.0"
+name = "fiat-crypto"
+kind = "crate"
+version = "0.3.0"
+locations = [
+    { file = "Cargo.lock", lock = "fiat-crypto" },
+    { file = "fuzz/Cargo.lock", lock = "fiat-crypto" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:getrandom"
+name = "getrandom"
+kind = "crate"
+version = "0.3.4"
+locations = [
+    { file = "Cargo.lock", lock = "getrandom" },
+    { file = "fuzz/Cargo.lock", lock = "getrandom" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:hybrid-array"
+name = "hybrid-array"
+kind = "crate"
+version = "0.4.15"
+locations = [
+    { file = "Cargo.lock", lock = "hybrid-array" },
+    { file = "fuzz/Cargo.lock", lock = "hybrid-array" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:keccak"
+name = "keccak"
+kind = "crate"
+version = "0.2.2"
+locations = [
+    { file = "Cargo.lock", lock = "keccak" },
+    { file = "fuzz/Cargo.lock", lock = "keccak" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:kem"
+name = "kem"
+kind = "crate"
+version = "0.3.0"
+locations = [
+    { file = "Cargo.lock", lock = "kem" },
+    { file = "fuzz/Cargo.lock", lock = "kem" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:khronos-egl"
+name = "khronos-egl"
+kind = "crate"
+version = "6.0.0"
+locations = [
+    { file = "Cargo.lock", lock = "khronos-egl" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:openssl-src"
+name = "openssl-src"
+kind = "crate"
+version = "300.6.1+3.6.3"
+locations = [
+    { file = "Cargo.lock", lock = "openssl-src" },
+    { file = "fuzz/Cargo.lock", lock = "openssl-src" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:openssl-sys"
+name = "openssl-sys"
+kind = "crate"
+version = "0.9.118"
+locations = [
+    { file = "Cargo.lock", lock = "openssl-sys" },
+    { file = "fuzz/Cargo.lock", lock = "openssl-sys" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:pkcs8"
+name = "pkcs8"
+kind = "crate"
+version = "0.11.0"
+locations = [
+    { file = "Cargo.lock", lock = "pkcs8" },
+    { file = "fuzz/Cargo.lock", lock = "pkcs8" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:poly1305@0.8.0"
+name = "poly1305"
+kind = "crate"
+version = "0.8.0"
+locations = [
+    { file = "Cargo.lock", lock = "poly1305" },
+    { file = "fuzz/Cargo.lock", lock = "poly1305" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:poly1305@0.9.1"
+name = "poly1305"
+kind = "crate"
+version = "0.9.1"
+locations = [
+    { file = "Cargo.lock", lock = "poly1305" },
+    { file = "fuzz/Cargo.lock", lock = "poly1305" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:rand"
+name = "rand"
+kind = "crate"
+version = "0.10.3"
+locations = [
+    { file = "Cargo.lock", lock = "rand" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:sha2@0.10.9"
+name = "sha2"
+kind = "crate"
+version = "0.10.9"
+locations = [
+    { file = "Cargo.lock", lock = "sha2" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:sha2@0.11.1"
+name = "sha2"
+kind = "crate"
+version = "0.11.1"
+locations = [
+    { file = "Cargo.lock", lock = "sha2" },
+    { file = "fuzz/Cargo.lock", lock = "sha2" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:sha3"
+name = "sha3"
+kind = "crate"
+version = "0.12.0"
+locations = [
+    { file = "Cargo.lock", lock = "sha3" },
+    { file = "fuzz/Cargo.lock", lock = "sha3" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:shake"
+name = "shake"
+kind = "crate"
+version = "0.1.0"
+locations = [
+    { file = "Cargo.lock", lock = "shake" },
+    { file = "fuzz/Cargo.lock", lock = "shake" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:signature"
+name = "signature"
+kind = "crate"
+version = "3.0.0"
+locations = [
+    { file = "Cargo.lock", lock = "signature" },
+    { file = "fuzz/Cargo.lock", lock = "signature" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:spki"
+name = "spki"
+kind = "crate"
+version = "0.8.1"
+locations = [
+    { file = "Cargo.lock", lock = "spki" },
+    { file = "fuzz/Cargo.lock", lock = "spki" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:tiny-xlib"
+name = "tiny-xlib"
+kind = "crate"
+version = "0.2.5"
+locations = [
+    { file = "Cargo.lock", lock = "tiny-xlib" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:ttf-parser"
+name = "ttf-parser"
+kind = "crate"
+version = "0.25.1"
+locations = [
+    { deny = "RUSTSEC-2026-0192" },
+    { file = "Cargo.lock", lock = "ttf-parser" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "security-exception"
+until = "2027-05-31"
+adr = "ADR-0084"
+advisory = "RUSTSEC-2026-0192"
+note = "транзитивна: криптографія або код C; unmaintained, розбір шрифтів у iced"
+
+[[pin]]
+id = "crate:universal-hash@0.5.1"
+name = "universal-hash"
+kind = "crate"
+version = "0.5.1"
+locations = [
+    { file = "Cargo.lock", lock = "universal-hash" },
+    { file = "fuzz/Cargo.lock", lock = "universal-hash" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:universal-hash@0.6.1"
+name = "universal-hash"
+kind = "crate"
+version = "0.6.1"
+locations = [
+    { file = "Cargo.lock", lock = "universal-hash" },
+    { file = "fuzz/Cargo.lock", lock = "universal-hash" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:wayland-backend"
+name = "wayland-backend"
+kind = "crate"
+version = "0.3.17"
+locations = [
+    { file = "Cargo.lock", lock = "wayland-backend" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:wayland-sys"
+name = "wayland-sys"
+kind = "crate"
+version = "0.31.11"
+locations = [
+    { file = "Cargo.lock", lock = "wayland-sys" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "crate:x11-dl"
+name = "x11-dl"
+kind = "crate"
+version = "2.21.0"
+locations = [
+    { file = "Cargo.lock", lock = "x11-dl" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна: криптографія або код C"
+
+[[pin]]
+id = "image:rust"
+name = "rust"
+kind = "image"
+version = "1.100.0-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea"
+locations = [
+    { file = "Dockerfile", pattern = '^FROM rust:{version}' },
+    { file = "android/Dockerfile", pattern = '^FROM rust:{version}' },
+    { file = "docs/research/plots/Dockerfile", pattern = '^FROM rust:{version}' },
+]
+upstream = { source = "dockerhub", repo = "library/rust", name_filter = "bookworm", tag_regex = '\d+\.\d+\.\d+-bookworm' }
+policy = "normal"
+
+[[pin]]
+id = "tool:just"
+name = "just"
+kind = "tool"
+version = "1.59.0"
+locations = [
+    { file = "Dockerfile", pattern = 'cargo install --locked --version {version} just' },
+    { file = "android/Dockerfile", pattern = 'cargo install --locked --version {version} just' },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "tool:cargo-deny"
+name = "cargo-deny"
+kind = "tool"
+version = "0.20.2"
+locations = [
+    { file = "Dockerfile", pattern = 'cargo install --locked --version {version} cargo-deny' },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "tool:cargo-fuzz"
+name = "cargo-fuzz"
+kind = "tool"
+version = "0.13.2"
+locations = [
+    { file = "Dockerfile", pattern = 'cargo install --locked --version {version} cargo-fuzz' },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "apt:sqlite3"
+name = "sqlite3"
+kind = "apt"
+version = "3.40.1-2+deb12u2"
+locations = [
+    { file = "Dockerfile", pattern = 'sqlite3={version}' },
+]
+upstream = { source = "debian", package = "sqlite3", suite = "bookworm", osv = "Debian:12" }
+policy = "normal"
+
+[[pin]]
+id = "apt:libsqlite3-dev"
+name = "libsqlite3-dev"
+kind = "apt"
+version = "3.40.1-2+deb12u2"
+locations = [
+    { file = "Dockerfile", pattern = 'libsqlite3-dev={version}' },
+]
+upstream = { source = "debian", package = "sqlite3", suite = "bookworm", osv = "Debian:12" }
+policy = "normal"
+
+[[pin]]
+id = "apt:linux-perf"
+name = "linux-perf"
+kind = "apt"
+version = "6.1.176-1"
+locations = [
+    { file = "Dockerfile", pattern = 'linux-perf={version}' },
+]
+upstream = { source = "debian", package = "linux", suite = "bookworm", osv = "Debian:12" }
+policy = "normal"
+
+[[pin]]
+id = "apt:iproute2"
+name = "iproute2"
+kind = "apt"
+version = "6.1.0-3"
+locations = [
+    { file = "Dockerfile", pattern = 'iproute2={version}' },
+]
+upstream = { source = "debian", package = "iproute2", suite = "bookworm", osv = "Debian:12" }
+policy = "normal"
+
+[[pin]]
+id = "rust:nightly"
+name = "rust-nightly"
+kind = "toolchain"
+version = "nightly-2026-11-01"
+locations = [
+    { file = "Dockerfile", pattern = 'rustup toolchain install {version} ' },
+    { file = "justfile", pattern = 'cargo \+{version} fuzz build' },
+]
+upstream = { source = "rust-nightly" }
+policy = "normal"
+note = "лише для cargo-fuzz (ADR-0004)"
+
+[[pin]]
+id = "rust-target:x86_64-pc-windows-msvc"
+name = "x86_64-pc-windows-msvc"
+kind = "rust-target"
+version = "1.100.0"
+locations = [
+    { file = "Dockerfile", pattern = 'rustup target add --toolchain {version} [^\n]*x86_64-pc-windows-msvc' },
+]
+upstream = { source = "none", note = "йде разом із тулчейном" }
+policy = "normal"
+
+[[pin]]
+id = "tool:act"
+name = "act"
+kind = "tool"
+version = "0.2.96"
+locations = [
+    { file = "Dockerfile", pattern = 'nektos/act/releases/download/v{version}/' },
+]
+upstream = { source = "github", repo = "nektos/act" }
+policy = "normal"
+
+[[pin]]
+id = "tool:cargo-ndk"
+name = "cargo-ndk"
+kind = "tool"
+version = "4.1.2"
+locations = [
+    { file = "android/Dockerfile", pattern = 'cargo install --locked --version {version} cargo-ndk' },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+
+[[pin]]
+id = "rust-target:aarch64-linux-android"
+name = "aarch64-linux-android"
+kind = "rust-target"
+version = "1.100.0"
+locations = [
+    { file = "android/Dockerfile", pattern = 'rustup target add --toolchain {version} [^\n]*aarch64-linux-android' },
+]
+upstream = { source = "none", note = "йде разом із тулчейном" }
+policy = "normal"
+
+[[pin]]
+id = "rust-target:x86_64-linux-android"
+name = "x86_64-linux-android"
+kind = "rust-target"
+version = "1.100.0"
+locations = [
+    { file = "android/Dockerfile", pattern = 'rustup target add --toolchain {version} [^\n]*x86_64-linux-android' },
+]
+upstream = { source = "none", note = "йде разом із тулчейном" }
+policy = "normal"
+
+[[pin]]
+id = "jdk:temurin-17"
+name = "temurin-17"
+kind = "jdk"
+version = "17.0.21+9"
+locations = [
+    { file = "android/Dockerfile", pattern = 'JAVA_HOME=/opt/jdk-{version}' },
+]
+upstream = { source = "adoptium", feature = 17 }
+policy = "normal"
+
+[[pin]]
+id = "android-sdk:cmdline-tools"
+name = "cmdline-tools"
+kind = "android-sdk"
+version = "16111833"
+locations = [
+    { file = "android/Dockerfile", pattern = 'commandlinetools-linux-{version}_latest' },
+]
+upstream = { source = "android-repo", prefix = "cmdline-tools;", archive_build = true }
+policy = "normal"
+note = "закріплено номер збірки архіву (16111833 = версія 23.0); репозиторій показує версію"
+
+[[pin]]
+id = "gradle:gradle"
+name = "gradle"
+kind = "gradle"
+version = "9.9.1"
+locations = [
+    { file = "android/Dockerfile", pattern = 'gradle-{version}-bin\.zip' },
+    { file = "android/Dockerfile", pattern = 'GRADLE_HOME=/opt/gradle-{version}' },
+]
+upstream = { source = "gradle" }
+policy = "normal"
+
+[[pin]]
+id = "android-sdk:ndk"
+name = "ndk"
+kind = "android-sdk"
+version = "30.0.16248370"
+locations = [
+    { file = "android/Dockerfile", pattern = '"ndk;{version}"' },
+    { file = "android/Dockerfile", pattern = 'ANDROID_NDK_HOME=/opt/android-sdk/ndk/{version}' },
+]
+upstream = { source = "android-repo", prefix = "ndk;" }
+policy = "normal"
+
+[[pin]]
+id = "android-sdk:build-tools"
+name = "build-tools"
+kind = "android-sdk"
+version = "36.0.0"
+locations = [
+    { file = "android/Dockerfile", pattern = '"build-tools;{version}"' },
+    { file = "android/app/build.gradle.kts", pattern = 'buildToolsVersion = "{version}"' },
+    { file = "tools/android-audit.sh", pattern = 'build-tools/{version}"' },
+]
+upstream = { source = "android-repo", prefix = "build-tools;" }
+policy = "normal"
+
+[[pin]]
+id = "android-sdk:platform"
+name = "platform"
+kind = "android-sdk"
+version = "37.0"
+locations = [
+    { file = "android/Dockerfile", pattern = '"platforms;android-{version}"' },
+]
+upstream = { source = "android-repo", prefix = "platforms;android-" }
+policy = "normal"
+
+[[pin]]
+id = "apt:python3"
+name = "python3"
+kind = "apt"
+version = "3.11.2-1+b1"
+locations = [
+    { file = "docs/research/plots/Dockerfile", pattern = 'python3={version}' },
+]
+upstream = { source = "debian", package = "python3-defaults", suite = "bookworm", osv = "Debian:12" }
+policy = "normal"
+
+[[pin]]
+id = "apt:python3-matplotlib"
+name = "python3-matplotlib"
+kind = "apt"
+version = "3.6.3-1+b1"
+locations = [
+    { file = "docs/research/plots/Dockerfile", pattern = 'python3-matplotlib={version}' },
+]
+upstream = { source = "debian", package = "matplotlib", suite = "bookworm", osv = "Debian:12" }
+policy = "normal"
+
+[[pin]]
+id = "apt:python3-numpy"
+name = "python3-numpy"
+kind = "apt"
+version = "1:1.24.2-1+deb12u1"
+locations = [
+    { file = "docs/research/plots/Dockerfile", pattern = 'python3-numpy={version}' },
+]
+upstream = { source = "debian", package = "numpy", suite = "bookworm", osv = "Debian:12" }
+policy = "normal"
+
+[[pin]]
+id = "rust:stable"
+name = "rust"
+kind = "toolchain"
+version = "1.100.0"
+locations = [
+    { file = "rust-toolchain.toml", pattern = 'channel = "{version}"' },
+    { file = "Cargo.toml", pattern = 'rust-version = "{version}"' },
+    { file = "Dockerfile", pattern = '^FROM rust:{version}-bookworm' },
+    { file = "android/Dockerfile", pattern = '^FROM rust:{version}-bookworm' },
+    { file = "docs/research/plots/Dockerfile", pattern = '^FROM rust:{version}-bookworm' },
+]
+upstream = { source = "rust-stable" }
+policy = "normal"
+
+[[pin]]
+id = "debian:debian-snapshot"
+name = "debian-snapshot"
+kind = "debian-snapshot"
+version = "20261104T212339Z"
+locations = [
+    { file = "docker/debian-snapshot.sources", pattern = 'archive/debian/{version}' },
+    { file = "docker/debian-snapshot.sources", pattern = 'archive/debian-security/{version}' },
+]
+upstream = { source = "manual", note = "дата знімка — та сама, що в базового образу; міняється разом із ним (ADR-0089)" }
+policy = "normal"
+
+[[pin]]
+id = "action:actions/checkout"
+name = "actions/checkout"
+kind = "github-action"
+version = "v4"
+locations = [
+    { file = ".github/workflows/check.yml", pattern = 'uses: actions/checkout@{version}' },
+]
+upstream = { source = "github", repo = "actions/checkout" }
+policy = "normal"
+note = "лише під act (AGENTS.md §7)"
+
+[[pin]]
+id = "host:msvc"
+name = "Visual Studio (MSVC)"
+kind = "host"
+version = "18.11.3, 18.12.0"
+locations = [
+    { file = "tools/build-windows-report.ps1", pattern = "'Visual Studio \\(MSVC\\)'\\s*=\\s*'{version}'" },
+]
+upstream = { source = "manual", note = "інструмент хоста Windows; звіт just build-windows" }
+policy = "normal"
+
+[[pin]]
+id = "host:windows-sdk"
+name = "Windows SDK"
+kind = "host"
+version = "10.0.26100.0"
+locations = [
+    { file = "tools/build-windows-report.ps1", pattern = "'Windows SDK'\\s*=\\s*'{version}'" },
+]
+upstream = { source = "manual", note = "інструмент хоста Windows; звіт just build-windows" }
+policy = "normal"
+
+[[pin]]
+id = "host:perl"
+name = "Perl"
+kind = "host"
+version = "v5.42.3"
+locations = [
+    { file = "tools/build-windows-report.ps1", pattern = "'Perl'\\s*=\\s*'{version}'" },
+]
+upstream = { source = "manual", note = "інструмент хоста Windows; звіт just build-windows" }
+policy = "normal"
+
+[[pin]]
+id = "host:rustc"
+name = "rustc"
+kind = "host"
+version = "1.100.0"
+locations = [
+    { file = "tools/build-windows-report.ps1", pattern = "'rustc'\\s*=\\s*'{version}'" },
+]
+upstream = { source = "manual", note = "інструмент хоста Windows; звіт just build-windows" }
+policy = "normal"
+
+[[pin]]
+id = "maven:androidx.compose:compose-bom"
+name = "androidx.compose:compose-bom"
+kind = "maven"
+version = "2026.09.00"
+locations = [
+    { file = "android/app/build.gradle.kts", pattern = '"androidx\.compose:compose-bom:{version}' },
+]
+upstream = { source = "maven", repo = "google", coordinate = "androidx.compose:compose-bom", osv = "Maven", osv_name = "androidx.compose:compose-bom" }
+policy = "normal"
+note = "Compose через BOM: ui 1.12.1, material3 1.4.0 (android/app/gradle.lockfile)"
+
+
+[[pin]]
+id = "maven:androidx.compose.ui:ui"
+name = "androidx.compose.ui:ui"
+kind = "maven"
+version = "1.12.1"
+locations = [
+    { file = "android/app/gradle.lockfile", pattern = '^androidx\.compose\.ui:ui:{version}=' },
+]
+upstream = { source = "maven", repo = "google", coordinate = "androidx.compose.ui:ui", osv = "Maven", osv_name = "androidx.compose.ui:ui" }
+policy = "normal"
+note = "версію задає compose-bom; оновлюється лише разом із BOM"
+
+[[pin]]
+id = "maven:androidx.compose.material3:material3"
+name = "androidx.compose.material3:material3"
+kind = "maven"
+version = "1.4.0"
+locations = [
+    { file = "android/app/gradle.lockfile", pattern = '^androidx\.compose\.material3:material3:{version}=' },
+]
+upstream = { source = "maven", repo = "google", coordinate = "androidx.compose.material3:material3", osv = "Maven", osv_name = "androidx.compose.material3:material3" }
+policy = "normal"
+note = "версію задає compose-bom; оновлюється лише разом із BOM"
+[[pin]]
+id = "maven:androidx.activity:activity-compose"
+name = "androidx.activity:activity-compose"
+kind = "maven"
+version = "1.13.0"
+locations = [
+    { file = "android/app/build.gradle.kts", pattern = '"androidx\.activity:activity-compose:{version}' },
+]
+upstream = { source = "maven", repo = "google", coordinate = "androidx.activity:activity-compose", osv = "Maven", osv_name = "androidx.activity:activity-compose" }
+policy = "normal"
+
+[[pin]]
+id = "maven:androidx.lifecycle:lifecycle-viewmodel-compose"
+name = "androidx.lifecycle:lifecycle-viewmodel-compose"
+kind = "maven"
+version = "2.11.0"
+locations = [
+    { file = "android/app/build.gradle.kts", pattern = '"androidx\.lifecycle:lifecycle-viewmodel-compose:{version}' },
+]
+upstream = { source = "maven", repo = "google", coordinate = "androidx.lifecycle:lifecycle-viewmodel-compose", osv = "Maven", osv_name = "androidx.lifecycle:lifecycle-viewmodel-compose" }
+policy = "normal"
+
+[[pin]]
+id = "maven:androidx.lifecycle:lifecycle-runtime-compose"
+name = "androidx.lifecycle:lifecycle-runtime-compose"
+kind = "maven"
+version = "2.11.0"
+locations = [
+    { file = "android/app/build.gradle.kts", pattern = '"androidx\.lifecycle:lifecycle-runtime-compose:{version}' },
+]
+upstream = { source = "maven", repo = "google", coordinate = "androidx.lifecycle:lifecycle-runtime-compose", osv = "Maven", osv_name = "androidx.lifecycle:lifecycle-runtime-compose" }
+policy = "normal"
+
+[[pin]]
+id = "maven:androidx.core:core-ktx"
+name = "androidx.core:core-ktx"
+kind = "maven"
+version = "1.19.1"
+locations = [
+    { file = "android/app/build.gradle.kts", pattern = '"androidx\.core:core-ktx:{version}' },
+]
+upstream = { source = "maven", repo = "google", coordinate = "androidx.core:core-ktx", osv = "Maven", osv_name = "androidx.core:core-ktx" }
+policy = "normal"
+
+[[pin]]
+id = "maven:org.jetbrains.kotlinx:kotlinx-coroutines-android"
+name = "org.jetbrains.kotlinx:kotlinx-coroutines-android"
+kind = "maven"
+version = "1.11.0"
+locations = [
+    { file = "android/app/build.gradle.kts", pattern = '"org\.jetbrains\.kotlinx:kotlinx-coroutines-android:{version}' },
+]
+upstream = { source = "maven", repo = "central", coordinate = "org.jetbrains.kotlinx:kotlinx-coroutines-android", osv = "Maven", osv_name = "org.jetbrains.kotlinx:kotlinx-coroutines-android" }
+policy = "normal"
+
+[[pin]]
+id = "maven:net.java.dev.jna:jna"
+name = "net.java.dev.jna:jna"
+kind = "maven"
+version = "5.19.1"
+locations = [
+    { file = "android/app/build.gradle.kts", pattern = '"net\.java\.dev\.jna:jna:{version}' },
+    { file = "android/bindings-test/build.gradle.kts", pattern = '"net\.java\.dev\.jna:jna:{version}' },
+]
+upstream = { source = "maven", repo = "central", coordinate = "net.java.dev.jna:jna", osv = "Maven", osv_name = "net.java.dev.jna:jna" }
+policy = "normal"
+
+[[pin]]
+id = "maven:junit:junit"
+name = "junit:junit"
+kind = "maven"
+version = "4.13.2"
+locations = [
+    { file = "android/app/build.gradle.kts", pattern = '"junit:junit:{version}' },
+    { file = "android/lint-rules/build.gradle.kts", pattern = '"junit:junit:{version}' },
+]
+upstream = { source = "maven", repo = "central", coordinate = "junit:junit", osv = "Maven", osv_name = "junit:junit" }
+policy = "normal"
+
+[[pin]]
+id = "maven:org.robolectric:robolectric"
+name = "org.robolectric:robolectric"
+kind = "maven"
+version = "4.18"
+locations = [
+    { file = "android/app/build.gradle.kts", pattern = '"org\.robolectric:robolectric:{version}' },
+]
+upstream = { source = "maven", repo = "central", coordinate = "org.robolectric:robolectric", osv = "Maven", osv_name = "org.robolectric:robolectric" }
+policy = "normal"
+
+[[pin]]
+id = "maven:androidx.test:core"
+name = "androidx.test:core"
+kind = "maven"
+version = "1.7.0"
+locations = [
+    { file = "android/app/build.gradle.kts", pattern = '"androidx\.test:core:{version}' },
+]
+upstream = { source = "maven", repo = "google", coordinate = "androidx.test:core", osv = "Maven", osv_name = "androidx.test:core" }
+policy = "normal"
+
+[[pin]]
+id = "maven:io.github.takahirom.roborazzi:roborazzi"
+name = "io.github.takahirom.roborazzi:roborazzi"
+kind = "maven"
+version = "1.79.0"
+locations = [
+    { file = "android/app/build.gradle.kts", pattern = '"io\.github\.takahirom\.roborazzi:roborazzi:{version}' },
+]
+upstream = { source = "maven", repo = "central", coordinate = "io.github.takahirom.roborazzi:roborazzi", osv = "Maven", osv_name = "io.github.takahirom.roborazzi:roborazzi" }
+policy = "normal"
+
+[[pin]]
+id = "maven:io.github.takahirom.roborazzi:roborazzi-compose"
+name = "io.github.takahirom.roborazzi:roborazzi-compose"
+kind = "maven"
+version = "1.79.0"
+locations = [
+    { file = "android/app/build.gradle.kts", pattern = '"io\.github\.takahirom\.roborazzi:roborazzi-compose:{version}' },
+]
+upstream = { source = "maven", repo = "central", coordinate = "io.github.takahirom.roborazzi:roborazzi-compose", osv = "Maven", osv_name = "io.github.takahirom.roborazzi:roborazzi-compose" }
+policy = "normal"
+
+[[pin]]
+id = "maven:org.jetbrains.kotlinx:kotlinx-coroutines-test"
+name = "org.jetbrains.kotlinx:kotlinx-coroutines-test"
+kind = "maven"
+version = "1.11.0"
+locations = [
+    { file = "android/app/build.gradle.kts", pattern = '"org\.jetbrains\.kotlinx:kotlinx-coroutines-test:{version}' },
+]
+upstream = { source = "maven", repo = "central", coordinate = "org.jetbrains.kotlinx:kotlinx-coroutines-test", osv = "Maven", osv_name = "org.jetbrains.kotlinx:kotlinx-coroutines-test" }
+policy = "normal"
+
+[[pin]]
+id = "maven:org.robolectric:android-all-instrumented"
+name = "org.robolectric:android-all-instrumented"
+kind = "maven"
+version = "14-robolectric-10818077-i7"
+locations = [
+    { file = "android/app/build.gradle.kts", pattern = '"org\.robolectric:android-all-instrumented:{version}' },
+]
+upstream = { source = "maven", repo = "central", coordinate = "org.robolectric:android-all-instrumented", osv = "Maven", osv_name = "org.robolectric:android-all-instrumented" }
+policy = "normal"
+
+[[pin]]
+id = "android-api:compileSdk"
+name = "compileSdk"
+kind = "android-api"
+version = "37"
+locations = [
+    { file = "android/app/build.gradle.kts", pattern = 'compileSdk = {version}' },
+]
+upstream = { source = "android-repo", prefix = "platforms;android-", major = true }
+policy = "normal"
+
+[[pin]]
+id = "android-api:minSdk"
+name = "minSdk"
+kind = "android-api"
+version = "29"
+locations = [
+    { file = "android/app/build.gradle.kts", pattern = 'minSdk = {version}' },
+]
+upstream = { source = "none", note = "мінімум задав власник (Android 10, AGENTS.md §1); не оновлюється за свіжістю" }
+policy = "normal"
+
+[[pin]]
+id = "android-api:targetSdk"
+name = "targetSdk"
+kind = "android-api"
+version = "37"
+locations = [
+    { file = "android/app/build.gradle.kts", pattern = 'targetSdk = {version}' },
+]
+upstream = { source = "android-repo", prefix = "platforms;android-", major = true }
+policy = "normal"
+
+[[pin]]
+id = "maven:org.jetbrains.kotlinx:kotlinx-coroutines-core"
+name = "org.jetbrains.kotlinx:kotlinx-coroutines-core"
+kind = "maven"
+version = "1.11.0"
+locations = [
+    { file = "android/bindings-test/build.gradle.kts", pattern = '"org\.jetbrains\.kotlinx:kotlinx-coroutines-core:{version}' },
+]
+upstream = { source = "maven", repo = "central", coordinate = "org.jetbrains.kotlinx:kotlinx-coroutines-core", osv = "Maven", osv_name = "org.jetbrains.kotlinx:kotlinx-coroutines-core" }
+policy = "normal"
+
+[[pin]]
+id = "maven:org.junit.jupiter:junit-jupiter"
+name = "org.junit.jupiter:junit-jupiter"
+kind = "maven"
+version = "6.1.3"
+locations = [
+    { file = "android/bindings-test/build.gradle.kts", pattern = '"org\.junit\.jupiter:junit-jupiter:{version}' },
+]
+upstream = { source = "maven", repo = "central", coordinate = "org.junit.jupiter:junit-jupiter", osv = "Maven", osv_name = "org.junit.jupiter:junit-jupiter" }
+policy = "normal"
+
+[[pin]]
+id = "maven:org.junit.platform:junit-platform-launcher"
+name = "org.junit.platform:junit-platform-launcher"
+kind = "maven"
+version = "6.1.3"
+locations = [
+    { file = "android/bindings-test/build.gradle.kts", pattern = '"org\.junit\.platform:junit-platform-launcher:{version}' },
+]
+upstream = { source = "maven", repo = "central", coordinate = "org.junit.platform:junit-platform-launcher", osv = "Maven", osv_name = "org.junit.platform:junit-platform-launcher" }
+policy = "normal"
+
+[[pin]]
+id = "gradle-plugin:org.jetbrains.kotlin.jvm"
+name = "org.jetbrains.kotlin.jvm"
+kind = "gradle-plugin"
+version = "2.4.21"
+locations = [
+    { file = "android/bindings-test/build.gradle.kts", pattern = 'kotlin\("jvm"\) version "{version}"' },
+    { file = "android/build.gradle.kts", pattern = 'id\("org\.jetbrains\.kotlin\.jvm"\) version "{version}"' },
+]
+upstream = { source = "maven", repo = "central", coordinate = "org.jetbrains.kotlin:kotlin-gradle-plugin", osv = "Maven", osv_name = "org.jetbrains.kotlin:kotlin-gradle-plugin" }
+policy = "normal"
+
+[[pin]]
+id = "gradle-plugin:com.android.application"
+name = "com.android.application"
+kind = "gradle-plugin"
+version = "9.5.1"
+locations = [
+    { file = "android/build.gradle.kts", pattern = 'id\("com\.android\.application"\) version "{version}"' },
+]
+upstream = { source = "maven", repo = "google", coordinate = "com.android.tools.build:gradle", osv = "Maven", osv_name = "com.android.tools.build:gradle" }
+policy = "normal"
+
+[[pin]]
+id = "gradle-plugin:com.android.lint"
+name = "com.android.lint"
+kind = "gradle-plugin"
+version = "9.5.1"
+locations = [
+    { file = "android/build.gradle.kts", pattern = 'id\("com\.android\.lint"\) version "{version}"' },
+]
+upstream = { source = "maven", repo = "google", coordinate = "com.android.tools.build:gradle", osv = "Maven", osv_name = "com.android.tools.build:gradle" }
+policy = "normal"
+
+[[pin]]
+id = "gradle-plugin:org.jetbrains.kotlin.plugin.compose"
+name = "org.jetbrains.kotlin.plugin.compose"
+kind = "gradle-plugin"
+version = "2.4.21"
+locations = [
+    { file = "android/build.gradle.kts", pattern = 'id\("org\.jetbrains\.kotlin\.plugin\.compose"\) version "{version}"' },
+]
+upstream = { source = "maven", repo = "central", coordinate = "org.jetbrains.kotlin:kotlin-gradle-plugin", osv = "Maven", osv_name = "org.jetbrains.kotlin:kotlin-gradle-plugin" }
+policy = "normal"
+
+[[pin]]
+id = "maven:com.android.tools.lint:lint-api"
+name = "com.android.tools.lint:lint-api"
+kind = "maven"
+version = "32.5.1"
+locations = [
+    { file = "android/lint-rules/build.gradle.kts", pattern = '"com\.android\.tools\.lint:lint-api:{version}' },
+]
+upstream = { source = "maven", repo = "google", coordinate = "com.android.tools.lint:lint-api", osv = "Maven", osv_name = "com.android.tools.lint:lint-api" }
+policy = "normal"
+
+[[pin]]
+id = "maven:com.android.tools.lint:lint-checks"
+name = "com.android.tools.lint:lint-checks"
+kind = "maven"
+version = "32.5.1"
+locations = [
+    { file = "android/lint-rules/build.gradle.kts", pattern = '"com\.android\.tools\.lint:lint-checks:{version}' },
+]
+upstream = { source = "maven", repo = "google", coordinate = "com.android.tools.lint:lint-checks", osv = "Maven", osv_name = "com.android.tools.lint:lint-checks" }
+policy = "normal"
+
+[[pin]]
+id = "maven:com.android.tools.lint:lint-tests"
+name = "com.android.tools.lint:lint-tests"
+kind = "maven"
+version = "32.5.1"
+locations = [
+    { file = "android/lint-rules/build.gradle.kts", pattern = '"com\.android\.tools\.lint:lint-tests:{version}' },
+]
+upstream = { source = "maven", repo = "google", coordinate = "com.android.tools.lint:lint-tests", osv = "Maven", osv_name = "com.android.tools.lint:lint-tests" }
+policy = "normal"
+
+# --- Код усередині крейтів -------------------------------------------------------------------------------
+
+[[pin]]
+id = "bundled:openssl"
+name = "OpenSSL"
+kind = "bundled"
+version = "3.6.3"
+locations = [
+    { file = "Cargo.lock", pattern = 'name = "openssl-src"\nversion = "\d+\.\d+\.\d+\+{version}"' },
+    { file = "fuzz/Cargo.lock", pattern = 'name = "openssl-src"\nversion = "\d+\.\d+\.\d+\+{version}"' },
+    { file = "docs/decisions/ADR-0024-sqlcipher-openssl.md", pattern = 'OpenSSL {version}' },
+]
+upstream = { source = "github", repo = "openssl/openssl", strip = "openssl-" }
+policy = "normal"
+note = "у openssl-src (суфікс версії); криптопровайдер SQLCipher (ADR-0024); оновлюється разом з openssl-src"
+
+[[pin]]
+id = "bundled:sqlcipher"
+name = "SQLCipher"
+kind = "bundled"
+version = "4.14.0"
+locations = [
+    { file = "Cargo.lock", pattern = 'name = "libsqlite3-sys"\nversion = "0\.38\.2"' },
+    { file = "docs/decisions/ADR-0024-sqlcipher-openssl.md", pattern = 'SQLCipher {version}, SQLite 3\.51\.3' },
+]
+upstream = { source = "github", repo = "sqlcipher/sqlcipher" }
+policy = "hold-until"
+until = "2027-02-01"
+adr = "ADR-0024"
+note = "у libsqlite3-sys 0.38.2 (bundled-sqlcipher); новіший — лише через sqlcipher-src"
+
+[[pin]]
+id = "bundled:sqlite"
+name = "SQLite (у SQLCipher)"
+kind = "bundled"
+version = "3.51.3"
+locations = [
+    { file = "Cargo.lock", pattern = 'name = "libsqlite3-sys"\nversion = "0\.38\.2"' },
+    { file = "docs/decisions/ADR-0024-sqlcipher-openssl.md", pattern = 'SQLCipher 4\.14\.0, SQLite {version}' },
+]
+upstream = { source = "manual", note = "sqlite.org; іде разом із SQLCipher (RUSTSEC-2026-0459: виправлено в 3.54)" }
+policy = "hold-until"
+until = "2027-02-01"
+adr = "ADR-0024"
+
+# --- Хост Windows (AGENTS.md §4; docs/overview.md, «Збірка під Windows») --------------------------------
+
+[[pin]]
+id = "host:nasm"
+name = "NASM"
+kind = "host"
+version = "2.16.01"
+locations = [
+    { file = "docs/overview.md", pattern = 'NASM {version} зі Strawberry Perl' },
+]
+upstream = { source = "manual", note = "nasm.us; іде зі Strawberry Perl" }
+policy = "normal"
+
+[[pin]]
+id = "host:git"
+name = "Git for Windows"
+kind = "host"
+version = "2.56.0.windows.4"
+locations = [
+    { file = "docs/overview.md", pattern = 'Git {version}' },
+]
+upstream = { source = "github", repo = "git-for-windows/git" }
+policy = "normal"
+
+[[pin]]
+id = "host:just"
+name = "just (хост)"
+kind = "host"
+version = "1.59.0"
+locations = [
+    { file = "docs/overview.md", pattern = '\| `just` \| {version} \|' },
+]
+upstream = { source = "crates.io", name = "just" }
+policy = "normal"
+
+[[pin]]
+id = "host:python"
+name = "Python (хост)"
+kind = "host"
+version = "3.12.16"
+locations = [
+    { file = "docs/overview.md", pattern = 'Python {version}' },
+]
+upstream = { source = "manual", note = "python.org; потрібен 3.11+ (tomllib) лише для just versions-* на хості" }
+policy = "normal"
+
+# --- Ресурси ---------------------------------------------------------------------------------------------
+
+[[pin]]
+id = "resource:inter"
+name = "Inter"
+kind = "resource"
+version = "4.1"
+locations = [
+    { file = "crates/qrier-desktop/fonts/README.md", pattern = 'Inter {version}, автор' },
+    { file = "crates/qrier-desktop/fonts/Inter-Regular.ttf", sha256 = "40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82" },
+    { file = "crates/qrier-desktop/fonts/Inter-SemiBold.ttf", sha256 = "78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3" },
+]
+upstream = { source = "github", repo = "rsms/inter" }
+policy = "normal"
+
+[[pin]]
+id = "resource:bip39-english"
+name = "BIP-39 english.txt"
+kind = "resource"
+version = "2026-11-10"
+locations = [
+    { file = "crates/qrier-core/data/README.md", pattern = 'english\.txt`, {version}' },
+    { file = "crates/qrier-core/data/bip39-english.txt", sha256 = "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda" },
+]
+upstream = { source = "none", note = "незмінний список слів BIP-39; зміна зламала б показані раніше відбитки" }
+policy = "normal"
+note = "версія — дата завантаження; ідентичність — SHA-256"

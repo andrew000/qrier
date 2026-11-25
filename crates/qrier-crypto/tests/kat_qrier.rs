@@ -4,7 +4,7 @@
 //! Виявляють випадкову зміну формату, але не є незалежною перевіркою правильності:
 //! файли створює `examples/gen_qrier_kats.rs` із цього самого коду.
 
-use qrier_crypto::pin_slots::{MAX_MEM_KIB, MIN_MEM_KIB, SPARE_LEN};
+use qrier_crypto::pin_slots::{CLAIM_LEN, MAX_MEM_KIB, MIN_MEM_KIB};
 use qrier_crypto::{
     AckCommit, AckSecret, ContactCommitment, CryptoError, Epoch, FirstMessage, HybridCiphertext,
     HybridKemSecretKey, HybridSignature, IdentityKeys, IdentityPublic, PowParams, PreKeyBundle,
@@ -190,21 +190,48 @@ fn proof_of_work() {
 
 fn slot_kind(name: &str) -> SlotKind {
     match name {
-        "Normal" => SlotKind::Normal,
-        "Duress" => SlotKind::Duress,
+        "Profile" => SlotKind::Profile,
         "Nuke" => SlotKind::Nuke,
         other => panic!("невідомий вид {other}"),
     }
 }
 
-/// Файли, записані кодом до ADR-0096 (резерв нульовий), і далі відкриваються кожним PIN.
+/// Файли версії 1 (до ADR-0096 і після) розбираються, але жоден їхній PIN нічого не відкриває: та сама
+/// відповідь, що й на неправильний PIN (ADR-0098, рішення власника 2026-11-19).
 #[test]
-fn legacy_pin_slot_files_still_open() {
-    for case in cases(include_str!("vectors/qrier-pin-slots-v1.json")) {
+fn version_1_files_open_with_no_pin() {
+    for vectors in [
+        include_str!("vectors/qrier-pin-slots-v1.json"),
+        include_str!("vectors/qrier-pin-slots-v1-r2.json"),
+    ] {
+        for case in cases(vectors) {
+            let pepper: [u8; 32] = bytes(&case, "pepper").try_into().unwrap();
+            let fixed = bytes(&case, "file");
+            assert_eq!(fixed[0], 1);
+            let file = SlotFile::from_bytes(&fixed).unwrap();
+            assert_eq!(&file.to_bytes()[..], &fixed[..]);
+            for record in case["records"].as_array().unwrap() {
+                assert_eq!(
+                    file.unlock(&bytes(record, "pin"), &pepper).unwrap_err(),
+                    CryptoError::WrongPin
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn pin_slots() {
+    for case in cases(include_str!("vectors/qrier-pin-slots-v2.json")) {
         let pepper: [u8; 32] = bytes(&case, "pepper").try_into().unwrap();
         let fixed = bytes(&case, "file");
+        assert_eq!(fixed.len(), SlotFile::LEN);
+        assert_eq!(fixed[0], 2);
+        let records = case["records"].as_array().unwrap();
+
+        // Зафіксований файл відкривається кожним живим PIN; замінений — як неправильний.
         let file = SlotFile::from_bytes(&fixed).unwrap();
-        for record in case["records"].as_array().unwrap() {
+        for record in records {
             let opened = file.unlock(&bytes(record, "pin"), &pepper).unwrap();
             assert_eq!(opened.kind(), slot_kind(record["kind"].as_str().unwrap()));
             assert_eq!(u64::from(opened.slot()), record["slot"].as_u64().unwrap());
@@ -212,32 +239,7 @@ fn legacy_pin_slot_files_still_open() {
                 &opened.profile_key().as_bytes()[..],
                 &bytes(record, "profile_key")[..]
             );
-            assert_eq!(opened.spare(), None, "старий запис без підказки");
-        }
-    }
-}
-
-#[test]
-fn pin_slots() {
-    for case in cases(include_str!("vectors/qrier-pin-slots-v1-r2.json")) {
-        let pepper: [u8; 32] = bytes(&case, "pepper").try_into().unwrap();
-        let spare: [u8; SPARE_LEN] = bytes(&case, "spare").try_into().unwrap();
-        let fixed = bytes(&case, "file");
-        assert_eq!(fixed.len(), SlotFile::LEN);
-        let records = case["records"].as_array().unwrap();
-
-        // Зафіксований файл відкривається кожним живим PIN; замінений — як неправильний.
-        let file = SlotFile::from_bytes(&fixed).unwrap();
-        for record in records {
-            let opened = file.unlock(&bytes(record, "pin"), &pepper).unwrap();
-            let kind = slot_kind(record["kind"].as_str().unwrap());
-            assert_eq!(opened.kind(), kind);
-            assert_eq!(u64::from(opened.slot()), record["slot"].as_u64().unwrap());
-            assert_eq!(
-                &opened.profile_key().as_bytes()[..],
-                &bytes(record, "profile_key")[..]
-            );
-            assert_eq!(opened.spare().is_some(), kind == SlotKind::Duress);
+            assert_eq!(&opened.claim()[..], &bytes(record, "claim")[..]);
         }
         for dead in case["dead"].as_array().unwrap() {
             let pin = hex::decode(dead.as_str().unwrap()).unwrap();
@@ -251,33 +253,26 @@ fn pin_slots() {
             CryptoError::WrongPin
         );
 
-        // Ті самі кроки з тією самою випадковістю відтворюють файл байт-у-байт. Порядок додавання —
-        // у полі `steps` немає, тож він відновлюється з імен PIN (див. генератор).
+        // Ті самі кроки з тією самою випадковістю відтворюють файл байт-у-байт.
         let params = SlotParams {
             mem_kib: u32::try_from(case["mem_kib"].as_u64().unwrap()).unwrap(),
             iterations: u32::try_from(case["iterations"].as_u64().unwrap()).unwrap(),
             parallelism: u8::try_from(case["parallelism"].as_u64().unwrap()).unwrap(),
         };
         let mut rng = TestRng::new(case["rng_seed"].as_str().unwrap().as_bytes());
-        let (mut rebuilt, session) =
-            SlotFile::create(&bytes(&records[0], "pin"), &pepper, params, &mut rng).unwrap();
-        let mut steps: Vec<(Vec<u8>, SlotKind)> = Vec::new();
-        for dead in case["dead"].as_array().unwrap() {
-            steps.push((
-                hex::decode(dead.as_str().unwrap()).unwrap(),
-                SlotKind::Duress,
-            ));
-        }
-        for record in &records[1..] {
-            steps.push((
-                bytes(record, "pin"),
-                slot_kind(record["kind"].as_str().unwrap()),
-            ));
-        }
-        for (pin, kind) in steps {
-            rebuilt
-                .set_slot(&session, &pin, &pepper, kind, &spare, &mut rng)
-                .unwrap();
+        let (mut rebuilt, _) =
+            SlotFile::create(&bytes(&case, "first"), &pepper, params, &mut rng).unwrap();
+        for step in case["steps"].as_array().unwrap() {
+            let session = rebuilt.unlock(&bytes(step, "by"), &pepper).unwrap();
+            let pin = bytes(step, "pin");
+            if step["action"] == "peer" {
+                let claim: [u8; CLAIM_LEN] = bytes(step, "claim").try_into().unwrap();
+                rebuilt
+                    .replace_peer(&session, &pin, &pepper, &claim, &mut rng)
+                    .unwrap();
+            } else {
+                rebuilt.set_nuke(&session, &pin, &pepper, &mut rng).unwrap();
+            }
         }
         assert_eq!(&rebuilt.to_bytes()[..], &fixed[..]);
     }
@@ -287,7 +282,7 @@ fn pin_slots() {
 #[test]
 fn pin_slots_production_memory_limits() {
     assert_eq!(MIN_MEM_KIB, 16 * 1024);
-    let case = &cases(include_str!("vectors/qrier-pin-slots-v1.json"))[0];
+    let case = &cases(include_str!("vectors/qrier-pin-slots-v2.json"))[0];
     let fixed = bytes(case, "file");
     for bad in [MIN_MEM_KIB - 1, MAX_MEM_KIB + 1] {
         let mut patched = fixed.clone();

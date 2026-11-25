@@ -90,6 +90,8 @@ interface Actions {
     fun arrived(screen: Screen) {}
     fun startCreatePin(size: ProfileSizeChoice) {}
     fun submitPin(pin: ByteArray) {}
+    /** Кнопку заміни другого профілю втримано 2 с. */
+    fun confirmPin() {}
     fun unlock(pin: ByteArray) {}
     fun lock() {}
     fun nuke() {}
@@ -179,6 +181,7 @@ private fun ScreenContent(screen: Screen, state: UiState, local: Local, actions:
         is Screen.Label -> LabelScreen(state, screen.node, actions)
         Screen.Settings -> SettingsScreen(state, local, actions)
         is Screen.ExtraPin -> ExtraPinScreen(state, screen.nuke, actions)
+        Screen.Responsibility -> ResponsibilityScreen(actions)
         Screen.Diagnostics -> DiagnosticsScreen(state, local, actions)
         Screen.Licenses -> LicensesScreen(local, actions)
         Screen.About -> AboutScreen(state, local, actions)
@@ -1033,9 +1036,11 @@ fun SettingsScreen(state: UiState, local: Local, actions: Actions) {
                 }
             }
             Section(stringResource(R.string.extra_pin)) {
-                LinkRow(stringResource(R.string.pin_duress), stringResource(R.string.pin_duress_note)) { actions.open(Screen.ExtraPin(nuke = false)) }
+                LinkRow(stringResource(R.string.pin_second), stringResource(R.string.pin_second_note)) { actions.open(Screen.ExtraPin(nuke = false)) }
                 SectionDivider()
                 LinkRow(stringResource(R.string.pin_nuke), stringResource(R.string.pin_nuke_note)) { actions.open(Screen.ExtraPin(nuke = true)) }
+                SectionDivider()
+                LinkRow(stringResource(R.string.responsibility)) { actions.open(Screen.Responsibility) }
             }
             Section(stringResource(R.string.nuke_title)) {
                 Text(stringResource(R.string.nuke_note), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
@@ -1055,20 +1060,30 @@ fun SettingsScreen(state: UiState, local: Local, actions: Actions) {
 }
 
 /**
- * Додатковий PIN: ваш PIN, новий, новий ще раз — та сама панель, прихована від служб доступності. Крок — у
- * моделі ([PinFlow]): видно «Крок N з 3»; після «✓» на третьому кроці панелі немає, доки PIN додається; при
+ * Другий профіль чи PIN стирання (ADR-0098): поточний PIN, новий, ще раз — та сама панель, прихована від
+ * служб доступності; ті самі тексти в обох профілях. Крок — у моделі ([PinFlow]): видно «Крок N з 3»; заміна
+ * другого профілю після третього кроку чекає утримання кнопки 2 с; поки PIN записується, панелі немає; при
  * розбіжності нового PIN майстер повертає на крок 2 і каже про це; «назад» на кроці 2–3 — попередній крок.
  */
 @Composable
 fun ExtraPinScreen(state: UiState, nuke: Boolean, actions: Actions) {
     val buffer = remember { PinBuffer() }
-    val flow = state.pinFlow?.takeIf { it.kind == (if (nuke) PinFlowKind.NUKE else PinFlowKind.DURESS) }
+    val flow = state.pinFlow?.takeIf { it.kind == (if (nuke) PinFlowKind.NUKE else PinFlowKind.SECOND) }
     // Крок змінився (зокрема «назад» на попередній): цифри, набрані на панелі, не переходять на інший крок.
-    LaunchedEffect(flow?.step, flow?.applying) { buffer.wipe() }
-    val prompts = listOf(R.string.your_pin, R.string.new_pin, R.string.new_pin_repeat)
-    Page(topBar = { QTopBar(stringResource(if (nuke) R.string.pin_nuke else R.string.pin_duress), onBack = { actions.back() }) }) { padding ->
+    LaunchedEffect(flow?.step, flow?.applying, flow?.confirming) { buffer.wipe() }
+    val prompts = listOf(R.string.current_pin, if (nuke) R.string.new_pin else R.string.second_pin, R.string.new_pin_repeat)
+    Page(topBar = { QTopBar(stringResource(if (nuke) R.string.pin_nuke else R.string.pin_second), onBack = { actions.back() }) }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).clearAndSetSemantics {}) {
-            if (flow == null || flow.applying) {
+            if (flow != null && flow.confirming) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(24.dp).testTag("pin-confirm"),
+                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                ) {
+                    Text(stringResource(R.string.replace_confirm), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.second_warning), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
+                    HoldButton(text = stringResource(R.string.replace_hold), onHeld = { actions.confirmPin() })
+                }
+            } else if (flow == null || flow.applying) {
                 // Застосування (або екран, що вже йде): без панелі — натискати нічого.
                 Column(
                     modifier = Modifier.fillMaxSize().padding(32.dp).testTag("pin-applying"),
@@ -1082,10 +1097,14 @@ fun ExtraPinScreen(state: UiState, nuke: Boolean, actions: Actions) {
             } else {
                 PinLayout(
                     title = stringResource(prompts[flow.step - 1]),
-                    prompt = stringResource(R.string.pin_step, flow.step, flow.steps) + "\n" +
-                        stringResource(if (nuke) R.string.pin_nuke_note else R.string.pin_duress_note) + "\n" +
-                        // Той самий рядок завжди, чи є вже такий PIN, чи ні (ADR-0096).
-                        stringResource(if (nuke) R.string.pin_nuke_replace else R.string.pin_duress_replace),
+                    // Той самий текст завжди, чи є вже такий PIN чи другий профіль, чи ні (ADR-0096, ADR-0098). Пояснення
+                    // другого профілю — у рядку налаштувань; попередження — на першому кроці й на екрані підтвердження,
+                    // щоб на кроках 2–3 рядок помилки мав місце й при великому шрифті.
+                    prompt = stringResource(R.string.pin_step, flow.step, flow.steps) + when {
+                        nuke -> "\n" + stringResource(R.string.pin_nuke_note) + "\n" + stringResource(R.string.pin_nuke_replace)
+                        flow.step == 1 -> "\n" + stringResource(R.string.second_warning)
+                        else -> ""
+                    },
                     buffer = buffer,
                     minLength = state.minPin,
                     enabled = !state.inputLocked,
@@ -1146,6 +1165,27 @@ fun LicensesScreen(local: Local, actions: Actions) {
         LazyColumn(modifier = Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp)) {
             items(local.licenses.split("\n\n")) { block ->
                 Text(block, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp))
+            }
+        }
+    }
+}
+
+/** Довідка «Відповідальність людини» (ADR-0098): однакова в обох профілях. */
+@Composable
+fun ResponsibilityScreen(actions: Actions) {
+    val items = listOf(
+        R.string.responsibility_fill to R.string.responsibility_fill_text,
+        R.string.responsibility_order to R.string.responsibility_order_text,
+        R.string.responsibility_wipe to R.string.responsibility_wipe_text,
+        R.string.responsibility_network to R.string.responsibility_network_text,
+    )
+    Page(topBar = { QTopBar(stringResource(R.string.responsibility), onBack = { actions.back() }) }) { padding ->
+        ScrollBody(padding) {
+            Text(stringResource(R.string.responsibility_intro), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+            for ((title, text) in items) {
+                Section(stringResource(title)) {
+                    Text(stringResource(text), modifier = Modifier.padding(16.dp))
+                }
             }
         }
     }

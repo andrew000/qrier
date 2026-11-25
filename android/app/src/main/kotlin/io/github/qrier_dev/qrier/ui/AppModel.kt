@@ -26,8 +26,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Майстер PIN: створення профілю (2 кроки) чи додатковий PIN (3 кроки). */
-enum class PinFlowKind { CREATE, DURESS, NUKE }
+/**
+ * Майстер PIN: створення профілю (2 кроки), «Замінити другий профіль» (3 кроки й утримання 2 с) чи PIN
+ * стирання (3 кроки). Ті самі кроки й тексти в обох профілях (ADR-0098).
+ */
+enum class PinFlowKind { CREATE, SECOND, NUKE }
 
 /**
  * Крок майстра PIN — стан моделі, а не композиції (знахідка №12): поворот, перемальовування й «наздогінні»
@@ -36,12 +39,14 @@ enum class PinFlowKind { CREATE, DURESS, NUKE }
  * @property step крок від 1 до [steps].
  * @property applying останній PIN прийнято, операція йде: панелі немає, натискання нічого не роблять.
  * @property message пояснення, чому майстер повернувся на цей крок.
+ * @property confirming усі PIN прийнято, заміна чекає утримання кнопки 2 с ([PinFlowKind.SECOND]).
  */
 data class PinFlow(
     val kind: PinFlowKind,
     val step: Int = 1,
     val applying: Boolean = false,
     @StringRes val message: Int? = null,
+    val confirming: Boolean = false,
 ) {
     val steps: Int get() = if (kind == PinFlowKind.CREATE) 2 else 3
 }
@@ -186,7 +191,7 @@ class AppModel(
         val current = mutable.value
         if (current.inputLocked || current.screen == screen) return
         val flow = when (screen) {
-            is Screen.ExtraPin -> PinFlow(if (screen.nuke) PinFlowKind.NUKE else PinFlowKind.DURESS)
+            is Screen.ExtraPin -> PinFlow(if (screen.nuke) PinFlowKind.NUKE else PinFlowKind.SECOND)
             else -> null
         }
         if (flow != null) wipeEntered()
@@ -240,6 +245,12 @@ class AppModel(
         }
         val flow = current.pinFlow
         if (flow != null) {
+            if (flow.confirming) {
+                // З підтвердження — на крок «Ще раз»: повтор нового PIN вводиться знову.
+                entered.removeAt(entered.lastIndex).fill(0)
+                update { it.copy(pinFlow = flow.copy(confirming = false, message = null), error = null) }
+                return true
+            }
             if (flow.step > 1) {
                 entered.removeAt(entered.lastIndex).fill(0)
                 update { it.copy(pinFlow = flow.copy(step = flow.step - 1, message = null), error = null) }
@@ -279,7 +290,7 @@ class AppModel(
     fun submitPin(pin: ByteArray) {
         val current = mutable.value
         val flow = current.pinFlow
-        if (flow == null || current.inputLocked || pin.size < current.minPin) {
+        if (flow == null || flow.confirming || current.inputLocked || pin.size < current.minPin) {
             pin.fill(0)
             return
         }
@@ -300,20 +311,36 @@ class AppModel(
                 update { it.copy(pinFlow = flow.copy(applying = true, message = null)) }
                 create(first, repeat, createSize)
             }
-            PinFlowKind.DURESS, PinFlowKind.NUKE -> {
-                val (normal, new, repeat) = entered
+            PinFlowKind.SECOND, PinFlowKind.NUKE -> {
+                val (current, new, repeat) = entered
                 if (!new.contentEquals(repeat)) {
-                    // Розбіжність нового PIN: назад на крок 2, ваш PIN лишається.
+                    // Розбіжність нового PIN: назад на крок 2, поточний PIN лишається.
                     entered.removeAt(2).fill(0)
                     entered.removeAt(1).fill(0)
                     update { it.copy(pinFlow = flow.copy(step = 2, message = R.string.new_pins_differ)) }
                     return
                 }
+                if (flow.kind == PinFlowKind.SECOND) {
+                    // Заміна знищує другий профіль: підтвердження утриманням 2 с, як «Знищити все».
+                    update { it.copy(pinFlow = flow.copy(confirming = true, message = null), error = null) }
+                    return
+                }
                 entered.clear()
                 update { it.copy(pinFlow = flow.copy(applying = true, message = null)) }
-                addPin(if (flow.kind == PinFlowKind.DURESS) PinKind.DURESS else PinKind.NUKE, normal, new, repeat)
+                setPin(PinKind.NUKE, current, new, repeat)
             }
         }
+    }
+
+    /** Кнопку заміни другого профілю втримано 2 с: заміна. Поза підтвердженням — нічого. */
+    fun confirmPin() {
+        val current = mutable.value
+        val flow = current.pinFlow
+        if (flow == null || !flow.confirming || current.inputLocked || entered.size != flow.steps) return
+        val (pin, new, repeat) = entered
+        entered.clear()
+        update { it.copy(pinFlow = flow.copy(confirming = false, applying = true, message = null)) }
+        setPin(PinKind.SECOND_PROFILE, pin, new, repeat)
     }
 
     private fun wipeEntered() {
@@ -393,17 +420,18 @@ class AppModel(
         update { it.copy(stack = ScreenStack.of(Screen.Intro)) }
     }
 
-    /** Додатковий PIN. Усі три масиви затираються тут, за будь-якого результату. */
-    fun addPin(kind: PinKind, normal: ByteArray, new: ByteArray, repeat: ByteArray) =
-        launch(wipe = listOf(normal, new, repeat), on = { it is Screen.ExtraPin }) { started ->
+    /** Дія з PIN відкритого профілю (ADR-0098). Усі три масиви затираються тут, за будь-якого результату. */
+    fun setPin(kind: PinKind, current: ByteArray, new: ByteArray, repeat: ByteArray) =
+        launch(wipe = listOf(current, new, repeat), on = { it is Screen.ExtraPin }) { started ->
             if (!new.contentEquals(repeat)) {
                 fail(R.string.new_pins_differ)
                 return@launch
             }
             try {
-                bridge.addPin(kind, normal, new)
+                bridge.setPin(kind, current, new)
             } catch (error: QrierException) {
-                // Чим саме не вдалося (неправильний ваш PIN, зайнятий новий), не розрізняється: у decoy так само.
+                // Чим саме не вдалося (неправильний поточний PIN, PIN іншого профілю, зайнятий новий), не
+                // розрізняється: однаково в обох профілях.
                 update { it.copy(pinFlow = it.pinFlow?.copy(step = 1, applying = false, message = R.string.extra_pin_failed)) }
                 throw error
             }
@@ -412,7 +440,7 @@ class AppModel(
                 it.copy(
                     stack = it.stack.pop() ?: it.stack,
                     pinFlow = null,
-                    notice = if (kind == PinKind.DURESS) R.string.duress_added else R.string.nuke_added,
+                    notice = if (kind == PinKind.SECOND_PROFILE) R.string.second_ready else R.string.nuke_set,
                 )
             }
             refresh()

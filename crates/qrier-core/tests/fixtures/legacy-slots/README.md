@@ -1,6 +1,6 @@
-# Профіль старого формату записів слотів
+# Профіль із файлом слотів версії 1
 
-Фікстура для тестів `legacy_*` у `crates/qrier-core/tests/profile.rs` (рішення власника 2026-11-18, `core-pin-slots`, п. 3).
+Фікстура профілю версії 1 (рішення власника 2026-11-18, `core-pin-slots`, п. 3). Після ADR-0098 (версія 2) новий код не відкриває його жодним PIN: тести `a_version_1_profile_opens_with_no_pin_and_writes_nothing` (`qrier-core/tests/pin_slots.rs`) і `a_version_1_data_dir_is_removed_by_hand_and_created_anew` (`qrier-desktop/tests/app.rs`).
 
 Згенеровано одноразовим тестом на коміті `44f1968` — це остання збірка, де запис `Normal` ще не знає позицій інших записів, а резерв записів нульовий. Параметри:
 - `Size::Test(1 МіБ)`;
