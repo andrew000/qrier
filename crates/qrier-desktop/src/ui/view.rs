@@ -1171,6 +1171,15 @@ fn responsibility<'a>(c: Colors) -> El<'a> {
             c,
         ));
     }
+    items = items
+        .push(title(strings::RESPONSIBILITY_SYSTEM).size(18))
+        .push(text(strings::RESPONSIBILITY_SYSTEM_INTRO).size(14));
+    for (heading, body) in strings::RESPONSIBILITY_SYSTEM_ITEMS {
+        items = items.push(card(
+            column![title(heading), text(body).size(14)].spacing(8),
+            c,
+        ));
+    }
     items
         .push(
             button(text(strings::BACK_TO_SETTINGS).size(14))

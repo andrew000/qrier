@@ -2,6 +2,7 @@ package io.github.qrier_dev.qrier
 
 import android.app.ActivityManager
 import android.content.BroadcastReceiver
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -38,6 +39,8 @@ import io.github.qrier_dev.qrier.ui.PermissionKind
 import io.github.qrier_dev.qrier.ui.Platform
 import io.github.qrier_dev.qrier.ui.AppModel
 import io.github.qrier_dev.qrier.ui.Clock
+import io.github.qrier_dev.qrier.ui.PendingClear
+import io.github.qrier_dev.qrier.ui.hideFromSystem
 import io.github.qrier_dev.qrier.ui.gestureJournal
 import io.github.qrier_dev.qrier.ui.Local
 import io.github.qrier_dev.qrier.ui.QrierApp
@@ -126,6 +129,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(null)
         window.decorView.filterTouchesWhenObscured = true
+        // Ні автозаповнення, ні Content Capture не бачать вікна (ADR-0100).
+        hideFromSystem(window.decorView)
         ContextCompat.registerReceiver(this, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         local = Local(
             lockOnScreenOff = viewModel.settings.lockOnScreenOff,
@@ -158,6 +163,12 @@ class MainActivity : ComponentActivity() {
                 QrierApp(state, local, actions)
             }
         }
+    }
+
+    /** Застосунок знову на екрані: доробити прибирання нашого вмісту з буфера обміну (ADR-0100). */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) getSystemService(ClipboardManager::class.java)?.let { PendingClear.onFocus(it) }
     }
 
     override fun onResume() {

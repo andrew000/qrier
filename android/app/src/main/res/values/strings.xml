@@ -155,6 +155,16 @@
     <string name="responsibility_order_text">Порядок створення двох файлів профілю випадковий і нічого не каже. Але той, хто має копію пам\'яті телефона, може побачити, у котрий файл і коли писали: коли з\'явився другий профіль і котрий використовують частіше. Не вважайте, що це приховано.</string>
     <string name="responsibility_wipe">Знищення</string>
     <string name="responsibility_wipe_text">Будь-хто, хто відкрив будь-який профіль, може знищити другий: досить поточного PIN і утримання кнопки. Захисту від цього немає — він відрізняв би профілі.</string>
+    <string name="responsibility_system">Чого застосунок не може в системі</string>
+    <string name="responsibility_system_intro">Деякі сліди збирає сама система чи інші застосунки, і Qrier їх не вимикає. Знати про них досить, щоб вирішити, що з цього змінити.</string>
+    <string name="responsibility_keyboard">Клавіатура</string>
+    <string name="responsibility_keyboard_text">Qrier просить клавіатуру не вчитися на введеному. Сторонні клавіатури з хмарними підказками можуть надсилати текст на свої сервери й не зважати на прохання: краще системна чи офлайн-клавіатура.</string>
+    <string name="responsibility_clipboard">Буфер обміну</string>
+    <string name="responsibility_clipboard_text">Скопійоване з Qrier позначено як чутливе й прибирається з буфера через хвилину. Але клавіатура чи інший застосунок може встигнути зберегти його у своїй історії буфера.</string>
+    <string name="responsibility_backup">Резервні копії</string>
+    <string name="responsibility_backup_text">Резервне копіювання Qrier вимкнено. Копія всієї пам\'яті телефона (через комп\'ютер чи сервіс виробника) може містити зашифрований профіль і показує, що Qrier був на телефоні.</string>
+    <string name="responsibility_vpn">VPN</string>
+    <string name="responsibility_vpn_text">Вузли в підмережі VPN Qrier вважає сусідами, як у Wi-Fi, і з\'єднується з ними.</string>
     <string name="responsibility_network">Мережа</string>
     <string name="responsibility_network_text">Не відкривайте обидва профілі в одній мережі, де є людина, що знає обидві особи: вона пов\'яже їх за адресою телефона й часом появи.</string>
     <string name="about">Про застосунок</string>

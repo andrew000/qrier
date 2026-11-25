@@ -146,6 +146,8 @@ fun QrierApp(state: UiState, local: Local, actions: Actions) {
         }
     }
     // Surface задає і тло, і колір тексту: екрани без Scaffold (вступ, PIN) так само читаються в темній темі.
+    // PrivateText — правила для клавіатури й буфера обміну на всіх полях вводу (ADR-0100).
+    PrivateText {
     Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground, modifier = Modifier.fillMaxSize()) {
         Box {
             ScreenHost(state.stack, locked = state.inputLocked, backPops = state.backPops, onBack = { actions.back() }, onArrived = { actions.arrived(it) }) { screen ->
@@ -161,6 +163,7 @@ fun QrierApp(state: UiState, local: Local, actions: Actions) {
             }
             SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding())
         }
+    }
     }
 }
 
@@ -1188,10 +1191,24 @@ fun ResponsibilityScreen(actions: Actions) {
         R.string.responsibility_wipe to R.string.responsibility_wipe_text,
         R.string.responsibility_network to R.string.responsibility_network_text,
     )
+    val system = listOf(
+        R.string.responsibility_keyboard to R.string.responsibility_keyboard_text,
+        R.string.responsibility_clipboard to R.string.responsibility_clipboard_text,
+        R.string.responsibility_backup to R.string.responsibility_backup_text,
+        R.string.responsibility_vpn to R.string.responsibility_vpn_text,
+    )
     Page(topBar = { QTopBar(stringResource(R.string.responsibility), onBack = { actions.back() }) }) { padding ->
         ScrollBody(padding) {
             Text(stringResource(R.string.responsibility_intro), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
             for ((title, text) in items) {
+                Section(stringResource(title)) {
+                    Text(stringResource(text), modifier = Modifier.padding(16.dp))
+                }
+            }
+            // Чого застосунок не може в системі (ADR-0100).
+            Text(stringResource(R.string.responsibility_system), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+            Text(stringResource(R.string.responsibility_system_intro), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+            for ((title, text) in system) {
                 Section(stringResource(title)) {
                     Text(stringResource(text), modifier = Modifier.padding(16.dp))
                 }

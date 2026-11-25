@@ -18,6 +18,7 @@
 
 pub mod api;
 pub mod card;
+pub mod crash;
 mod error;
 pub mod fingerprint;
 pub mod message;

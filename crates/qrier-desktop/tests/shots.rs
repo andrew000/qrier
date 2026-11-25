@@ -296,7 +296,7 @@ fn screens() -> Vec<(&'static str, Ui, f32)> {
     let mut help = main_window(t0);
     help.update(Message::Open(Pane::Settings));
     help.update(Message::Open(Pane::Responsibility));
-    shots.push(("8b-responsibility", help, 900.0));
+    shots.push(("8b-responsibility", help, 1700.0));
 
     let mut nearby = main_window(t0);
     nearby.update(Message::Open(Pane::Nearby));
