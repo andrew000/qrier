@@ -81,8 +81,9 @@ fn a_hardened_process_is_not_dumpable_and_has_no_core_limit() {
             stdout.contains("hardened=true after=Some((false, 0))"),
             "{stdout}"
         );
-        // До виклику процес був `dumpable`: інакше тест нічого не доводив би.
+        // До виклику процес був `dumpable`, а жорстка межа — не нуль: інакше тест нічого не доводив би.
         assert!(stdout.contains("before=Some((true,"), "{stdout}");
+        assert!(!stdout.contains("before=Some((true, 0))"), "{stdout}");
     } else {
         assert!(stdout.contains("hardened=false after=None"), "{stdout}");
     }

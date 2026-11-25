@@ -51,8 +51,9 @@ pub fn harden_process() -> bool {
     }
 }
 
-/// Чи заборонено дамп процесу зараз: `Some((dumpable, core_limit))` на Linux і Android, `None` деінде. Для тестів
-/// і діагностики.
+/// Чи заборонено дамп процесу зараз: `Some((dumpable, жорстка межа core dump))` на Linux і Android, `None`
+/// деінде. Жорстка, бо м'яку межу часто вже ставить 0 оточення (Docker), а підняти жорстку назад процес не може.
+/// Для тестів і діагностики.
 #[must_use]
 pub fn dump_state() -> Option<(bool, u64)> {
     #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -83,7 +84,7 @@ mod os {
         dumpable && core
     }
 
-    /// Поточні `dumpable` і м'яка межа core dump.
+    /// Поточні `dumpable` і жорстка межа core dump.
     pub(super) fn state() -> (bool, u64) {
         // SAFETY: `prctl` з `PR_GET_DUMPABLE` лише повертає значення.
         let dumpable = unsafe { libc::prctl(libc::PR_GET_DUMPABLE, 0, 0, 0, 0) } != 0;
@@ -93,6 +94,6 @@ mod os {
         };
         // SAFETY: вказівник на локальну структуру, живу на час виклику; функція її заповнює.
         let read = unsafe { libc::getrlimit(libc::RLIMIT_CORE, &raw mut limit) } == 0;
-        (dumpable, if read { limit.rlim_cur } else { u64::MAX })
+        (dumpable, if read { limit.rlim_max } else { u64::MAX })
     }
 }

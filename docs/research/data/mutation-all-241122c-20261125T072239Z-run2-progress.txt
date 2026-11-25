@@ -1,0 +1,19 @@
+2026-11-25T07:22:39Z begin всього=4 commit=241122c6776ad2433d500aa787c8b070c5b114c7 змінених=2 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-native-hygiene-crash.txt
+2026-11-25T07:24:32Z control start qrier-core
+2026-11-25T07:24:34Z control qrier-core збірка=2s
+2026-11-25T07:25:13Z control qrier-core тестів=140 разом=41s найповільніший=22s simultaneous_calls_without_a_known_peer_do_not_loop
+2026-11-25T07:26:32Z прогрів worker=2 3s
+2026-11-25T07:26:32Z start worker=2 core/crash | дамп дозволено
+2026-11-25T07:26:36Z прогрів worker=5 7s
+2026-11-25T07:26:40Z прогрів worker=1 2s
+2026-11-25T07:26:40Z start worker=1 core/crash | паніка закінчується abort
+2026-11-25T07:26:44Z прогрів worker=4 3s
+2026-11-25T07:26:44Z start worker=4 core/crash | заборона дампа не ставиться
+2026-11-25T07:26:46Z прогрів worker=0 3s
+2026-11-25T07:26:47Z прогрів worker=3 5s
+2026-11-25T07:26:47Z start worker=3 core/crash | межа core dump лишається
+2026-11-25T07:27:16Z done=1/4 worker=2 caught 44s (збірка 6s, найдовший тест 19s secrets_freed_unzeroized_across_the_profile_lifecycle) core/crash | дамп дозволено
+2026-11-25T07:27:20Z done=2/4 worker=1 caught 40s (збірка 1s, найдовший тест 19s secrets_freed_unzeroized_across_the_profile_lifecycle) core/crash | паніка закінчується abort
+2026-11-25T07:27:29Z done=3/4 worker=4 caught 45s (збірка 4s, найдовший тест 23s simultaneous_calls_without_a_known_peer_do_not_loop) core/crash | заборона дампа не ставиться
+2026-11-25T07:27:32Z done=4/4 worker=3 caught 45s (збірка 4s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/crash | межа core dump лишається
+2026-11-25T07:27:32Z finished найбільше_в_пам'яті=135МіБ

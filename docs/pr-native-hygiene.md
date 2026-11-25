@@ -40,8 +40,9 @@
 | Перевірка | Результат |
 | --- | --- |
 | `just check` | зелений; «Пропущено тестів: 1» — fe80 у контейнері (знахідка №23) |
+| `just test-windows` | зелений; «Пропущено тестів: 1» — тест буфера без `QRIER_CLIPBOARD_TEST=1`; fe80 пройшов (1 пара на `vEthernet (WSL)`) |
 | clippy і тести на Windows-хості | clippy `qrier-desktop`, `qrier-core` (`--all-targets`, `-D warnings`) — чисто; тести `hygiene::windows` (3), `tests/hygiene.rs` (2), `tests/crash.rs` (4) — зелені |
-| Мутації | ЗАПОВНИТИ |
+| Мутації | `core/crash` і `desktop/hygiene/mod`: 9, виявлено 8; вижила «межа core dump лишається» — тест дивився на м'яку межу, яку Docker уже ставить 0. Тест виправлено (жорстка межа), повтор `core/crash` — 4 з 4 (`mutation-testing.md`, розділ «Гілка `native-hygiene`») |
 
 ## Що лишилось
 

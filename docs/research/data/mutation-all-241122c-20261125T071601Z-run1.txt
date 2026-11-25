@@ -1,0 +1,12 @@
+# мутаційна перевірка
+# commit=241122c6776ad2433d500aa787c8b070c5b114c7 змінених файлів у crates=0 rustc=rustc 1.100.0 (0ef1bc386 2026-11-09) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+1225|core/crash|caught|паніка закінчується abort|1|a_panic_ends_the_process_with_an_exit_code_not_an_abort
+1226|core/crash|caught|дамп дозволено|1|a_hardened_process_is_not_dumpable_and_has_no_core_limit
+1227|core/crash|survived|межа core dump лишається|0|
+1228|core/crash|caught|заборона дампа не ставиться|1|a_hardened_process_is_not_dumpable_and_has_no_core_limit
+1229|desktop/hygiene/mod|caught|копіювання повз наш буфер|1|copying_from_a_field_goes_through_our_clipboard_and_is_cleared_after_a_minute
+1230|desktop/hygiene/mod|caught|буфер прибирається до строку|1|copying_from_a_field_goes_through_our_clipboard_and_is_cleared_after_a_minute
+1231|desktop/hygiene/mod|caught|прибирання не знімається|1|copying_from_a_field_goes_through_our_clipboard_and_is_cleared_after_a_minute
+1232|desktop/hygiene/mod|caught|будь-який текст — наш|1|copying_from_a_field_goes_through_our_clipboard_and_is_cleared_after_a_minute
+1233|desktop/hygiene/mod|caught|вікно захищене завжди|1|only_a_release_build_on_windows_hides_the_window
