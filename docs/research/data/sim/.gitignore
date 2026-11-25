@@ -1,0 +1,6 @@
+# Сирі дані прогонів симулятора не комітяться (AGENTS.md §9): лише зведення, criterion.md, маніфести, суми й графіки.
+# Сирі CSV — в архіві поза git, його SHA-256 і розмір — у README.md; суми кожного файла — raw.sha256.
+meetings-*.csv
+messages-*.csv
+timing-*.csv
+snapshots-*.csv

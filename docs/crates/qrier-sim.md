@@ -29,8 +29,10 @@ docker compose run --rm profile just sim-profile
 ```
 
 ```bash
-just sim-plots docs/research/data/sim/sa-10x7/<прогін>/timing-1.csv
+just sim-plots dist/sim/sa-10x7/<прогін>/timing-1.csv
 ```
+
+Сирих CSV у `docs/research/data` немає (рішення власника 2026-11-25): `timing-*.csv` дає новий прогін у `dist/` або архів сирих даних ([README](../research/data/sim/README.md)).
 
 Перший іде в сервісі `profile` з `perf` і `CAP_SYS_ADMIN` і пише `perf.data`, `perf-self.txt` (власний час функцій) і `perf-children.txt` (разом із викликаними). Другий запускається на хості, бо викликає сервіс `plots` (python3 і matplotlib, поза `just check`), і кладе поряд із CSV графік PDF і SVG та таблицю кошиків TSV.
 
