@@ -28,6 +28,9 @@ hkdf = { version = "=0.13.0", default-features = false }
 # HMAC-SHA-256 (RFC 2104) для PRF і MAC замість BLAKE3 keyed_hash (рішення власника 2026-11-25, REQUEST схвалено).
 hmac = { version = "=0.13.0", default-features = false, features = ["zeroize"] }
 rand_core = "=0.10.1"
+# Лише заради фічі `zeroize`: стани SHA3-256/SHA3-512 усередині ml-kem і комбайнера X-Wing затираються при знищенні
+# (рішення власника 2026-11-25, питання 6 research/crypto-v2.md). Уже в дереві через ml-kem; у коді — `use sha3 as _`.
+sha3 = { version = "=0.12.0", default-features = false, features = ["zeroize"] }
 # SHA-256 для відкритих хешів і основа HMAC/HKDF (рішення власника 2026-11-25, research/crypto-v2.md). Уже в
 # дереві через ed25519-dalek; `zeroize` затирає стан хешера.
 sha2 = { version = "=0.11.1", default-features = false, features = ["zeroize"] }

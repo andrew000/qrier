@@ -27,6 +27,10 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+// Пряма залежність лише заради фічі `zeroize`: стани SHA3 в `ml-kem` і комбайнері X-Wing затираються
+// (`docs/research/crypto-v2.md`, питання 6). Прямих викликів SHA3 у крейті немає.
+use sha3 as _;
+
 pub mod aead;
 mod error;
 pub mod fingerprint;

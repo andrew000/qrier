@@ -3144,6 +3144,7 @@ dependencies = [
  "rand_core",
  "serde_json",
  "sha2 0.11.1",
+ "sha3",
  "snow",
  "subtle",
  "x25519-dalek",
