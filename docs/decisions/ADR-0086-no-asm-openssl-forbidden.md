@@ -45,3 +45,7 @@ SQLCipher шифрує сторінки профілю AES-256-CBC через Op
 - **Продуктивність:** `bench_reconcile` на Windows до й після — у [windows-constant-time.md](../research/windows-constant-time.md).
 - **Відтворюваність** Windows-збірки, як і раніше, не перевіряється (`just build-repro` — лише Linux). SHA-256 Windows-бінарників змінюються разом зі збіркою OpenSSL.
 - **Аудит інших примітивів** (BLAKE3, curve25519-dalek, chacha20poly1305, ml-kem, ml-dsa, argon2) — у тому самому документі.
+
+## Ревізія 2026-11-25: без BLAKE3
+
+Заміна криптографії (рішення власника 2026-11-25, ADR-0001, [research/crypto-v2.md](../research/crypto-v2.md)). BLAKE3 з дерева прибрано; SHA-256 дає `sha2` 0.11 (на телефонах — апаратна гілка Armv8, перевірено власником). Рішення в іншому не змінюється; текст вище лишається як історія.

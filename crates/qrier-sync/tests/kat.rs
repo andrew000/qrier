@@ -1,7 +1,7 @@
 //! Власні KAT формату: виведення ключів rekey, байти `Hello`, індекси фільтра. Файл створює
 //! `examples/gen_sync_kats.rs` із цього самого коду, тому вони виявляють випадкову зміну, але не
 //! доводять правильності. Незалежну перевірку KDF і шифру дає `tests/noise.rs`, а тут той самий KDF
-//! перераховано окремо ще й прямо через BLAKE3.
+//! перераховано окремо ще й прямо крейтами `hkdf`, `hmac` і `sha2`.
 
 use qrier_crypto::{HybridCiphertext, HybridKemSecretKey};
 use qrier_sync::{Filter, Hello, Message, RECIPIENT_HASHES, derive_link_keys};
