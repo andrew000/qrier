@@ -9,7 +9,9 @@
 #    `qrier-desktop.exe` — інструкція AESENC. Чого бракує — помилка рецепта. openssl-src не перезбирає OpenSSL,
 #    коли змінюється лише NASM, тож збірку `no-asm` у кеші виявляє саме ця перевірка; тоді OpenSSL
 #    перезбирається один раз (`cargo clean -p openssl-sys`).
-# 5. Друкує SHA-256 і версії інструментів (tools/build-windows-report.ps1).
+# 5. Перевіряє гігієну випускної збірки: `qrier-desktop.exe` імпортує SetWindowDisplayAffinity (вікно поза
+#    знімками екрана й Recall), SetClipboardData і SetErrorMode (ADR-0100).
+# 6. Друкує SHA-256 і версії інструментів (tools/build-windows-report.ps1).
 #
 # OpenSSL налаштовує Windows-perl з OPENSSL_SRC_PERL (tools/windows-shell.ps1), а не perl MSYS, який стоїть
 # першим у PATH, коли just запущено з Git Bash.
@@ -126,6 +128,16 @@ if ($problem) {
     if ($problem) { Fail "OpenSSL зібрано без асемблера: $problem (ADR-0086)" }
 }
 
-# 5. Звіт.
+# 5. Гігієна випускної збірки (рішення власника 2026-11-25, ADR-0100): вікно ховається від знімків екрана й Recall
+#    лише у випускній збірці, тож `qrier-desktop.exe` мусить імпортувати SetWindowDisplayAffinity (виклик є лише
+#    під `not(debug_assertions)`), а буфер і WER — у всіх збірках: SetClipboardData, SetErrorMode.
+foreach ($import in 'SetWindowDisplayAffinity', 'SetClipboardData', 'SetErrorMode') {
+    if (-not (Find-Bytes $script:DesktopExe ([System.Text.Encoding]::ASCII.GetBytes($import)))) {
+        Fail "у qrier-desktop.exe немає імпорту $import: гігієна випускної збірки не ввімкнена (ADR-0100)"
+    }
+}
+Say '  гігієна: qrier-desktop.exe імпортує SetWindowDisplayAffinity, SetClipboardData, SetErrorMode'
+
+# 6. Звіт.
 & powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-windows-report.ps1
 exit $LASTEXITCODE

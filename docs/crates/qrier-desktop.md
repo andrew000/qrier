@@ -27,12 +27,15 @@
 | `src/ui/view.rs` | `view`: дві панелі, бульбашки, значки статусів, форми |
 | `src/ui/theme.rs` | світла й темна палітри, стилі віджетів |
 | `src/ui/format.rs` | розміри, місцевий час (`jiff`, лише зсув поясу), відбиток, назва контакта, порядок статусів |
-| `src/ui/run.rs` | адаптер до iced: `Effect` → `Task` над `App`, підписки, діалоги `rfd`, закриття вікна |
+| `src/ui/run.rs` | адаптер до iced: `Effect` → `Task` над `App`, підписки, діалоги `rfd`, закриття вікна; корінь — у `hygiene::Private`, вікно — власник буфера й (випускна збірка під Windows) поза знімками, такт прибирає буфер |
+| `src/hygiene/mod.rs` | гігієна системи (ADR-0100): `Private` — обгортка кореня, через яку йде кожен запис віджетів у буфер обміну; прибирання через `CLEAR_AFTER` (60 с); `PROTECT_WINDOW`; `no_crash_reports` |
+| `src/hygiene/windows.rs` | виклики Windows (`windows-sys`): `WDA_EXCLUDEFROMCAPTURE`, запис буфера з позначками поза історією Win+V і хмарою, очищення за номером послідовності, `SetErrorMode`. Єдиний модуль крейта з `unsafe` (у крейті `deny(unsafe_code)`) |
 | `src/lib.rs` | каталог даних, LAN-транспорт з ознакою «чули mDNS», вбудовані шрифти, `run` |
-| `src/main.rs` | `qrier_desktop::run()`; помилка запуску — код виходу 1 |
+| `src/main.rs` | `qrier_core::crash::harden_process()`, `hygiene::no_crash_reports()`, `qrier_desktop::run()`; помилка запуску — код виходу 1 |
 | `fonts/` | Inter 4.1 (OFL): джерело, ліцензія, SHA-256 — `fonts/README.md` |
 | `tests/app.rs` | логіка команд на малих профілях |
 | `tests/shots.rs` | кожен екран без вікна в обох темах; `just ui-shots` пише PNG |
+| `tests/hygiene.rs` | Ctrl+A, Ctrl+C у полі під `Private` — запис нашим шляхом і прибирання через 60 с (на Windows — лише з `QRIER_CLIPBOARD_TEST=1`, інакше видимий пропуск); `PROTECT_WINDOW` лише у випускній збірці під Windows |
 | `tests/twins.rs` | симетрія вікна (ADR-0098): той самий сценарій налаштувань над справжнім `App` з профілю X і з Y — однакові стани вікна й знімки піксель у піксель |
 
 ## Команди (`App`)

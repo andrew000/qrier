@@ -13,7 +13,8 @@
 //! assert_eq!(decode(&bytes[..15]), None);
 //! ```
 
-#![forbid(unsafe_code)]
+// `unsafe` — лише в `crash::os` (виклики Linux і Android, ADR-0100); решта крейта без нього.
+#![deny(unsafe_code)]
 #![deny(missing_docs)]
 
 pub mod api;

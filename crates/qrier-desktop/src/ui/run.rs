@@ -15,6 +15,7 @@ use qrier_core::card;
 
 use crate::app::{self, App, Config};
 use crate::dto;
+use crate::hygiene;
 use crate::strings;
 use crate::ui::state::{Effect, Message, ThemeChoice, Ui};
 use crate::ui::{theme, view};
@@ -65,10 +66,18 @@ impl Shell {
             exit_after,
         };
         let task = shell.perform_all(effects);
-        (shell, task)
+        (shell, Task::batch([window_hygiene(), task]))
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        let clipboard = match message {
+            Message::Tick(now) => clear_clipboard(now),
+            _ => Task::none(),
+        };
+        Task::batch([clipboard, self.react(message)])
+    }
+
+    fn react(&mut self, message: Message) -> Task<Message> {
         let tick = matches!(message, Message::Tick(_));
         let mut effects = self.ui.update(message);
         if tick {
@@ -217,9 +226,11 @@ impl Shell {
             Effect::LoadNearby => Task::done(Message::Nearby(app.nearby())),
             Effect::Focus(field) => iced::widget::operation::focus(view::field_id(field)),
             // Сховище закривається штатно: журнал застосовано, час файлів заморожено (ADR-0077).
+            // Скопійоване з Qrier, що досі в буфері, прибирається (ADR-0100).
             Effect::Exit => Task::perform(
                 async move {
                     let _ = app.lock().await;
+                    hygiene::on_exit();
                 },
                 |()| (),
             )
@@ -227,8 +238,9 @@ impl Shell {
         }
     }
 
+    /// Корінь у [`hygiene::Private`]: усе, що віджети копіюють, іде через наш буфер обміну (ADR-0100).
     fn view(&self) -> iced::Element<'_, Message> {
-        view::view(&self.ui)
+        hygiene::Private::new(view::view(&self.ui)).into()
     }
 
     fn title(&self) -> String {
@@ -250,6 +262,43 @@ impl Shell {
             subscriptions.push(time::every(after).map(|_| Message::CloseRequested));
         }
         Subscription::batch(subscriptions)
+    }
+}
+
+/// Вікно застосунку стає власником буфера обміну (Windows), а у випускній збірці під Windows ховається від
+/// знімків екрана й Recall і лише тоді показується (ADR-0100). Завдання `boot` iced виконує вже після того, як
+/// головне вікно відкрито, тож `oldest` його знаходить; у випускній збірці воно відкривається прихованим
+/// (`run`), і незахищеного кадру немає.
+fn window_hygiene() -> Task<Message> {
+    window::oldest().and_then(|id| {
+        window::run(id, |window| {
+            hygiene::own_clipboard(window);
+            if hygiene::PROTECT_WINDOW {
+                hygiene::protect_window(window);
+            }
+        })
+        .then(move |()| {
+            if hygiene::PROTECT_WINDOW {
+                window::set_mode(id, window::Mode::Windowed)
+            } else {
+                Task::none()
+            }
+        })
+    })
+}
+
+/// Такт годинника: строк скопійованого минув — прибрати з буфера, якщо там досі наш текст (ADR-0100). На
+/// Windows це робить [`hygiene::tick`] сам; деінде — через буфер iced: прочитати й порівняти хеш.
+fn clear_clipboard(now: Instant) -> Task<Message> {
+    match hygiene::tick(now) {
+        hygiene::Due::Nothing => Task::none(),
+        hygiene::Due::ClearIfDigest(token) => iced::clipboard::read().then(move |text| {
+            if text.is_some_and(|text| hygiene::is_ours(&text, token)) {
+                iced::clipboard::write(String::new())
+            } else {
+                Task::none()
+            }
+        }),
     }
 }
 
@@ -345,6 +394,8 @@ pub fn run(
         size: iced::Size::new(1000.0, 700.0),
         min_size: Some(iced::Size::new(760.0, 540.0)),
         exit_on_close_request: false,
+        // Випускна збірка під Windows: вікно показується лише після захисту від знімків (`window_hygiene`).
+        visible: !hygiene::PROTECT_WINDOW,
         ..window::Settings::default()
     });
     for font in fonts {

@@ -16,7 +16,8 @@ qrier-transport-lan = { path = "../qrier-transport-lan" }
 # Без WebView і JavaScript (ADR-0084). Рендерер wgpu із програмним запасним tiny-skia: без придатної
 # відеокарти застосунок однаково запускається. Виконавець — tokio, той самий, що в ядрі. Вікно: X11 і
 # Wayland під Linux.
-iced = { version = "=0.14.0", default-features = false, features = ["wgpu", "tiny-skia", "tokio", "x11", "wayland"] }
+# `advanced` — власний віджет `hygiene::Private` (буфер обміну, ADR-0100); нових крейтів не додає.
+iced = { version = "=0.14.0", default-features = false, features = ["wgpu", "tiny-skia", "tokio", "x11", "wayland", "advanced"] }
 # Нативний діалог файлів: під Windows — системний, під Linux — xdg-desktop-portal поверх D-Bus, без GTK.
 rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal"] }
 # Місцевий час на екрані (рішення власника 2026-11-11; `jiff` замість `chrono` — рішення 2026-11-17, ADR-0084):
@@ -25,6 +26,12 @@ rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal"]
 jiff = { version = "=0.2.39", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 # Уже в дереві через qrier-core; тут — блокувальні виклики Argon2 і запис профілю поза потоком інтерфейсу.
 tokio = { version = "=1.54.1", default-features = false, features = ["rt", "rt-multi-thread", "sync"] }
+
+# Windows: вікно поза знімками екрана й Recall (випускна збірка), буфер обміну поза історією Win+V і хмарою,
+# падіння без звіту WER (рішення власника 2026-11-25, ADR-0100). Уже в дереві через qrier-keystore; `unsafe` —
+# лише в `hygiene::windows`.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Diagnostics_Debug"] }
 
 [dev-dependencies]
 # Малі профілі (`Size::Test`) для тестів логіки команд.

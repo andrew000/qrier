@@ -1,0 +1,31 @@
+2026-11-25T07:16:01Z begin всього=9 commit=241122c6776ad2433d500aa787c8b070c5b114c7 змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-native-hygiene-241122c.txt
+2026-11-25T07:17:05Z control start qrier-core
+2026-11-25T07:17:09Z control qrier-core збірка=4s
+2026-11-25T07:17:48Z control qrier-core тестів=140 разом=43s найповільніший=22s simultaneous_calls_without_a_known_peer_do_not_loop
+2026-11-25T07:17:48Z control start qrier-desktop
+2026-11-25T07:17:58Z control qrier-desktop збірка=10s
+2026-11-25T07:18:01Z control qrier-desktop тестів=51 разом=13s найповільніший=3s both_profiles_look_the_same_in_the_window
+2026-11-25T07:19:38Z прогрів worker=0 13s
+2026-11-25T07:19:38Z start worker=0 desktop/hygiene/mod | буфер прибирається до строку
+2026-11-25T07:19:53Z done=1/9 worker=0 caught 15s (збірка 6s, найдовший тест 7s both_profiles_look_the_same_in_the_window) desktop/hygiene/mod | буфер прибирається до строку
+2026-11-25T07:20:10Z прогрів worker=5 55s
+2026-11-25T07:20:10Z start worker=5 desktop/hygiene/mod | копіювання повз наш буфер
+2026-11-25T07:20:14Z прогрів worker=3 59s
+2026-11-25T07:20:14Z start worker=3 core/crash | межа core dump лишається
+2026-11-25T07:20:18Z прогрів worker=4 63s
+2026-11-25T07:20:18Z прогрів worker=2 63s
+2026-11-25T07:20:18Z start worker=4 core/crash | заборона дампа не ставиться
+2026-11-25T07:20:18Z start worker=1 core/crash | паніка закінчується abort
+2026-11-25T07:20:18Z start worker=2 core/crash | дамп дозволено
+2026-11-25T07:20:25Z done=2/9 worker=5 caught 15s (збірка 11s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/hygiene/mod | копіювання повз наш буфер
+2026-11-25T07:21:06Z done=3/9 worker=3 survived 52s (збірка 13s, найдовший тест 20s secrets_freed_unzeroized_across_the_profile_lifecycle) core/crash | межа core dump лишається
+2026-11-25T07:21:06Z start worker=3 desktop/hygiene/mod | вікно захищене завжди
+2026-11-25T07:21:10Z done=4/9 worker=4 caught 52s (збірка 13s, найдовший тест 20s secrets_freed_unzeroized_across_the_profile_lifecycle) core/crash | заборона дампа не ставиться
+2026-11-25T07:21:12Z done=5/9 worker=2 caught 54s (збірка 10s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/crash | дамп дозволено
+2026-11-25T07:21:12Z start worker=2 desktop/hygiene/mod | будь-який текст — наш
+2026-11-25T07:21:12Z done=6/9 worker=3 caught 6s (збірка 3s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/hygiene/mod | вікно захищене завжди
+2026-11-25T07:21:12Z done=7/9 worker=1 caught 54s (збірка 11s, найдовший тест 22s simultaneous_calls_without_a_known_peer_do_not_loop) core/crash | паніка закінчується abort
+2026-11-25T07:21:12Z start worker=1 desktop/hygiene/mod | прибирання не знімається
+2026-11-25T07:21:18Z done=8/9 worker=2 caught 6s (збірка 3s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/hygiene/mod | будь-який текст — наш
+2026-11-25T07:21:25Z done=9/9 worker=1 caught 13s (збірка 10s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/hygiene/mod | прибирання не знімається
+2026-11-25T07:21:25Z finished найбільше_в_пам'яті=158МіБ

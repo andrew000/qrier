@@ -358,6 +358,20 @@ upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"
 
 [[pin]]
+id = "cargo:libc"
+name = "libc"
+kind = "cargo"
+version = "0.2.191"
+pinned = "2026-11-25"
+published = "2026-10-16"
+locations = [
+    { cargo = "libc" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "пряма залежність qrier-core лише під Linux і Android (ADR-0100, ревізія 2026-11-25); раніше — транзитивна"
+
+[[pin]]
 id = "cargo:windows-sys"
 name = "windows-sys"
 kind = "cargo"
