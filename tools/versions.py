@@ -279,7 +279,12 @@ def check_location(pin: dict, loc: dict, cargo_found: list[Found]) -> str | None
 
 
 def check_age(pin: dict, cooling: int, today: dt.date) -> list[str]:
-    """Правило віку (ADR-0092, ревізія 2026-11-24): помилки запису або порожньо."""
+    """Правило віку (ADR-0092, ревізії 2026-11-24 і 2026-11-25): помилки запису або порожньо.
+
+    Версія, закріплена молодшою за `cooling` днів, потребує винятку `young`, поки їй не виповниться `cooling`
+    днів. Строк винятку `until` — останній день, коли версія ще молода (`published + cooling − 1`); після нього
+    виняток знімається сам, а запис, що досі його має, — помилка: прибрати.
+    """
     if pin.get("kind") in AGE_EXEMPT:
         return []
     errors: list[str] = []
@@ -299,18 +304,31 @@ def check_age(pin: dict, cooling: int, today: dt.date) -> list[str]:
     if pinned_d < published_d:
         return errors + [f"pinned {pinned} раніше за published {published}"]
     age = (pinned_d - published_d).days
+    last_young = published_d + dt.timedelta(days=cooling - 1)
     young = pin.get("young")
-    if age < cooling and not young:
+    if age < cooling and not young and today <= last_young:
         errors.append(
             f"закріплено через {age} дн. після публікації ({published} → {pinned}), а треба щонайменше {cooling}: "
-            "виняток `young` з accepted, adr, reason — рішення власника"
+            f"виняток `young` з accepted, adr, reason, until = {last_young.isoformat()} — рішення власника"
         )
     if young:
-        missing = [k for k in ("accepted", "adr", "reason") if not young.get(k)]
+        missing = [k for k in ("accepted", "adr", "reason", "until") if not young.get(k)]
         if missing:
             errors.append(f"виняток young без {', '.join(missing)}")
         if age >= cooling:
             errors.append(f"виняток young зайвий: версії вже було {age} дн. на час закріплення")
+        elif young.get("until"):
+            until = dt.date.fromisoformat(young["until"])
+            if until != last_young:
+                errors.append(
+                    f"виняток young: until {young['until']}, а має бути {last_young.isoformat()} "
+                    f"(published + {cooling - 1} дн.)"
+                )
+            elif today > until:
+                errors.append(
+                    f"виняток young прострочено {young['until']}: версії вже {(today - published_d).days} дн., "
+                    "прибрати young із запису"
+                )
     return errors
 
 
@@ -318,13 +336,22 @@ def selftest_age() -> list[str]:
     """Самоперевірка правила віку на штучних записах: інакше поломку `check_age` не помітив би ніхто."""
     day = dt.date(2026, 11, 24)
     base = {"id": "t", "kind": "cargo", "pinned": "2026-11-20"}
+
+    def young(until: str) -> dict:
+        return {"accepted": "x", "adr": "y", "reason": "z", "until": until}
+
     cases = [
         ({**base, "published": "2026-11-01"}, False),  # 19 днів — гаразд
         ({**base, "published": "2026-11-06"}, False),  # рівно 14 — гаразд
-        ({**base, "published": "2026-11-07"}, True),  # 13 — молода
-        ({**base, "published": "2026-11-07", "young": {"accepted": "x", "adr": "y", "reason": "z"}}, False),
-        ({**base, "published": "2026-11-07", "young": {"accepted": "x"}}, True),  # виняток без adr і reason
-        ({**base, "published": "2026-11-01", "young": {"accepted": "x", "adr": "y", "reason": "z"}}, True),  # зайвий
+        ({**base, "published": "2026-11-15"}, True),  # 5 на час закріплення, 9 сьогодні — молода
+        ({**base, "published": "2026-11-15", "young": young("2026-11-28")}, False),
+        ({**base, "published": "2026-11-15", "young": {"accepted": "x", "adr": "y", "reason": "z"}}, True),  # без until
+        ({**base, "published": "2026-11-15", "young": young("2026-11-30")}, True),  # until не той
+        ({**base, "published": "2026-11-11", "young": young("2026-11-24")}, False),  # останній день винятку
+        ({**base, "published": "2026-11-11"}, True),  # 13 сьогодні — без винятку не можна
+        ({**base, "published": "2026-11-07", "young": young("2026-11-20")}, True),  # прострочений
+        ({**base, "published": "2026-11-07"}, False),  # була молодою, сьогодні 17 днів — гаразд
+        ({**base, "published": "2026-11-01", "young": young("2026-11-14")}, True),  # зайвий
         ({**base, "published": "2026-11-21"}, True),  # закріплено раніше за публікацію
         ({**base, "published": "unknown"}, True),  # без пояснення
         ({**base, "published": "unknown", "published_unknown": "чому"}, False),
@@ -874,7 +901,11 @@ def cmd_outdated() -> int:
             lines.append(f"- `{p['id']}` {p['version'][:40]}: дати публікації немає — {p.get('published_unknown', '')}")
         elif p.get("young"):
             age = (dt.date.fromisoformat(p["pinned"]) - dt.date.fromisoformat(p["published"])).days
-            lines.append(f"- `{p['id']}` {p['version'][:40]}: закріплено через {age} дн. після публікації — виняток {p['young'].get('adr')} від {p['young'].get('accepted')}")
+            lines.append(f"- `{p['id']}` {p['version'][:40]}: закріплено через {age} дн. після публікації — виняток {p['young'].get('adr')} від {p['young'].get('accepted')}, чинний до {p['young'].get('until')} включно")
+        elif p.get("published"):
+            age = (dt.date.fromisoformat(p["pinned"]) - dt.date.fromisoformat(p["published"])).days
+            if age < COOLING_DAYS:
+                lines.append(f"- `{p['id']}` {p['version'][:40]}: закріплено через {age} дн. після публікації; тепер старша за {COOLING_DAYS} дн., винятку не треба")
     lines += ["", "## Строки перегляду", ""]
     soon = [p for p in reg["pin"] if p.get("until")]
     for p in sorted(soon, key=lambda p: p["until"]):

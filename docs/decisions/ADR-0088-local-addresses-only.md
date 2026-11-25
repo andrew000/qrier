@@ -105,7 +105,7 @@
 | `hops::tests`, `tests::dialed_sockets_carry_one_hop_only`, `listeners_send_with_one_hop_only` | межа в один крок на слухачах і вихідних сокетах |
 | `addresses_outside_our_subnets_are_never_dialed` | `OutsideSubnet` чи `NoAddress` менш ніж за 200 мс, без спроби |
 | `a_neighbour_with_no_address_in_our_subnets_is_reported_as_outside` | `PeerOutside` замість `PeerSeen` |
-| `a_link_local_ipv6_address_with_a_scope_connects` | з'єднання саме через fe80 зі `scope_id`; на Windows (`test-windows`) — обов'язково (`QRIER_REQUIRE_FE80=1`) |
+| `a_link_local_ipv6_address_with_a_scope_connects` | з'єднання саме через fe80 зі `scope_id`. Без адрес fe80 — пропуск, видимий у підсумку `just test` і `just test-windows` (рішення власника 2026-11-25: IPv6 на хості Windows вимкнено навмисно; знахідка №23). `QRIER_REQUIRE_FE80=1` робить відсутність адрес помилкою |
 | `just lan-test`: мережа 100.64.1.0/24 | доставка в обидва боки |
 | `just lan-test`: вузол за маршрутизатором | контрольний слухач із TTL 64 за маршрутизатором відповідає, слухач `qrier-cli` — ні |
 
