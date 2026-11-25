@@ -14,6 +14,10 @@ jobs:
     # Образ із Dockerfile цього репозиторію; для act його збирає docker compose.
     container:
       image: qrier-dev:local
+    # Тест fe80 обов'язковий і тут (рішення власника 2026-11-25, owner-answers-1126): job act працює в мережі
+    # віртуальної машини Docker, де адреси fe80 є.
+    env:
+      QRIER_REQUIRE_FE80: "1"
     steps:
       - uses: actions/checkout@v4
       - run: just check

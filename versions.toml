@@ -34,8 +34,8 @@
 #   young     — виняток із правила віку: { accepted = дата рішення, adr, reason, until }. Правило (ADR-0092,
 #               ревізії 2026-11-24 і 2026-11-25): pinned − published ≥ cooling_days, інакше виняток, поки версії
 #               немає cooling_days днів; until = published + cooling_days − 1 (останній день молодості); після
-#               нього виняток знімається сам, і запис, що досі його має, — помилка. `just versions-check`
-#               перевіряє без мережі. Не діє для видів rust-target, android-api, resource, bundled, apt, host
+#               нього виняток знімається сам: `just versions-check` попереджає, `just versions-prune` прибирає
+#               його й дописує в історію ADR-0092. `just versions-check` перевіряє без мережі. Не діє для видів rust-target, android-api, resource, bundled, apt, host
 #               (tools/versions.py, AGE_EXEMPT).
 #
 # Приклади трьох політик:
@@ -510,6 +510,21 @@ locations = [
 ]
 upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"
+
+[[pin]]
+id = "crate:clap_lex"
+name = "clap_lex"
+kind = "crate"
+version = "1.1.2"
+pinned = "2026-11-17"
+published = "2026-11-16"
+locations = [
+    { file = "Cargo.lock", lock = "clap_lex" },
+]
+upstream = { source = "crates.io", osv = "crates.io" }
+policy = "normal"
+note = "транзитивна (clap_lex ← clap ← uniffi); у реєстрі заради винятку young"
+young = { accepted = "2026-11-25", adr = "ADR-0092", reason = "закріплено 2026-11-17 о 11:59, до правила 14 днів (153d95b, 15:52); знайдено звітом versions-outdated 2026-11-25; підтверджено власником (owner-answers-1126); не відкочується", until = "2026-11-29" }
 
 [[pin]]
 id = "crate:android-activity"
@@ -1732,7 +1747,7 @@ locations = [
 ]
 upstream = { source = "maven", repo = "central", coordinate = "org.robolectric:robolectric", osv = "Maven", osv_name = "org.robolectric:robolectric" }
 policy = "normal"
-young = { accepted = "2026-11-25", adr = "ADR-0092", reason = "закріплено 2026-11-17, до правила поза Cargo (2026-11-24); дату знайдено 2026-11-25 з мережею; записано за рішенням власника 2026-11-24 щодо вже закріплених молодих версій; не відкочується", until = "2026-11-26" }
+young = { accepted = "2026-11-25", adr = "ADR-0092", reason = "закріплено 2026-11-17, до правила поза Cargo (2026-11-24); дату знайдено 2026-11-25 з мережею; підтверджено власником (owner-answers-1126); не відкочується", until = "2026-11-26" }
 
 [[pin]]
 id = "maven:androidx.test:core"

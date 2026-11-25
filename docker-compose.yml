@@ -17,6 +17,8 @@ services:
     environment:
       CARGO_TARGET_DIR: /cargo-target
       QRIER_DISK_PROBE: ${QRIER_DISK_PROBE:-}
+      # Тест fe80 без адрес link-local падає, а не пропускається: мережа default має IPv6 (знахідка №23).
+      QRIER_REQUIRE_FE80: "1"
     volumes:
       - .:/workspace
       - cargo-registry:/usr/local/cargo/registry
@@ -238,6 +240,14 @@ services:
     command: bash tests/lan/routed-probe.sh
 
 networks:
+  # Мережа служб за замовчуванням (dev, android, repro …) з IPv6: у контейнера є адреса fe80 на eth0, тож тест
+  # fe80 зі scope (qrier-transport-lan) у dev обов'язковий, а не пропускається (рішення власника 2026-11-25,
+  # owner-answers-1126; знахідка №23). ULA — лише щоб Docker увімкнув IPv6 на мосту; виходу назовні IPv6 не дає.
+  default:
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: fd51:7a1f:2b3d::/64
   # Окрема bridge-мережа лише для двох вузлів. Не `internal: true`: у такій мережі Docker відкидає пакети з
   # адресою призначення поза підмережею, а з ними й multicast mDNS 224.0.0.251 між контейнерами (перевірено:
   # два вузли в одному контейнері тієї ж мережі знаходять один одного, у двох — ні). Вихід назовні відрізає

@@ -148,6 +148,12 @@ versions-check:
 versions-dates *args:
     python3 tools/versions.py dates {{ args }}
 
+# Прибирає з versions.toml прострочені винятки `young` і дописує їх у таблицю «Історія винятків young» ADR-0092
+# (рішення власника 2026-11-25, owner-answers-1126). Без мережі. Прострочений виняток versions-check лише
+# попереджає, тож запускати — коли попередження з'явилось.
+versions-prune:
+    python3 tools/versions.py prune
+
 # Нові версії, дати публікації, охолодження, утримання й чинні попередження (ADR-0099). З мережею;
 # пише лише dist/versions-outdated-<дата>.md, у репозиторії нічого не змінює. Адреси — docs/overview.md.
 versions-outdated:

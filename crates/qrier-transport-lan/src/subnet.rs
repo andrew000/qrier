@@ -8,13 +8,21 @@
 //! бачать один одного, як і до ревізії.
 //!
 //! Звідки підмережі:
-//! - десктоп — перелік інтерфейсів ОС (`if-addrs`) без петлевих, point-to-point (PPP, тунелі, WireGuard,
-//!   OpenVPN tun) і вимкнених, оновлюється не рідше ніж раз на [`SYSTEM_REFRESH`];
+//! - десктоп — перелік інтерфейсів ОС (`if-addrs`) без петлевих, point-to-point (за прапорцем ОС: на Linux
+//!   `IFF_POINTOPOINT` — PPP, WireGuard, OpenVPN tun; на Windows — лише типи PPP і тунель, тож Wintun і TAP
+//!   ним не позначені), вимкнених і тунелів з однієї-двох адрес (нижче); оновлюється не рідше ніж раз на
+//!   [`SYSTEM_REFRESH`];
 //! - Android — адреси з префіксами з `LinkProperties` активної мережі Wi-Fi, які Kotlin передає через місток
 //!   на кожну зміну мережі ([`SharedNetworks`]).
 //!
 //! Правило лише вирішує, куди дзвонити й кого приймати. Що пакет фізично не пройде маршрутизатор, забезпечує
 //! TTL 1 і hop limit 1 на сокетах (`hops`).
+//!
+//! **Тунелі з однієї-двох адрес** (рішення власника 2026-11-25, ADR-0088, ревізія 3; знахідка №22). Інтерфейс,
+//! у якого є IPv4-підмережа /32 чи /31, — не локальна мережа, а тунель (віддалений доступ, VPN «точка —
+//! точка»), хоч би як його позначав драйвер. Такий інтерфейс виключається цілком ([`Rules`]): його підмережі
+//! не беруться, його fe80 (як `scope_id`) не дозволено ні для вихідних, ні для вхідних, а mDNS на ньому
+//! вимкнено (усі його адреси — у [`Rules::muted_addrs`]). Правило не дивиться на назви й типи драйверів.
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -94,6 +102,11 @@ impl SharedNetworks {
     /// Замінює перелік. Негодні мережі ([`OnLink::new`]) уже відкинуто; повтори прибираються.
     pub fn set(&self, networks: impl IntoIterator<Item = OnLink>) {
         let mut list: Vec<OnLink> = networks.into_iter().collect();
+        // Платформа дає адреси однієї мережі (Android — `LinkProperties` Wi-Fi): якщо серед них IPv4 /32 чи
+        // /31, це тунель, і вся мережа виключається, як на десктопі.
+        if list.iter().any(|net| tunnel_prefix(net.addr, net.prefix)) {
+            list.clear();
+        }
         list.sort();
         list.dedup();
         *self.networks.lock().unwrap_or_else(PoisonError::into_inner) = list;
@@ -109,12 +122,23 @@ impl SharedNetworks {
     }
 }
 
+/// Що правило знає про інтерфейси: підмережі, куди можна, і тунелі, які виключено цілком.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Rules {
+    /// Підмережі наших інтерфейсів (без петлевих, point-to-point, вимкнених і тунелів); без повторів.
+    pub networks: Vec<OnLink>,
+    /// Індекси інтерфейсів-тунелів: IPv6 link-local із таким `scope_id` не дозволено.
+    pub muted_scopes: Vec<u32>,
+    /// Усі адреси інтерфейсів-тунелів: на цих інтерфейсах mDNS вимкнено (не анонсує й не слухає).
+    pub muted_addrs: Vec<IpAddr>,
+}
+
 /// Звідки транспорт бере підмережі.
 #[derive(Debug)]
 pub(crate) enum Source {
     /// Перелік інтерфейсів ОС із кешем на [`SYSTEM_REFRESH`].
     #[cfg(not(target_os = "android"))]
-    System(Mutex<Option<(Instant, Vec<OnLink>)>>),
+    System(Mutex<Option<(Instant, Rules)>>),
     /// Перелік від платформи.
     Shared(Arc<SharedNetworks>),
 }
@@ -126,34 +150,45 @@ impl Source {
         Self::System(Mutex::new(None))
     }
 
-    /// Поточні підмережі.
-    pub(crate) fn networks(&self) -> Vec<OnLink> {
+    /// Поточні правила: підмережі й виключені тунелі.
+    pub(crate) fn rules(&self) -> Rules {
         match self {
             #[cfg(not(target_os = "android"))]
             Self::System(cache) => {
                 let mut cache = cache.lock().unwrap_or_else(PoisonError::into_inner);
                 match cache.as_ref() {
-                    Some((at, list)) if at.elapsed() < SYSTEM_REFRESH => list.clone(),
+                    Some((at, rules)) if at.elapsed() < SYSTEM_REFRESH => rules.clone(),
                     _ => {
-                        let list = system_networks();
-                        *cache = Some((Instant::now(), list.clone()));
-                        list
+                        let rules = system_rules();
+                        *cache = Some((Instant::now(), rules.clone()));
+                        rules
                     }
                 }
             }
-            Self::Shared(shared) => shared.get(),
+            // Платформа дає вже відібрані мережі (`SharedNetworks::set`); номерів інтерфейсів у них немає.
+            Self::Shared(shared) => Rules {
+                networks: shared.get(),
+                ..Rules::default()
+            },
         }
+    }
+
+    /// Поточні підмережі.
+    pub(crate) fn networks(&self) -> Vec<OnLink> {
+        self.rules().networks
     }
 }
 
-/// Підмережі інтерфейсів ОС: без петлевих, point-to-point і вимкнених. Помилка переліку — порожній перелік
-/// (лишається link-local), а не відмова транспорту.
+/// Правила з переліку інтерфейсів ОС. Помилка переліку — порожні правила (лишається link-local), а не відмова
+/// транспорту.
 #[cfg(not(target_os = "android"))]
-fn system_networks() -> Vec<OnLink> {
+pub fn system_rules() -> Rules {
     let Ok(interfaces) = if_addrs::get_if_addrs() else {
-        return Vec::new();
+        return Rules::default();
     };
-    networks_of(interfaces.iter().map(|interface| Interface {
+    rules_of(interfaces.iter().map(|interface| Interface {
+        name: interface.name.clone(),
+        index: interface.index,
         addr: interface.ip(),
         prefix: match &interface.addr {
             if_addrs::IfAddr::V4(v4) => v4.prefixlen,
@@ -167,8 +202,12 @@ fn system_networks() -> Vec<OnLink> {
 
 /// Адреса інтерфейсу ОС і те, що про інтерфейс відомо правилу.
 #[cfg(any(not(target_os = "android"), test))]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Interface {
+    /// Назва інтерфейсу: разом з `index` групує адреси одного інтерфейсу (правило на назву не дивиться).
+    pub(crate) name: String,
+    /// Індекс інтерфейсу ОС (`scope_id` для fe80).
+    pub(crate) index: Option<u32>,
     pub(crate) addr: IpAddr,
     pub(crate) prefix: u8,
     pub(crate) loopback: bool,
@@ -176,17 +215,70 @@ pub(crate) struct Interface {
     pub(crate) down: bool,
 }
 
-/// Підмережі інтерфейсів: без петлевих, point-to-point (PPP, тунелі, WireGuard) і вимкнених; без повторів.
+/// IPv4-підмережа з однієї чи двох адрес (/32, /31) — ознака тунелю.
+fn tunnel_prefix(addr: IpAddr, prefix: u8) -> bool {
+    addr.to_canonical().is_ipv4() && prefix >= 31
+}
+
+/// Правила з переліку адрес інтерфейсів. Тунель — інтерфейс (за назвою й індексом), у якого є IPv4 /32 чи /31;
+/// він виключається цілком. Решта — як раніше: без петлевих, point-to-point і вимкнених; без повторів.
 #[cfg(any(not(target_os = "android"), test))]
-pub(crate) fn networks_of(interfaces: impl IntoIterator<Item = Interface>) -> Vec<OnLink> {
-    let mut list: Vec<OnLink> = interfaces
-        .into_iter()
-        .filter(|interface| !interface.loopback && !interface.point_to_point && !interface.down)
-        .filter_map(|interface| OnLink::new(interface.addr, interface.prefix))
+pub(crate) fn rules_of(interfaces: impl IntoIterator<Item = Interface>) -> Rules {
+    let interfaces: Vec<Interface> = interfaces.into_iter().collect();
+    let tunnels: Vec<(&str, Option<u32>)> = interfaces
+        .iter()
+        .filter(|interface| !interface.loopback && tunnel_prefix(interface.addr, interface.prefix))
+        .map(|interface| (interface.name.as_str(), interface.index))
         .collect();
-    list.sort();
-    list.dedup();
-    list
+    let tunnel =
+        |interface: &Interface| tunnels.contains(&(interface.name.as_str(), interface.index));
+    let mut rules = Rules::default();
+    for interface in &interfaces {
+        if tunnel(interface) {
+            rules.muted_addrs.push(interface.addr);
+            rules.muted_scopes.extend(interface.index);
+        } else if !interface.loopback && !interface.point_to_point && !interface.down {
+            rules
+                .networks
+                .extend(OnLink::new(interface.addr, interface.prefix));
+        }
+    }
+    rules.networks.sort();
+    rules.networks.dedup();
+    rules.muted_scopes.sort_unstable();
+    rules.muted_scopes.dedup();
+    rules.muted_addrs.sort();
+    rules.muted_addrs.dedup();
+    rules
+}
+
+/// Рішення правила для сокета з урахуванням тунелів: fe80 з `scope_id` тунелю — поза правилом, решта — як
+/// [`verdict`].
+#[must_use]
+pub fn judge(addr: &SocketAddr, rules: &Rules, loopback: bool) -> Verdict {
+    if let SocketAddr::V6(v6) = addr
+        && link_local_v6(*v6.ip())
+        && rules.muted_scopes.contains(&v6.scope_id())
+    {
+        return Verdict::Outside;
+    }
+    verdict(addr, &rules.networks, loopback)
+}
+
+/// Які адреси вимкнути в mDNS і які ввімкнути назад: `applied` — уже вимкнені, `wanted` — мають бути вимкнені.
+#[must_use]
+pub fn mute_plan(applied: &[IpAddr], wanted: &[IpAddr]) -> (Vec<IpAddr>, Vec<IpAddr>) {
+    let disable = wanted
+        .iter()
+        .filter(|ip| !applied.contains(ip))
+        .copied()
+        .collect();
+    let enable = applied
+        .iter()
+        .filter(|ip| !wanted.contains(ip))
+        .copied()
+        .collect();
+    (disable, enable)
 }
 
 /// `fe80::/10`.
@@ -416,17 +508,29 @@ mod tests {
         assert!(OnLink::new(Ipv6Addr::LOCALHOST.into(), 129).is_none());
     }
 
+    /// Адреса інтерфейсу для підставного переліку.
+    fn on(name: &str, index: u32, addr: &str, prefix: u8) -> Interface {
+        Interface {
+            name: name.to_owned(),
+            index: Some(index),
+            addr: addr.parse().unwrap(),
+            prefix,
+            loopback: false,
+            point_to_point: false,
+            down: false,
+        }
+    }
+
     /// Які інтерфейси ОС дають підмережі: петлеві, point-to-point і вимкнені — ні; повтори прибрано.
     #[test]
     fn only_usable_interfaces_give_networks() {
         let interface = |addr: &str, prefix, loopback, point_to_point, down| Interface {
-            addr: addr.parse().unwrap(),
-            prefix,
             loopback,
             point_to_point,
             down,
+            ..on("if", 1, addr, prefix)
         };
-        let networks = networks_of([
+        let rules = rules_of([
             interface("192.168.1.10", 24, false, false, false),
             interface("192.168.1.10", 24, false, false, false),
             interface("127.0.0.1", 8, true, false, false),
@@ -434,7 +538,125 @@ mod tests {
             interface("172.16.5.5", 16, false, false, true),
             interface("fd00::10", 64, false, false, false),
         ]);
-        assert_eq!(networks, vec![net("192.168.1.10", 24), net("fd00::10", 64)]);
+        assert_eq!(
+            rules.networks,
+            vec![net("192.168.1.10", 24), net("fd00::10", 64)]
+        );
+        assert!(rules.muted_addrs.is_empty() && rules.muted_scopes.is_empty());
+    }
+
+    /// Перелік інтерфейсів за зразком Windows-хоста (адреси умовні): Ethernet без IPv6, VPN-адаптер з
+    /// /32 і fe80, Hyper-V для WSL, петлевий (знахідка №22).
+    fn windows_host() -> Vec<Interface> {
+        vec![
+            Interface {
+                loopback: true,
+                ..on("Loopback Pseudo-Interface 1", 1, "127.0.0.1", 8)
+            },
+            Interface {
+                loopback: true,
+                ..on("Loopback Pseudo-Interface 1", 1, "::1", 128)
+            },
+            on("VPN", 2, "10.99.0.3", 32),
+            on("VPN", 2, "fe80::1111:2222:3333:4444", 64),
+            on("Ethernet", 11, "192.168.0.50", 24),
+            on("vEthernet (WSL (Hyper-V firewall))", 25, "172.20.0.1", 20),
+            on(
+                "vEthernet (WSL (Hyper-V firewall))",
+                25,
+                "fe80::5555:6666:7777:8888",
+                64,
+            ),
+        ]
+    }
+
+    #[test]
+    fn on_a_windows_host_the_single_address_tunnel_is_excluded_whole() {
+        let rules = rules_of(windows_host());
+        assert_eq!(
+            rules.networks,
+            vec![
+                net("172.20.0.1", 20),
+                net("192.168.0.50", 24),
+                net("fe80::5555:6666:7777:8888", 64),
+            ]
+        );
+        assert_eq!(rules.muted_scopes, vec![2]);
+        let muted: Vec<IpAddr> = vec![
+            "10.99.0.3".parse().unwrap(),
+            "fe80::1111:2222:3333:4444".parse().unwrap(),
+        ];
+        assert_eq!(rules.muted_addrs, muted);
+        // fe80 через тунель — ні; fe80 через WSL і Ethernet-сусід — так; сам тунель і його «сусіди» — ні.
+        assert_eq!(
+            judge(&v6("fe80::5555:6666:7777:8888", 2), &rules, false),
+            Verdict::Outside
+        );
+        assert_eq!(
+            judge(&v6("fe80::1111:2222:3333:4444", 25), &rules, false),
+            Verdict::Allowed
+        );
+        assert_eq!(judge(&v4("192.168.0.20"), &rules, false), Verdict::Allowed);
+        for tunnel in ["10.99.0.3", "10.99.0.1"] {
+            assert_eq!(judge(&v4(tunnel), &rules, false), Verdict::Outside);
+        }
+        // mDNS: вимкнути на тунелі — і лише на ньому.
+        let (disable, enable) = mute_plan(&[], &rules.muted_addrs);
+        assert_eq!(disable, muted);
+        assert!(enable.is_empty());
+    }
+
+    /// /31 — так само тунель; адаптер із /30 і ширше — звичайна мережа; одна IPv4 /32 виключає й усі інші
+    /// адреси того самого інтерфейсу; інший інтерфейс з тим самим індексом, але іншою назвою, не зачіпається.
+    #[test]
+    fn slash_31_is_a_tunnel_and_slash_30_is_not() {
+        let rules = rules_of([
+            on("wg0", 7, "10.9.0.0", 31),
+            on("wg0", 7, "fd00:9::1", 64),
+            on("ppp-like", 8, "10.10.0.1", 30),
+            on("ppp-like", 8, "fe80::8", 64),
+            on("other", 7, "192.168.5.5", 24),
+        ]);
+        assert_eq!(
+            rules.networks,
+            vec![
+                net("10.10.0.1", 30),
+                net("192.168.5.5", 24),
+                net("fe80::8", 64)
+            ]
+        );
+        assert_eq!(rules.muted_scopes, vec![7]);
+        assert_eq!(rules.muted_addrs.len(), 2);
+    }
+
+    /// Адаптер лише з fe80 (без IPv4) — не тунель за цим правилом: мережа без маршрутизатора й DHCP дає саме
+    /// його (ADR-0088), тож він лишається.
+    #[test]
+    fn an_adapter_with_only_link_local_is_kept() {
+        let rules = rules_of([
+            on("cable", 4, "fe80::4", 64),
+            on("cable", 4, "169.254.3.4", 16),
+        ]);
+        assert!(rules.muted_scopes.is_empty());
+        assert_eq!(judge(&v6("fe80::9", 4), &rules, false), Verdict::Allowed);
+    }
+
+    #[test]
+    fn mute_plan_disables_new_tunnels_and_enables_gone_ones() {
+        let a: IpAddr = "10.99.0.3".parse().unwrap();
+        let b: IpAddr = "10.45.0.3".parse().unwrap();
+        assert_eq!(mute_plan(&[a], &[a]), (vec![], vec![]));
+        assert_eq!(mute_plan(&[a], &[b]), (vec![b], vec![a]));
+    }
+
+    /// Платформа (Android) дає адреси однієї мережі: IPv4 /32 серед них — уся мережа виключена.
+    #[test]
+    fn a_platform_network_with_a_slash_32_is_dropped() {
+        let shared = SharedNetworks::new();
+        shared.set([net("10.99.0.3", 32), net("fd00::3", 64)]);
+        assert!(shared.get().is_empty());
+        shared.set([net("192.168.43.5", 24)]);
+        assert_eq!(shared.get(), vec![net("192.168.43.5", 24)]);
     }
 
     #[test]

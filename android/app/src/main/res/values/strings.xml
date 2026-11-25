@@ -170,7 +170,7 @@
     <string name="responsibility_backup">Резервні копії</string>
     <string name="responsibility_backup_text">Резервне копіювання Qrier вимкнено. Копія всієї пам\'яті телефона (через комп\'ютер чи сервіс виробника) може містити зашифрований профіль і показує, що Qrier був на телефоні.</string>
     <string name="responsibility_vpn">VPN</string>
-    <string name="responsibility_vpn_text">Вузли в підмережі VPN Qrier вважає сусідами, як у Wi-Fi, і з\'єднується з ними.</string>
+    <string name="responsibility_vpn_text">Вузли в підмережі VPN Qrier вважає сусідами, як у Wi-Fi, і з\'єднується з ними. Тунелі з однією чи двома адресами (віддалений доступ) Qrier не використовує: не анонсує себе, не слухає й не з\'єднується через них.</string>
     <string name="responsibility_network">Мережа</string>
     <string name="responsibility_network_text">Не відкривайте обидва профілі в одній мережі, де є людина, що знає обидві особи: вона пов\'яже їх за адресою телефона й часом появи.</string>
     <string name="about">Про застосунок</string>
