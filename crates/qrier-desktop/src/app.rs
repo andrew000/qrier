@@ -341,6 +341,20 @@ impl App {
         Ok(self.session.set_pin(kind, current_pin, new_pin).await?)
     }
 
+    /// Змінює PIN відкритого профілю (ADR-0101): однаково з будь-якого профілю; `current_pin` має відкривати
+    /// саме відкритий профіль.
+    ///
+    /// # Помилки
+    ///
+    /// [`Failure::WrongPin`] (зокрема новий PIN уже зайнятий); [`Failure::ShortPin`]; [`Failure::State`].
+    pub async fn change_pin(
+        &self,
+        current_pin: Zeroizing<String>,
+        new_pin: Zeroizing<String>,
+    ) -> Result<(), Failure> {
+        Ok(self.session.change_pin(current_pin, new_pin).await?)
+    }
+
     /// Відкритий вузол; інакше [`Failure::State`].
     async fn core(
         &self,

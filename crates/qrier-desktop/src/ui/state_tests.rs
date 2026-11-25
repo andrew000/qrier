@@ -687,6 +687,48 @@ fn labels_and_verification_apply_to_the_selected_contact() {
     assert_eq!(ui.main.error.as_deref(), Some("мітка"));
 }
 
+/// «Змінити PIN» (ADR-0101): поля затираються одразу; розбіжність нових PIN — без дії; не двічі; результат.
+#[test]
+fn change_pin_checks_the_repeat_and_reports() {
+    let (mut ui, _) = unlocked();
+    ui.update(Message::Open(Pane::Settings));
+    type_pin(&mut ui, PinField::ChangeCurrent, "111111");
+    type_pin(&mut ui, PinField::ChangeNew, "222222");
+    type_pin(&mut ui, PinField::ChangeRepeat, "222223");
+    assert!(ui.update(Message::SubmitChangePin).is_empty());
+    assert_eq!(ui.main.error.as_deref(), Some(strings::NEW_PINS_DIFFER));
+    assert!(
+        ui.main.change_current.is_empty()
+            && ui.main.change_new.is_empty()
+            && ui.main.change_repeat.is_empty()
+    );
+    type_pin(&mut ui, PinField::ChangeCurrent, "111111");
+    type_pin(&mut ui, PinField::ChangeNew, "222222");
+    type_pin(&mut ui, PinField::ChangeRepeat, "222222");
+    assert_eq!(
+        ui.update(Message::SubmitChangePin),
+        vec![Effect::ChangePin {
+            current: pin("111111"),
+            new: pin("222222")
+        }]
+    );
+    assert!(ui.main.change_current.is_empty() && ui.main.change_new.is_empty());
+    assert!(ui.update(Message::SubmitChangePin).is_empty(), "не двічі");
+    assert!(
+        ui.update(Message::SubmitAddPin).is_empty(),
+        "і не разом із додатковим PIN"
+    );
+    ui.update(Message::PinChanged(Ok(())));
+    assert_eq!(ui.main.notice.as_deref(), Some(strings::PIN_CHANGED));
+    ui.update(Message::SubmitChangePin);
+    ui.update(Message::PinChanged(Err(failure(
+        "wrongPin",
+        strings::WRONG_PIN,
+    ))));
+    assert_eq!(ui.main.error.as_deref(), Some(strings::WRONG_PIN));
+    assert!(!ui.main.changing_pin);
+}
+
 #[test]
 fn extra_pin_checks_the_repeat_and_reports_by_kind() {
     let (mut ui, _) = unlocked();

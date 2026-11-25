@@ -21,7 +21,7 @@ qrier-cli inbox <профіль> <секрети>
 qrier-cli requests <профіль> <секрети>
 qrier-cli accept <профіль> <секрети> <node_id>
 qrier-cli decline <профіль> <секрети> <node_id>
-qrier-cli pin <профіль> <секрети> --second-profile|--nuke
+qrier-cli pin <профіль> <секрети> --own|--second-profile|--nuke
 qrier-cli wipe <профіль> <секрети>
 qrier-cli run <профіль> <секрети> [--passive] [--seconds N] [--remeet N]
 qrier-cli meet <профіль A> <секрети A> <профіль B> <секрети B>
@@ -38,7 +38,7 @@ qrier-cli meet <профіль A> <секрети A> <профіль B> <сек�
 | `inbox` | отримані повідомлення контактів; повідомлення неприйнятих запитів не показуються | `<node_id> <lamport> <sent_at> <текст>` на рядок |
 | `requests` | запити від незнайомих (ADR-0085): рядок запиту, далі його повідомлення | `request <node_id> messages <n> first <t> last <t> fingerprint <шість слів>`, далі рядки як у `inbox` |
 | `accept`, `decline` | приймає або відхиляє запит тією самою логікою ядра, що й вікно (`Node::accept_request`, `Node::decline_request`); не запит — помилка | `accepted <node_id>` або `declined <node_id>` |
-| `pin` | з профілю, який відкриває поточний PIN, замінює другий профіль (`--second-profile`) або записує PIN стирання (`--nuke`): зі вводу спершу поточний PIN, потім новий (ADR-0098) | `pin Profile` або `pin Nuke` |
+| `pin` | з профілю, який відкриває поточний PIN, змінює його власний PIN (`--own`, ADR-0101), замінює другий профіль (`--second-profile`) або записує PIN стирання (`--nuke`): зі вводу спершу поточний PIN, потім новий (ADR-0098) | `pin own`, `pin Profile` або `pin Nuke` |
 | `wipe` | знищує секрети, потім файли профілю | `wiped` |
 | `run` | вузол над `qrier-core::Core` і LAN-транспортом: анонс або `--passive`; повторна зустріч не частіше ніж раз на `--remeet` (типово 900 с), після нового власного повідомлення — раніше (30 с); працює `--seconds` або, без прапорця, до кінця вводу | рядки подій (нижче) |
 | `meet` | два профілі в одному процесі, кожен у своєму потоці, з'єднані `tokio::io::duplex` | рядок на вузол: результат, отримано, підтверджено, байтів |

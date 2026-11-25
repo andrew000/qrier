@@ -167,7 +167,8 @@ fun QrierApp(state: UiState, local: Local, actions: Actions) {
     }
 }
 
-private fun isPinScreen(screen: Screen) = screen == Screen.Unlock || screen == Screen.Create || screen is Screen.ExtraPin
+private fun isPinScreen(screen: Screen) =
+    screen == Screen.Unlock || screen == Screen.Create || screen is Screen.ExtraPin || screen == Screen.ChangePin
 
 @Composable
 private fun ScreenContent(screen: Screen, state: UiState, local: Local, actions: Actions) {
@@ -183,7 +184,8 @@ private fun ScreenContent(screen: Screen, state: UiState, local: Local, actions:
         is Screen.Request -> RequestScreen(state, screen.node, actions)
         is Screen.Label -> LabelScreen(state, screen.node, actions)
         Screen.Settings -> SettingsScreen(state, local, actions)
-        is Screen.ExtraPin -> ExtraPinScreen(state, screen.nuke, actions)
+        is Screen.ExtraPin -> ExtraPinScreen(state, if (screen.nuke) PinFlowKind.NUKE else PinFlowKind.SECOND, actions)
+        Screen.ChangePin -> ExtraPinScreen(state, PinFlowKind.CHANGE, actions)
         Screen.Responsibility -> ResponsibilityScreen(actions)
         Screen.Diagnostics -> DiagnosticsScreen(state, local, actions)
         Screen.Licenses -> LicensesScreen(local, actions)
@@ -1038,6 +1040,9 @@ fun SettingsScreen(state: UiState, local: Local, actions: Actions) {
                     }
                 }
             }
+            Section(stringResource(R.string.pin_change_section)) {
+                LinkRow(stringResource(R.string.pin_change), stringResource(R.string.pin_change_note)) { actions.open(Screen.ChangePin) }
+            }
             Section(stringResource(R.string.extra_pin)) {
                 LinkRow(stringResource(R.string.pin_second), stringResource(R.string.pin_second_note)) { actions.open(Screen.ExtraPin(nuke = false)) }
                 SectionDivider()
@@ -1069,13 +1074,28 @@ fun SettingsScreen(state: UiState, local: Local, actions: Actions) {
  * розбіжності нового PIN майстер повертає на крок 2 і каже про це; «назад» на кроці 2–3 — попередній крок.
  */
 @Composable
-fun ExtraPinScreen(state: UiState, nuke: Boolean, actions: Actions) {
+fun ExtraPinScreen(state: UiState, kind: PinFlowKind, actions: Actions) {
     val buffer = remember { PinBuffer() }
-    val flow = state.pinFlow?.takeIf { it.kind == (if (nuke) PinFlowKind.NUKE else PinFlowKind.SECOND) }
+    val nuke = kind == PinFlowKind.NUKE
+    val change = kind == PinFlowKind.CHANGE
+    val flow = state.pinFlow?.takeIf { it.kind == kind }
     // Крок змінився (зокрема «назад» на попередній): цифри, набрані на панелі, не переходять на інший крок.
     LaunchedEffect(flow?.step, flow?.applying, flow?.confirming) { buffer.wipe() }
-    val prompts = listOf(R.string.current_pin, if (nuke) R.string.new_pin else R.string.second_pin, R.string.new_pin_repeat)
-    Page(topBar = { QTopBar(stringResource(if (nuke) R.string.pin_nuke else R.string.pin_second), onBack = { actions.back() }) }) { padding ->
+    val prompts = listOf(
+        R.string.current_pin,
+        when (kind) {
+            PinFlowKind.NUKE -> R.string.new_pin
+            PinFlowKind.CHANGE -> R.string.new_own_pin
+            else -> R.string.second_pin
+        },
+        R.string.new_pin_repeat,
+    )
+    val title = when (kind) {
+        PinFlowKind.NUKE -> R.string.pin_nuke
+        PinFlowKind.CHANGE -> R.string.pin_change
+        else -> R.string.pin_second
+    }
+    Page(topBar = { QTopBar(stringResource(title), onBack = { actions.back() }) }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).clearAndSetSemantics {}) {
             if (flow != null && flow.confirming) {
                 Column(
@@ -1105,6 +1125,7 @@ fun ExtraPinScreen(state: UiState, nuke: Boolean, actions: Actions) {
                     // щоб на кроках 2–3 рядок помилки мав місце й при великому шрифті.
                     prompt = stringResource(R.string.pin_step, flow.step, flow.steps) + when {
                         nuke -> "\n" + stringResource(R.string.pin_nuke_note) + "\n" + stringResource(R.string.pin_nuke_replace)
+                        change -> "\n" + stringResource(R.string.pin_change_note)
                         flow.step == 1 -> "\n" + stringResource(R.string.second_warning)
                         else -> ""
                     },

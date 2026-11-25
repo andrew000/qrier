@@ -576,6 +576,45 @@ impl Session {
         .map_err(|error| SessionError::Other(error.to_string()))?
     }
 
+    /// Змінює PIN відкритого профілю (ADR-0101): поточний PIN має відкривати саме відкритий профіль. Однаково з
+    /// будь-якого профілю; інший профіль і PIN стирання не змінюються. Будь-яка відмова поточного PIN, зокрема
+    /// новий PIN, що вже відкриває якийсь запис, — та сама [`SessionError::WrongPin`], як у [`Self::set_pin`].
+    ///
+    /// # Помилки
+    ///
+    /// [`SessionError::WrongPin`]; [`SessionError::ShortPin`] для нового PIN; [`SessionError::State`].
+    pub async fn change_pin(
+        &self,
+        current_pin: Zeroizing<String>,
+        new_pin: Zeroizing<String>,
+    ) -> Result<(), SessionError> {
+        let inner = self.inner.lock().await;
+        let Inner::Unlocked(open) = &*inner else {
+            return Err(SessionError::State);
+        };
+        let open_slot = open.slot;
+        let config = self.config.clone();
+        tokio::task::spawn_blocking(move || {
+            let secrets = existing_secrets(&config).map_err(|_| SessionError::WrongPin)?;
+            let done = profile::change_pin(
+                &config.profile(),
+                secrets.as_ref(),
+                Some(open_slot),
+                current_pin.as_bytes(),
+                new_pin.as_bytes(),
+                &mut crate::rng::system_rng(),
+            );
+            config.freeze_data_dir();
+            done.map_err(|error| match error {
+                CoreError::ShortPin => SessionError::ShortPin,
+                // Зайнятий PIN тощо — не має відрізнятися від неправильного (питання власнику, ADR-0101).
+                _ => SessionError::WrongPin,
+            })
+        })
+        .await
+        .map_err(|error| SessionError::Other(error.to_string()))?
+    }
+
     /// Відкритий вузол; поки гвард живий, інші команди сесії чекають.
     ///
     /// # Помилки

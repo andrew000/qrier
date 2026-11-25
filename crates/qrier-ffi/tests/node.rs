@@ -739,7 +739,7 @@ fn both_profiles_see_the_same_through_the_bridge() {
         for (own, other) in [(PIN, "777777"), ("777777", PIN)] {
             node.lock().await.unwrap();
             node.unlock(pin(own)).await.unwrap();
-            let steps: [(PinKind, &str, &str); 9] = [
+            let steps: [(PinKind, &str, &str); 16] = [
                 (PinKind::SecondProfile, own, "12"),
                 (PinKind::SecondProfile, other, "555555"),
                 (PinKind::SecondProfile, "424242", "555555"),
@@ -749,6 +749,14 @@ fn both_profiles_see_the_same_through_the_bridge() {
                 (PinKind::Nuke, own, "000000"),
                 (PinKind::SecondProfile, own, "000000"),
                 (PinKind::SecondProfile, own, other),
+                // Зміна власного PIN (ADR-0101): відмови, потім зміна й повернення старого.
+                (PinKind::Own, own, "12"),
+                (PinKind::Own, other, "555555"),
+                (PinKind::Own, own, own),
+                (PinKind::Own, own, other),
+                (PinKind::Own, own, "000000"),
+                (PinKind::Own, own, "131313"),
+                (PinKind::Own, "131313", own),
             ];
             let mut seen = Vec::new();
             let mut refusals = Vec::new();
@@ -793,6 +801,13 @@ fn both_profiles_see_the_same_through_the_bridge() {
         assert_eq!((x[6].answer.is_ok(), x[6].slots_changed), (true, 1));
         assert_eq!(x[7].answer.as_ref().unwrap_err().0, QrierError::WrongPin);
         assert_eq!((x[8].answer.is_ok(), x[8].slots_changed), (true, 1));
+        assert_eq!(x[9].answer.as_ref().unwrap_err().0, QrierError::ShortPin);
+        for step in &x[10..=13] {
+            assert_eq!(step.answer.as_ref().unwrap_err().0, QrierError::WrongPin);
+            assert_eq!(step.slots_changed, 0);
+        }
+        assert_eq!((x[14].answer.is_ok(), x[14].slots_changed), (true, 1));
+        assert_eq!((x[15].answer.is_ok(), x[15].slots_changed), (true, 1));
         assert!(
             x.iter().all(|step| !step.files_changed),
             "вигляд файлів змінився"

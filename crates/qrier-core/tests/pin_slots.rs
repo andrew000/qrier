@@ -120,6 +120,19 @@ impl Profile {
         )
     }
 
+    /// Змінює PIN профілю, який відкриває `current` (ADR-0101).
+    fn change(&mut self, current: &str, pin: &str) -> Result<(), CoreError> {
+        let (path, secrets) = (self.path(), self.secrets());
+        profile::change_pin(
+            &path,
+            &secrets,
+            None,
+            current.as_bytes(),
+            pin.as_bytes(),
+            &mut self.rng,
+        )
+    }
+
     fn open_with(&mut self, pin: &str, params: SlotParams) -> Result<profile::Opened, CoreError> {
         let (path, secrets) = (self.path(), self.secrets());
         profile::open(
@@ -254,6 +267,99 @@ fn the_nuke_pin_is_set_the_same_way_from_either_side() {
         p.set(other, SlotKind::Nuke, "555555").unwrap();
         assert_eq!(p.kind_of("000000"), None, "{own}: старий PIN стирання");
         assert_eq!(p.kind_of("555555"), Some(SlotKind::Nuke));
+    }
+}
+
+// --- Зміна власного PIN (ADR-0101) -----------------------------------------------------------------------
+
+/// Зміна власного PIN з X і з Y: новий PIN відкриває той самий профіль, старий — нічого; інший профіль і PIN
+/// стирання не змінюються. Розмір файлу слотів і його заголовок ті самі.
+#[test]
+fn the_own_pin_is_changed_the_same_way_from_either_side() {
+    for (own, other) in SIDES {
+        let mut p = Profile::twins(&format!("change {own}"));
+        p.set(X, SlotKind::Nuke, "000000").unwrap();
+        let (mine, theirs) = (p.open(own).unwrap(), p.open(other).unwrap());
+        let before = std::fs::read(p.path().join("slots.bin")).unwrap();
+        p.change(own, "444444").unwrap();
+        let after = std::fs::read(p.path().join("slots.bin")).unwrap();
+        assert_eq!(before.len(), after.len(), "{own}: розмір файлу слотів");
+        assert_eq!(
+            before[..32],
+            after[..32],
+            "{own}: заголовок (версія, параметри, сіль)"
+        );
+        assert!(wrong(p.open(own)), "{own}: старий PIN");
+        assert_eq!(p.open("444444").unwrap(), mine, "{own}: той самий профіль");
+        assert_eq!(p.open(other).unwrap(), theirs, "{own}: інший профіль");
+        assert_eq!(
+            p.kind_of("000000"),
+            Some(SlotKind::Nuke),
+            "{own}: PIN стирання"
+        );
+        assert!(p.nukes("000000", other), "{own}: PIN стирання стирає");
+    }
+}
+
+/// Зміна PIN переписує лише власний запис: з X і з Y змінюється однакова кількість байтів файлу слотів, а
+/// зміна з іншого боку зачіпає інші байти (кожен запис — на своїй позиції).
+#[test]
+fn changing_the_pin_rewrites_the_same_amount_from_either_side() {
+    let mut p = Profile::twins("change bytes");
+    let read = |p: &Profile| std::fs::read(p.path().join("slots.bin")).unwrap();
+    let diff = |a: &[u8], b: &[u8]| -> Vec<usize> {
+        a.iter()
+            .zip(b)
+            .enumerate()
+            .filter(|(_, (x, y))| x != y)
+            .map(|(at, _)| at)
+            .collect()
+    };
+    let start = read(&p);
+    p.change(X, "444444").unwrap();
+    let after_x = read(&p);
+    p.change(Y, "555555").unwrap();
+    let after_y = read(&p);
+    let (from_x, from_y) = (diff(&start, &after_x), diff(&after_x, &after_y));
+    let span = |d: &[usize]| d.last().unwrap() - d.first().unwrap() + 1;
+    assert!(!from_x.is_empty() && !from_y.is_empty());
+    assert_eq!(
+        span(&from_x),
+        span(&from_y),
+        "з X і з Y — запис однакової довжини"
+    );
+    assert!(
+        from_x.last() < from_y.first() || from_y.last() < from_x.first(),
+        "записи X і Y не перетинаються"
+    );
+}
+
+/// Новий PIN, що вже відкриває якийсь запис (свій поточний, інший профіль, PIN стирання), відхиляється однаково
+/// з X і з Y, і файл слотів не змінюється. Короткий новий PIN — `ShortPin`.
+#[test]
+fn a_new_pin_already_in_use_is_refused_the_same_way_from_either_side() {
+    for (own, other) in SIDES {
+        let mut p = Profile::twins(&format!("change refused {own}"));
+        p.set(X, SlotKind::Nuke, "000000").unwrap();
+        let before = std::fs::read(p.path().join("slots.bin")).unwrap();
+        let mut refusals = Vec::new();
+        for taken in [own, other, "000000"] {
+            let refused = p.change(own, taken).unwrap_err();
+            refusals.push(format!("{refused:?}"));
+        }
+        assert!(
+            refusals.iter().all(|r| *r == refusals[0]),
+            "{own}: відмови різні: {refusals:?}"
+        );
+        assert!(
+            matches!(p.change(own, "12"), Err(CoreError::ShortPin)),
+            "{own}"
+        );
+        assert_eq!(
+            std::fs::read(p.path().join("slots.bin")).unwrap(),
+            before,
+            "{own}: файл слотів змінено"
+        );
     }
 }
 
@@ -474,6 +580,13 @@ fn files_look_the_same_in_every_state() {
     let from_y = appearance(&p.path());
     p.set("888888", SlotKind::Nuke, "000000").unwrap();
     let nuke = appearance(&p.path());
+    // Тут профілі — 888888 і 222222 (X уже замінено з другого профілю).
+    p.change("888888", "333333").unwrap();
+    let changed_x = appearance(&p.path());
+    p.change("222222", "666666").unwrap();
+    let changed_y = appearance(&p.path());
+    assert_eq!(nuke, changed_x, "після зміни PIN одного профілю");
+    assert_eq!(changed_x, changed_y, "після зміни PIN іншого");
     assert_eq!(one, two, "один — два");
     assert_eq!(two, from_x, "два — після заміни з X");
     assert_eq!(from_x, from_y, "після заміни з X — з Y");
@@ -497,7 +610,11 @@ fn replace_child() {
     };
     let current = std::env::var("QRIER_TEST_PIN_CURRENT").unwrap();
     let pin = std::env::var("QRIER_TEST_PIN_NEW").unwrap();
-    p.set(&current, SlotKind::Profile, &pin).unwrap();
+    if std::env::var("QRIER_TEST_PIN_OWN").is_ok() {
+        p.change(&current, &pin).unwrap();
+    } else {
+        p.set(&current, SlotKind::Profile, &pin).unwrap();
+    }
     panic!("точка падіння не спрацювала");
 }
 
@@ -573,6 +690,42 @@ fn a_crash_while_replacing_leaves_exactly_one_pin_of_the_other_profile() {
             assert!(p.nukes("000000", own), "{label}: PIN стирання стирає");
             p.set(own, SlotKind::Profile, "777777").unwrap();
             assert!(p.open("777777").is_ok(), "{label}");
+        }
+    }
+}
+
+/// Зміна власного PIN, перервана до й після точки фіксації (заміна файлу слотів), з X і з Y: робочий рівно
+/// один PIN цього профілю — старий до фіксації, новий після; профіль той самий; інший профіль і PIN стирання
+/// неушкоджені.
+#[test]
+fn a_crash_while_changing_the_pin_leaves_exactly_one_of_the_two() {
+    for (point, committed) in [("slots:before_rename", false), ("slots:after_rename", true)] {
+        for (own, other) in SIDES {
+            let label = format!("change {point} {own}");
+            let mut p = Profile::twins(&label);
+            p.set(X, SlotKind::Nuke, "000000").unwrap();
+            let (mine, theirs) = (p.open(own).unwrap(), p.open(other).unwrap());
+            let status = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "replace_child", "--nocapture"])
+                .env("QRIER_TEST_PIN_ROOT", &p.root)
+                .env("QRIER_TEST_PIN_CURRENT", own)
+                .env("QRIER_TEST_PIN_NEW", "444444")
+                .env("QRIER_TEST_PIN_OWN", "1")
+                .env("QRIER_STORE_FAILPOINT", point)
+                .output()
+                .unwrap()
+                .status;
+            assert!(aborted(&status), "{label}: мав упасти, а не {status:?}");
+            let (old, new) = (p.open(own), p.open("444444"));
+            if committed {
+                assert!(wrong(old), "{label}: старий PIN");
+                assert_eq!(new.unwrap(), mine, "{label}: новий PIN, той самий профіль");
+            } else {
+                assert_eq!(old.unwrap(), mine, "{label}: старий PIN, той самий профіль");
+                assert!(wrong(new), "{label}: новий PIN");
+            }
+            assert_eq!(p.open(other).unwrap(), theirs, "{label}: інший профіль");
+            assert_eq!(p.kind_of("000000"), Some(SlotKind::Nuke), "{label}");
         }
     }
 }

@@ -120,6 +120,12 @@ pub enum PinField {
     New,
     /// Додатковий PIN: повтор нового.
     Repeat,
+    /// Змінити PIN: поточний (ADR-0101).
+    ChangeCurrent,
+    /// Змінити PIN: новий.
+    ChangeNew,
+    /// Змінити PIN: повтор нового.
+    ChangeRepeat,
 }
 
 /// Повідомлення інтерфейсу. `Debug` навмисно немає: [`Message::Pin`] несе введений PIN.
@@ -223,6 +229,10 @@ pub enum Message {
     Nuked(Result<(), dto::Failure>),
     /// Відповідь: додатковий PIN.
     PinAdded(SlotKind, Result<(), dto::Failure>),
+    /// Змінити PIN відкритого профілю (ADR-0101).
+    SubmitChangePin,
+    /// PIN змінено.
+    PinChanged(Result<(), dto::Failure>),
     /// Відповідь: контакти.
     Contacts(Result<Vec<dto::Contact>, dto::Failure>),
     /// Відповідь: запити від незнайомих.
@@ -278,6 +288,13 @@ pub enum Effect {
         kind: SlotKind,
         /// Звичайний PIN.
         normal: Pin,
+        /// Новий.
+        new: Pin,
+    },
+    /// Змінити PIN відкритого профілю (ADR-0101).
+    ChangePin {
+        /// Поточний PIN.
+        current: Pin,
         /// Новий.
         new: Pin,
     },
@@ -438,6 +455,14 @@ pub struct Main {
     pub repeat_pin: Zeroizing<String>,
     /// Додавання PIN триває.
     pub adding_pin: bool,
+    /// Змінити PIN: поточний (ADR-0101).
+    pub change_current: Zeroizing<String>,
+    /// Змінити PIN: новий.
+    pub change_new: Zeroizing<String>,
+    /// Змінити PIN: повтор нового.
+    pub change_repeat: Zeroizing<String>,
+    /// Зміна PIN триває.
+    pub changing_pin: bool,
     /// Повідомлення про успіх.
     pub notice: Option<String>,
     /// Помилка.
@@ -467,6 +492,10 @@ impl Default for Main {
             new_pin: Zeroizing::default(),
             repeat_pin: Zeroizing::default(),
             adding_pin: false,
+            change_current: Zeroizing::default(),
+            change_new: Zeroizing::default(),
+            change_repeat: Zeroizing::default(),
+            changing_pin: false,
             notice: None,
             error: None,
         }
@@ -638,6 +667,9 @@ impl Ui {
                     PinField::Normal => &mut self.main.normal_pin,
                     PinField::New => &mut self.main.new_pin,
                     PinField::Repeat => &mut self.main.repeat_pin,
+                    PinField::ChangeCurrent => &mut self.main.change_current,
+                    PinField::ChangeNew => &mut self.main.change_new,
+                    PinField::ChangeRepeat => &mut self.main.change_repeat,
                 };
                 // Попередній рядок занулюється, коли `Zeroizing` знищується.
                 *slot = Zeroizing::new(text);
@@ -942,6 +974,17 @@ impl Ui {
                 Vec::new()
             }
             Message::SubmitAddPin => self.submit_add_pin(),
+            Message::SubmitChangePin => self.submit_change_pin(),
+            Message::PinChanged(result) => {
+                self.main.changing_pin = false;
+                match result {
+                    Ok(()) => {
+                        self.main.notice = Some(strings::PIN_CHANGED.to_owned());
+                        Vec::new()
+                    }
+                    Err(failure) => self.fail(failure),
+                }
+            }
             Message::PinAdded(kind, result) => {
                 self.main.adding_pin = false;
                 self.reset_hold(HoldTarget::ReplaceSecond);
@@ -1249,8 +1292,26 @@ impl Ui {
         }
     }
 
+    /// Змінити PIN (ADR-0101): поля затираються одразу, за будь-якого результату; нові PIN мають збігатися.
+    fn submit_change_pin(&mut self) -> Vec<Effect> {
+        if self.main.changing_pin || self.main.adding_pin {
+            return Vec::new();
+        }
+        let current = take(&mut self.main.change_current);
+        let new = take(&mut self.main.change_new);
+        let repeat = take(&mut self.main.change_repeat);
+        self.main.error = None;
+        self.main.notice = None;
+        if new != repeat {
+            self.main.error = Some(strings::NEW_PINS_DIFFER.to_owned());
+            return Vec::new();
+        }
+        self.main.changing_pin = true;
+        vec![Effect::ChangePin { current, new }]
+    }
+
     fn submit_add_pin(&mut self) -> Vec<Effect> {
-        if self.main.adding_pin {
+        if self.main.adding_pin || self.main.changing_pin {
             return Vec::new();
         }
         let normal = take(&mut self.main.normal_pin);

@@ -142,6 +142,7 @@ class ShotsTest {
     @Test fun settingsLoading() = shoot("24-settings-loading", at(Screen.Conversations, Screen.Settings, state = loading))
     @Test fun settings() = shoot("25-settings", at(Screen.Conversations, Screen.Settings).copy(status = status))
     @Test fun extraPin() = shoot("26-extra-pin", at(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false)).copy(pinFlow = PinFlow(PinFlowKind.SECOND, step = 2, message = R.string.new_pins_differ)))
+    @Test fun changePin() = shoot("26d-change-pin", at(Screen.Conversations, Screen.Settings, Screen.ChangePin).copy(pinFlow = PinFlow(PinFlowKind.CHANGE, step = 2)))
     @Test fun extraPinApplying() = shoot("26a-extra-pin-applying", at(Screen.Conversations, Screen.Settings, Screen.ExtraPin(nuke = false)).copy(pinFlow = PinFlow(PinFlowKind.SECOND, step = 3, applying = true)))
     @Test fun diagnosticsEmpty() = shoot("27-diagnostics-empty", at(Screen.Unlock, Screen.Diagnostics, state = locked), Local(persistentJournal = false))
     @Test fun diagnostics() = shoot("28-diagnostics", at(Screen.Unlock, Screen.Diagnostics, state = locked).copy(diagnostics = FakeBridge().diagnostics()), Local(persistentJournal = false))

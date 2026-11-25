@@ -100,4 +100,9 @@ mut nav $NAV "щит не лежить під час повернення" 's/if
 mut nav $NAV "новий жест не дає усталитися переходу" 's/            state\.snapTo\(from\)\n            repeat\(2\) \{ withFrameNanos \{ \} \}/            state.snapTo(from)/' "$GESTURE"
 mut nav $NAV "новий жест не чекає зупинки повернення" 's/returning\[0\]\?\.cancelAndJoin\(\)/returning[0]?.cancel()/' "$GESTURE"
 
+# --- Гілка change-pin (ADR-0101).
+MODEL="ui/AppModel.kt"
+mut model $MODEL "зміна PIN як PIN стирання" 's/setPin\(if \(flow\.kind == PinFlowKind\.CHANGE\) PinKind\.OWN else PinKind\.NUKE, current, new, repeat\)/setPin(PinKind.NUKE, current, new, repeat)/' '*TwinsTest'
+mut model $MODEL "майстер зміни PIN не відкривається" 's/            Screen\.ChangePin -> PinFlow\(PinFlowKind\.CHANGE\)\n//' '*TwinsTest'
+
 echo "# готово: $INDEX мутацій у списку" >> "$OUT"

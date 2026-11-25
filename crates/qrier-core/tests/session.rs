@@ -259,6 +259,59 @@ async fn pin_actions_are_the_same_from_both_profiles_and_bound_to_the_open_one()
     }
 }
 
+/// Зміна власного PIN через сесію (ADR-0101): лише з відкритого профілю; будь-яка відмова — та сама
+/// `WrongPin`, зокрема зайнятий новий PIN; короткий — `ShortPin`; з X і з Y однаково.
+#[tokio::test(flavor = "current_thread")]
+async fn changing_the_own_pin_answers_the_same_from_both_profiles() {
+    let w = world("session change pin", false);
+    create(&w, true).await.unwrap();
+    w.session
+        .set_pin(SlotKind::Profile, pin("111111"), pin("999999"))
+        .await
+        .unwrap();
+    w.session
+        .set_pin(SlotKind::Nuke, pin("111111"), pin("000000"))
+        .await
+        .unwrap();
+    w.session.lock().await.unwrap();
+    assert!(matches!(
+        w.session.change_pin(pin("111111"), pin("444444")).await,
+        Err(SessionError::State)
+    ));
+    for (own, other) in [("111111", "999999"), ("999999", "111111")] {
+        w.session.unlock(pin(own)).await.unwrap();
+        for taken in [own, other, "000000"] {
+            let refused = w.session.change_pin(pin(own), pin(taken)).await;
+            assert!(
+                matches!(refused, Err(SessionError::WrongPin)),
+                "{own} → {taken}: {refused:?}"
+            );
+        }
+        let by_other = w.session.change_pin(pin(other), pin("444444")).await;
+        assert!(
+            matches!(by_other, Err(SessionError::WrongPin)),
+            "{own}: {by_other:?}"
+        );
+        assert!(matches!(
+            w.session.change_pin(pin(own), pin("12")).await,
+            Err(SessionError::ShortPin)
+        ));
+        w.session.lock().await.unwrap();
+    }
+    // Зміна з X: X відкривається новим PIN, Y і PIN стирання — як були.
+    w.session.unlock(pin("111111")).await.unwrap();
+    w.session
+        .change_pin(pin("111111"), pin("444444"))
+        .await
+        .unwrap();
+    w.session.lock().await.unwrap();
+    assert!(w.session.unlock(pin("111111")).await.is_err());
+    for open in ["444444", "999999"] {
+        w.session.unlock(pin(open)).await.unwrap();
+        w.session.lock().await.unwrap();
+    }
+}
+
 /// Секрети, що лишилися від невдалого створення, не блокують нового профілю.
 #[tokio::test(flavor = "current_thread")]
 async fn leftover_secrets_do_not_block_creation() {
@@ -628,6 +681,21 @@ async fn every_file_and_directory_keeps_one_frozen_moment() {
         .unwrap();
     w.session.lock().await.unwrap();
     assert_one_moment(data, "після заміни з Y", false);
+
+    // Зміна власного PIN (ADR-0101) — з X і з Y; мітки ті самі.
+    for (old, new) in [("888888", "121212"), ("555555", "343434")] {
+        w.session.unlock(pin(old)).await.unwrap();
+        w.session.change_pin(pin(old), pin(new)).await.unwrap();
+        assert_one_moment(data, &format!("зміна PIN {old}, ще відкрито"), true);
+        w.session.lock().await.unwrap();
+        assert_one_moment(data, &format!("після зміни PIN {old}"), false);
+        assert!(
+            w.session.unlock(pin(old)).await.is_err(),
+            "{old}: старий PIN"
+        );
+        w.session.unlock(pin(new)).await.unwrap();
+        w.session.lock().await.unwrap();
+    }
     assert!(
         w.session.unlock(pin("000000")).await.is_err(),
         "неправильний PIN"

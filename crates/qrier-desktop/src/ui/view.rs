@@ -140,6 +140,9 @@ pub const fn field_id(field: PinField) -> &'static str {
         PinField::Normal => "pin-normal",
         PinField::New => "pin-new",
         PinField::Repeat => "pin-repeat",
+        PinField::ChangeCurrent => "pin-change-current",
+        PinField::ChangeNew => "pin-change-new",
+        PinField::ChangeRepeat => "pin-change-repeat",
     }
 }
 
@@ -1042,6 +1045,36 @@ fn settings(ui: &Ui, c: Colors) -> El<'_> {
             .spacing(10)
             .align_y(Alignment::Center),
             muted(strings::AUTOLOCK_NOTE, c)
+        ]
+        .spacing(10),
+        c,
+    ));
+
+    // Змінити PIN відкритого профілю (ADR-0101): ті самі тексти й поля в обох профілях.
+    let busy = main.changing_pin || main.adding_pin;
+    items = items.push(card(
+        column![
+            title(strings::CHANGE_PIN),
+            text(strings::CHANGE_PIN_NOTE).size(14),
+            labeled(
+                strings::CURRENT_PIN,
+                pin_input("", &main.change_current, PinField::ChangeCurrent, busy),
+                c,
+            ),
+            labeled(
+                strings::new_own_pin(min),
+                pin_input("", &main.change_new, PinField::ChangeNew, busy),
+                c,
+            ),
+            labeled(
+                strings::NEW_PIN_REPEAT,
+                pin_input("", &main.change_repeat, PinField::ChangeRepeat, busy),
+                c,
+            ),
+            button(text(strings::CHANGE_PIN).size(14))
+                .padding([8, 14])
+                .style(theme::primary(c))
+                .on_press_maybe((!busy).then_some(Message::SubmitChangePin)),
         ]
         .spacing(10),
         c,

@@ -27,10 +27,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Майстер PIN: створення профілю (2 кроки), «Замінити другий профіль» (3 кроки й утримання 2 с) чи PIN
- * стирання (3 кроки). Ті самі кроки й тексти в обох профілях (ADR-0098).
+ * Майстер PIN: створення профілю (2 кроки), «Замінити другий профіль» (3 кроки й утримання 2 с), PIN
+ * стирання (3 кроки) чи «Змінити PIN» відкритого профілю (3 кроки, ADR-0101). Ті самі кроки й тексти в обох
+ * профілях (ADR-0098).
  */
-enum class PinFlowKind { CREATE, SECOND, NUKE }
+enum class PinFlowKind { CREATE, SECOND, NUKE, CHANGE }
 
 /**
  * Крок майстра PIN — стан моделі, а не композиції (знахідка №12): поворот, перемальовування й «наздогінні»
@@ -192,6 +193,7 @@ class AppModel(
         if (current.inputLocked || current.screen == screen) return
         val flow = when (screen) {
             is Screen.ExtraPin -> PinFlow(if (screen.nuke) PinFlowKind.NUKE else PinFlowKind.SECOND)
+            Screen.ChangePin -> PinFlow(PinFlowKind.CHANGE)
             else -> null
         }
         if (flow != null) wipeEntered()
@@ -311,7 +313,7 @@ class AppModel(
                 update { it.copy(pinFlow = flow.copy(applying = true, message = null)) }
                 create(first, repeat, createSize)
             }
-            PinFlowKind.SECOND, PinFlowKind.NUKE -> {
+            PinFlowKind.SECOND, PinFlowKind.NUKE, PinFlowKind.CHANGE -> {
                 val (current, new, repeat) = entered
                 if (!new.contentEquals(repeat)) {
                     // Розбіжність нового PIN: назад на крок 2, поточний PIN лишається.
@@ -327,7 +329,7 @@ class AppModel(
                 }
                 entered.clear()
                 update { it.copy(pinFlow = flow.copy(applying = true, message = null)) }
-                setPin(PinKind.NUKE, current, new, repeat)
+                setPin(if (flow.kind == PinFlowKind.CHANGE) PinKind.OWN else PinKind.NUKE, current, new, repeat)
             }
         }
     }
@@ -420,9 +422,12 @@ class AppModel(
         update { it.copy(stack = ScreenStack.of(Screen.Intro)) }
     }
 
-    /** Дія з PIN відкритого профілю (ADR-0098). Усі три масиви затираються тут, за будь-якого результату. */
+    /**
+     * Дія з PIN відкритого профілю (ADR-0098, ADR-0101). Усі три масиви затираються тут, за будь-якого
+     * результату.
+     */
     fun setPin(kind: PinKind, current: ByteArray, new: ByteArray, repeat: ByteArray) =
-        launch(wipe = listOf(current, new, repeat), on = { it is Screen.ExtraPin }) { started ->
+        launch(wipe = listOf(current, new, repeat), on = { it is Screen.ExtraPin || it == Screen.ChangePin }) { started ->
             if (!new.contentEquals(repeat)) {
                 fail(R.string.new_pins_differ)
                 return@launch
@@ -440,7 +445,11 @@ class AppModel(
                 it.copy(
                     stack = it.stack.pop() ?: it.stack,
                     pinFlow = null,
-                    notice = if (kind == PinKind.SECOND_PROFILE) R.string.second_ready else R.string.nuke_set,
+                    notice = when (kind) {
+                        PinKind.SECOND_PROFILE -> R.string.second_ready
+                        PinKind.NUKE -> R.string.nuke_set
+                        PinKind.OWN -> R.string.pin_changed
+                    },
                 )
             }
             refresh()

@@ -377,6 +377,31 @@ pub fn set_nuke<R: CryptoRng + ?Sized>(
     Ok(())
 }
 
+/// Змінює PIN профілю, який відкриває `current_pin` (ADR-0101): однаково з будь-якого профілю. Переписує лише
+/// власний запис у файлі слотів, зберігаючи його вміст (ключ профілю, позиції); файли профілів, інший профіль
+/// і PIN стирання не змінюються. Точка фіксації — заміна файлу слотів (атомарне перейменування): збій до неї
+/// лишає старий PIN, після неї — новий.
+///
+/// # Помилки
+///
+/// [`CoreError::ShortPin`] для нового PIN; [`CoreError::WrongPin`], якщо `current_pin` не відкриває профіль
+/// `open_slot`; помилки криптографії (зокрема новий PIN уже відкриває якийсь запис — `PinInUse`) і сховища.
+pub fn change_pin<R: CryptoRng + ?Sized>(
+    path: &Path,
+    secrets: &dyn SecretStore,
+    open_slot: Option<u8>,
+    current_pin: &[u8],
+    new_pin: &[u8],
+    rng: &mut R,
+) -> Result<(), CoreError> {
+    check_pin(new_pin)?;
+    let dir = ProfileDir::open(path, rng).map_err(|_| CoreError::WrongPin)?;
+    let (mut slots, mut session, pepper) = acting(&dir, secrets, open_slot, current_pin)?;
+    slots.change_pin(&mut session, new_pin, &pepper, rng)?;
+    dir.write_slots(&slots, rng)?;
+    Ok(())
+}
+
 /// Стирає профіль: спершу секрети в keystore, потім файли (вимоги 4 і 11).
 ///
 /// # Помилки
