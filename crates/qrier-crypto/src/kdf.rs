@@ -3,6 +3,8 @@
 //! Усі KDF крейта побудовано на BLAKE3 (ADR-0001). Контекст кожного застосування є окремою
 //! глобально унікальною сталою, що дає доменне розділення.
 
+use hmac::{Hmac, KeyInit, Mac};
+use sha2::Sha256;
 use zeroize::{Zeroize, Zeroizing};
 
 type Key = Zeroizing<[u8; 32]>;
@@ -74,6 +76,30 @@ pub(crate) fn derive_expand<const N: usize>(context: &str, parts: &[&[u8]]) -> Z
     reader.zeroize();
     hasher.zeroize();
     output
+}
+
+/// HMAC-SHA-256 [RFC 2104] над конкатенацією `parts`: PRF і MAC із секретним ключем. Стан затирається
+/// (`hmac` з фічею `zeroize`).
+///
+/// ```
+/// use qrier_crypto::kdf::hmac;
+///
+/// assert_eq!(*hmac(b"key", &[b"a", b"b"]), *hmac(b"key", &[b"ab"]));
+/// assert_ne!(*hmac(b"key", &[b"a"]), *hmac(b"other", &[b"a"]));
+/// ```
+#[must_use]
+pub fn hmac(key: &[u8], parts: &[&[u8]]) -> Zeroizing<[u8; 32]> {
+    // HMAC приймає ключ будь-якої довжини: довший за блок хешується (RFC 2104 §2).
+    let Ok(mut mac) = <Hmac<Sha256> as KeyInit>::new_from_slice(key) else {
+        unreachable!("HMAC приймає ключ будь-якої довжини")
+    };
+    for part in parts {
+        mac.update(part);
+    }
+    let mut tag = mac.finalize().into_bytes();
+    let out = Zeroizing::new(<[u8; 32]>::from(tag));
+    tag.as_mut_slice().zeroize();
+    out
 }
 
 /// Розбиває 32-байтовий зріз виходу KDF на окремий ключ.
