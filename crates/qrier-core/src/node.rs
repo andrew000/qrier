@@ -774,11 +774,12 @@ impl Node {
     ///
     /// [`NodeError::Store`].
     pub fn silent_since(&self, peer: &NodeId, now: u64) -> Result<Option<u64>, NodeError> {
-        let sessions = self.store.sessions_with(peer)?;
-        if sessions.is_empty()
-            || sessions
-                .iter()
-                .any(|(_, session)| !session.awaiting_reply())
+        // Без сесій немає й листів до контакта: тоді нижче `min` порожній.
+        if self
+            .store
+            .sessions_with(peer)?
+            .iter()
+            .any(|(_, session)| !session.awaiting_reply())
         {
             return Ok(None);
         }

@@ -553,3 +553,81 @@ fn the_no_reply_hint_needs_four_days_without_ack_or_reply() {
     meet(&mut a, &mut b, NOW + 2);
     assert_eq!(a.node.silent_since(&b_id, NOW + 2 * HINT).unwrap(), None);
 }
+
+/// Пороги ADR-0104 записано числами, а не лише через сталі: підказка — через 4 доби, стара сесія — 16 діб
+/// (2 × TTL 7 діб + 2 доби збитого годинника).
+#[test]
+fn the_thresholds_are_the_ones_in_the_adr() {
+    assert_eq!(qrier_core::NO_REPLY_HINT_SECONDS, 4 * DAY);
+    assert_eq!(qrier_core::STALE_SESSION_SECONDS, 16 * DAY);
+}
+
+/// Відповідь без ACK (B написав першим кур'єром, а лист A ще в дорозі): сесія з відповіддю є, тож підказки немає.
+#[test]
+fn a_reply_without_an_ack_hides_the_hint() {
+    let (mut a, mut b, mut courier) = (party("reply a"), party("reply b"), party("reply courier"));
+    let (a_id, b_id) = (a.id(), b.id());
+    let card_a = a.card();
+    b.node.add_contact(&card_a, NOW).unwrap();
+    let card_b = b.card();
+    a.node.add_contact(&card_b, NOW).unwrap();
+    recorded(&mut a, &b_id, b"from a", NOW);
+    recorded(&mut b, &a_id, b"from b", NOW);
+    meet(&mut b, &mut courier, NOW + 1);
+    meet(&mut courier, &mut a, NOW + 2);
+    assert_eq!(a.bodies(), [b"from b".to_vec()]);
+    let outbox = a.node.store().outbox(&b_id, 10).unwrap();
+    assert!(outbox[0].delivered_at.is_none(), "лист A ще без ACK");
+    assert_eq!(
+        a.node
+            .silent_since(&b_id, NOW + qrier_core::NO_REPLY_HINT_SECONDS)
+            .unwrap(),
+        None
+    );
+}
+
+/// Уже підтверджений лист заново не надсилається, навіть коли нова картка починає нову сесію (ADR-0104).
+#[test]
+fn a_delivered_letter_is_not_sent_again() {
+    let (mut a, mut b) = (party("delivered a"), party("delivered b"));
+    let b_id = b.id();
+    let card_a = a.card();
+    b.node.add_contact(&card_a, NOW).unwrap();
+    let first = b.card();
+    a.node.add_contact(&first, NOW).unwrap();
+    recorded(&mut a, &b_id, b"m0", NOW);
+    meet(&mut a, &mut b, NOW + 1);
+    let (report, _) = meet(&mut a, &mut b, NOW + 1);
+    a.node
+        .store_mut()
+        .mark_delivered(&report.own_acked, NOW + 1)
+        .unwrap();
+    let fresh = b.card();
+    a.node.add_contact(&fresh, NOW + 2).unwrap();
+    recorded(&mut a, &b_id, b"m1", NOW + 3);
+    assert_eq!(sessions(&a, &b_id), 2, "нова сесія за новою карткою");
+    meet(&mut a, &mut b, NOW + 4);
+    let mut bodies = b.bodies();
+    bodies.sort();
+    assert_eq!(bodies, [b"m0".to_vec(), b"m1".to_vec()]);
+    b.assert_consistent();
+}
+
+/// Відмова за непогашеною карткою (відхилений відправник пише знову, ADR-0085) — не «за вже використаною
+/// карткою»: сповіщення немає.
+#[test]
+fn a_refused_letter_on_an_unspent_card_gives_no_notice() {
+    let (mut x, mut b) = (party("refused x"), party("refused b"));
+    let (x_id, b_id) = (x.id(), b.id());
+    let first = b.card();
+    x.node.add_contact(&first, NOW).unwrap();
+    x.send(&b_id, b"1", NOW);
+    meet(&mut x, &mut b, NOW);
+    b.node.decline_request(&x_id, NOW + 1).unwrap();
+    let fresh = b.card();
+    x.node.add_contact(&fresh, NOW + 2).unwrap();
+    x.send(&b_id, b"2", NOW + 2);
+    let (_, report) = meet(&mut x, &mut b, NOW + 2);
+    assert_eq!(report.spent_cards_tried, 0);
+    assert!(b.bodies().is_empty());
+}

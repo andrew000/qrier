@@ -1059,3 +1059,154 @@ async fn the_caller_against_the_rule_waits_to_be_called_after_a_failed_call() {
         node.unwrap().into_store().close(NOW).unwrap();
     }
 }
+
+/// Повтор того самого листа іншою сесією (ADR-0104) інтерфейс не сповіщає вдруге: дійшли три копії (m1 за старою
+/// карткою, m1 і m2 за новою), а `MessageReceived` — два.
+#[tokio::test(flavor = "current_thread")]
+async fn a_duplicate_letter_gives_no_second_notification() {
+    let (mut alice, mut bob) = (party("dup alice"), party("dup bob"));
+    let bob_id = bob.id();
+    let card_a = alice.card();
+    bob.node.add_contact(&card_a, NOW).unwrap();
+    let first = bob.card();
+    alice.node.add_contact(&first, NOW).unwrap();
+    for (body, now) in [(&b"m1"[..], NOW), (b"m2", NOW + 2)] {
+        if now == NOW + 2 {
+            let second = bob.card();
+            alice.node.add_contact(&second, NOW + 1).unwrap();
+        }
+        alice
+            .node
+            .send_recorded(
+                &bob_id,
+                body,
+                qrier_crypto::SenderForm::FullIdentity,
+                now,
+                &mut alice.rng,
+            )
+            .unwrap();
+    }
+    let (node_a, rng_a, _temp_a) = split(alice);
+    let (node_b, rng_b, _temp_b) = split(bob);
+    let (transport_a, transport_b, _shared) = neighbours(false);
+    let run = config(
+        Presence::Announce,
+        Duration::from_secs(900),
+        Duration::from_secs(2),
+    );
+    let (core_a, _events_a) = Core::spawn(node_a, vec![Box::new(transport_a)], run, rng_a);
+    let (core_b, mut events_b) = Core::spawn(node_b, vec![Box::new(transport_b)], run, rng_b);
+    let mut seen = Vec::new();
+    let received = |e: &CoreEvent| matches!(e, CoreEvent::MessageReceived { .. });
+    for _ in 0..2 {
+        assert!(within(&mut events_b, Duration::from_secs(30), received, &mut seen).await);
+    }
+    assert!(
+        !within(&mut events_b, Duration::from_secs(5), received, &mut seen).await,
+        "третє сповіщення: {seen:?}"
+    );
+    for core in [core_a, core_b] {
+        let (node, result) = core.stop().await;
+        result.unwrap();
+        node.unwrap().into_store().close(NOW).unwrap();
+    }
+}
+
+/// Чужий лист за погашеною карткою доходить до інтерфейсу подією `SpentCardTried` (ADR-0102, ревізія 2).
+#[tokio::test(flavor = "current_thread")]
+async fn a_letter_on_a_spent_card_reaches_the_interface() {
+    let (mut first, mut bob, mut other) = (
+        party("spent first"),
+        party("spent bob"),
+        party("spent other"),
+    );
+    let bob_id = bob.id();
+    let card = bob.card();
+    first.node.add_contact(&card, NOW).unwrap();
+    other.node.add_contact(&card, NOW).unwrap();
+    first.send(&bob_id, b"first", NOW);
+    common::meet(&mut first, &mut bob, NOW);
+    other.send(&bob_id, b"too late", NOW + 1);
+    let (node_o, rng_o, _temp_o) = split(other);
+    let (node_b, rng_b, _temp_b) = split(bob);
+    let (transport_o, transport_b, _shared) = neighbours(false);
+    let run = config(
+        Presence::Announce,
+        Duration::from_secs(900),
+        Duration::from_secs(2),
+    );
+    let (core_o, _events_o) = Core::spawn(node_o, vec![Box::new(transport_o)], run, rng_o);
+    let (core_b, mut events_b) = Core::spawn(node_b, vec![Box::new(transport_b)], run, rng_b);
+    let mut seen = Vec::new();
+    assert!(
+        within(
+            &mut events_b,
+            Duration::from_secs(30),
+            |e| *e == CoreEvent::SpentCardTried { cards: 1 },
+            &mut seen
+        )
+        .await,
+        "{seen:?}"
+    );
+    for core in [core_o, core_b] {
+        let (node, result) = core.stop().await;
+        result.unwrap();
+        node.unwrap().into_store().close(NOW).unwrap();
+    }
+}
+
+/// Повтор має власний TTL (ADR-0104): лист, надісланий за 8 діб до перегляду й повторений за 2 доби до нього,
+/// ще в дорозі, а не «строк минув».
+#[tokio::test(flavor = "current_thread")]
+async fn a_resent_letter_counts_its_ttl_from_the_resend() {
+    let (mut alice, mut bob) = (party("ttl alice"), party("ttl bob"));
+    let bob_id = bob.id();
+    let first = bob.card();
+    alice.node.add_contact(&first, NOW).unwrap();
+    let send = |alice: &mut Party, body: &[u8], now| {
+        alice
+            .node
+            .send_recorded(
+                &bob_id,
+                body,
+                qrier_crypto::SenderForm::FullIdentity,
+                now,
+                &mut alice.rng,
+            )
+            .unwrap();
+    };
+    send(&mut alice, b"old", NOW);
+    let second = bob.card();
+    alice
+        .node
+        .add_contact(&second, NOW + 6 * common::DAY)
+        .unwrap();
+    send(&mut alice, b"new", NOW + 6 * common::DAY);
+    let (node, rng, _temp) = split(alice);
+    let mut run = config(
+        Presence::Passive,
+        Duration::from_secs(900),
+        Duration::from_secs(30),
+    );
+    run.started_unix = NOW + 8 * common::DAY;
+    let (core, _events) = Core::spawn(node, Vec::new(), run, rng);
+    let history = core.conversation(bob_id).await.unwrap();
+    let states: Vec<_> = history
+        .iter()
+        .filter_map(|item| match item {
+            HistoryItem::Sent { text, state, .. } => Some((text.clone(), *state)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        states,
+        [
+            (b"old".to_vec(), SentState::Queued),
+            (b"new".to_vec(), SentState::Queued)
+        ],
+        "{history:?}"
+    );
+    let (node, result) = core.stop().await;
+    result.unwrap();
+    node.unwrap().into_store().close(NOW).unwrap();
+}

@@ -796,6 +796,13 @@ mod tests {
         assert_eq!(nearby.peers.len(), 1);
     }
 
+    /// Чужий лист за погашеною карткою (ADR-0102, ревізія 2) стає подією інтерфейсу без числа й відправника.
+    #[test]
+    fn a_spent_card_try_reaches_the_frontend() {
+        let (events, _) = forwarded(&[CoreEvent::SpentCardTried { cards: 2 }]);
+        assert_eq!(events, vec![dto::Event::SpentCardTried]);
+    }
+
     #[test]
     fn a_card_file_larger_than_the_format_is_refused_unread() {
         let path = std::env::temp_dir().join(format!("qrier-card-limit-{}", std::process::id()));
