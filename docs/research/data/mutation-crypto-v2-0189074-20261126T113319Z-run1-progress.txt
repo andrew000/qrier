@@ -1,0 +1,78 @@
+2026-11-26T11:33:19Z begin всього=24 перенесено=1408 commit=018907460247979aaceab40eb1c47c41656e325d змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=dist/mutation-crypto-v2-run4.txt
+2026-11-26T11:33:19Z продовження з dist/mutation-crypto-v2-run3-full.txt (commit=0ebc42daad59522f62a92dcb316500feb068fd80): перенесено 1408, стани ^caught$, у списку змінено 0, у crates/ додано: crates/qrier-core/tests/api.rs +99; crates/qrier-desktop/src/ui/state_tests.rs +33; crates/qrier-transport-lan/src/lib.rs +32; 
+2026-11-26T11:34:11Z control start qrier-bundle
+2026-11-26T11:34:12Z control qrier-bundle збірка=1s
+2026-11-26T11:34:13Z control qrier-bundle тестів=129 разом=2s найповільніший=1s chunk::tests::largest_file_builds_and_its_last_chunk_verifies
+2026-11-26T11:34:13Z control start qrier-core
+2026-11-26T11:34:15Z control qrier-core збірка=2s
+2026-11-26T11:35:39Z control qrier-core тестів=156 разом=86s найповільніший=33s secrets_freed_unzeroized_across_the_profile_lifecycle
+2026-11-26T11:35:39Z control start qrier-crypto
+2026-11-26T11:35:40Z control qrier-crypto збірка=1s
+2026-11-26T11:35:43Z control qrier-crypto тестів=238 разом=4s найповільніший=1s pin_slots::tests::other_positions_do_not_follow_the_own_one
+2026-11-26T11:35:43Z control start qrier-desktop
+2026-11-26T11:35:47Z control qrier-desktop збірка=4s
+2026-11-26T11:35:50Z control qrier-desktop тестів=55 разом=7s найповільніший=2s both_profiles_look_the_same_in_the_window
+2026-11-26T11:35:50Z control start qrier-store
+2026-11-26T11:35:51Z control qrier-store збірка=1s
+2026-11-26T11:36:29Z control qrier-store тестів=188 разом=39s найповільніший=11s the_earlier_born_file_is_the_first_profile_only_about_half_the_time
+2026-11-26T11:36:29Z control start qrier-sync
+2026-11-26T11:36:30Z control qrier-sync збірка=1s
+2026-11-26T11:37:23Z control qrier-sync тестів=336 разом=54s найповільніший=26s sync_follows_the_model
+2026-11-26T11:37:23Z control start qrier-transport-lan
+2026-11-26T11:37:24Z control qrier-transport-lan збірка=1s
+2026-11-26T11:37:40Z control qrier-transport-lan тестів=55 разом=17s найповільніший=8s a_link_local_ipv6_address_with_a_scope_connects
+2026-11-26T11:39:01Z прогрів worker=0 12s target=3554МіБ
+2026-11-26T11:39:02Z start worker=0 bundle/merkle | діти вузла переставлені
+2026-11-26T11:39:03Z done=1/24 worker=0 kat-only 1s (збірка 0s, найдовший тест 1s header::tests::aad_has_the_documented_layout_and_excludes_mutable_fields) bundle/merkle | діти вузла переставлені
+2026-11-26T11:39:04Z start worker=0 kdf | контекст зовнішнього шару змінено
+2026-11-26T11:39:08Z прогрів worker=1 30s target=3546МіБ
+2026-11-26T11:39:08Z прогрів worker=4 30s target=3546МіБ
+2026-11-26T11:39:08Z прогрів worker=5 30s target=3545МіБ
+2026-11-26T11:39:08Z start worker=1 xwing | u = p вважається канонічним
+2026-11-26T11:39:08Z start worker=4 bundle/merkle | контекст листка змінено
+2026-11-26T11:39:08Z start worker=5 bundle/merkle | контекст вузла змінено
+2026-11-26T11:39:09Z done=2/24 worker=0 kat-only 5s (збірка 1s, найдовший тест 1s session::tests::prekey_is_not_consumed_until_aead_succeeds) kdf | контекст зовнішнього шару змінено
+2026-11-26T11:39:10Z start worker=0 store/profile | заміна змінює час нового профілю
+2026-11-26T11:39:10Z done=3/24 worker=5 kat-only 2s (збірка 1s, найдовший тест 1s messages_flow_through_bundles_for_every_k_and_phase) bundle/merkle | контекст вузла змінено
+2026-11-26T11:39:10Z done=4/24 worker=4 kat-only 2s (збірка 1s, найдовший тест 1s messages_flow_through_bundles_for_every_k_and_phase) bundle/merkle | контекст листка змінено
+2026-11-26T11:39:10Z start worker=5 kdf | контекст ключів сесії змінено
+2026-11-26T11:39:10Z start worker=4 sig | контекст ML-DSA змінено
+2026-11-26T11:39:13Z прогрів worker=3 29s target=3545МіБ
+2026-11-26T11:39:13Z start worker=3 bundle/bundle | контекст bundle_id змінено
+2026-11-26T11:39:13Z прогрів worker=2 30s target=3546МіБ
+2026-11-26T11:39:13Z start worker=2 kem | нульовий DH автентифікації приймається
+2026-11-26T11:39:14Z done=5/24 worker=1 survived 6s (збірка 1s, найдовший тест 1s session::tests::initiation_is_hidden_without_the_card) xwing | u = p вважається канонічним
+2026-11-26T11:39:14Z start worker=1 bundle/chunk | контекст cid змінено
+2026-11-26T11:39:14Z done=6/24 worker=3 kat-only 1s (збірка 0s, найдовший тест 1s chunk::tests::file_assembles_in_any_order_with_duplicates) bundle/bundle | контекст bundle_id змінено
+2026-11-26T11:39:15Z start worker=3 sig | префікс не підписується
+2026-11-26T11:39:16Z done=7/24 worker=5 kat-only 6s (збірка 2s, найдовший тест 1s ratchet::tests::forged_packet_does_not_change_serialized_state) kdf | контекст ключів сесії змінено
+2026-11-26T11:39:16Z done=8/24 worker=1 kat-only 2s (збірка 1s, найдовший тест 1s chunk::tests::prefix_of_a_file_is_not_the_file) bundle/chunk | контекст cid змінено
+2026-11-26T11:39:17Z start worker=5 pin_slots | сесія Nuke змінює файл
+2026-11-26T11:39:17Z done=9/24 worker=4 kat-only 7s (збірка 2s, найдовший тест 1s state_survives_persistence_between_any_two_actions) sig | контекст ML-DSA змінено
+2026-11-26T11:39:17Z start worker=1 ratchet | новий ланцюг без нашої відповіді
+2026-11-26T11:39:17Z start worker=4 pin_slots | файл іншої версії змінюється
+2026-11-26T11:39:19Z done=10/24 worker=2 survived 6s (збірка 1s, найдовший тест 1s skip_limit_is_enforced) kem | нульовий DH автентифікації приймається
+2026-11-26T11:39:19Z start worker=2 ratchet | перелік довжин заголовка не перевіряється
+2026-11-26T11:39:21Z done=11/24 worker=3 kat-only 6s (збірка 1s, найдовший тест 1s skipped_keys_are_evicted_at_the_total_limit) sig | префікс не підписується
+2026-11-26T11:39:21Z start worker=3 pin_slots | файл іншої версії відкривається
+2026-11-26T11:39:21Z done=12/24 worker=5 survived 4s (збірка 0s, найдовший тест 1s signature_generation) pin_slots | сесія Nuke змінює файл
+2026-11-26T11:39:22Z done=13/24 worker=1 survived 5s (збірка 1s, найдовший тест 1s skip_limit_is_enforced) ratchet | новий ланцюг без нашої відповіді
+2026-11-26T11:39:22Z start worker=5 desktop/ui/state | прострочену картку додано
+2026-11-26T11:39:22Z done=14/24 worker=4 survived 5s (збірка 1s, найдовший тест 1s session::tests::peer_adopts_the_initiators_k) pin_slots | файл іншої версії змінюється
+2026-11-26T11:39:22Z start worker=1 sync/filter | межа ваги при побудові зсунута
+2026-11-26T11:39:22Z start worker=4 core/run | невдалий виклик не поступається
+2026-11-26T11:39:24Z done=15/24 worker=2 survived 5s (збірка 1s, найдовший тест 1s prekey::tests::pool_limits_are_enforced) ratchet | перелік довжин заголовка не перевіряється
+2026-11-26T11:39:24Z start worker=2 tags | мітку dest_tag змінено
+2026-11-26T11:39:26Z done=16/24 worker=3 survived 5s (збірка 1s, найдовший тест 1s session::tests::initiation_length_is_masked_and_a_foreign_key_gives_aead) pin_slots | файл іншої версії відкривається
+2026-11-26T11:39:26Z start worker=3 lan/lib | анонс: поза підмережею мовчки
+2026-11-26T11:39:28Z done=17/24 worker=5 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | прострочену картку додано
+2026-11-26T11:39:29Z done=18/24 worker=2 kat-only 5s (збірка 1s, найдовший тест 1s xchacha_draft_a_3_1) tags | мітку dest_tag змінено
+2026-11-26T11:39:29Z start worker=2 sync/session | повідомлення після закриття обробляються
+2026-11-26T11:39:42Z done=19/24 worker=3 caught 16s (збірка 1s, найдовший тест 8s a_link_local_ipv6_address_with_a_scope_connects) lan/lib | анонс: поза підмережею мовчки
+2026-11-26T11:39:58Z done=20/24 worker=0 survived 48s (збірка 1s, найдовший тест 17s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/profile | заміна змінює час нового профілю
+2026-11-26T11:39:58Z start worker=0 desktop/ui/state | порожня відповідь затирає відбиток
+2026-11-26T11:40:03Z done=21/24 worker=0 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | порожня відповідь затирає відбиток
+2026-11-26T11:40:22Z done=22/24 worker=1 survived 60s (збірка 1s, найдовший тест 28s sync_follows_the_model) sync/filter | межа ваги при побудові зсунута
+2026-11-26T11:40:28Z done=23/24 worker=2 survived 59s (збірка 1s, найдовший тест 28s sync_follows_the_model) sync/session | повідомлення після закриття обробляються
+2026-11-26T11:41:36Z done=24/24 worker=4 caught 134s (збірка 2s, найдовший тест 61s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | невдалий виклик не поступається
+2026-11-26T11:41:36Z finished найбільше_в_пам'яті=163МіБ
