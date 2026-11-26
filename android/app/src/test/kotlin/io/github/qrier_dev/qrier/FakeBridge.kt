@@ -115,8 +115,19 @@ class FakeBridge(var phase: Phase = Phase.NO_PROFILE, var level: VaultLevel = Va
     override suspend fun verify(node: String) = call("verify")
     override suspend fun myFingerprint() = WORDS
     override suspend fun conversation(node: String) = HISTORY
-    override suspend fun requests() = if (phase == Phase.UNLOCKED) listOf(STRANGER) else emptyList()
+    /** Запит ще не відкривали: його відбитка немає, доки модель не попросить [requestFingerprint] (ADR-0075). */
+    var unopened = false
+
+    override suspend fun requests() = when {
+        phase != Phase.UNLOCKED -> emptyList()
+        unopened -> listOf(STRANGER.copy(fingerprint = emptyList()))
+        else -> listOf(STRANGER)
+    }
     override suspend fun requestConversation(node: String) = listOf(HistoryEntry.Received(1uL, NOW - 600u, "Привіт, це Остап із семінару."))
+    override suspend fun requestFingerprint(node: String): List<String> {
+        call("requestFingerprint")
+        return STRANGER.fingerprint
+    }
     override suspend fun acceptRequest(node: String) = call("accept")
     override suspend fun declineRequest(node: String) = call("decline")
     /** Надсилання падає (знахідка №17: поле вводу й клавіатура після помилки). */
@@ -144,7 +155,7 @@ class FakeBridge(var phase: Phase = Phase.NO_PROFILE, var level: VaultLevel = Va
     companion object {
         val PIN = "135792468".toByteArray(Charsets.US_ASCII)
         const val NOW: ULong = 1_800_000_000uL
-        val WORDS = listOf("abandon", "orbit", "velvet", "canyon", "lunar", "tiger")
+        val WORDS = listOf("sample", "finger", "review", "grab", "senior", "animal", "velvet", "orbit", "copper", "lunar", "window", "frost")
         val BENCH = FingerprintBench(
             rows = listOf(BenchRow(64u, 3u, 412.0, 405.0, 430.0, 210_000uL), BenchRow(256u, 1u, 900.0, 880.0, 950.0, null)),
             sha256Us = 61.5,
@@ -162,9 +173,9 @@ class FakeBridge(var phase: Phase = Phase.NO_PROFILE, var level: VaultLevel = Va
             lastFailure = FailureReason.OUTSIDE_SUBNET,
             largeDeferred = 0u,
         )
-        val ALICE = Contact("aa".repeat(32), "Оля", listOf("brisk", "harbor", "maple", "quiet", "rocket", "sable"), true, true, true)
-        val BOB = Contact("bb".repeat(32), null, listOf("cobalt", "meadow", "pixel", "summit", "tunnel", "violet"), false, false, false)
-        val STRANGER = Request("cc".repeat(32), listOf("ember", "falcon", "glacier", "honey", "island", "jungle"), 1uL, NOW - 600u, NOW - 600u)
+        val ALICE = Contact("aa".repeat(32), "Оля", listOf("kind", "flight", "face", "view", "earn", "illness", "harbor", "candle", "copper", "lunar", "window", "frost"), true, true, true)
+        val BOB = Contact("bb".repeat(32), null, listOf("cobalt", "meadow", "pixel", "summit", "tunnel", "violet", "brisk", "maple", "quiet", "rocket", "sable", "tiger"), false, false, false)
+        val STRANGER = Request("cc".repeat(32), listOf("garden", "window", "quiet", "shore", "step", "copper", "lamp", "river", "north", "silver", "cloud", "maple"), 1uL, NOW - 600u, NOW - 600u)
         val PREVIEW = CardPreview(7uL, ALICE.nodeId, ALICE.fingerprint, NOW + 30u * 86_400u, false, false)
         val HISTORY = listOf(
             HistoryEntry.Received(1uL, NOW - 7_200u, "Привіт! Завтра о 10 на тому самому місці?"),

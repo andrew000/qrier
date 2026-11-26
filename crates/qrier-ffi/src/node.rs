@@ -28,7 +28,7 @@ use qrier_transport_lan::LanTransport;
 use tokio::runtime::{Handle, Runtime};
 use tokio::sync::MappedMutexGuard;
 
-use crate::convert::{hex, history_of, node_of, pin, words};
+use crate::convert::{hex, history_of, node_of, pin, words, words_of};
 use crate::diagnostics::{DiagnosticEntry, DiagnosticKind, Journal, PlatformEvent, entry_of};
 use crate::error::QrierError;
 use crate::events::{EventSink, NodeEvent, event_of};
@@ -556,7 +556,7 @@ impl QrierNode {
             Ok(CardPreview {
                 token,
                 node_id: hex(node.as_bytes()),
-                fingerprint: words(&Core::fingerprint(&node)),
+                fingerprint: words(&Core::fingerprint(node).await?),
                 expires_at,
                 expired: now() >= expires_at,
                 known,
@@ -611,7 +611,7 @@ impl QrierNode {
                 .map(|contact| Contact {
                     node_id: hex(contact.node_id.as_bytes()),
                     label: contact.label,
-                    fingerprint: words(&Core::fingerprint(&contact.node_id)),
+                    fingerprint: words_of(contact.fingerprint),
                     verified: contact.marks.verified,
                     mutual: contact.marks.mutual,
                     heard: contact.marks.heard,
@@ -645,14 +645,33 @@ impl QrierNode {
             .await
     }
 
-    /// Власний відбиток: шість слів.
+    /// Власний відбиток: дванадцять слів зі сховища (ADR-0075).
     ///
     /// # Помилки
     ///
-    /// [`QrierError::State`].
+    /// [`QrierError::State`], помилки ядра.
     pub async fn my_fingerprint(&self) -> Result<Vec<String>, QrierError> {
-        self.run(|shared| async move { Ok(words(&shared.core().await?.core.my_fingerprint())) })
-            .await
+        self.run(
+            |shared| async move { Ok(words(&shared.core().await?.core.my_fingerprint().await?)) },
+        )
+        .await
+    }
+
+    /// Відбиток запиту, який людина відкрила (ADR-0075): зі сховища або порахований зараз (Argon2id, близько
+    /// 0,1 с) і записаний. Без цього виклику відбиток запиту не рахується. Порожній список — людина тим часом
+    /// відкрила інший запит, і цей не рахувався.
+    ///
+    /// # Помилки
+    ///
+    /// [`QrierError::State`], помилки ядра (зокрема запиту вже немає).
+    pub async fn request_fingerprint(&self, node: String) -> Result<Vec<String>, QrierError> {
+        let node = node_of(&node)?;
+        self.run(move |shared| async move {
+            Ok(words_of(
+                shared.core().await?.core.request_fingerprint(node).await?,
+            ))
+        })
+        .await
     }
 
     /// Розмова з контактом.
@@ -685,7 +704,7 @@ impl QrierNode {
                 .into_iter()
                 .map(|request| Request {
                     node_id: hex(request.node_id.as_bytes()),
-                    fingerprint: words(&request.fingerprint),
+                    fingerprint: words_of(request.fingerprint),
                     messages: request.messages,
                     first_at: request.first_at,
                     last_at: request.last_at,

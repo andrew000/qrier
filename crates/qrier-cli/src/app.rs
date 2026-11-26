@@ -32,7 +32,7 @@ use std::path::Path;
 use qrier_core::NodeError;
 use qrier_core::api::Core;
 use qrier_core::card;
-use qrier_core::fingerprint::Fingerprint;
+use qrier_core::fingerprint::{self, Fingerprint};
 use qrier_core::node::{MeetingReport, Node, NodeParams};
 use qrier_core::pipe::{PipeConfig, run_meeting};
 use qrier_core::profile::{self, CoreError, Size};
@@ -219,12 +219,12 @@ where
         ("verify", [profile, secrets, peer]) => verify(profile, secrets, peer, &options, env),
         ("fingerprint", [peer]) => {
             let node = node_id_of(peer)?;
-            writeln!(env.out, "fingerprint {}", Fingerprint::of(&node))?;
+            writeln!(env.out, "fingerprint {}", compute(&node)?)?;
             Ok(())
         }
         ("bench-fingerprint", []) => bench_fingerprint(&options, env),
         ("fingerprint", [profile, secrets]) => {
-            let node = open(
+            let mut node = open(
                 profile,
                 secrets,
                 &options,
@@ -233,9 +233,9 @@ where
                 env.now,
                 env.rng,
             )?;
-            let own = node.node_id();
+            let own = stored_or_computed(&mut node)?;
             close(node, env.now)?;
-            writeln!(env.out, "fingerprint {}", Fingerprint::of(&own))?;
+            writeln!(env.out, "fingerprint {own}")?;
             Ok(())
         }
         ("send", [profile, secrets, peer, text]) => {
@@ -590,6 +590,22 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
     Ok(())
 }
 
+/// Відбиток `node` (Argon2id, близько 0,1 с).
+fn compute(node: &NodeId) -> Result<Fingerprint, CliError> {
+    fingerprint::compute(node).map_err(|error| CliError::Node(NodeError::Crypto(error)))
+}
+
+/// Свій відбиток зі сховища; профіль без нього (створений до 2026-11-25 або тестовий) отримує його тут.
+fn stored_or_computed(node: &mut Node) -> Result<Fingerprint, CliError> {
+    let own = node.node_id();
+    if let Some(bits) = node.store().fingerprint(&own)? {
+        return Ok(Fingerprint::from_bits(&bits));
+    }
+    let words = compute(&own)?;
+    node.store_mut().set_fingerprint(&own, &words.to_bits())?;
+    Ok(words)
+}
+
 fn add_contact<R: CryptoRng + ?Sized>(
     profile: &str,
     secrets: &str,
@@ -610,6 +626,10 @@ fn add_contact<R: CryptoRng + ?Sized>(
         env.rng,
     )?;
     node.add_contact(&card, env.now)?;
+    // Відбиток контакта записується разом із карткою: далі його беруть зі сховища (ADR-0075).
+    let words = compute(&card.node_id())?;
+    node.store_mut()
+        .set_fingerprint(&card.node_id(), &words.to_bits())?;
     if options.mutual {
         let id = card.node_id();
         let mut marks = node.store().contact_marks(&id)?;
@@ -736,12 +756,15 @@ fn requests<R: CryptoRng + ?Sized>(
     let mut lines = Vec::new();
     for request in node.store().requests()? {
         let peer = hex(request.node_id.as_bytes());
+        // Відбиток запиту рахується лише тоді, коли людина його відкриває (ADR-0075): тут — лише збережений,
+        // а порахувати один можна командою `fingerprint <node_id>`.
+        let words = node.store().fingerprint(&request.node_id)?.map_or_else(
+            || "-".to_owned(),
+            |bits| Fingerprint::from_bits(&bits).to_string(),
+        );
         lines.push(format!(
-            "request {peer} messages {} first {} last {} fingerprint {}",
-            request.messages,
-            request.first_at,
-            request.last_at,
-            Fingerprint::of(&request.node_id)
+            "request {peer} messages {} first {} last {} fingerprint {words}",
+            request.messages, request.first_at, request.last_at,
         ));
         for item in node.store().conversation(&request.node_id, INBOX_LIMIT)? {
             if let qrier_store::InboxItem::Message(entry) = item {

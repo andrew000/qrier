@@ -224,7 +224,11 @@ async fn a_request_is_listed_read_accepted_and_then_answered() {
     let requests = core.requests().await.unwrap();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].node_id, a_id);
-    assert_eq!(requests[0].fingerprint, Core::fingerprint(&a_id));
+    // Відбиток запиту не рахується, доки людина його не відкрила (ADR-0075); відкриття рахує й записує.
+    assert_eq!(requests[0].fingerprint, None);
+    let opened = core.request_fingerprint(a_id).await.unwrap();
+    assert_eq!(opened, Some(Core::fingerprint(a_id).await.unwrap()));
+    assert_eq!(core.requests().await.unwrap()[0].fingerprint, opened);
     assert_eq!(requests[0].messages, 2);
     assert!(requests[0].first_at <= requests[0].last_at);
     assert!(core.contacts().await.unwrap().is_empty());
@@ -246,6 +250,8 @@ async fn a_request_is_listed_read_accepted_and_then_answered() {
     let contacts = core.contacts().await.unwrap();
     assert_eq!(contacts.len(), 1);
     assert_eq!(contacts[0].node_id, a_id);
+    // Відбиток, порахований при відкритті запиту, переходить до контакта без повторного обчислення.
+    assert_eq!(contacts[0].fingerprint, opened);
     assert_eq!(
         contacts[0].marks,
         ContactMarks {

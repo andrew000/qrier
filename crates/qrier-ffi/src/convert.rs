@@ -42,6 +42,11 @@ pub(crate) fn words(fingerprint: &Fingerprint) -> Vec<String> {
         .collect()
 }
 
+/// Збережений відбиток словами; порожній список — ще не порахований (ADR-0075).
+pub(crate) fn words_of(fingerprint: Option<Fingerprint>) -> Vec<String> {
+    fingerprint.as_ref().map(words).unwrap_or_default()
+}
+
 /// PIN із байтів Kotlin: буфер переходить у [`Zeroizing`] без копії. Недопустимий UTF-8 — той самий
 /// `WrongPin`, буфер затирається.
 pub(crate) fn pin(bytes: Vec<u8>) -> Result<Zeroizing<String>, QrierError> {

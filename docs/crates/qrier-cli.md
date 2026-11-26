@@ -34,11 +34,11 @@ qrier-cli meet <профіль A> <секрети A> <профіль B> <сек�
 | `card` | файл картки `.qrier-card` (ADR-0073) на запасному pre-key, строк 30 діб або `--days` | `node_id <hex>` |
 | `add-contact` | розбір файла картки (`card::decode`, фаззований); підпис і строк перевіряє сховище; `--mutual` — картками обмінялися взаємно (ADR-0071) | `contact <hex>` |
 | `verify` | позначка `verified` після звірення відбитка | `verified <hex>` |
-| `fingerprint` | відбиток із шести слів BIP-39 (ADR-0075): з `node_id` — без профілю й PIN; з профілем — власний | `fingerprint <шість слів>` |
+| `fingerprint` | відбиток із дванадцяти слів BIP-39 (ADR-0075): з `node_id` — рахує Argon2id без профілю й PIN; з профілем — власний зі сховища | `fingerprint <дванадцять слів>` |
 | `bench-fingerprint` | вимір відбитка без профілю (`qrier_core::bench`; `research/crypto-v2.md`, розділ 3.2): Argon2id відбитка з кожним рядком таблиці параметрів або з одним `--m`/`--t`, `--repeat` повторів (типово 5), пам'ять процесу (Linux), SHA-256 на 64 КіБ | таблиця Markdown |
 | `send` | текст контакту в історію й на відправлення однією транзакцією (`Node::send_recorded`); `--short` — форма першого повідомлення `NodeIdOnly` | `sent <bundle_id> lamport <n>` |
 | `inbox` | отримані повідомлення контактів; повідомлення неприйнятих запитів не показуються | `<node_id> <lamport> <sent_at> <текст>` на рядок |
-| `requests` | запити від незнайомих (ADR-0085): рядок запиту, далі його повідомлення | `request <node_id> messages <n> first <t> last <t> fingerprint <шість слів>`, далі рядки як у `inbox` |
+| `requests` | запити від незнайомих (ADR-0085): рядок запиту, далі його повідомлення | `request <node_id> messages <n> first <t> last <t> fingerprint <дванадцять слів або ->` (лише збережений відбиток: запит не рахує його без людини, ADR-0075), далі рядки як у `inbox` |
 | `accept`, `decline` | приймає або відхиляє запит тією самою логікою ядра, що й вікно (`Node::accept_request`, `Node::decline_request`); не запит — помилка | `accepted <node_id>` або `declined <node_id>` |
 | `pin` | з профілю, який відкриває поточний PIN, змінює його власний PIN (`--own`, ADR-0101), замінює другий профіль (`--second-profile`) або записує PIN стирання (`--nuke`): зі вводу спершу поточний PIN, потім новий (ADR-0098) | `pin own`, `pin Profile` або `pin Nuke` |
 | `wipe` | знищує секрети, потім файли профілю | `wiped` |

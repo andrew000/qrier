@@ -187,6 +187,8 @@ pub struct ContactInfo {
     pub marks: ContactMarks,
     /// Локальна мітка, яку дав користувач.
     pub label: Option<String>,
+    /// Збережений відбиток (ADR-0075); `None` для прийнятого запиту, якого так і не відкрили.
+    pub fingerprint: Option<Fingerprint>,
 }
 
 /// Запит від незнайомого для інтерфейсу (ADR-0085): відправник, від якого прийнято перше повідомлення з
@@ -195,8 +197,8 @@ pub struct ContactInfo {
 pub struct RequestInfo {
     /// `node_id` відправника.
     pub node_id: NodeId,
-    /// Відбиток із шести слів.
-    pub fingerprint: Fingerprint,
+    /// Збережений відбиток; `None`, доки людина не відкрила запит ([`crate::api::Core::request_fingerprint`]).
+    pub fingerprint: Option<Fingerprint>,
     /// Скільки повідомлень.
     pub messages: u64,
     /// Коли отримано перше, секунди Unix за годинником цього вузла.
@@ -223,8 +225,26 @@ pub enum Command {
         card: Box<PreKeyBundle>,
         /// Картками обмінялися взаємно.
         mutual: bool,
+        /// Відбиток, який людина звірила.
+        fingerprint: Fingerprint,
         /// Відповідь.
         reply: oneshot::Sender<Result<NodeId, NodeError>>,
+    },
+    /// Збережений відбиток.
+    Fingerprint {
+        /// Чий.
+        node: NodeId,
+        /// Відповідь.
+        reply: oneshot::Sender<Result<Option<Fingerprint>, NodeError>>,
+    },
+    /// Записати відбиток: свій, контакта або відкритого запиту.
+    SaveFingerprint {
+        /// Чий.
+        node: NodeId,
+        /// Відбиток.
+        fingerprint: Fingerprint,
+        /// Відповідь.
+        reply: oneshot::Sender<Result<(), NodeError>>,
     },
     /// Власна картка зі строком у добах.
     MyCard {
@@ -737,6 +757,7 @@ fn handle<R: CryptoRng + ?Sized>(node: &mut Node, command: Command, now: u64, rn
         Command::AddContact {
             card,
             mutual,
+            fingerprint,
             reply,
         } => {
             // Звірений одразу: інакшого додавання з картки немає (ADR-0102).
@@ -746,9 +767,23 @@ fn handle<R: CryptoRng + ?Sized>(node: &mut Node, command: Command, now: u64, rn
                 marks.verified = true;
                 marks.mutual |= mutual;
                 node.store_mut().set_contact_marks(&id, marks)?;
+                node.store_mut()
+                    .set_fingerprint(&id, &fingerprint.to_bits())?;
                 Ok(id)
             });
             let _ = reply.send(result);
+            false
+        }
+        Command::Fingerprint { node: id, reply } => {
+            let _ = reply.send(stored_fingerprint(node, &id));
+            false
+        }
+        Command::SaveFingerprint {
+            node: id,
+            fingerprint,
+            reply,
+        } => {
+            let _ = reply.send(save_fingerprint(node, &id, &fingerprint));
             false
         }
         Command::MyCard { days, reply } => {
@@ -804,6 +839,29 @@ fn handle<R: CryptoRng + ?Sized>(node: &mut Node, command: Command, now: u64, rn
     }
 }
 
+fn stored_fingerprint(node: &Node, id: &NodeId) -> Result<Option<Fingerprint>, NodeError> {
+    Ok(node
+        .store()
+        .fingerprint(id)?
+        .map(|bits| Fingerprint::from_bits(&bits)))
+}
+
+/// Відбиток записується лише для себе, контакта або відкритого запиту: чужий `node_id` у базі розкривав би,
+/// чий відбиток рахували.
+fn save_fingerprint(
+    node: &mut Node,
+    id: &NodeId,
+    fingerprint: &Fingerprint,
+) -> Result<(), NodeError> {
+    let store = node.store();
+    if *id != node.node_id() && !store.is_contact(id)? && !store.is_request(id)? {
+        return Err(NodeError::NoRequest);
+    }
+    node.store_mut()
+        .set_fingerprint(id, &fingerprint.to_bits())?;
+    Ok(())
+}
+
 /// `with` має бути відкритим запитом.
 fn open_request(node: &Node, with: &NodeId) -> Result<(), NodeError> {
     if node.store().is_request(with)? {
@@ -814,18 +872,17 @@ fn open_request(node: &Node, with: &NodeId) -> Result<(), NodeError> {
 }
 
 fn requests(node: &Node) -> Result<Vec<RequestInfo>, NodeError> {
-    Ok(node
-        .store()
-        .requests()?
-        .into_iter()
-        .map(|request| RequestInfo {
+    let mut out = Vec::new();
+    for request in node.store().requests()? {
+        out.push(RequestInfo {
             node_id: request.node_id,
-            fingerprint: Fingerprint::of(&request.node_id),
+            fingerprint: stored_fingerprint(node, &request.node_id)?,
             messages: request.messages,
             first_at: request.first_at,
             last_at: request.last_at,
-        })
-        .collect())
+        });
+    }
+    Ok(out)
 }
 
 /// Форма першого повідомлення (вимога 24, ревізія ADR-0071 від 2026-11-13): `NodeIdOnly` лише тоді, коли від
@@ -857,6 +914,7 @@ fn contacts(node: &Node) -> Result<Vec<ContactInfo>, NodeError> {
             node_id,
             marks: node.store().contact_marks(&node_id)?,
             label: node.store().contact_label(&node_id)?,
+            fingerprint: stored_fingerprint(node, &node_id)?,
         });
     }
     Ok(out)

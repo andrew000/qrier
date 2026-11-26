@@ -82,20 +82,25 @@ fn main_window(t0: Instant) -> Ui {
         contact(
             'a',
             Some("Оксана"),
-            "вишня ранок поле тиша глина берег",
+            "sample finger review grab senior animal velvet orbit copper lunar window frost",
             true,
         ),
-        contact('b', None, "ясен ліс дим сад ріка мед", false),
+        contact(
+            'b',
+            None,
+            "river north silver cloud maple garden window quiet shore step copper lamp",
+            false,
+        ),
         contact(
             'c',
             Some("Кур'єр із офісу"),
-            "сокіл хмара ключ міст осінь вітер",
+            "tone come whip alter shoe help thumb stadium memory october since hamster",
             true,
         ),
     ];
     ui.update(Message::Contacts(Ok(contacts)));
     ui.update(Message::Mine(Ok(words(
-        "груша світло камінь роса дуб криниця",
+        "morning bridge grain silent key field anchor maple stone harbor candle north",
     ))));
     ui.update(Message::Status(Ok(status(false))));
     let mut nearby = dto::Nearby {
@@ -171,14 +176,16 @@ fn with_request(t0: Instant) -> Ui {
     ui.update(Message::Requests(Ok(vec![
         dto::Request {
             node_id: "e".repeat(64),
-            fingerprint: words("лелека зерно глечик полин струна дощ"),
+            fingerprint: words(
+                "garden window quiet shore step copper lamp river north silver cloud maple",
+            ),
             messages: 2,
             first_at: AT + 9 * 60,
             last_at: AT + 10 * 60,
         },
         dto::Request {
             node_id: "f".repeat(64),
-            fingerprint: words("бджола камінь вишня тиша море вітер"),
+            fingerprint: Vec::new(),
             messages: 1,
             first_at: AT + 5 * 60,
             last_at: AT + 5 * 60,
@@ -261,12 +268,14 @@ fn screens() -> Vec<(&'static str, Ui, f32)> {
     let mut card = main_window(t0);
     card.update(Message::Open(Pane::Card));
     card.update(Message::Mine(Ok(words(
-        "груша світло камінь роса дуб криниця",
+        "morning bridge grain silent key field anchor maple stone harbor candle north",
     ))));
     card.update(Message::CardPicked(Ok(Some(dto::CardPreview {
         token: 1,
         node_id: "d".repeat(64),
-        fingerprint: words("зима кит лука рута пісок вежа"),
+        fingerprint: words(
+            "kind flight face view earn illness harbor candle copper lunar window frost",
+        ),
         expires_at: AT + 30 * 86_400,
         expired: false,
         known: false,

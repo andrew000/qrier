@@ -15,7 +15,7 @@ use qrier_keystore::SecretStore;
 use qrier_store::StoreError;
 
 use crate::NodeError;
-use crate::fingerprint::Fingerprint;
+use crate::fingerprint::{self, Fingerprint};
 use crate::node::Node;
 use crate::profile::{CoreError, wipe};
 use crate::run::{
@@ -137,8 +137,9 @@ impl Core {
     }
 
     /// Додає контакт із картки одразу звіреним — єдина дія додавання з картки (рішення власника 2026-11-25,
-    /// ADR-0102): картку з QR чи файлу додають лише після звірки шести слів, тож інтерфейс кличе це, коли
-    /// людина підтвердила, що слова збігаються. `mutual` — картками обмінялися взаємно.
+    /// ADR-0102): картку з QR чи файлу додають лише після звірки дванадцяти слів, тож інтерфейс кличе це, коли
+    /// людина підтвердила, що слова збігаються. `mutual` — картками обмінялися взаємно. Відбиток, який
+    /// показав екран звірки ([`Self::fingerprint`]), записується разом із контактом (ADR-0075).
     ///
     /// # Помилки
     ///
@@ -148,9 +149,11 @@ impl Core {
         card: PreKeyBundle,
         mutual: bool,
     ) -> Result<NodeId, ApiError> {
+        let fingerprint = Self::fingerprint(card.node_id()).await?;
         self.ask(|reply| Command::AddContact {
             card: Box::new(card),
             mutual,
+            fingerprint,
             reply,
         })
         .await
@@ -180,17 +183,70 @@ impl Core {
         self.node_id
     }
 
-    /// Власний відбиток із шести слів: його показують контакту для звірення.
-    #[must_use]
-    pub fn my_fingerprint(&self) -> Fingerprint {
-        Fingerprint::of(&self.node_id)
+    /// Власний відбиток із дванадцяти слів: його показують контакту для звірення. Береться зі сховища
+    /// (рахується при створенні профілю); якщо його там немає, рахується тут раз і записується (ADR-0075).
+    ///
+    /// # Помилки
+    ///
+    /// [`ApiError`].
+    pub async fn my_fingerprint(&self) -> Result<Fingerprint, ApiError> {
+        let node = self.node_id;
+        if let Some(stored) = self.stored_fingerprint(node).await? {
+            return Ok(stored);
+        }
+        let fingerprint = Self::fingerprint(node).await?;
+        self.ask(|reply| Command::SaveFingerprint {
+            node,
+            fingerprint,
+            reply,
+        })
+        .await?;
+        Ok(fingerprint)
     }
 
-    /// Відбиток контакта: його звіряють із тим, що показує контакт, і лише тоді кличуть
-    /// [`Self::verify`].
-    #[must_use]
-    pub fn fingerprint(node: &NodeId) -> Fingerprint {
-        Fingerprint::of(node)
+    /// Рахує відбиток довільного `node_id` (Argon2id, близько 0,1 с, окремий потік): екран звірки картки
+    /// показує його, і лише тоді людина підтверджує, що слова збігаються. Той самий `node_id` поспіль не
+    /// рахується вдруге, тож наступне [`Self::add_verified_contact`] бере готовий.
+    ///
+    /// # Помилки
+    ///
+    /// [`ApiError::Node`] з [`NodeError::Crypto`]; [`ApiError::Stopped`], якщо потік обчислення впав.
+    pub async fn fingerprint(node: NodeId) -> Result<Fingerprint, ApiError> {
+        tokio::task::spawn_blocking(move || fingerprint::compute(&node))
+            .await
+            .map_err(|_| ApiError::Stopped)?
+            .map_err(|error| ApiError::Node(NodeError::Crypto(error)))
+    }
+
+    /// Відбиток запиту від незнайомого, який людина відкрила (ADR-0075, `research/crypto-v2.md` 3.5): зі
+    /// сховища, а якщо його там немає — рахується зараз і записується. Без цього виклику відбиток запиту не
+    /// рахується ніколи. Черги немає: `None`, якщо поки чекав на інше обчислення, людина відкрила ще інший
+    /// запит.
+    ///
+    /// # Помилки
+    ///
+    /// [`ApiError`]; [`NodeError::NoRequest`], якщо `node` не запит і не контакт.
+    pub async fn request_fingerprint(&self, node: NodeId) -> Result<Option<Fingerprint>, ApiError> {
+        if let Some(stored) = self.stored_fingerprint(node).await? {
+            return Ok(Some(stored));
+        }
+        let computed = tokio::task::spawn_blocking(move || fingerprint::compute_latest(&node))
+            .await
+            .map_err(|_| ApiError::Stopped)?
+            .map_err(|error| ApiError::Node(NodeError::Crypto(error)))?;
+        if let Some(fingerprint) = computed {
+            self.ask(|reply| Command::SaveFingerprint {
+                node,
+                fingerprint,
+                reply,
+            })
+            .await?;
+        }
+        Ok(computed)
+    }
+
+    async fn stored_fingerprint(&self, node: NodeId) -> Result<Option<Fingerprint>, ApiError> {
+        self.ask(|reply| Command::Fingerprint { node, reply }).await
     }
 
     /// Контакти з позначками.

@@ -243,6 +243,8 @@ pub enum Message {
     RequestDeclined(String, Result<(), dto::Failure>),
     /// Відповідь: власний відбиток.
     Mine(Result<Vec<String>, dto::Failure>),
+    /// Відповідь: відбиток відкритого запиту (порожній — людина відкрила інший).
+    RequestFingerprint(String, Result<Vec<String>, dto::Failure>),
     /// Відповідь: розмова з контактом.
     Conversation(String, Result<Vec<dto::HistoryEntry>, dto::Failure>),
     /// Відповідь: надіслано контакту.
@@ -317,6 +319,8 @@ pub enum Effect {
     LoadRequests,
     /// Прочитати повідомлення запиту.
     LoadRequestConversation(String),
+    /// Відбиток відкритого запиту: зі сховища або порахувати (ADR-0075).
+    LoadRequestFingerprint(String),
     /// Прийняти запит.
     AcceptRequest(String),
     /// Відхилити запит.
@@ -1055,6 +1059,21 @@ impl Ui {
                 }
                 Err(failure) => self.fail(failure),
             },
+            Message::RequestFingerprint(node, result) => match result {
+                Ok(words) => {
+                    if !words.is_empty()
+                        && let Some(request) = self
+                            .main
+                            .requests
+                            .iter_mut()
+                            .find(|request| request.node_id == node)
+                    {
+                        request.fingerprint = words;
+                    }
+                    Vec::new()
+                }
+                Err(failure) => self.fail(failure),
+            },
             Message::Mine(result) => match result {
                 Ok(mine) => {
                     self.main.mine = mine;
@@ -1231,7 +1250,16 @@ impl Ui {
             self.main.draft.clear();
         }
         self.main.selected = Some(node.clone());
-        vec![Effect::LoadRequestConversation(node)]
+        let mut effects = vec![Effect::LoadRequestConversation(node.clone())];
+        if self
+            .main
+            .requests
+            .iter()
+            .any(|request| request.node_id == node && request.fingerprint.is_empty())
+        {
+            effects.push(Effect::LoadRequestFingerprint(node));
+        }
+        effects
     }
 
     fn select(&mut self, node: String) -> Vec<Effect> {

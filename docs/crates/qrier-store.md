@@ -25,6 +25,7 @@
 | `Store`, `inbox` | `inbox`, `conversation`, `take_inbox` |
 | `Store`, історія й позначки | `send_recorded` (надсилання й запис тексту однією транзакцією), `mark_delivered`, `outbox`, `contact_marks`, `set_contact_marks`; `OutboxEntry`, `ContactMarks`, `OUTBOX_PERCENT`, `OUTBOX_ROW_BYTES` (ADR-0071) |
 | `Store`, запити від незнайомих | `requests`, `is_request`, `accept_request`, `decline_request`, `is_contact` (з карткою або прийнятий), `accepted` (контакти без картки), `is_declined`, `declined_at`, `remember_refused` (відкинуте перше повідомлення — лише id у `seen`); `Request`, `Refusal`, `REQUESTS_MAX`, `REQUEST_MESSAGES_MAX`, `REQUEST_BYTES_MAX`, `DECLINED_MAX`, `REQUEST_RESERVE_PERCENT` (ADR-0085) |
+| `Store`, відбитки | `fingerprint`, `set_fingerprint`; `FINGERPRINT_BYTES` (17): 132 біти Argon2id на `node_id`, сховище не знає, як їх рахують; `decline_request` видаляє рядок відхиленого (ADR-0075) |
 | `Store`, PRoPHET | `prophet`, `prophet_shared`, `set_prophet` |
 | `Store`, ACK-статистика | `hand_over_batch`, `contact_stats`; `ContactStats` (ADR-0058) |
 | `Incoming`, `Accepted` | отриманий bundle із метаданими передачі й результат прийому |
@@ -89,7 +90,7 @@
 
 ## Формати даних
 
-Схема байт-у-байт — у `src/schema_v8.sql` (базова версія 8, рішення власника 2026-11-25: кроки 1–7 одним кроком без зміни тексту), зафіксована в `tests/fixtures/schema-v8.sql`; походження таблиць — [plan-store.md](../plan-store.md) §6, ADR-0071, 0077, 0078, 0085, 0102. Параметри файлу описано в ADR-0024.
+Схема байт-у-байт — у `src/schema_v8.sql` (базова версія 8, рішення власника 2026-11-25: кроки 1–7 одним кроком без зміни тексту, плюс таблиця `fingerprints` — збережені відбитки, ADR-0075), зафіксована в `tests/fixtures/schema-v8.sql`; походження таблиць — [plan-store.md](../plan-store.md) §6, ADR-0071, 0077, 0078, 0085, 0102. Параметри файлу описано в ADR-0024.
 
 ## Тести
 

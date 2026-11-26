@@ -186,6 +186,13 @@ impl Shell {
                 },
                 move |result| Message::Conversation(node.clone(), result),
             ),
+            Effect::LoadRequestFingerprint(node) => Task::perform(
+                {
+                    let node = node.clone();
+                    async move { reply(app.request_fingerprint(&node).await) }
+                },
+                move |result| Message::RequestFingerprint(node.clone(), result),
+            ),
             Effect::AcceptRequest(node) => Task::perform(
                 {
                     let node = node.clone();

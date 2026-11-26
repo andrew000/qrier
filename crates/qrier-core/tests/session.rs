@@ -532,7 +532,7 @@ async fn core_events_and_the_end_of_the_node_reach_the_hooks() {
 async fn concurrent_set_pin_calls_are_serialized_and_never_touch_the_open_profile() {
     let w = world("session concurrent add pin", false);
     create(&w, true).await.unwrap();
-    let real = w.session.unlocked().await.unwrap().core.my_fingerprint();
+    let real = w.session.unlocked().await.unwrap().core.node_id();
     let (second, nuke) = tokio::join!(
         w.session
             .set_pin(SlotKind::Profile, pin("111111"), pin("999999")),
@@ -555,19 +555,19 @@ async fn concurrent_set_pin_calls_are_serialized_and_never_touch_the_open_profil
     }
     w.session.lock().await.unwrap();
     w.session.unlock(pin("999999")).await.unwrap();
-    let second = w.session.unlocked().await.unwrap().core.my_fingerprint();
+    let second = w.session.unlocked().await.unwrap().core.node_id();
     assert_ne!(second, real, "PIN другого профілю відкриває інший профіль");
     w.session.lock().await.unwrap();
     w.session.unlock(pin("111111")).await.unwrap();
     assert_eq!(
-        w.session.unlocked().await.unwrap().core.my_fingerprint(),
+        w.session.unlocked().await.unwrap().core.node_id(),
         real,
         "PIN першого профілю — той самий профіль"
     );
     w.session.lock().await.unwrap();
     // PIN стирання записано: він знищує профіль і відкриває новий.
     w.session.unlock(pin("000000")).await.unwrap();
-    let fresh = w.session.unlocked().await.unwrap().core.my_fingerprint();
+    let fresh = w.session.unlocked().await.unwrap().core.node_id();
     assert_ne!(fresh, real);
     w.session.lock().await.unwrap();
     assert!(matches!(

@@ -181,6 +181,19 @@ class AppModelTest {
         assertEquals(listOf(Screen.Conversations, Screen.Requests, Screen.Conversation(FakeBridge.STRANGER.nodeId)), model.state.value.stack.screens)
     }
 
+    /** Відбиток запиту рахується, лише коли запит відкрили (ADR-0075): перелік його не просить. */
+    @Test
+    fun `opening a request asks for its fingerprint and the list does not`() {
+        val bridge = FakeBridge(Phase.UNLOCKED).apply { unopened = true }
+        val model = model(bridge)
+        model.open(Screen.Requests)
+        assertEquals(null, bridge.calls["requestFingerprint"])
+        assertTrue(model.state.value.requests.single().fingerprint.isEmpty())
+        model.open(Screen.Request(FakeBridge.STRANGER.nodeId))
+        assertEquals(1, bridge.calls["requestFingerprint"])
+        assertEquals(FakeBridge.STRANGER.fingerprint, model.state.value.requests.single().fingerprint)
+    }
+
     @Test
     fun `nuking returns to the intro`() {
         val model = model(FakeBridge(Phase.UNLOCKED))

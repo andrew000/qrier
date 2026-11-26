@@ -132,7 +132,7 @@ class BindingsTest {
         assertEquals(2u * FILE_LEN to 2u * FILE_LEN, progress.last.get())
         assertTrue(vault.hasKey())
         assertEquals(Phase.UNLOCKED, node.state().phase)
-        assertEquals(6, node.myFingerprint().size)
+        assertEquals(12, node.myFingerprint().size)
         assertEquals(VaultLevel.STRONG_BOX, node.status().vault.level)
 
         node.lock()

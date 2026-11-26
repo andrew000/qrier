@@ -159,6 +159,11 @@ fn words(fingerprint: &Fingerprint) -> Vec<String> {
         .collect()
 }
 
+/// Збережений відбиток словами; порожній — ще не порахований (ADR-0075).
+fn words_of(fingerprint: Option<Fingerprint>) -> Vec<String> {
+    fingerprint.as_ref().map(words).unwrap_or_default()
+}
+
 /// Записи розмови для інтерфейсу; недопустимі послідовності UTF-8 замінюються.
 fn history_of(items: Vec<HistoryItem>) -> Vec<dto::HistoryEntry> {
     items
@@ -390,17 +395,22 @@ impl App {
             core.contacts().await?.iter().any(|c| c.node_id == node)
         };
         let expires_at = card.expires_at();
-        let mut cards = self
-            .cards
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        cards.0 += 1;
-        let token = cards.0;
-        cards.1.insert(token, card);
+        // Відбиток рахується до показу (Argon2id, частка секунди): екран звірки з'являється вже зі словами.
+        let fingerprint = words(&Core::fingerprint(node).await?);
+        let token = {
+            let mut cards = self
+                .cards
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            cards.0 += 1;
+            let token = cards.0;
+            cards.1.insert(token, card);
+            token
+        };
         Ok(dto::CardPreview {
             token,
             node_id: hex(node.as_bytes()),
-            fingerprint: words(&Core::fingerprint(&node)),
+            fingerprint,
             expires_at,
             expired: now() >= expires_at,
             known,
@@ -450,7 +460,7 @@ impl App {
             .map(|contact| dto::Contact {
                 node_id: hex(contact.node_id.as_bytes()),
                 label: contact.label,
-                fingerprint: words(&Core::fingerprint(&contact.node_id)),
+                fingerprint: words_of(contact.fingerprint),
                 verified: contact.marks.verified,
                 mutual: contact.marks.mutual,
                 heard: contact.marks.heard,
@@ -482,13 +492,25 @@ impl App {
         Ok(core.verify(node).await?)
     }
 
-    /// Власний відбиток.
+    /// Власний відбиток: дванадцять слів зі сховища (ADR-0075).
     ///
     /// # Помилки
     ///
-    /// [`Failure::State`].
+    /// [`Failure::State`], помилки ядра.
     pub async fn my_fingerprint(&self) -> Result<Vec<String>, Failure> {
-        Ok(words(&self.core().await?.core.my_fingerprint()))
+        Ok(words(&self.core().await?.core.my_fingerprint().await?))
+    }
+
+    /// Відбиток запиту, який людина відкрила (ADR-0075): зі сховища або порахований зараз і записаний.
+    /// Порожній список — людина тим часом відкрила інший запит.
+    ///
+    /// # Помилки
+    ///
+    /// [`Failure::State`], помилки ядра.
+    pub async fn request_fingerprint(&self, node: &str) -> Result<Vec<String>, Failure> {
+        let node = node_of(node)?;
+        let open = self.core().await?;
+        Ok(words_of(open.core.request_fingerprint(node).await?))
     }
 
     /// Розмова з контактом.
@@ -517,7 +539,7 @@ impl App {
             .into_iter()
             .map(|request| dto::Request {
                 node_id: hex(request.node_id.as_bytes()),
-                fingerprint: words(&request.fingerprint),
+                fingerprint: words_of(request.fingerprint),
                 messages: request.messages,
                 first_at: request.first_at,
                 last_at: request.last_at,

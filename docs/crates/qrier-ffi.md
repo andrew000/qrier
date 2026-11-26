@@ -27,8 +27,8 @@
 | `suspend create(pin: ByteArray, size, progress)` | створює й відкриває профіль; секрети — завжди в Android Keystore |
 | `suspend unlock(pin)`, `lock()`, `nuke()`, `setPin(kind, current, new)` (`PinKind.OWN` — змінити PIN відкритого профілю, ADR-0101; `SECOND_PROFILE` чи `NUKE`, ADR-0098) | життєвий цикл (`qrier_core::session`) |
 | `suspend exportCard(days)`, `inspectCard(bytes)`, `addContact(token, mutual, verified, label)` | картки під одноразовим токеном |
-| `suspend contacts()`, `setLabel`, `verify`, `myFingerprint()` | контакти |
-| `suspend conversation(node)`, `requests()`, `requestConversation`, `acceptRequest`, `declineRequest`, `send(node, text)` | розмови й запити (ADR-0085) |
+| `suspend contacts()`, `setLabel`, `verify`, `myFingerprint()` | контакти; відбиток контакта — збережений (порожній список — прийнятий запит, якого не відкривали), свій — зі сховища (ADR-0075) |
+| `suspend conversation(node)`, `requests()`, `requestConversation`, `requestFingerprint`, `acceptRequest`, `declineRequest`, `send(node, text)` | розмови й запити (ADR-0085); відбиток запиту — порожній, доки його не відкрили, `requestFingerprint` рахує й записує (ADR-0075); `inspectCard` повертає відбиток уже порахованим |
 | `suspend setPresence(passive)`, `status()` | режим і стан профілю |
 | `nearby()`, `discovery()`, `diagnostics()` | знімки без очікування |
 | `suspend benchFingerprint(progress)` | «Діагностика → Виміряти відбиток» без профілю: `FingerprintBench` (рядки `BenchRow`, SHA-256 на 64 КіБ, `text` — таблиця для файла діагностики); `qrier_core::bench` у блокувальному потоці |

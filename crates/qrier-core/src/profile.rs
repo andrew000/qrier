@@ -22,6 +22,7 @@ use rand_core::CryptoRng;
 use zeroize::Zeroizing;
 
 use crate::NodeError;
+use crate::fingerprint;
 use crate::node::{Node, NodeParams, provision};
 
 /// Найменша довжина PIN (вимога 3 `docs/plan-core.md`, ADR-0013).
@@ -189,11 +190,24 @@ pub fn create_with_progress<R: CryptoRng + ?Sized>(
     let mut store = dir.open_store(session.profile_key(), Limits::default(), now)?;
     // Ключ першого контакту виводиться (ADR-0098); випадковий ключ `provision` лягає в другу половину
     // секретів keystore лише заради незмінного формату (64 байти) і ніде не використовується.
-    let unused = provision(&mut store, rng)?;
+    let unused = provision_with_fingerprint(&mut store, rng)?;
     let node_id = store.identity()?.ok_or(NodeError::NoIdentity)?.node_id();
     store.close(now)?;
     secrets.save(&Secrets::new(&pepper, unused.as_bytes()))?;
     Ok(node_id)
+}
+
+/// Ідентичність, пул pre-key і свій відбиток (ADR-0075): відбиток рахується тут раз (Argon2id, 64 МіБ,
+/// близько 0,1 с; створення й так чекає Argon2id PIN) і далі береться зі сховища.
+fn provision_with_fingerprint<R: CryptoRng + ?Sized>(
+    store: &mut Store,
+    rng: &mut R,
+) -> Result<TagKey, CoreError> {
+    let unused = provision(store, rng)?;
+    let node_id = store.identity()?.ok_or(NodeError::NoIdentity)?.node_id();
+    let own = fingerprint::compute(&node_id).map_err(NodeError::Crypto)?;
+    store.set_fingerprint(&node_id, &own.to_bits())?;
+    Ok(unused)
 }
 
 /// Чи є за шляхом завершений профіль (без PIN і без читання вмісту): інтерфейс обирає між екранами
@@ -247,7 +261,7 @@ pub fn open<R: CryptoRng + ?Sized>(
             let mut store = open_own(&dir, &session, now)?;
             if store.identity()?.is_none() {
                 // Збій між `take_spare` і особою під час заміни: перше відкриття її доробляє.
-                provision(&mut store, rng)?;
+                provision_with_fingerprint(&mut store, rng)?;
             }
             Node::new(
                 store,
@@ -350,7 +364,7 @@ pub fn replace_other<R: CryptoRng + ?Sized>(
     // (ADR-0077). `now` на сховище не впливає.
     let mut store = dir.open_store(&key, Limits::default(), 0)?;
     if store.identity()?.is_none() {
-        provision(&mut store, rng)?;
+        provision_with_fingerprint(&mut store, rng)?;
     }
     failpoint("provision:before_close");
     store.close(0)?;

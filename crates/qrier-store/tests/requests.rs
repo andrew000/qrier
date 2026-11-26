@@ -9,9 +9,9 @@ use common::{
 use qrier_bundle::{Bundle, SizeClass};
 use qrier_crypto::{CryptoError, IdentityKeys, NodeId, PreKeyBundle, PreKeyPool, Session, TagKey};
 use qrier_store::{
-    ContactMarks, DECLINED_MAX, Delivery, InboxItem, Limits, ProfileDir, REQUEST_BYTES_MAX,
-    REQUEST_MESSAGES_MAX, REQUEST_RESERVE_PERCENT, REQUESTS_MAX, Refusal, Request, Store,
-    StoreError,
+    ContactMarks, DECLINED_MAX, Delivery, FINGERPRINT_BYTES, InboxItem, Limits, ProfileDir,
+    REQUEST_BYTES_MAX, REQUEST_MESSAGES_MAX, REQUEST_RESERVE_PERCENT, REQUESTS_MAX, Refusal,
+    Request, Store, StoreError,
 };
 
 const FILE_LEN: u64 = 4 * 1024 * 1024;
@@ -570,6 +570,10 @@ fn decline_removes_prophet_handoffs_stats_and_outbox_of_the_stranger() {
     assert_eq!(count(&w, "handoffs", "contact_node_id"), "1");
     assert_eq!(count(&w, "contact_stats", "contact_node_id"), "1");
     assert_eq!(count(&w, "outbox", "peer"), "1");
+    w.store
+        .set_fingerprint(&node, &[5; FINGERPRINT_BYTES])
+        .unwrap();
+    assert_eq!(count(&w, "fingerprints", "node_id"), "1");
 
     w.store.decline_request(&node, NOW + 1).unwrap();
     for (table, column) in [
@@ -577,6 +581,7 @@ fn decline_removes_prophet_handoffs_stats_and_outbox_of_the_stranger() {
         ("handoffs", "contact_node_id"),
         ("contact_stats", "contact_node_id"),
         ("outbox", "peer"),
+        ("fingerprints", "node_id"),
     ] {
         assert_eq!(count(&w, table, column), "0", "{table}");
     }
@@ -715,4 +720,30 @@ fn an_evicted_and_forgotten_sender_can_become_a_request_again() {
             .any(|request| request.node_id == alice.node())
     );
     assert_eq!(received(&w.store, &alice.node()), 1);
+}
+
+/// Відбиток зберігається за `node_id` і замінюється тим самим ключем; чужого не видно (ADR-0075).
+#[test]
+fn fingerprints_are_stored_by_node_id() {
+    let mut w = world("fingerprints");
+    let node = NodeId::from_bytes([7; 32]);
+    assert_eq!(w.store.fingerprint(&node).unwrap(), None);
+    w.store
+        .set_fingerprint(&node, &[1; FINGERPRINT_BYTES])
+        .unwrap();
+    assert_eq!(
+        w.store.fingerprint(&node).unwrap(),
+        Some([1; FINGERPRINT_BYTES])
+    );
+    w.store
+        .set_fingerprint(&node, &[2; FINGERPRINT_BYTES])
+        .unwrap();
+    assert_eq!(
+        w.store.fingerprint(&node).unwrap(),
+        Some([2; FINGERPRINT_BYTES])
+    );
+    assert_eq!(
+        w.store.fingerprint(&NodeId::from_bytes([8; 32])).unwrap(),
+        None
+    );
 }

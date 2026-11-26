@@ -79,7 +79,7 @@ pub struct CardPreview {
     pub token: u64,
     /// `node_id`, hex.
     pub node_id: String,
-    /// Відбиток із шести слів.
+    /// Відбиток із дванадцяти слів, порахований до показу (ADR-0075).
     pub fingerprint: Vec<String>,
     /// Коли картка перестає діяти, секунди Unix.
     pub expires_at: u64,
@@ -96,7 +96,7 @@ pub struct Contact {
     pub node_id: String,
     /// Мітка, яку дав користувач.
     pub label: Option<String>,
-    /// Відбиток.
+    /// Збережений відбиток; порожній — прийнятий запит, якого так і не відкрили.
     pub fingerprint: Vec<String>,
     /// Відбиток звірено.
     pub verified: bool,
@@ -111,7 +111,7 @@ pub struct Contact {
 pub struct Request {
     /// `node_id` відправника, hex.
     pub node_id: String,
-    /// Відбиток відправника.
+    /// Збережений відбиток відправника; порожній, доки запит не відкрили (`request_fingerprint`).
     pub fingerprint: Vec<String>,
     /// Скільки повідомлень.
     pub messages: u64,

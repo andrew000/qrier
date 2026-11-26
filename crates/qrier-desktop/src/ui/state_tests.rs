@@ -40,7 +40,7 @@ fn contact(node: &str, label: Option<&str>) -> dto::Contact {
     dto::Contact {
         node_id: node.to_owned(),
         label: label.map(str::to_owned),
-        fingerprint: vec!["a".to_owned(); 6],
+        fingerprint: vec!["a".to_owned(); 12],
         verified: false,
         mutual: false,
         heard: false,
@@ -578,7 +578,7 @@ fn cards_go_through_preview_to_a_selected_contact() {
     let mut card = dto::CardPreview {
         token: 4,
         node_id: "cc".to_owned(),
-        fingerprint: vec!["w".to_owned(); 6],
+        fingerprint: vec!["w".to_owned(); 12],
         expires_at: 1,
         expired: true,
         known: false,
@@ -935,7 +935,7 @@ fn firewall_details_expand_in_the_window_and_collapse_on_lock() {
 fn request(node: &str, messages: u64) -> dto::Request {
     dto::Request {
         node_id: node.to_owned(),
-        fingerprint: vec!["слово".to_owned(); 6],
+        fingerprint: vec!["слово".to_owned(); 12],
         messages,
         first_at: 1,
         last_at: 2,
@@ -996,6 +996,37 @@ fn a_request_opens_without_a_composer_and_accepting_opens_the_chat() {
     assert!(
         ui.selected_request().is_none(),
         "розмова — не запит, хоч список ще не перечитано"
+    );
+}
+
+/// Відбиток запиту рахується лише тоді, коли запит відкрили (ADR-0075): без нього перелік показує
+/// «Невідомий відправник», відкриття просить відбиток, а відповідь — лише для свого запиту й не порожня.
+#[test]
+fn opening_a_request_without_a_fingerprint_asks_for_it() {
+    let (mut ui, _) = unlocked();
+    let mut unopened = request("rr", 1);
+    unopened.fingerprint.clear();
+    ui.update(Message::Requests(Ok(vec![unopened, request("ss", 1)])));
+    assert_eq!(
+        ui.update(Message::SelectRequest("rr".to_owned())),
+        vec![
+            Effect::LoadRequestConversation("rr".to_owned()),
+            Effect::LoadRequestFingerprint("rr".to_owned())
+        ]
+    );
+    // Людина відкрила інший запит, поки рахувалося: порожня відповідь нічого не змінює.
+    ui.update(Message::RequestFingerprint("rr".to_owned(), Ok(Vec::new())));
+    assert!(ui.selected_request().unwrap().fingerprint.is_empty());
+    let words = vec!["word".to_owned(); 12];
+    ui.update(Message::RequestFingerprint(
+        "rr".to_owned(),
+        Ok(words.clone()),
+    ));
+    assert_eq!(ui.selected_request().unwrap().fingerprint, words);
+    // Запит із відбитком його не просить.
+    assert_eq!(
+        ui.update(Message::SelectRequest("ss".to_owned())),
+        vec![Effect::LoadRequestConversation("ss".to_owned())]
     );
 }
 
