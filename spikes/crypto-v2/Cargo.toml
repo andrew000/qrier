@@ -1,0 +1,28 @@
+# Дослідницький код гілки research-crypto-v2 (docs/research/crypto-v2.md): поза робочим простором,
+# у продукт не потрапляє. Версії ml-kem, x25519-dalek, sha3, sha2, blake3, argon2 — ті самі, що в Cargo.lock.
+[package]
+name = "crypto-v2-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+x-wing = { version = "=0.1.1", features = ["zeroize"] }
+ml-kem = { version = "=0.3.4", default-features = false, features = ["hazmat", "zeroize"] }
+x25519-dalek = { version = "=3.0.0", features = ["static_secrets"] }
+sha3 = { version = "=0.12.0" }
+shake = { version = "=0.1.0" }
+sha2 = { version = "=0.11.1", features = ["zeroize"] }
+blake3 = { version = "=1.8.7", features = ["zeroize"] }
+argon2 = { version = "=0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+getrandom = { version = "=0.4.3", features = ["sys_rng"] }
+rand_core = { version = "=0.10.1" }
+qrier-crypto = { path = "../../crates/qrier-crypto" }
+
+[dev-dependencies]
+hkdf = { version = "=0.13.0" }
+hmac = { version = "=0.13.0" }
+curve25519-dalek = { version = "=5.0.0" }
+serde_json = { version = "=1.0.154" }
