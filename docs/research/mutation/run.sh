@@ -124,7 +124,10 @@ build_tests() {
     fi
     # Шляхи тестів — із JSON-повідомлень Cargo (stdout), діагностика — у BUILD_LOG (stderr; ADR-0091).
     local json="$TEST_TMP.build.json"
-    BUILD_LOG="$(timeout "$BUILD_TIMEOUT" cargo test --config 'profile.dev.package."*".opt-level=2' -p "$1" "${features[@]}" --locked --lib --tests --no-run --message-format=json-render-diagnostics 2>&1 > "$json")" || status=$?
+    # Без налагоджувальної інформації (вимога власника 2026-11-26 стежити за місцем): прогону вона не потрібна, а
+    # саме вона робить тестові програми важкими (qrier-desktop — ~500 МіБ кожна). Кожна мутація переписує їх
+    # наново, і віртуальний диск Docker ріс від сумарного обсягу записаного, а не від того, що лишається.
+    BUILD_LOG="$(timeout "$BUILD_TIMEOUT" cargo test --config 'profile.dev.package."*".opt-level=2' --config profile.dev.debug=0 -p "$1" "${features[@]}" --locked --lib --tests --no-run --message-format=json-render-diagnostics 2>&1 > "$json")" || status=$?
     EXES="$(python3 tools/cargo-artifacts.py "$json" tests "$1" || true)"
     return "$status"
 }
