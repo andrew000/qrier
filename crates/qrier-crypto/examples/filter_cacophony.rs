@@ -10,8 +10,8 @@ use std::{env, fs};
 use serde_json::{Value, json};
 
 const PROTOCOLS: [&str; 2] = [
-    "Noise_XX_25519_ChaChaPoly_BLAKE2s",
-    "Noise_IK_25519_ChaChaPoly_BLAKE2s",
+    "Noise_XX_25519_ChaChaPoly_SHA256",
+    "Noise_IK_25519_ChaChaPoly_SHA256",
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {

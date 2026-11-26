@@ -35,10 +35,17 @@ fn setup(k: u32, label: &[u8]) -> Pair {
     let mut pool = PreKeyPool::new(&mut rng);
     let tag_key = TagKey::generate(&mut rng);
     let prekey = pool.generate_one_time(&mut rng).unwrap();
-    let card = PreKeyBundle::create(&bob, &prekey, &tag_key, NOW + 1, &mut rng)
-        .unwrap()
-        .verify(NOW)
-        .unwrap();
+    let card = PreKeyBundle::create(
+        &bob,
+        &prekey,
+        &tag_key,
+        &TagKey::from_bytes(&[0x52; 32]),
+        NOW + 1,
+        &mut rng,
+    )
+    .unwrap()
+    .verify(NOW)
+    .unwrap();
     let config = SessionConfig {
         kem_every_k: k,
         ..SessionConfig::default()
@@ -124,10 +131,17 @@ fn next_overhead_matches_every_message_for_all_k_and_phases() {
             let mut pool = PreKeyPool::new(&mut rng);
             let tag_key = TagKey::generate(&mut rng);
             let prekey = pool.generate_one_time(&mut rng).unwrap();
-            let card = PreKeyBundle::create(&bob, &prekey, &tag_key, NOW + 1, &mut rng)
-                .unwrap()
-                .verify(NOW)
-                .unwrap();
+            let card = PreKeyBundle::create(
+                &bob,
+                &prekey,
+                &tag_key,
+                &TagKey::from_bytes(&[0x52; 32]),
+                NOW + 1,
+                &mut rng,
+            )
+            .unwrap()
+            .verify(NOW)
+            .unwrap();
             let config = SessionConfig {
                 kem_every_k: k,
                 ..SessionConfig::default()
@@ -183,10 +197,17 @@ fn tags_follow_the_session_phase() {
     let mut pool = PreKeyPool::new(&mut rng);
     let bob_card_key = TagKey::generate(&mut rng);
     let prekey = pool.generate_one_time(&mut rng).unwrap();
-    let card = PreKeyBundle::create(&bob, &prekey, &bob_card_key, NOW + 1, &mut rng)
-        .unwrap()
-        .verify(NOW)
-        .unwrap();
+    let card = PreKeyBundle::create(
+        &bob,
+        &prekey,
+        &bob_card_key,
+        &TagKey::from_bytes(&[0x52; 32]),
+        NOW + 1,
+        &mut rng,
+    )
+    .unwrap()
+    .verify(NOW)
+    .unwrap();
     let config = SessionConfig::default();
     let mut a =
         Session::initiate(&alice, &card, config, SenderForm::FullIdentity, &mut rng).unwrap();
@@ -520,7 +541,7 @@ fn overhead_by_k() {
             sizes.push(wire.len());
         }
         let count = |value: usize| sizes.iter().filter(|&&size| size == value).count();
-        let (plain, ek, ct, both) = (99, 99 + 1184, 99 + 1088, 99 + 2272);
+        let (plain, ek, ct, both) = (99, 99 + 1216, 99 + 1120, 99 + 2336);
         assert_eq!(
             count(plain) + count(ek) + count(ct) + count(both),
             CHAINS,
@@ -543,7 +564,7 @@ fn overhead_by_k() {
 fn first_message_sizes() {
     for (form, expected) in [
         (SenderForm::NodeIdOnly, 2442),
-        (SenderForm::FullIdentity, 5610),
+        (SenderForm::FullIdentity, 5642),
     ] {
         let mut rng = TestRng::new(b"first size");
         let alice = IdentityKeys::generate(&mut rng);
@@ -551,10 +572,17 @@ fn first_message_sizes() {
         let mut pool = PreKeyPool::new(&mut rng);
         let tag_key = TagKey::generate(&mut rng);
         let prekey = pool.generate_one_time(&mut rng).unwrap();
-        let card = PreKeyBundle::create(&bob, &prekey, &tag_key, NOW + 1, &mut rng)
-            .unwrap()
-            .verify(NOW)
-            .unwrap();
+        let card = PreKeyBundle::create(
+            &bob,
+            &prekey,
+            &tag_key,
+            &TagKey::from_bytes(&[0x52; 32]),
+            NOW + 1,
+            &mut rng,
+        )
+        .unwrap()
+        .verify(NOW)
+        .unwrap();
         let mut session =
             Session::initiate(&alice, &card, SessionConfig::default(), form, &mut rng).unwrap();
         let wire = session.encrypt(b"", AAD, &mut rng).unwrap();

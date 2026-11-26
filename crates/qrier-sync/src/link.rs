@@ -2,11 +2,11 @@
 //!
 //! Noise дає шифрування під класичним ключем. Далі один обмін гібридним KEM (ADR-0037): ініціатор
 //! надсилає ефемерний ключ, відповідач ciphertext, і обидва напрямки переходять на ключі, виведені з
-//! `handshake_hash ‖ ss` (ADR-0015). Відповідач міняє ключі одразу після запису `PqResp`, ініціатор
+//! `HKDF(salt = handshake_hash, ikm = ss)` (ADR-0015; рішення власника 2026-11-25). Відповідач міняє ключі одразу після запису `PqResp`, ініціатор
 //! одразу після читання, а до цього ініціатор нічого не надсилає. Тому наступне повідомлення кожної
 //! сторони вже йде під новим ключем, а `PqResp` ще під старим.
 
-use qrier_crypto::kdf::derive_key;
+use qrier_crypto::kdf::hkdf;
 use qrier_crypto::{
     CryptoError, HybridCiphertext, HybridKemPublicKey, HybridKemSecretKey, InitiatorPattern,
     LinkKey, NoiseHandshake, NoisePrologue, NoiseTransport, ResponderPattern, SharedSecret,
@@ -18,12 +18,26 @@ use crate::SyncError;
 use crate::framing::MAX_NOISE_MESSAGE;
 use crate::wire::Message;
 
-/// Версія протокола зустрічі. Входить до `prologue`, тому розбіжність дає збій рукостискання.
-pub const PROTOCOL_VERSION: u16 = 1;
+/// Версія протокола зустрічі. Входить до `prologue`, тому розбіжність дає збій рукостискання. Версія 2 —
+/// Noise на SHA-256, X-Wing і HKDF (рішення власника 2026-11-25); з вузлом версії 1 рукостискання не
+/// вдається.
+pub const PROTOCOL_VERSION: u16 = 2;
 
-const CONTEXT_I2R: &str = "qrier 2026-11-06 link-rekey i2r v1";
-const CONTEXT_R2I: &str = "qrier 2026-11-06 link-rekey r2i v1";
-const CONTEXT_BINDING: &str = "qrier 2026-11-06 link-binding v1";
+const CONTEXT_I2R: &str = "qrier 2026-11-25 link-i2r v1";
+const CONTEXT_R2I: &str = "qrier 2026-11-25 link-r2i v1";
+const CONTEXT_BINDING: &str = "qrier 2026-11-25 link-binding v1";
+
+/// `HKDF(salt = handshake_hash, ikm = ss, info = context)`, 32 байти.
+fn link_key(handshake_hash: &[u8; 32], ss: &SharedSecret, context: &str) -> Zeroizing<[u8; 32]> {
+    let mut key = Zeroizing::new([0u8; 32]);
+    hkdf(
+        handshake_hash,
+        &[ss.as_bytes()],
+        &[context.as_bytes()],
+        &mut key[..],
+    );
+    key
+}
 
 /// Роль у зустрічі.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,14 +58,14 @@ pub struct LinkKeys {
     pub binding: Zeroizing<[u8; 32]>,
 }
 
-/// Виводить ключі після PQ-rekey. `ss` уже прив'язує обидва ciphertext і ключі KEM (ADR-0002).
+/// Виводить ключі після PQ-rekey: `HKDF(salt = handshake_hash, ikm = ss, info = мітка)`. `ss` — секрет X-Wing
+/// (ADR-0002); хеш рукостискання прив'язує ключі до цього лінка.
 #[must_use]
 pub fn derive_link_keys(handshake_hash: &[u8; 32], ss: &SharedSecret) -> LinkKeys {
-    let parts: [&[u8]; 2] = [handshake_hash, ss.as_bytes()];
     LinkKeys {
-        initiator: derive_key(CONTEXT_I2R, &parts),
-        responder: derive_key(CONTEXT_R2I, &parts),
-        binding: derive_key(CONTEXT_BINDING, &parts),
+        initiator: link_key(handshake_hash, ss, CONTEXT_I2R),
+        responder: link_key(handshake_hash, ss, CONTEXT_R2I),
+        binding: link_key(handshake_hash, ss, CONTEXT_BINDING),
     }
 }
 

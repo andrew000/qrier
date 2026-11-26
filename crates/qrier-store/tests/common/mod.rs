@@ -277,10 +277,25 @@ pub fn node_keys(label: &[u8]) -> Keys {
     let tag_key = TagKey::generate(&mut rng);
     let expires = NOW + 10 * 365 * 86_400;
     let one_time = pool.generate_one_time(&mut rng).unwrap();
-    let one_time_card = PreKeyBundle::create(&me, &one_time, &tag_key, expires, &mut rng).unwrap();
+    let one_time_card = PreKeyBundle::create(
+        &me,
+        &one_time,
+        &tag_key,
+        &TagKey::from_bytes(&[0x52; 32]),
+        expires,
+        &mut rng,
+    )
+    .unwrap();
     let last_resort = pool.last_resort_public();
-    let last_resort_card =
-        PreKeyBundle::create(&me, &last_resort, &tag_key, expires, &mut rng).unwrap();
+    let last_resort_card = PreKeyBundle::create(
+        &me,
+        &last_resort,
+        &tag_key,
+        &TagKey::from_bytes(&[0x52; 32]),
+        expires,
+        &mut rng,
+    )
+    .unwrap();
     Keys {
         me,
         pool,

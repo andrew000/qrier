@@ -708,7 +708,7 @@ fn proofs_and_bundles_move_in_the_same_meeting() {
 #[test]
 fn channel_bundle_goes_through_proof_of_work() {
     let (mut session, mut peer) = stranger(STREAM, b"pow", 0);
-    let item = common::store_common::bundle_of_kind(Spec::new(1, 1), Kind::Channel);
+    let item = common::store_common::bundle_of_kind(Spec::new(2, 1), Kind::Channel);
     peer.send(&mut session, &whole(0, &item));
     let mut store = FakeStore {
         pow_valid: true,
@@ -730,7 +730,7 @@ fn channel_bundle_goes_through_proof_of_work() {
 #[test]
 fn wrong_proof_of_work_is_refused_with_a_violation() {
     let (mut session, mut peer) = stranger(STREAM, b"bad pow", 0);
-    let item = common::store_common::bundle_of_kind(Spec::new(1, 1), Kind::Channel);
+    let item = common::store_common::bundle_of_kind(Spec::new(2, 1), Kind::Channel);
     peer.send(&mut session, &whole(0, &item));
     FakeStore::default().serve(&mut session, &mut TestRng::new(b"serve"));
     assert_eq!(session.violations(), 1);
@@ -752,7 +752,7 @@ fn wrong_proof_of_work_is_refused_with_a_violation() {
 fn execute_checks_proof_of_work_with_policy_parameters() {
     let mut node = node("pow execute");
     let policy = qrier_sync::EvenSpray::default();
-    let item = common::store_common::bundle_of_kind(Spec::new(1, 1), Kind::Channel);
+    let item = common::store_common::bundle_of_kind(Spec::new(2, 1), Kind::Channel);
     let reply = qrier_sync::execute(
         &mut node.store,
         Command::VerifyPow {

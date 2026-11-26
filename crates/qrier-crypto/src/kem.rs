@@ -1,42 +1,51 @@
-//! Гібридний KEM: X25519 + ML-KEM-768 з комбайнером на BLAKE3.
+//! Ключі ідентичності й pre-key: X-Wing для конфіденційності ([`crate::xwing`]) і окремий статичний ключ
+//! X25519 для deniable-автентифікації ініціатора (рішення власника 2026-11-25, питання 1 дослідження
+//! `docs/research/crypto-v2.md`). Ключі розділені: X25519 усередині X-Wing ніде поза X-Wing не
+//! використовується.
 //!
-//! Спільний секрет виводиться з обох секретів, обох ciphertext і обох публічних ключів
-//! (ADR-0002, `docs/protocol/crypto.md`). Запасного шляху немає: комбайнер приймає обидва
-//! секрети як обов'язкові масиви, а будь-який виявлений збій компонента є помилкою.
+//! ```text
+//! AuthKemPublicKey = xwing_ek (1216) ‖ auth_x25519 (32)          // 1248
+//! AuthKemSecretKey = xwing_seed (32) ‖ auth_x25519_seed (32)     // 64
+//! ```
 //!
-//! **Неявне відхилення.** ML-KEM не повертає помилки на підмінений ciphertext: FIPS 203
-//! виводить псевдовипадковий ключ. Тому успіх [`HybridKemSecretKey::decapsulate`] не доводить
-//! автентичності ciphertext. Підміна виявляється на наступному кроці: AEAD на виведеному
-//! ключі завершиться помилкою [`CryptoError::Aead`].
+//! Тут же — обмін X25519 з перевіркою з обох боків і допоміжні функції PQ-кроку ratchet на X-Wing.
 
 use core::fmt;
 
-use ml_kem::{
-    Ciphertext, Decapsulate, DecapsulationKey, Encapsulate, EncapsulationKey, Key, KeyExport,
-    MlKem768, Seed,
-};
 use rand_core::CryptoRng;
-use x25519_dalek::{EphemeralSecret, PublicKey as X25519Public, StaticSecret};
-use zeroize::{Zeroize, Zeroizing};
+use x25519_dalek::{PublicKey as X25519Public, StaticSecret};
+use zeroize::Zeroizing;
 
 use crate::CryptoError;
-use crate::kdf::{CONTEXT_HYBRID_KEM, derive_key};
+use crate::xwing::{
+    HybridCiphertext, HybridKemPublicKey, HybridKemSecretKey, SharedSecret, check_x25519_public,
+};
 
-pub(crate) const X25519_LEN: usize = 32;
-pub(crate) const ML_KEM_EK_LEN: usize = 1184;
-pub(crate) const ML_KEM_CT_LEN: usize = 1088;
-pub(crate) const ML_KEM_SEED_LEN: usize = 64;
+pub use crate::xwing::X25519_LEN;
 
-/// Публічний ключ X25519 для секретного.
+/// Довжина відкритого ключа X-Wing у заголовку ratchet.
+pub(crate) const XWING_EK_LEN: usize = HybridKemPublicKey::LEN;
+/// Довжина шифротексту X-Wing у заголовку ratchet.
+pub(crate) const XWING_CT_LEN: usize = HybridCiphertext::LEN;
+/// Довжина зерна X-Wing у стані ratchet.
+pub(crate) const XWING_SEED_LEN: usize = HybridKemSecretKey::SEED_LEN;
+
+/// Відкритий ключ X25519 для секретного.
 pub(crate) fn x25519_public(secret: &[u8; X25519_LEN]) -> [u8; X25519_LEN] {
     X25519Public::from(&StaticSecret::from(*secret)).to_bytes()
 }
 
-/// Обмін X25519 із перевіркою нульового результату (RFC 7748 §6.1).
+/// Обмін X25519. Чужий ключ має бути канонічним і не малого порядку ([`check_x25519_public`]), а
+/// нульовий результат — помилка (RFC 7748 §6.1): обидва боки відмовляють однаково.
+///
+/// # Помилки
+///
+/// [`CryptoError::InvalidKey`] за поганого ключа, [`CryptoError::KemFailure`] за нульового результату.
 pub(crate) fn x25519_dh(
     secret: &[u8; X25519_LEN],
     public: &[u8; X25519_LEN],
 ) -> Result<Zeroizing<[u8; 32]>, CryptoError> {
+    check_x25519_public(public)?;
     let shared = StaticSecret::from(*secret).diffie_hellman(&X25519Public::from(*public));
     if shared.was_contributory() {
         Ok(Zeroizing::new(*shared.as_bytes()))
@@ -45,340 +54,175 @@ pub(crate) fn x25519_dh(
     }
 }
 
-/// Розбирає ключ інкапсуляції з перевіркою модуля FIPS 203 §7.2.
-fn ml_kem_encapsulation_key(
-    ek: &[u8; ML_KEM_EK_LEN],
-) -> Result<EncapsulationKey<MlKem768>, CryptoError> {
-    let array = Key::<EncapsulationKey<MlKem768>>::try_from(&ek[..])
-        .map_err(|_| CryptoError::InvalidEncoding)?;
-    EncapsulationKey::<MlKem768>::new(&array).map_err(|_| CryptoError::InvalidKey)
+/// Відкритий ключ X-Wing із зерна (PQ-крок ratchet).
+pub(crate) fn xwing_ek_from_seed(seed: &[u8; XWING_SEED_LEN]) -> [u8; XWING_EK_LEN] {
+    HybridKemSecretKey::from_seed(seed).public_key().to_bytes()
 }
 
-/// Перевіряє ключ інкапсуляції ML-KEM, отриманий від співрозмовника.
-pub(crate) fn ml_kem_check_ek(ek: &[u8; ML_KEM_EK_LEN]) -> Result<(), CryptoError> {
-    ml_kem_encapsulation_key(ek).map(|_| ())
+/// Перевіряє відкритий ключ X-Wing від співрозмовника.
+pub(crate) fn xwing_check_ek(ek: &[u8; XWING_EK_LEN]) -> Result<(), CryptoError> {
+    HybridKemPublicKey::from_bytes(ek).map(|_| ())
 }
 
-/// Ключ інкапсуляції ML-KEM для зерна.
-pub(crate) fn ml_kem_ek_from_seed(seed: &[u8; ML_KEM_SEED_LEN]) -> [u8; ML_KEM_EK_LEN] {
-    let dk = DecapsulationKey::<MlKem768>::from_seed(Seed::from(*seed));
-    dk.encapsulation_key().to_bytes().into()
-}
-
-/// Інкапсуляція ML-KEM на байти ключа.
-pub(crate) fn ml_kem_encapsulate<R: CryptoRng + ?Sized>(
-    ek: &[u8; ML_KEM_EK_LEN],
+/// Інкапсуляція X-Wing на байти ключа.
+pub(crate) fn xwing_encapsulate<R: CryptoRng + ?Sized>(
+    ek: &[u8; XWING_EK_LEN],
     rng: &mut R,
-) -> Result<([u8; ML_KEM_CT_LEN], Zeroizing<[u8; 32]>), CryptoError> {
-    let (ct, mut shared) = ml_kem_encapsulation_key(ek)?.encapsulate_with_rng(rng);
-    let mut bytes = Zeroizing::new([0u8; 32]);
-    bytes.copy_from_slice(&shared);
-    shared.as_mut_slice().zeroize();
-    Ok((ct.into(), bytes))
+) -> Result<([u8; XWING_CT_LEN], SharedSecret), CryptoError> {
+    let (ct, shared) = HybridKemPublicKey::from_bytes(ek)?.encapsulate(rng)?;
+    Ok((ct.to_bytes(), shared))
 }
 
-/// Декапсуляція ML-KEM за зерном. Підміна `ct` не дає помилки: див. опис модуля.
-pub(crate) fn ml_kem_decapsulate(
-    seed: &[u8; ML_KEM_SEED_LEN],
-    ct: &[u8; ML_KEM_CT_LEN],
-) -> Zeroizing<[u8; 32]> {
-    let dk = DecapsulationKey::<MlKem768>::from_seed(Seed::from(*seed));
-    let mut shared = dk.decapsulate(&Ciphertext::<MlKem768>::from(*ct));
-    let mut bytes = Zeroizing::new([0u8; 32]);
-    bytes.copy_from_slice(&shared);
-    shared.as_mut_slice().zeroize();
-    bytes
+/// Декапсуляція X-Wing за зерном.
+pub(crate) fn xwing_decapsulate(
+    seed: &[u8; XWING_SEED_LEN],
+    ct: &[u8; XWING_CT_LEN],
+) -> Result<SharedSecret, CryptoError> {
+    HybridKemSecretKey::from_seed(seed).decapsulate(&HybridCiphertext::from_bytes(ct)?)
 }
 
-/// Спільний секрет гібридного KEM. Очищається при знищенні; копіювання заборонено.
-///
-/// ```compile_fail
-/// fn requires_clone<T: Clone>() {}
-/// requires_clone::<qrier_crypto::kem::SharedSecret>();
-/// ```
-pub struct SharedSecret(Zeroizing<[u8; 32]>);
-
-impl SharedSecret {
-    /// Байти секрету.
-    #[must_use]
-    pub fn as_bytes(&self) -> &[u8; 32] {
-        &self.0
-    }
-}
-
-impl fmt::Debug for SharedSecret {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("SharedSecret([REDACTED])")
-    }
-}
-
-/// Комбайнер гібридного KEM.
-///
-/// Усі поля мають фіксовану довжину, тому їхня конкатенація ін'єктивна.
-pub(crate) fn combine(
-    ss_m: &[u8; 32],
-    ss_x: &[u8; 32],
-    ct_m: &[u8; ML_KEM_CT_LEN],
-    ct_x: &[u8; X25519_LEN],
-    ek_m: &[u8; ML_KEM_EK_LEN],
-    pk_x: &[u8; X25519_LEN],
-) -> SharedSecret {
-    SharedSecret(derive_key(
-        CONTEXT_HYBRID_KEM,
-        &[ss_m, ss_x, ct_m, ct_x, ek_m, pk_x],
-    ))
-}
-
-/// Гібридний публічний ключ: X25519 (32 байти) і ключ інкапсуляції ML-KEM-768 (1184 байти).
-#[derive(Clone)]
-pub struct HybridKemPublicKey {
-    x: [u8; X25519_LEN],
-    ek_bytes: [u8; ML_KEM_EK_LEN],
-    ek: EncapsulationKey<MlKem768>,
-}
-
-impl HybridKemPublicKey {
-    /// Довжина закодованого ключа.
-    pub const LEN: usize = X25519_LEN + ML_KEM_EK_LEN;
-
-    /// Публічний ключ X25519.
-    pub(crate) const fn x25519_bytes(&self) -> &[u8; X25519_LEN] {
-        &self.x
-    }
-
-    /// Розбирає ключ. Ключ ML-KEM проходить перевірку модуля FIPS 203 §7.2.
-    ///
-    /// # Помилки
-    ///
-    /// [`CryptoError::InvalidEncoding`] за неправильної довжини, [`CryptoError::InvalidKey`],
-    /// якщо ключ ML-KEM не пройшов перевірку.
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
-        let bytes: &[u8; Self::LEN] = bytes.try_into().map_err(|_| CryptoError::InvalidEncoding)?;
-        let (x, ek_bytes) = bytes.split_at(X25519_LEN);
-        let ek_array = Key::<EncapsulationKey<MlKem768>>::try_from(ek_bytes)
-            .map_err(|_| CryptoError::InvalidEncoding)?;
-        let ek =
-            EncapsulationKey::<MlKem768>::new(&ek_array).map_err(|_| CryptoError::InvalidKey)?;
-        Ok(Self {
-            x: x.try_into().map_err(|_| CryptoError::InvalidEncoding)?,
-            ek_bytes: ek_bytes
-                .try_into()
-                .map_err(|_| CryptoError::InvalidEncoding)?,
-            ek,
-        })
-    }
-
-    /// Кодує ключ: `x25519 ‖ ek`.
-    #[must_use]
-    pub fn to_bytes(&self) -> [u8; Self::LEN] {
-        let mut out = [0u8; Self::LEN];
-        out[..X25519_LEN].copy_from_slice(&self.x);
-        out[X25519_LEN..].copy_from_slice(&self.ek_bytes);
-        out
-    }
-
-    /// Інкапсулює новий спільний секрет.
-    ///
-    /// Обидва компоненти обчислюються завжди, а результат перевірки X25519 застосовується
-    /// після них.
-    ///
-    /// # Помилки
-    ///
-    /// [`CryptoError::KemFailure`], якщо ключ X25519 є точкою малого порядку.
-    pub fn encapsulate<R: CryptoRng + ?Sized>(
-        &self,
-        rng: &mut R,
-    ) -> Result<(HybridCiphertext, SharedSecret), CryptoError> {
-        let ephemeral = EphemeralSecret::random_from_rng(rng);
-        let ct_x = X25519Public::from(&ephemeral);
-        let dh = ephemeral.diffie_hellman(&X25519Public::from(self.x));
-        let contributory = dh.was_contributory();
-
-        let (ct_m, ss_m) = self.ek.encapsulate_with_rng(rng);
-        let mut ss_m: [u8; 32] = ss_m.into();
-        let ct_m: [u8; ML_KEM_CT_LEN] = ct_m.into();
-        let ct_x = ct_x.to_bytes();
-
-        let result = if contributory {
-            let shared = combine(&ss_m, dh.as_bytes(), &ct_m, &ct_x, &self.ek_bytes, &self.x);
-            Ok((HybridCiphertext { x: ct_x, m: ct_m }, shared))
-        } else {
-            Err(CryptoError::KemFailure)
-        };
-        ss_m.zeroize();
-        result
-    }
-}
-
-impl PartialEq for HybridKemPublicKey {
-    fn eq(&self, other: &Self) -> bool {
-        self.x == other.x && self.ek_bytes == other.ek_bytes
-    }
-}
-
-impl Eq for HybridKemPublicKey {}
-
-impl fmt::Debug for HybridKemPublicKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("HybridKemPublicKey").finish_non_exhaustive()
-    }
-}
-
-/// Гібридний ciphertext: ефемерний ключ X25519 (32 байти) і ciphertext ML-KEM-768 (1088 байтів).
+/// Відкритий ключ ідентичності чи pre-key: X-Wing і окремий ключ X25519 автентифікації.
 #[derive(Clone, PartialEq, Eq)]
-pub struct HybridCiphertext {
-    x: [u8; X25519_LEN],
-    m: [u8; ML_KEM_CT_LEN],
+pub struct AuthKemPublicKey {
+    kem: HybridKemPublicKey,
+    auth: [u8; X25519_LEN],
 }
 
-impl HybridCiphertext {
-    /// Довжина закодованого ciphertext.
-    pub const LEN: usize = X25519_LEN + ML_KEM_CT_LEN;
+impl AuthKemPublicKey {
+    /// Довжина закодованого ключа.
+    pub const LEN: usize = HybridKemPublicKey::LEN + X25519_LEN;
 
-    /// Розбирає ciphertext.
+    /// Розбирає ключ: X-Wing перевіряє [`HybridKemPublicKey::from_bytes`], ключ автентифікації —
+    /// [`check_x25519_public`].
     ///
     /// # Помилки
     ///
-    /// [`CryptoError::InvalidEncoding`] за неправильної довжини.
+    /// [`CryptoError::InvalidEncoding`] за неправильної довжини, [`CryptoError::InvalidKey`].
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
         if bytes.len() != Self::LEN {
             return Err(CryptoError::InvalidEncoding);
         }
-        let (x, m) = bytes.split_at(X25519_LEN);
+        let (kem, auth) = bytes.split_at(HybridKemPublicKey::LEN);
+        let auth: [u8; X25519_LEN] = auth.try_into().map_err(|_| CryptoError::InvalidEncoding)?;
+        check_x25519_public(&auth)?;
         Ok(Self {
-            x: x.try_into().map_err(|_| CryptoError::InvalidEncoding)?,
-            m: m.try_into().map_err(|_| CryptoError::InvalidEncoding)?,
+            kem: HybridKemPublicKey::from_bytes(kem)?,
+            auth,
         })
     }
 
-    /// Кодує ciphertext: `x25519 ‖ ml_kem`.
+    /// Кодує ключ: `xwing_ek ‖ auth_x25519`.
     #[must_use]
     pub fn to_bytes(&self) -> [u8; Self::LEN] {
         let mut out = [0u8; Self::LEN];
-        out[..X25519_LEN].copy_from_slice(&self.x);
-        out[X25519_LEN..].copy_from_slice(&self.m);
+        out[..HybridKemPublicKey::LEN].copy_from_slice(&self.kem.to_bytes());
+        out[HybridKemPublicKey::LEN..].copy_from_slice(&self.auth);
         out
     }
-}
 
-impl fmt::Debug for HybridCiphertext {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("HybridCiphertext").finish_non_exhaustive()
+    /// Ключ X-Wing.
+    #[must_use]
+    pub const fn kem(&self) -> &HybridKemPublicKey {
+        &self.kem
+    }
+
+    /// Відкритий ключ X25519 автентифікації.
+    #[must_use]
+    pub const fn auth_bytes(&self) -> &[u8; X25519_LEN] {
+        &self.auth
+    }
+
+    /// Інкапсулює спільний секрет на ключ X-Wing.
+    ///
+    /// # Помилки
+    ///
+    /// Як у [`HybridKemPublicKey::encapsulate`].
+    pub fn encapsulate<R: CryptoRng + ?Sized>(
+        &self,
+        rng: &mut R,
+    ) -> Result<(HybridCiphertext, SharedSecret), CryptoError> {
+        self.kem.encapsulate(rng)
     }
 }
 
-/// Гібридний секретний ключ. Зберігається лише у формі зерна (96 байтів).
-///
-/// Копіювання заборонено; `Debug` не показує вмісту; при знищенні зерно й похідні ключі
-/// очищаються.
+impl fmt::Debug for AuthKemPublicKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AuthKemPublicKey").finish_non_exhaustive()
+    }
+}
+
+/// Секретний ключ ідентичності чи pre-key. Зберігається лише як зерно (64 байти). Копіювання заборонено;
+/// `Debug` не показує вмісту.
 ///
 /// ```compile_fail
 /// fn requires_clone<T: Clone>() {}
-/// requires_clone::<qrier_crypto::kem::HybridKemSecretKey>();
+/// requires_clone::<qrier_crypto::kem::AuthKemSecretKey>();
 /// ```
-pub struct HybridKemSecretKey {
-    seed: Zeroizing<[u8; Self::SEED_LEN]>,
-    x: StaticSecret,
-    dk: DecapsulationKey<MlKem768>,
-    public: HybridKemPublicKey,
+pub struct AuthKemSecretKey {
+    kem: HybridKemSecretKey,
+    auth: Zeroizing<[u8; X25519_LEN]>,
+    public: AuthKemPublicKey,
 }
 
-impl HybridKemSecretKey {
-    /// Довжина зерна: X25519 32 байти + ML-KEM 64 байти.
-    pub const SEED_LEN: usize = X25519_LEN + ML_KEM_SEED_LEN;
+impl AuthKemSecretKey {
+    /// Довжина зерна: X-Wing 32 байти + X25519 32 байти.
+    pub const SEED_LEN: usize = HybridKemSecretKey::SEED_LEN + X25519_LEN;
 
-    /// Створює новий ключ.
+    /// Новий ключ.
     pub fn generate<R: CryptoRng + ?Sized>(rng: &mut R) -> Self {
         let mut seed = Zeroizing::new([0u8; Self::SEED_LEN]);
         rng.fill_bytes(&mut seed[..]);
         Self::from_seed(&seed)
     }
 
-    /// Відновлює ключ із зерна.
+    /// Ключ із зерна.
     #[must_use]
     pub fn from_seed(seed: &[u8; Self::SEED_LEN]) -> Self {
-        let mut x_seed = [0u8; X25519_LEN];
-        x_seed.copy_from_slice(&seed[..X25519_LEN]);
-        let mut m_seed = [0u8; ML_KEM_SEED_LEN];
-        m_seed.copy_from_slice(&seed[X25519_LEN..]);
-
-        let x = StaticSecret::from(x_seed);
-        let dk = DecapsulationKey::<MlKem768>::from_seed(Seed::from(m_seed));
-        x_seed.zeroize();
-        m_seed.zeroize();
-
-        let x_public = X25519Public::from(&x).to_bytes();
-        let ek = dk.encapsulation_key().clone();
-        let ek_bytes: [u8; ML_KEM_EK_LEN] = ek.to_bytes().into();
-
-        Self {
-            seed: Zeroizing::new(*seed),
-            x,
-            dk,
-            public: HybridKemPublicKey {
-                x: x_public,
-                ek_bytes,
-                ek,
-            },
-        }
+        let mut kem_seed = Zeroizing::new([0u8; HybridKemSecretKey::SEED_LEN]);
+        kem_seed.copy_from_slice(&seed[..HybridKemSecretKey::SEED_LEN]);
+        let mut auth = Zeroizing::new([0u8; X25519_LEN]);
+        auth.copy_from_slice(&seed[HybridKemSecretKey::SEED_LEN..]);
+        let kem = HybridKemSecretKey::from_seed(&kem_seed);
+        let public = AuthKemPublicKey {
+            kem: kem.public_key().clone(),
+            auth: x25519_public(&auth),
+        };
+        Self { kem, auth, public }
     }
 
     /// Копія зерна для збереження. Очищається при знищенні.
     #[must_use]
     pub fn to_seed(&self) -> Zeroizing<[u8; Self::SEED_LEN]> {
-        Zeroizing::new(*self.seed)
+        let mut seed = Zeroizing::new([0u8; Self::SEED_LEN]);
+        seed[..HybridKemSecretKey::SEED_LEN].copy_from_slice(&*self.kem.to_seed());
+        seed[HybridKemSecretKey::SEED_LEN..].copy_from_slice(&*self.auth);
+        seed
     }
 
-    /// Секретний ключ X25519: частина зерна.
-    pub(crate) fn x25519_secret(&self) -> Zeroizing<[u8; X25519_LEN]> {
-        let mut secret = Zeroizing::new([0u8; X25519_LEN]);
-        secret.copy_from_slice(&self.seed[..X25519_LEN]);
-        secret
-    }
-
-    /// Відповідний публічний ключ.
+    /// Відповідний відкритий ключ.
     #[must_use]
-    pub fn public_key(&self) -> &HybridKemPublicKey {
+    pub const fn public_key(&self) -> &AuthKemPublicKey {
         &self.public
     }
 
-    /// Декапсулює спільний секрет.
-    ///
-    /// Успіх не доводить автентичності `ct`: див. опис модуля. Обидва компоненти обчислюються
-    /// завжди, а результат перевірки X25519 застосовується після них.
+    /// Секретний ключ X25519 автентифікації.
+    pub(crate) fn auth_secret(&self) -> Zeroizing<[u8; X25519_LEN]> {
+        Zeroizing::new(*self.auth)
+    }
+
+    /// Декапсулює спільний секрет X-Wing.
     ///
     /// # Помилки
     ///
-    /// [`CryptoError::KemFailure`], якщо спільний секрет X25519 нульовий.
+    /// [`CryptoError::KemFailure`], якщо секрет X25519 у X-Wing нульовий.
     pub fn decapsulate(&self, ct: &HybridCiphertext) -> Result<SharedSecret, CryptoError> {
-        let dh = self.x.diffie_hellman(&X25519Public::from(ct.x));
-        let contributory = dh.was_contributory();
-
-        let mut ss_m: [u8; 32] = self
-            .dk
-            .decapsulate(&Ciphertext::<MlKem768>::from(ct.m))
-            .into();
-
-        let result = if contributory {
-            Ok(combine(
-                &ss_m,
-                dh.as_bytes(),
-                &ct.m,
-                &ct.x,
-                &self.public.ek_bytes,
-                &self.public.x,
-            ))
-        } else {
-            Err(CryptoError::KemFailure)
-        };
-        ss_m.zeroize();
-        result
+        self.kem.decapsulate(ct)
     }
 }
 
-impl fmt::Debug for HybridKemSecretKey {
+impl fmt::Debug for AuthKemSecretKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("HybridKemSecretKey([REDACTED])")
+        f.write_str("AuthKemSecretKey([REDACTED])")
     }
 }
 
@@ -389,60 +233,73 @@ mod tests {
     use crate::test_rng::TestRng;
     use proptest::prelude::*;
 
-    fn key(label: &[u8]) -> (HybridKemSecretKey, TestRng) {
+    fn key(label: &[u8]) -> (AuthKemSecretKey, TestRng) {
         let mut rng = TestRng::new(label);
-        (HybridKemSecretKey::generate(&mut rng), rng)
+        (AuthKemSecretKey::generate(&mut rng), rng)
     }
 
     #[test]
     fn sizes_match_the_specification() {
-        assert_eq!(HybridKemPublicKey::LEN, 1216);
-        assert_eq!(HybridCiphertext::LEN, 1120);
-        assert_eq!(HybridKemSecretKey::SEED_LEN, 96);
+        assert_eq!(AuthKemPublicKey::LEN, 1248);
+        assert_eq!(AuthKemSecretKey::SEED_LEN, 64);
+        assert_eq!(XWING_EK_LEN, 1216);
+        assert_eq!(XWING_CT_LEN, 1120);
+        assert_eq!(XWING_SEED_LEN, 32);
     }
 
     #[test]
-    fn encapsulate_and_decapsulate_agree() {
-        let (sk, mut rng) = key(b"round trip");
-        let (ct, a) = sk.public_key().encapsulate(&mut rng).unwrap();
-        let b = sk.decapsulate(&ct).unwrap();
-        assert_eq!(a.as_bytes(), b.as_bytes());
+    fn encapsulate_decapsulate_and_encodings_round_trip() {
+        let (sk, mut rng) = key(b"auth kem");
+        let pk = AuthKemPublicKey::from_bytes(&sk.public_key().to_bytes()).unwrap();
+        assert_eq!(&pk, sk.public_key());
+        let (ct, a) = pk.encapsulate(&mut rng).unwrap();
+        assert_eq!(sk.decapsulate(&ct).unwrap().as_bytes(), a.as_bytes());
+        let restored = AuthKemSecretKey::from_seed(&sk.to_seed());
+        assert_eq!(restored.public_key(), sk.public_key());
     }
 
+    /// Ключ автентифікації окремий від X25519 усередині X-Wing.
     #[test]
-    fn encodings_round_trip() {
-        let (sk, mut rng) = key(b"encoding");
+    fn the_authentication_key_is_separate() {
+        let (sk, _) = key(b"separate");
         let pk = sk.public_key();
-        assert_eq!(&HybridKemPublicKey::from_bytes(&pk.to_bytes()).unwrap(), pk);
-        let (ct, _) = pk.encapsulate(&mut rng).unwrap();
-        assert_eq!(HybridCiphertext::from_bytes(&ct.to_bytes()).unwrap(), ct);
+        let inner = &pk.kem().to_bytes()[HybridKemPublicKey::LEN - X25519_LEN..];
+        assert_ne!(inner, &pk.auth_bytes()[..]);
+        assert_eq!(x25519_public(&sk.auth_secret()), *pk.auth_bytes());
     }
 
     #[test]
-    fn seed_restores_the_same_key() {
-        let (sk, mut rng) = key(b"seed");
-        let restored = HybridKemSecretKey::from_seed(&sk.to_seed());
-        assert_eq!(sk.public_key(), restored.public_key());
-        let (ct, a) = sk.public_key().encapsulate(&mut rng).unwrap();
-        assert_eq!(a.as_bytes(), restored.decapsulate(&ct).unwrap().as_bytes());
-    }
-
-    #[test]
-    fn tampering_with_either_component_changes_the_secret() {
-        let (sk, mut rng) = key(b"tamper");
-        let (ct, original) = sk.public_key().encapsulate(&mut rng).unwrap();
-        // Позиції в частині X25519 і в частині ML-KEM.
-        for position in [0usize, 31, 32, 500, HybridCiphertext::LEN - 1] {
-            let mut bytes = ct.to_bytes();
-            bytes[position] ^= 1;
-            let bad = HybridCiphertext::from_bytes(&bytes).unwrap();
-            let derived = sk.decapsulate(&bad).unwrap();
-            assert_ne!(
-                derived.as_bytes(),
-                original.as_bytes(),
-                "позиція {position}"
+    fn small_order_authentication_key_is_refused() {
+        let (sk, _) = key(b"auth small order");
+        let mut bytes = sk.public_key().to_bytes();
+        for u in [[0u8; 32], {
+            let mut one = [0u8; 32];
+            one[0] = 1;
+            one
+        }] {
+            bytes[HybridKemPublicKey::LEN..].copy_from_slice(&u);
+            assert_eq!(
+                AuthKemPublicKey::from_bytes(&bytes).unwrap_err(),
+                CryptoError::InvalidKey
             );
         }
+    }
+
+    #[test]
+    fn dh_refuses_bad_keys_and_agrees_otherwise() {
+        let a = [3u8; 32];
+        let b = [4u8; 32];
+        assert_eq!(
+            *x25519_dh(&a, &x25519_public(&b)).unwrap(),
+            *x25519_dh(&b, &x25519_public(&a)).unwrap()
+        );
+        assert_eq!(
+            x25519_dh(&a, &[0u8; 32]).unwrap_err(),
+            CryptoError::InvalidKey
+        );
+        let mut high = x25519_public(&b);
+        high[31] |= 0x80;
+        assert_eq!(x25519_dh(&a, &high).unwrap_err(), CryptoError::InvalidKey);
     }
 
     /// Вимога «будь-який збій = помилка» для неявного відхилення ML-KEM виконується на AEAD.
@@ -451,7 +308,6 @@ mod tests {
         let (sk, mut rng) = key(b"implicit rejection");
         let (ct, sender) = sk.public_key().encapsulate(&mut rng).unwrap();
         let wire = aead::seal(sender.as_bytes(), &[0u8; 12], b"", b"secret").unwrap();
-
         let mut bytes = ct.to_bytes();
         bytes[100] ^= 1;
         let tampered = HybridCiphertext::from_bytes(&bytes).unwrap();
@@ -463,89 +319,21 @@ mod tests {
     }
 
     #[test]
-    fn low_order_x25519_is_rejected_in_both_directions() {
-        let (sk, mut rng) = key(b"low order");
-
-        let mut ct = sk.public_key().encapsulate(&mut rng).unwrap().0.to_bytes();
-        ct[..X25519_LEN].fill(0);
-        let ct = HybridCiphertext::from_bytes(&ct).unwrap();
-        assert!(matches!(sk.decapsulate(&ct), Err(CryptoError::KemFailure)));
-
-        let mut pk = sk.public_key().to_bytes();
-        pk[..X25519_LEN].fill(0);
-        let pk = HybridKemPublicKey::from_bytes(&pk).unwrap();
-        assert!(matches!(
-            pk.encapsulate(&mut rng),
-            Err(CryptoError::KemFailure)
-        ));
-    }
-
-    #[test]
-    fn ml_kem_key_outside_the_modulus_is_rejected() {
-        let (sk, _) = key(b"modulus");
-        let mut bytes = sk.public_key().to_bytes();
-        bytes[X25519_LEN] = 0xff;
-        bytes[X25519_LEN + 1] = 0xff;
+    fn ratchet_helpers_agree() {
+        let seed = [9u8; XWING_SEED_LEN];
+        let ek = xwing_ek_from_seed(&seed);
+        xwing_check_ek(&ek).unwrap();
+        let (ct, sent) = xwing_encapsulate(&ek, &mut TestRng::new(b"ratchet")).unwrap();
         assert_eq!(
-            HybridKemPublicKey::from_bytes(&bytes).unwrap_err(),
-            CryptoError::InvalidKey
+            xwing_decapsulate(&seed, &ct).unwrap().as_bytes(),
+            sent.as_bytes()
         );
-    }
-
-    #[test]
-    fn wrong_lengths_are_rejected() {
-        assert_eq!(
-            HybridKemPublicKey::from_bytes(&[0u8; 1215]).unwrap_err(),
-            CryptoError::InvalidEncoding
-        );
-        assert_eq!(
-            HybridCiphertext::from_bytes(&[0u8; 1121]).unwrap_err(),
-            CryptoError::InvalidEncoding
-        );
-    }
-
-    /// Кожен вхід комбайнера впливає на результат.
-    #[test]
-    fn every_combiner_input_affects_the_output() {
-        let run = |flip: Option<usize>| {
-            let mut ss_m = [1u8; 32];
-            let mut ss_x = [2u8; 32];
-            let mut ct_m = [3u8; ML_KEM_CT_LEN];
-            let mut ct_x = [4u8; X25519_LEN];
-            let mut ek_m = [5u8; ML_KEM_EK_LEN];
-            let mut pk_x = [6u8; X25519_LEN];
-            match flip {
-                Some(0) => ss_m[0] ^= 1,
-                Some(1) => ss_x[0] ^= 1,
-                Some(2) => ct_m[0] ^= 1,
-                Some(3) => ct_x[0] ^= 1,
-                Some(4) => ek_m[0] ^= 1,
-                Some(5) => pk_x[0] ^= 1,
-                _ => {}
-            }
-            *combine(&ss_m, &ss_x, &ct_m, &ct_x, &ek_m, &pk_x).as_bytes()
-        };
-        let reference = run(None);
-        for input in 0..6 {
-            assert_ne!(run(Some(input)), reference, "вхід {input}");
-        }
     }
 
     #[test]
     fn debug_does_not_reveal_secrets() {
-        let (sk, mut rng) = key(b"debug");
-        let (_, shared) = sk.public_key().encapsulate(&mut rng).unwrap();
-        assert_eq!(format!("{sk:?}"), "HybridKemSecretKey([REDACTED])");
-        assert_eq!(format!("{shared:?}"), "SharedSecret([REDACTED])");
-    }
-
-    #[test]
-    fn different_randomness_gives_different_results() {
-        let (sk, mut rng) = key(b"fresh");
-        let (ct1, a) = sk.public_key().encapsulate(&mut rng).unwrap();
-        let (ct2, b) = sk.public_key().encapsulate(&mut rng).unwrap();
-        assert_ne!(ct1, ct2);
-        assert_ne!(a.as_bytes(), b.as_bytes());
+        let (sk, _) = key(b"debug");
+        assert_eq!(format!("{sk:?}"), "AuthKemSecretKey([REDACTED])");
     }
 
     proptest! {
@@ -557,6 +345,7 @@ mod tests {
 
         #[test]
         fn parsers_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..1300)) {
+            let _ = AuthKemPublicKey::from_bytes(&bytes);
             let _ = HybridKemPublicKey::from_bytes(&bytes);
             let _ = HybridCiphertext::from_bytes(&bytes);
         }

@@ -113,7 +113,7 @@ fuzz_target!(|data: &[u8]| {
             // Зобов'язання за описом формату: так його обчислює релей, не знаючи коду крейта.
             assert_eq!(
                 &proof.commit().as_bytes()[..],
-                &blake3::hash(data).as_bytes()[..16]
+                &qrier_crypto::hash::tagged("qrier 2026-11-25 ack-commit v1", &[data])[..16]
             );
         }
         Err(_) => assert_ne!(data.len(), AckProof::LEN),

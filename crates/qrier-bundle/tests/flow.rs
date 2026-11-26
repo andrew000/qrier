@@ -102,10 +102,17 @@ fn established(k: u32, label: &[u8]) -> Pair {
     let mut pool = PreKeyPool::new(&mut rng);
     let tag_key = TagKey::generate(&mut rng);
     let prekey = pool.generate_one_time(&mut rng).unwrap();
-    let card = PreKeyBundle::create(&bob, &prekey, &tag_key, NOW + 1, &mut rng)
-        .unwrap()
-        .verify(NOW)
-        .unwrap();
+    let card = PreKeyBundle::create(
+        &bob,
+        &prekey,
+        &tag_key,
+        &TagKey::from_bytes(&[0x52; 32]),
+        NOW + 1,
+        &mut rng,
+    )
+    .unwrap()
+    .verify(NOW)
+    .unwrap();
     let config = SessionConfig {
         kem_every_k: k,
         ..SessionConfig::default()
@@ -180,10 +187,17 @@ fn classes_follow_the_overhead() {
     let mut pool = PreKeyPool::new(&mut rng);
     let tag_key = TagKey::generate(&mut rng);
     let prekey = pool.generate_one_time(&mut rng).unwrap();
-    let card = PreKeyBundle::create(&bob, &prekey, &tag_key, NOW + 1, &mut rng)
-        .unwrap()
-        .verify(NOW)
-        .unwrap();
+    let card = PreKeyBundle::create(
+        &bob,
+        &prekey,
+        &tag_key,
+        &TagKey::from_bytes(&[0x52; 32]),
+        NOW + 1,
+        &mut rng,
+    )
+    .unwrap()
+    .verify(NOW)
+    .unwrap();
     let tag = DestTag::from_bytes([1; 16]);
     for (form, class) in [
         (SenderForm::NodeIdOnly, SizeClass::K4),
@@ -515,10 +529,17 @@ fn largest_chunk_does_not_fit_a_full_identity_first_message() {
     let mut pool = PreKeyPool::new(&mut rng);
     let tag_key = TagKey::generate(&mut rng);
     let prekey = pool.generate_one_time(&mut rng).unwrap();
-    let card = PreKeyBundle::create(&bob, &prekey, &tag_key, NOW + 1, &mut rng)
-        .unwrap()
-        .verify(NOW)
-        .unwrap();
+    let card = PreKeyBundle::create(
+        &bob,
+        &prekey,
+        &tag_key,
+        &TagKey::from_bytes(&[0x52; 32]),
+        NOW + 1,
+        &mut rng,
+    )
+    .unwrap()
+    .verify(NOW)
+    .unwrap();
     for (form, expected) in [
         (SenderForm::NodeIdOnly, Ok(SizeClass::K64)),
         (SenderForm::FullIdentity, Err(BundleError::TooLarge)),

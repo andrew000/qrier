@@ -10,15 +10,8 @@ use qrier_store::{
 };
 
 const FILE_LEN: u64 = 1024 * 1024;
-const FIXTURE_V1: &[u8] = include_bytes!("fixtures/profile-v1.qdb");
-const SCHEMA_V1: &str = include_str!("fixtures/schema-v1.sql");
-const SCHEMA_V2: &str = include_str!("fixtures/schema-v2.sql");
-const SCHEMA_V3: &str = include_str!("fixtures/schema-v3.sql");
-const SCHEMA_V4: &str = include_str!("fixtures/schema-v4.sql");
-const SCHEMA_V5: &str = include_str!("fixtures/schema-v5.sql");
-const SCHEMA_V6: &str = include_str!("fixtures/schema-v6.sql");
-const SCHEMA_V7: &str = include_str!("fixtures/schema-v7.sql");
-/// Лише для фікстури: ключ відомий кожному.
+const SCHEMA_V8: &str = include_str!("fixtures/schema-v8.sql");
+/// Лише для тестів: ключ відомий кожному.
 const FIXTURE_KEY: [u8; 32] = [0x5a; 32];
 
 /// Оператори `CREATE` зафіксованого тексту в тому вигляді, в якому їх зберігає SQLite.
@@ -69,14 +62,8 @@ fn apply_alters(text: &str, statements: &mut [String]) {
 }
 
 fn all_statements() -> Vec<String> {
-    let mut statements = create_statements(SCHEMA_V1);
-    statements.extend(create_statements(SCHEMA_V2));
-    statements.extend(create_statements(SCHEMA_V3));
-    statements.extend(create_statements(SCHEMA_V4));
-    statements.extend(create_statements(SCHEMA_V5));
-    statements.extend(create_statements(SCHEMA_V6));
-    statements.extend(create_statements(SCHEMA_V7));
-    apply_alters(SCHEMA_V7, &mut statements);
+    let mut statements = create_statements(SCHEMA_V8);
+    apply_alters(SCHEMA_V8, &mut statements);
     statements
 }
 
@@ -97,13 +84,9 @@ fn schema_matches_the_frozen_text_byte_for_byte() {
     let (_temp, dir) = fresh("schema");
     let store = dir.open_store_raw(&KEY_A, Limits::default(), NOW).unwrap();
     assert_eq!(store.schema_text().unwrap(), all_statements());
-    assert_eq!(MIGRATIONS[0].sql, SCHEMA_V1);
-    assert_eq!(MIGRATIONS[1].sql, SCHEMA_V2);
-    assert_eq!(MIGRATIONS[2].sql, SCHEMA_V3);
-    assert_eq!(MIGRATIONS[3].sql, SCHEMA_V4);
-    assert_eq!(MIGRATIONS[4].sql, SCHEMA_V5);
-    assert_eq!(MIGRATIONS[5].sql, SCHEMA_V6);
-    assert_eq!(MIGRATIONS[6].sql, SCHEMA_V7);
+    assert_eq!(MIGRATIONS.len(), 1, "базова схема — один крок");
+    assert_eq!(MIGRATIONS[0].to, 8);
+    assert_eq!(MIGRATIONS[0].sql, SCHEMA_V8);
     assert_eq!(store.query_text("SELECT cast(1 AS TEXT)").unwrap(), "1");
     assert_eq!(
         store.query_text("PRAGMA cipher_provider").unwrap(),
@@ -111,36 +94,18 @@ fn schema_matches_the_frozen_text_byte_for_byte() {
     );
 }
 
-#[test]
-fn fixture_of_version_one_opens_and_reads() {
-    let temp = TempDir::new("fixture");
-    let path = temp.path().join("v1.qdb");
-    std::fs::write(&path, FIXTURE_V1).unwrap();
-    let store = Store::open_file(&path, None, &FIXTURE_KEY, Limits::default(), NOW).unwrap();
-    assert_eq!(store.check_invariants().unwrap(), None);
-    assert_eq!(store.schema_text().unwrap(), all_statements());
-    let expected = bundle(Spec::new(1, 1));
-    let read = store.bundle(expected.id()).unwrap().unwrap();
-    assert_eq!(read.to_bytes(), expected.to_bytes());
-    assert_eq!(store.summary().unwrap().count, 1);
-}
-
-/// Породжує фікстуру: `cargo test -p qrier-store --test migrate -- --ignored generate_fixture`.
-/// Файл не змінюється ніколи, а тест вище звіряє, що код його відкриває.
-#[test]
-#[ignore = "породжує файл фікстури; виконувався один раз"]
-fn generate_fixture() {
-    let temp = TempDir::new("gen");
+/// База з одним bundle за списком кроків `steps`.
+fn database(temp: &TempDir, steps: &[Migration]) -> std::path::PathBuf {
     let dir = ProfileDir::create_raw(
         temp.path(),
         &FIXTURE_KEY,
         512 * 1024,
-        &mut TestRng::new(b"fixture"),
+        &mut TestRng::new(b"migrate"),
     )
     .unwrap();
-    let mut store = dir
-        .open_store_raw(&FIXTURE_KEY, Limits::default(), NOW)
-        .unwrap();
+    let path = dir.path_of(&FIXTURE_KEY);
+    let mut store =
+        Store::open_file_with(&path, &FIXTURE_KEY, Limits::default(), steps, NOW).unwrap();
     let item = bundle(Spec::new(1, 1));
     let outcome = store
         .accept(
@@ -154,31 +119,39 @@ fn generate_fixture() {
         )
         .unwrap();
     assert_eq!(outcome, Accepted::Stored { evicted: 0 });
-    let pages = store.page_count().unwrap();
     store.close(NOW).unwrap();
-    let out =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/profile-v1.qdb");
-    let bytes = std::fs::read(dir.path_of(&FIXTURE_KEY)).unwrap();
-    // Лишає невеликий хвіст для кроків міграції: повний лише збільшив би репозиторій.
-    let len = usize::try_from((pages + 16) * qrier_store::PAGE_LEN).unwrap();
-    std::fs::write(out, &bytes[..len]).unwrap();
+    path
+}
+
+fn version(store: &Store) -> String {
+    store
+        .query_text("SELECT cast(user_version AS TEXT) FROM pragma_user_version")
+        .unwrap()
+}
+
+/// База до заміни криптографії (версія 1–7) не відкривається: її кроків більше немає (рішення власника
+/// 2026-11-25). Файл не змінюється.
+#[test]
+fn database_of_an_older_version_is_refused_and_not_changed() {
+    let temp = TempDir::new("older");
+    let path = database(&temp, MIGRATIONS);
+    // Та сама база з номером версії до заміни криптографії.
+    let store = Store::open_file(&path, None, &FIXTURE_KEY, Limits::default(), NOW).unwrap();
+    let _ = store.query_text("PRAGMA user_version = 7");
+    assert_eq!(version(&store), "7");
+    store.close(NOW).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let error = Store::open_file(&path, None, &FIXTURE_KEY, Limits::default(), NOW).unwrap_err();
+    assert!(matches!(error, StoreError::Corrupt), "{error:?}");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
 }
 
 #[test]
-fn step_from_version_one_keeps_the_data() {
+fn next_step_keeps_the_data() {
     const NEXT: &str = "ALTER TABLE bundles ADD COLUMN extra INTEGER NOT NULL DEFAULT 7;";
-    let steps = [
-        MIGRATIONS[0],
-        MIGRATIONS[1],
-        MIGRATIONS[2],
-        MIGRATIONS[3],
-        MIGRATIONS[4],
-        MIGRATIONS[5],
-        Migration { to: 7, sql: NEXT },
-    ];
+    let steps = [MIGRATIONS[0], Migration { to: 9, sql: NEXT }];
     let temp = TempDir::new("step");
-    let path = temp.path().join("v1.qdb");
-    std::fs::write(&path, FIXTURE_V1).unwrap();
+    let path = database(&temp, &MIGRATIONS[..1]);
 
     let store = Store::open_file_with(&path, &FIXTURE_KEY, Limits::default(), &steps, NOW).unwrap();
     assert_eq!(
@@ -187,12 +160,7 @@ fn step_from_version_one_keeps_the_data() {
             .unwrap(),
         "7"
     );
-    assert_eq!(
-        store
-            .query_text("SELECT cast(user_version AS TEXT) FROM pragma_user_version")
-            .unwrap(),
-        "7"
-    );
+    assert_eq!(version(&store), "9");
     let expected = bundle(Spec::new(1, 1));
     assert!(store.bundle(expected.id()).unwrap().is_some());
     store.close(NOW).unwrap();
@@ -205,27 +173,15 @@ fn step_from_version_one_keeps_the_data() {
 #[test]
 fn newer_database_is_refused_and_not_changed() {
     const NEXT: &str = "CREATE TABLE future (x INTEGER) STRICT;";
-    let steps = [
-        MIGRATIONS[0],
-        MIGRATIONS[1],
-        MIGRATIONS[2],
-        MIGRATIONS[3],
-        MIGRATIONS[4],
-        MIGRATIONS[5],
-        MIGRATIONS[6],
-        Migration { to: 8, sql: NEXT },
-    ];
+    let steps = [MIGRATIONS[0], Migration { to: 9, sql: NEXT }];
     let temp = TempDir::new("newer");
-    let path = temp.path().join("v2.qdb");
-    std::fs::write(&path, FIXTURE_V1).unwrap();
-    let store = Store::open_file_with(&path, &FIXTURE_KEY, Limits::default(), &steps, NOW).unwrap();
-    store.close(NOW).unwrap();
+    let path = database(&temp, &steps);
 
     let before = std::fs::read(&path).unwrap();
     let error = Store::open_file(&path, None, &FIXTURE_KEY, Limits::default(), NOW).unwrap_err();
     assert!(matches!(
         error,
-        StoreError::SchemaTooNew { found: 8, known: 7 }
+        StoreError::SchemaTooNew { found: 9, known: 8 }
     ));
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
@@ -233,15 +189,9 @@ fn newer_database_is_refused_and_not_changed() {
 #[test]
 fn file_of_another_application_is_refused() {
     let temp = TempDir::new("foreign");
-    let path = temp.path().join("v1.qdb");
-    std::fs::write(&path, FIXTURE_V1).unwrap();
     const CHANGE: &str = "PRAGMA application_id = 7;";
-    let steps = [MIGRATIONS[0], Migration { to: 2, sql: CHANGE }];
-    Store::open_file_with(&path, &FIXTURE_KEY, Limits::default(), &steps, NOW)
-        .unwrap()
-        .close(NOW)
-        .unwrap();
-    let steps = [MIGRATIONS[0], Migration { to: 3, sql: "" }];
+    let path = database(&temp, &[MIGRATIONS[0], Migration { to: 9, sql: CHANGE }]);
+    let steps = [MIGRATIONS[0], Migration { to: 10, sql: "" }];
     let error =
         Store::open_file_with(&path, &FIXTURE_KEY, Limits::default(), &steps, NOW).unwrap_err();
     assert!(matches!(error, StoreError::Corrupt));
@@ -256,7 +206,7 @@ fn migration_crash_child() {
     let steps = [
         MIGRATIONS[0],
         Migration {
-            to: 2,
+            to: 9,
             sql: "CREATE TABLE half_done (x INTEGER) STRICT;",
         },
     ];
@@ -273,8 +223,7 @@ fn migration_crash_child() {
 #[test]
 fn crash_during_migration_leaves_the_old_version() {
     let temp = TempDir::new("crash");
-    let path = temp.path().join("v1.qdb");
-    std::fs::write(&path, FIXTURE_V1).unwrap();
+    let path = database(&temp, &MIGRATIONS[..1]);
 
     let status = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "migration_crash_child", "--nocapture"])
@@ -288,20 +237,8 @@ fn crash_during_migration_leaves_the_old_version() {
         "процес мав упасти через abort, а не {status:?}"
     );
 
-    let store = Store::open_file_with(
-        &path,
-        &FIXTURE_KEY,
-        Limits::default(),
-        &MIGRATIONS[..1],
-        NOW,
-    )
-    .unwrap();
-    assert_eq!(
-        store
-            .query_text("SELECT cast(user_version AS TEXT) FROM pragma_user_version")
-            .unwrap(),
-        "1"
-    );
+    let store = Store::open_file(&path, None, &FIXTURE_KEY, Limits::default(), NOW).unwrap();
+    assert_eq!(version(&store), "8");
     assert_eq!(
         store
             .query_text("SELECT cast(count(*) AS TEXT) FROM sqlite_schema WHERE name = 'half_done'")
@@ -310,50 +247,6 @@ fn crash_during_migration_leaves_the_old_version() {
     );
     let expected = bundle(Spec::new(1, 1));
     assert!(store.bundle(expected.id()).unwrap().is_some());
-    store.close(NOW).unwrap();
-
-    // Справжні кроки після падіння доводять базу до останньої версії.
-    let store = Store::open_file(&path, None, &FIXTURE_KEY, Limits::default(), NOW).unwrap();
     assert_eq!(store.check_invariants().unwrap(), None);
     assert_eq!(store.schema_text().unwrap(), all_statements());
-}
-
-/// Профіль до схеми v6 уже міг мати повідомлення незнайомого: після міграції воно видно як запит, бо
-/// запити виводяться з `inbox`, а не з окремої таблиці (ADR-0085).
-#[test]
-fn a_stranger_in_a_version_five_profile_becomes_a_request() {
-    let temp = TempDir::new("v5request");
-    let path = temp.path().join("v1.qdb");
-    std::fs::write(&path, FIXTURE_V1).unwrap();
-    let store = Store::open_file_with(
-        &path,
-        &FIXTURE_KEY,
-        Limits::default(),
-        &MIGRATIONS[..5],
-        NOW,
-    )
-    .unwrap();
-    let stranger = "x'".to_string() + &"5a".repeat(32) + "'";
-    let mid = store
-        .query_text(&format!(
-            "INSERT INTO inbox (peer, lamport, sent_at, received_at, body) \
-             VALUES ({stranger}, 1, {NOW}, {NOW}, x'6869') RETURNING cast(mid AS TEXT)"
-        ))
-        .unwrap();
-    assert_eq!(mid, "1");
-    store.close(NOW).unwrap();
-
-    let store = Store::open_file(&path, None, &FIXTURE_KEY, Limits::default(), NOW).unwrap();
-    let node = qrier_crypto::NodeId::from_bytes([0x5a; 32]);
-    assert_eq!(
-        store.requests().unwrap(),
-        [qrier_store::Request {
-            node_id: node,
-            messages: 1,
-            bytes: 2,
-            first_at: NOW,
-            last_at: NOW,
-        }]
-    );
-    assert!(store.is_request(&node).unwrap());
 }

@@ -18,11 +18,11 @@ fn bytes(case: &Value, name: &str) -> Vec<u8> {
 }
 
 fn independent(context: &str, hash: &[u8], ss: &[u8]) -> [u8; 32] {
-    *blake3::Hasher::new_derive_key(context)
-        .update(hash)
-        .update(ss)
-        .finalize()
-        .as_bytes()
+    let mut out = [0u8; 32];
+    hkdf::Hkdf::<sha2::Sha256>::new(Some(hash), ss)
+        .expand(context.as_bytes(), &mut out)
+        .unwrap();
+    out
 }
 
 #[test]
@@ -45,15 +45,15 @@ fn rekey_keys_match_the_vectors_and_the_published_derivation() {
 
         assert_eq!(
             *keys.initiator,
-            independent("qrier 2026-11-06 link-rekey i2r v1", &hash, ss.as_bytes())
+            independent("qrier 2026-11-25 link-i2r v1", &hash, ss.as_bytes())
         );
         assert_eq!(
             *keys.responder,
-            independent("qrier 2026-11-06 link-rekey r2i v1", &hash, ss.as_bytes())
+            independent("qrier 2026-11-25 link-r2i v1", &hash, ss.as_bytes())
         );
         assert_eq!(
             *keys.binding,
-            independent("qrier 2026-11-06 link-binding v1", &hash, ss.as_bytes())
+            independent("qrier 2026-11-25 link-binding v1", &hash, ss.as_bytes())
         );
     }
 }

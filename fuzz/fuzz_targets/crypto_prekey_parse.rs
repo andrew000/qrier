@@ -1,4 +1,5 @@
-//! Розбір картки, зобов'язання й пулу. Перевірку проходить лише незмінена картка обох версій (ADR-0102).
+//! Розбір картки, зобов'язання й пулу. Перевірку проходить лише незмінена картка (версія 3: X-Wing і ключі
+//! X25519 автентифікації, ключі X25519 перевіряються на малий порядок і канонічність під час розбору).
 
 #![no_main]
 
@@ -12,7 +13,6 @@ use qrier_crypto::{ContactCommitment, IdentityKeys, PreKeyBundle, PreKeyPool, Ta
 
 struct Fixture {
     card: Vec<u8>,
-    card_v2: Vec<u8>,
     pool: Vec<u8>,
 }
 
@@ -25,14 +25,12 @@ fuzz_target!(|data: &[u8]| {
         let mut pool = PreKeyPool::new(&mut rng);
         let prekey = pool.generate_one_time(&mut rng).unwrap();
         let tag_key = TagKey::generate(&mut rng);
-        let card = PreKeyBundle::create(&identity, &prekey, &tag_key, NOW + 1, &mut rng).unwrap();
         let route_key = TagKey::generate(&mut rng);
-        let card_v2 =
-            PreKeyBundle::create_v2(&identity, &prekey, &tag_key, &route_key, NOW + 1, &mut rng)
+        let card =
+            PreKeyBundle::create(&identity, &prekey, &tag_key, &route_key, NOW + 1, &mut rng)
                 .unwrap();
         Fixture {
             card: card.to_bytes(),
-            card_v2: card_v2.to_bytes(),
             pool: pool.to_bytes().to_vec(),
         }
     });
@@ -45,7 +43,7 @@ fuzz_target!(|data: &[u8]| {
         assert_eq!(&*pool.to_bytes(), data);
     }
 
-    for original in [&fixture.card, &fixture.card_v2] {
+    for original in [&fixture.card] {
         let card_bytes = patched(original, data);
         if let Ok(card) = PreKeyBundle::from_bytes(&card_bytes) {
             assert_eq!(card.to_bytes(), card_bytes, "одне написання");

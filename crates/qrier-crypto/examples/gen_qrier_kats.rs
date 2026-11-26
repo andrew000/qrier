@@ -34,6 +34,7 @@ fn session_case(case: u32, k: u32, form: SenderForm) -> Result<(Value, Value), B
     let alice_seed: [u8; IdentityKeys::SEED_LEN] = seed(&format!("session alice {case}"));
     let bob_seed: [u8; IdentityKeys::SEED_LEN] = seed(&format!("session bob {case}"));
     let tag_key: [u8; TagKey::LEN] = seed(&format!("session tag {case}"));
+    let route_key: [u8; TagKey::LEN] = seed(&format!("session route {case}"));
     let pool_rng = format!("session pool {case}");
     let card_rng = format!("session card {case}");
     let alice_rng = format!("session alice rng {case}");
@@ -51,6 +52,7 @@ fn session_case(case: u32, k: u32, form: SenderForm) -> Result<(Value, Value), B
         &bob,
         &prekey,
         &tag,
+        &TagKey::from_bytes(&route_key),
         EXPIRES_AT,
         &mut TestRng::new(card_rng.as_bytes()),
     )?;
@@ -89,6 +91,7 @@ fn session_case(case: u32, k: u32, form: SenderForm) -> Result<(Value, Value), B
         "alice_seed": hex::encode(alice_seed),
         "bob_seed": hex::encode(bob_seed),
         "tag_key": hex::encode(tag_key),
+        "route_key": hex::encode(route_key),
         "pool_rng": pool_rng,
         "card_rng": card_rng,
         "alice_rng": alice_rng,
@@ -265,11 +268,11 @@ fn pin_slots_case(case: u32) -> Result<Value, Box<dyn Error>> {
 fn main() -> Result<(), Box<dyn Error>> {
     let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
 
-    // `qrier-pin-slots-v1.json` і `-v1-r2.json` заморожено: файли версії 1 (до ADR-0096 і після). Тест
-    // перевіряє, що новий код не відкриває їх жодним PIN (ADR-0098). Версія 2 — у `-v2.json`.
+    // `qrier-pin-slots-v1.json`, `-v1-r2.json` і `-v2.json` заморожено: файли версій 1 і 2. Тест перевіряє,
+    // що новий код не відкриває їх жодним PIN (ADR-0098, рішення власника 2026-11-25). Версія 3 — у `-v3.json`.
     let pin_slots = (0..4).map(pin_slots_case).collect::<Result<Vec<_>, _>>()?;
     fs::write(
-        format!("{directory}/qrier-pin-slots-v2.json"),
+        format!("{directory}/qrier-pin-slots-v3.json"),
         serde_json::to_string_pretty(&pin_slots)? + "\n",
     )?;
 

@@ -196,18 +196,19 @@ fn slot_kind(name: &str) -> SlotKind {
     }
 }
 
-/// Файли версії 1 (до ADR-0096 і після) розбираються, але жоден їхній PIN нічого не відкриває: та сама
-/// відповідь, що й на неправильний PIN (ADR-0098, рішення власника 2026-11-19).
+/// Файли версій 1 і 2 (до заміни криптографії 2026-11-25) розбираються, але жоден їхній PIN нічого не
+/// відкриває: та сама відповідь, що й на неправильний PIN (рішення власника 2026-11-19 і 2026-11-25, п. 7).
 #[test]
-fn version_1_files_open_with_no_pin() {
-    for vectors in [
-        include_str!("vectors/qrier-pin-slots-v1.json"),
-        include_str!("vectors/qrier-pin-slots-v1-r2.json"),
+fn old_version_files_open_with_no_pin() {
+    for (vectors, version) in [
+        (include_str!("vectors/qrier-pin-slots-v1.json"), 1),
+        (include_str!("vectors/qrier-pin-slots-v1-r2.json"), 1),
+        (include_str!("vectors/qrier-pin-slots-v2.json"), 2),
     ] {
         for case in cases(vectors) {
             let pepper: [u8; 32] = bytes(&case, "pepper").try_into().unwrap();
             let fixed = bytes(&case, "file");
-            assert_eq!(fixed[0], 1);
+            assert_eq!(fixed[0], version);
             let file = SlotFile::from_bytes(&fixed).unwrap();
             assert_eq!(&file.to_bytes()[..], &fixed[..]);
             for record in case["records"].as_array().unwrap() {
@@ -222,11 +223,11 @@ fn version_1_files_open_with_no_pin() {
 
 #[test]
 fn pin_slots() {
-    for case in cases(include_str!("vectors/qrier-pin-slots-v2.json")) {
+    for case in cases(include_str!("vectors/qrier-pin-slots-v3.json")) {
         let pepper: [u8; 32] = bytes(&case, "pepper").try_into().unwrap();
         let fixed = bytes(&case, "file");
         assert_eq!(fixed.len(), SlotFile::LEN);
-        assert_eq!(fixed[0], 2);
+        assert_eq!(fixed[0], 3);
         let records = case["records"].as_array().unwrap();
 
         // Зафіксований файл відкривається кожним живим PIN; замінений — як неправильний.
@@ -282,7 +283,7 @@ fn pin_slots() {
 #[test]
 fn pin_slots_production_memory_limits() {
     assert_eq!(MIN_MEM_KIB, 16 * 1024);
-    let case = &cases(include_str!("vectors/qrier-pin-slots-v2.json"))[0];
+    let case = &cases(include_str!("vectors/qrier-pin-slots-v3.json"))[0];
     let fixed = bytes(case, "file");
     for bad in [MIN_MEM_KIB - 1, MAX_MEM_KIB + 1] {
         let mut patched = fixed.clone();
@@ -316,6 +317,7 @@ fn session_init_and_first_ratchet_step() {
             bytes(init, "alice_seed").try_into().unwrap();
         let bob_seed: [u8; IdentityKeys::SEED_LEN] = bytes(init, "bob_seed").try_into().unwrap();
         let tag_bytes: [u8; TagKey::LEN] = bytes(init, "tag_key").try_into().unwrap();
+        let route_bytes: [u8; TagKey::LEN] = bytes(init, "route_key").try_into().unwrap();
         let text = |case: &Value, name: &str| case[name].as_str().unwrap().to_owned();
         let number = |name: &str| init[name].as_u64().unwrap();
 
@@ -344,6 +346,7 @@ fn session_init_and_first_ratchet_step() {
             &bob,
             &prekey,
             &tag,
+            &TagKey::from_bytes(&route_bytes),
             number("expires_at"),
             &mut TestRng::new(text(init, "card_rng").as_bytes()),
         )

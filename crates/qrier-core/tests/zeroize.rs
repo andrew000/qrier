@@ -194,14 +194,14 @@ impl<'a> Reader<'a> {
 }
 
 /// Секретні поля стану сесії: ключі тегів окремо, решта — ключі ratchet. Публічні поля (`init_id`,
-/// `node_id` співрозмовника, `ad`, `dh_remote`, ключі й шифротексти ML-KEM співрозмовника, лічильники)
-/// пропускаються. Розмітка — `qrier-crypto`, `session.rs` і `ratchet.rs` (`to_bytes`), версія 1.
+/// `node_id` співрозмовника, `ad`, `dh_remote`, ключі й шифротексти X-Wing співрозмовника, лічильники)
+/// пропускаються. Розмітка — `qrier-crypto`, `session.rs` і `ratchet.rs` (`to_bytes`), версія 2.
 fn session_secrets(state: &[u8]) -> Vec<(u16, &[u8])> {
-    const ML_KEM_EK: usize = 1184;
-    const ML_KEM_CT: usize = 1088;
+    const XWING_EK: usize = 1216;
+    const XWING_CT: usize = 1120;
     let mut out = Vec::new();
     let mut r = Reader(state);
-    assert_eq!(r.u8(), 1, "версія стану сесії");
+    assert_eq!(r.u8(), 2, "версія стану сесії");
     r.take(32 + 32); // init_id, node_id
     out.push((L_TAG_KEYS, r.take(32))); // send_tag
     out.push((L_TAG_KEYS, r.take(32))); // recv_tag
@@ -210,7 +210,7 @@ fn session_secrets(state: &[u8]) -> Vec<(u16, &[u8])> {
         let inner = r.u16();
         r.take(inner); // відкритий текст першого повідомлення: текст позначено окремо, решта — картка
     }
-    assert_eq!(r.u8(), 1, "версія стану ratchet");
+    assert_eq!(r.u8(), 2, "версія стану ratchet");
     r.take(4 + 4 + 4 + 64); // k, max_skip, max_skipped_total, ad
     out.push((L_SESSIONS, r.take(32))); // root
     for _ in 0..2 {
@@ -227,12 +227,12 @@ fn session_secrets(state: &[u8]) -> Vec<(u16, &[u8])> {
     }
     r.optional(32); // dh_remote
     r.take(4 + 4 + 4 + 8 + 1); // send_number, recv_number, previous_send, chain (u64), pending_send
-    if let Some(seed) = r.optional(64) {
-        out.push((L_SESSIONS, seed)); // my_decapsulation
+    if let Some(seed) = r.optional(32) {
+        out.push((L_SESSIONS, seed)); // my_decapsulation: зерно X-Wing
     }
-    r.optional(ML_KEM_EK); // peer_ek
-    r.optional(ML_KEM_EK); // send_ek
-    r.optional(ML_KEM_CT); // send_ct
+    r.optional(XWING_EK); // peer_ek
+    r.optional(XWING_EK); // send_ek
+    r.optional(XWING_CT); // send_ct
     for _ in 0..r.u32() {
         out.push((L_SESSIONS, r.take(32))); // header_key
         r.take(4);
@@ -248,9 +248,10 @@ fn session_secrets(state: &[u8]) -> Vec<(u16, &[u8])> {
 
 /// Seed ключів пулу pre-key (останній і одноразові); `init_id` прийнятих сесій — публічні.
 fn pool_secrets(pool: &[u8]) -> Vec<&[u8]> {
-    const SEED: usize = 32 + 64;
+    // Зерно X-Wing (32) і зерно X25519 автентифікації (32).
+    const SEED: usize = 32 + 32;
     let mut r = Reader(pool);
-    assert_eq!(r.u8(), 1, "версія пулу");
+    assert_eq!(r.u8(), 2, "версія пулу");
     let mut out = vec![r.take(SEED)];
     for _ in 0..r.u16() {
         out.push(r.take(SEED));

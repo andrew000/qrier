@@ -2,104 +2,115 @@
 
 Специфікація конструкцій `qrier-crypto`. Цитування `[Ref N]` ведуть до [списку літератури](../references.md), рішення описано в [ADR](../decisions/). Документ доповнюється разом із кодом: нижче наведено лише реалізоване.
 
-**Реалізовано:** примітиви, KDF, AEAD, гібридний KEM, гібридний підпис, ідентичність, контактна картка, початок сесії, PQ Double Ratchet, теги, `ack_commit`, Sender Keys, PoW, PIN-слоти, обгортка Noise. Повний дизайн наведено в [plan-crypto.md](../plan-crypto.md).
+**Реалізовано:** примітиви, KDF, AEAD, гібридний KEM X-Wing, гібридний підпис, ідентичність, контактна картка, початок сесії, PQ Double Ratchet, теги, `ack_commit`, Sender Keys, PoW, PIN-слоти, обгортка Noise. Повний дизайн наведено в [plan-crypto.md](../plan-crypto.md); заміну криптографії 2026-11-25 (X-Wing, SHA-256 замість BLAKE3) — у [research/crypto-v2.md](../research/crypto-v2.md).
 
 ## Вибір примітивів
 
 | Призначення | Примітив | Стандарт | Крейт |
 | --- | --- | --- | --- |
-| KEM, класичний компонент | X25519 | RFC 7748 [Ref 8] | `x25519-dalek` 3.0.0 |
-| KEM, постквантовий компонент | ML-KEM-768 | FIPS 203 [Ref 5] | `ml-kem` 0.3.4 |
+| Гібридний KEM | X-Wing: ML-KEM-768 + X25519, комбайнер SHA3-256 | draft-connolly-cfrg-xwing-kem-11 [Ref 127]; FIPS 203 [Ref 5]; RFC 7748 [Ref 8] | `x-wing` 0.1.1 (`ml-kem` 0.3.4, `x25519-dalek` 3.0.0) |
+| Автентифікація ініціатора, ratchet DH | X25519 | RFC 7748 [Ref 8] | `x25519-dalek` 3.0.0 |
 | Підпис, класичний компонент | Ed25519 | RFC 8032 [Ref 7] | `ed25519-dalek` 3.0.0 |
 | Підпис, постквантовий компонент | ML-DSA-65 | FIPS 204 [Ref 6] | `ml-dsa` 0.1.2 |
 | AEAD | ChaCha20-Poly1305 | RFC 8439 [Ref 9] | `chacha20poly1305` 0.11.0 |
 | AEAD із випадковим nonce | XChaCha20-Poly1305 | draft-irtf-cfrg-xchacha-03 [Ref 42] | `chacha20poly1305` 0.11.0 |
-| KDF, PRF, MAC, Node ID | BLAKE3 | специфікація [Ref 11] | `blake3` 1.8.7 |
-| Доказ роботи, ключ від PIN | Argon2id | RFC 9106 [Ref 10] | `argon2` 0.6.0 |
-| Шифрування лінка | Noise XX, IK | ревізія 34 [Ref 14] | `snow` 0.10.0 |
+| Хеш, Node ID | SHA-256 із міткою (BIP-340) | FIPS 180-4 [Ref 132]; [Ref 135] | `sha2` 0.11.1 |
+| KDF | HKDF-SHA-256 | RFC 5869 [Ref 129] | `hkdf` 0.13.0 |
+| PRF, MAC | HMAC-SHA-256 | RFC 2104 [Ref 130] | `hmac` 0.13.0 |
+| Доказ роботи, ключ від PIN, відбиток | Argon2id | RFC 9106 [Ref 10] | `argon2` 0.6.0 |
+| Шифрування лінка | Noise XX, IK на SHA-256 | ревізія 34 [Ref 14] | `snow` 0.10.0 з власним резолвером |
 
-`ml-kem` і `ml-dsa`, за їхньою документацією, не проходили незалежного аудиту [Ref 43]. У `ml-dsa` у 2026 році виправлено три вади, усі до закріпленої версії [Ref 36], [Ref 37], [Ref 38]. Версії закріплено знаком `=`, вектори ACVP [Ref 39] проганяються на кожному оновленні.
+`ml-kem` і `ml-dsa`, за їхньою документацією, не проходили незалежного аудиту [Ref 43]. У `ml-dsa` у 2026 році виправлено три вади, усі до закріпленої версії [Ref 36], [Ref 37], [Ref 38]. Версії закріплено знаком `=`, вектори ACVP [Ref 39] проганяються на кожному оновленні. `sha3` — пряма залежність лише заради фічі `zeroize`: стани SHA3 у `ml-kem` і комбайнері X-Wing затираються.
 
-## BLAKE3 як PRF
+## Виведення ключів і хеші
 
-Усі KDF, PRF і MAC поза AEAD побудовано на режимах `derive_key` і `keyed_hash` BLAKE3 (ADR-0001). Конструкції Qrier **припускають**, що ці режими поводяться як PRF за секретним входом. Специфікація BLAKE3 заявляє 128-бітний рівень стійкості [Ref 11], тому рівень гібридних конструкцій обмежений цим значенням, хоча ML-KEM-768 належить до вищої категорії [Ref 5]. Доказ стійкості X-Wing [Ref 30] стосується SHA3-256 і не переноситься на нашу конструкцію автоматично, а сам BLAKE3 не схвалено NIST [Ref 29]. Це припущення має перевірити незалежний аудит, запланований на фазу v1.
+ADR-0001, рішення власника 2026-11-25:
 
-Контексти `derive_key` є глобально унікальними рядками формату `qrier <дата> <призначення> v<версія>`:
+```text
+HKDF(salt, ikm, info, L)  — RFC 5869 на SHA-256; сіль без природної — 32 нулі
+HMAC(k, m)                — HMAC-SHA-256, обрізання до потрібної довжини
+H_tag(tag, m)             := SHA-256(SHA-256(tag) ‖ SHA-256(tag) ‖ m)                 // BIP-340 [Ref 135]
+```
 
-| Контекст | Призначення |
-| --- | --- |
-| `qrier 2026-11-04 hybrid-kem v1` | комбайнер гібридного KEM |
-| `qrier 2026-11-04 session-sender v1` | ключ запису про відправника в `Initiation` |
-| `qrier 2026-11-04 session-init v1` | спільний секрет початку сесії |
-| `qrier 2026-11-04 session-keys v1` | розгортання секрету в ключі сесії |
-| `qrier 2026-11-04 init-wrap v1` | зовнішній шар `Initiation` |
-| `qrier 2026-11-04 ratchet-root v1` | кореневий крок ratchet |
-| `qrier 2026-11-04 sender-key-body v1` | ключ тіла повідомлення Sender Keys |
-| `qrier 2026-11-19 pin-slot v2` | ключ запису у файлі PIN-слотів версії 2 (ADR-0098); версія 1 мала `qrier 2026-11-04 pin-slot v1` |
+Таємне йде лише через HKDF або HMAC; `H_tag` — лише над відкритими даними (і над `ack_secret`, що є зобов'язанням). Продовження довжини SHA-256 [Ref 134] тут нічого не дає: хешуються відомі дані відомої довжини. Мітки — глобально унікальні рядки `qrier <дата> <призначення> v<версія>`:
+
+| Мітка | Функція | Призначення |
+| --- | --- | --- |
+| `qrier 2026-11-25 node-id v1` | `H_tag` | `NodeId` |
+| `qrier 2026-11-25 prekey-id v1` | `H_tag` | `prekey_id` |
+| `qrier 2026-11-25 card v1` | `H_tag` | зобов'язання картки в QR |
+| `qrier 2026-11-25 init-id v1` | `H_tag` | ідентифікатор `Initiation` |
+| `qrier 2026-11-25 session-transcript v1` | `H_tag` | прозапис початку сесії |
+| `qrier 2026-11-25 session-sender v1` | HKDF | ключ запису про відправника в `Initiation` |
+| `qrier 2026-11-25 session-keys v1` | HKDF | ключі сесії |
+| `qrier 2026-11-25 init-wrap v1` | HKDF | зовнішній шар `Initiation` |
+| `qrier 2026-11-25 ratchet-root v1` | HKDF (KDF_RK) | кореневий крок ratchet |
+| `qrier 2026-11-25 length-mask v1` | HMAC | маска поля довжини |
+| `qrier 2026-11-25 dest-tag v1`, `route-hint v1` | HMAC | теги |
+| `qrier 2026-11-25 ack-commit v1` | `H_tag` | зобов'язання ACK |
+| `qrier 2026-11-25 sender-key-body v1`, `sender-key-aad v1` | HKDF, `H_tag` | ключ тіла Sender Keys |
+| `qrier 2026-11-25 pin-slot v1` | HKDF | ключ запису у файлі PIN-слотів версії 3 |
+| `qrier 2026-11-25 fingerprint v1` | сіль Argon2id | відбиток `node_id` |
+| `qrier 2026-11-25 link-i2r v1`, `link-r2i v1`, `link-binding v1`, `reveal v1`, `contact v1`, `filter v1` | HKDF, HMAC, `H_tag` | лінк ([sync.md](sync.md)) |
+
+`qrier_crypto::kdf::derive_key(context, parts)` — це `HKDF(0, parts, context, 32)`; ним виводять ключі інші крейти (сховище, ядро).
 
 ## Гібридний KEM
+
+X-Wing [Ref 127] (ADR-0002), крейт `x-wing` 0.1.1 [Ref 30]:
 
 ### Розміри
 
 | Об'єкт | Формат | Байтів |
 | --- | --- | --- |
-| Публічний ключ | `pk_x (32) ‖ ek_m (1184)` | 1216 |
-| Ciphertext | `ct_x (32) ‖ ct_m (1088)` | 1120 |
-| Зерно секретного ключа | `x25519 (32) ‖ ml-kem d‖z (64)` | 96 |
+| Відкритий ключ | `pk_M (1184) ‖ pk_X (32)` | 1216 |
+| Шифротекст | `ct_M (1088) ‖ ct_X (32)` | 1120 |
+| Ключ розшифрування | зерно | 32 |
 | Спільний секрет | | 32 |
 
 ### Алгоритми
 
-Секретний ключ зберігається лише як зерно. Ключ ML-KEM генерується із зерна за FIPS 203 (`d ‖ z`).
-
-Encapsulate(`pk_x`, `ek_m`):
-
 ```text
-(sk_e, ct_x) := X25519.KeyGen()
-ss_x         := X25519(sk_e, pk_x)
-(ct_m, ss_m) := ML-KEM-768.Encaps(ek_m)
-if ss_x є нульовим: повернути KemFailure
-ss := Combine(ss_m, ss_x, ct_m, ct_x, ek_m, pk_x)
+(sk_M, sk_X, pk_M, pk_X) := expand(SHAKE256(seed, 96 байтів))        // ML-KEM-768 з d‖z, X25519 з решти
+Encaps(pk):  ek_X ← випадкове; ct_X := X25519(ek_X, 9); ss_X := X25519(ek_X, pk_X); (ss_M, ct_M) := ML-KEM.Encaps(pk_M)
+Decaps(ct):  ss_M := ML-KEM.Decaps(sk_M, ct_M); ss_X := X25519(sk_X, ct_X)
+ss := SHA3-256(ss_M ‖ ss_X ‖ ct_X ‖ pk_X ‖ "\.//^\")
 ```
 
-Decapsulate(`sk_x`, `dk_m`, `ct_x`, `ct_m`):
-
-```text
-ss_x := X25519(sk_x, ct_x)
-ss_m := ML-KEM-768.Decaps(dk_m, ct_m)
-if ss_x є нульовим: повернути KemFailure
-ss := Combine(ss_m, ss_x, ct_m, ct_x, ek_m, pk_x)
-```
-
-Комбайнер:
-
-```text
-Combine = BLAKE3-derive_key("qrier 2026-11-04 hybrid-kem v1",
-             ss_m ‖ ss_x ‖ ct_m ‖ ct_x ‖ ek_m ‖ pk_x)
-```
-
-Усі поля мають фіксовану довжину, тому конкатенація ін'єктивна. Секретність ґрунтується на стійкості хоча б одного компонента [Ref 31], [Ref 32] за припущення про BLAKE3, наведеного вище. Схема відрізняється від X-Wing [Ref 30] прив'язкою `ct_m` і `ek_m`, чого вимагає `AGENTS.md` §3 (ADR-0002).
+`ct_M` і `pk_M` у комбайнер не входять: стійкість спирається на перетворення Фуджисакі — Окамото в ML-KEM [Ref 127, §6], тож комбайнер не переносять на інші KEM. Вектори: 3 з draft-11 (додаток C), 10 з draft-irtf-cfrg-concrete-hybrid-kems-04 (B.2, MLKEM768-X25519 [Ref 128]), 3 з крейта — `tests/kat_xwing.rs`.
 
 ### Обробка збоїв
+
+Обидва секрети обов'язкові (рішення власника 2026-11-25):
 
 | Збій | Результат |
 | --- | --- |
 | Неправильна довжина | `InvalidEncoding` |
-| `ek_m` не проходить перевірку модуля FIPS 203 §7.2 | `InvalidKey` |
-| Нульовий спільний секрет X25519 (точка малого порядку, RFC 7748 §6.1) | `KemFailure` |
-| Підмінений `ct_m` | **Немає помилки на цьому рівні:** неявне відхилення FIPS 203 дає інший ключ |
+| `pk_M` не проходить перевірку модуля FIPS 203 §7.2 | `InvalidKey` |
+| Чужий ключ X25519 (`pk_X`, ключ автентифікації, `dh` ratchet) неканонічний (`u ≥ p` чи старший біт) або малого порядку | `InvalidKey` під час розбору — відправник не інкапсулює на такий ключ |
+| `ct_X` малого порядку (нульовий `ss_X`) | `KemFailure`: декапсуляція лише `DecapsulationKeyRejectNonContrib` |
+| Підмінений `ct_M` | **Немає помилки на цьому рівні:** неявне відхилення FIPS 203 дає інший ключ |
 
-Останній випадок виявляється на наступному кроці, бо AEAD на виведеному ключі дає `Aead`. Успіх `decapsulate` тому не доводить автентичності ciphertext. Запасного шляху немає: `Combine` приймає обидва секрети як обов'язкові масиви.
+Перевірка ключа X25519 — `xwing::check_x25519_public`: канонічне кодування і `X25519(k0, u) ≠ 0` для сталого затисненого `k0`. Затиснений скаляр кратний 8 і менший за порядки великих підгруп кривої та скруту, тож нуль буває тоді й лише тоді, коли порядок точки ділить 8 (на кривій) або 4 (на скруті); тест покриває всі 14 кодувань малого порядку. Підмінений `ct_M` виявляється на наступному кроці: AEAD на виведеному ключі дає `Aead`. Успіх `decapsulate` тому не доводить автентичності шифротексту.
+
+### Ключі ідентичності й pre-key
+
+Ключ ідентичності й кожен pre-key — X-Wing і **окремий** ключ X25519 автентифікації (рішення власника 2026-11-25): X25519 усередині X-Wing поза X-Wing не використовується.
+
+```text
+AuthKemPublicKey = xwing_ek (1216) ‖ auth_x25519 (32)          // 1248
+AuthKemSecretKey = xwing_seed (32) ‖ auth_x25519_seed (32)     // 64
+```
 
 ### Приклад
 
 Випадок 0 у [`qrier-hybrid-kem-v1.json`](../../crates/qrier-crypto/tests/vectors/qrier-hybrid-kem-v1.json) дає спільний секрет:
 
 ```text
-ec055834623550cfe6c17d9b07b4d7d2ff0d83453cb416b947b89c4727ff727c
+eb43e0d92375d97ba9c8f83650e7c8b4ceb1361a97dcca4dc38f242c373af500
 ```
 
-Повні значення зерна, ключа й ciphertext наведено у файлі. Цей вектор фіксує формат і не є незалежною перевіркою правильності.
+Повні значення зерна, ключа й шифротексту наведено у файлі. Цей вектор фіксує формат і не є незалежною перевіркою правильності.
 
 ## Гібридний підпис
 
@@ -125,93 +136,94 @@ Verify: ok_e  := Ed25519.VerifyStrict(pk_e, M', sig_e)
 
 | `domain` | Значення |
 | --- | --- |
-| 1 | `PreKeyBundle` |
 | 2 | `GroupOp` |
 | 3 | `ChannelPost` |
+| 5 | `PreKeyBundle` — картка версії 3 |
+
+Значення 1 і 4 належали карткам версій 1 і 2 і більше не вживаються.
 
 Домени задано переліком, тож підписати цим ключем повідомлення API не дозволяє на рівні типів. Це зберігає deniability: повідомлення автентифікуються MAC-ом на сесійному ключі [Ref 20]. Обґрунтування наведено в ADR-0003.
 
 ## Ідентичність
 
 ```text
-IdentityPublic = verifying_key (1984) ‖ kem_public_key (1216)      // 3200 байтів
-NodeId         = BLAKE3(IdentityPublic)                            // 32 байти
-IdentitySeed   = signing_seed (64) ‖ kem_seed (96)                 // 160 байтів
+IdentityPublic = verifying_key (1984) ‖ AuthKemPublicKey (1248)    // 3232 байти
+NodeId         = H_tag("qrier 2026-11-25 node-id v1", IdentityPublic) // 32 байти
+IdentitySeed   = signing_seed (64) ‖ AuthKemSecretKey seed (64)     // 128 байтів
 ```
+
+Людям `node_id` показується відбитком: дванадцять слів BIP-39 зі 132 бітів Argon2id від `node_id` (ADR-0075).
 
 Випадок 0 у [`qrier-hybrid-sig-v1.json`](../../crates/qrier-crypto/tests/vectors/qrier-hybrid-sig-v1.json) має такий Node ID:
 
 ```text
-d0ae7b515ab2e1b2920826ef352365c86500a1a0090bbc75c60d248fbcc2ce56
+baf94e805092ca0ee5f7c9056fc20be6fa1f3f758973ec0c42448cef7a99b87a
 ```
 
 ## Контактна картка і зобов'язання
 
-Контактна картка (`PreKeyBundle`) містить усе потрібне для початку сесії й підписана identity-ключем у домені `PreKeyBundle`:
+Контактна картка (`PreKeyBundle`, версія 3) містить усе потрібне для початку сесії й підписана identity-ключем у домені `PreKeyBundle`:
 
 ```text
-Card = identity (3200) ‖ prekey (1216) ‖ kind (1) ‖ first_contact_tag_key (32) ‖ expires_at (8, LE) ‖ signature (3373)
-                                                                                                    // 7830 байтів
-prekey_id = BLAKE3(prekey)[0..8]
+Card = identity (3232) ‖ prekey (1248) ‖ kind (1) ‖ first_contact_tag_key (32) ‖ route_hint_key (32) ‖
+       expires_at (8, LE) ‖ signature (3373)                                                  // 7926 байтів
+prekey_id = H_tag("qrier 2026-11-25 prekey-id v1", prekey)[0..8]
 ```
 
-`kind`: 0 для одноразового ключа, 1 для запасного.
-
-**Версія 2** (ADR-0102) — картки, які видають вузли з гілки `cards-v2`. Ключ першого контакту в ній свій для кожної картки (одноразовий), а `route_hint` дає окремий сталий ключ вузла. Підпис — у домені `PreKeyBundleV2`:
+`kind`: 0 для одноразового ключа, 1 для запасного. Ключ першого контакту свій для кожної картки (одноразова, ADR-0102), `route_hint` дає окремий сталий ключ вузла:
 
 ```text
-Card v2 = identity (3200) ‖ prekey (1216) ‖ kind (1) ‖ first_contact_tag_key (32) ‖ route_hint_key (32) ‖
-          expires_at (8, LE) ‖ signature (3373)                                          // 7862 байти
-S                        = BLAKE3-derive_key("qrier 2026-11-25 card secret v3", pepper ‖ profile_key)
-route_hint_key           = BLAKE3-derive_key("qrier 2026-11-25 route-hint key v1", S)
-first_contact_tag_key(i) = BLAKE3-derive_key("qrier 2026-11-25 one-time card first-contact key v1", S ‖ i (8, LE))
+S                        = HKDF(0, pepper ‖ profile_key, "qrier 2026-11-25 card secret v3")
+route_hint_key           = HKDF(0, S, "qrier 2026-11-25 route-hint key v1")
+first_contact_tag_key(i) = HKDF(0, S ‖ i (8, LE), "qrier 2026-11-25 one-time card first-contact key v1")
 ```
 
-Версію розрізняє довжина (7830 чи 7862). Вузол упізнає перші повідомлення лише за ключами своїх карток версії 2, що ще діють. За чужою карткою версії 1 написати першим не можна (ADR-0102, п. 5).
+Картки версій 1 (7830 байтів) і 2 (7862) не розбираються; у застосунку — «картку не розпізнано» (рішення власника 2026-11-25).
 
 Картка не вміщується в один QR-код, тому QR містить зобов'язання, а картку передають окремо і звіряють із ним:
 
 ```text
-Commitment = node_id (32) ‖ first_contact_tag_key (32) ‖ expires_at (8, LE) ‖ BLAKE3(Card)[0..16]   // 88 байтів
+Commitment = node_id (32) ‖ first_contact_tag_key (32) ‖ expires_at (8, LE) ‖ H_tag("qrier 2026-11-25 card v1", Card)[0..16]   // 88 байтів
 ```
 
 Обґрунтування наведено в ADR-0009. Випадок 1 у [`qrier-session-init-v1.json`](../../crates/qrier-crypto/tests/vectors/qrier-session-init-v1.json):
 
 ```text
-Commitment = 1f2d0adf1208df6593bae226ea95e7ab4b3f7c0edd78ef83185514fde664e689
-             d200a6a513b5dc66cca25437d9a61f559682d17cba95ea60532058b1c5d822f3
+Commitment = b5ef40629169f30408c82e4466798e0100d7b92cce1c0a02110f7a03b775a99a
+             544defea4a26f4511ab3418f49418aa9aac2f8c8693b080e9f0061a7b54f5d7c
              00b33f7100000000
-             f5ed2a9815f38dc102cc9aa8ab588f2d
+             b74a7b150399cb5895556dd926e4d193
 ```
 
 ## Початок сесії
 
-Схема аналогічна X3DH і PQXDH [Ref 16], [Ref 17], але всі кроки до адресата гібридні. Ініціатор A має перевірену картку адресата B:
+Схема аналогічна X3DH і PQXDH [Ref 16], [Ref 17]: шифротексти до адресата — X-Wing, автентифікація ініціатора — статичний DH на окремих ключах X25519. Ініціатор A має перевірену картку адресата B:
 
 ```text
-(ct_1, ss_1) := HybridEncaps(IK_B.kem)
-(ct_2, ss_2) := HybridEncaps(PK_B)
-dh_a         := X25519(ik_A.x, PK_B.x)                  // нульовий результат = помилка
-init_id      := BLAKE3(ct_1 ‖ ct_2)
+(ct_1, ss_1) := XWing.Encaps(IK_B.xwing)
+(ct_2, ss_2) := XWing.Encaps(PK_B.xwing)
+dh_a         := X25519(ik_A.auth, PK_B.auth)                    // ключі автентифікації; нульовий результат = помилка
+init_id      := H_tag("qrier 2026-11-25 init-id v1", ct_1 ‖ ct_2)
+transcript   := H_tag("qrier 2026-11-25 session-transcript v1",
+                      node_id_A ‖ node_id_B ‖ prekey_id ‖ K (4, LE) ‖ ct_1 ‖ ct_2)
 
-box_key := BLAKE3-derive_key("qrier 2026-11-04 session-sender v1",
-              ss_1 ‖ ss_2 ‖ node_id_B ‖ prekey_id ‖ ct_1 ‖ ct_2)
+box_key    := HKDF(0, ss_1 ‖ ss_2, "qrier 2026-11-25 session-sender v1" ‖ node_id_B ‖ prekey_id ‖ init_id, 32)
 sender_box := ChaCha20-Poly1305(box_key, nonce = 0, aad = init_id, K (4, LE) ‖ flag (1) ‖ sender)
 
-SK := BLAKE3-derive_key("qrier 2026-11-04 session-init v1",
-              ss_1 ‖ ss_2 ‖ dh_a ‖ node_id_A ‖ node_id_B ‖ prekey_id ‖ K (4, LE) ‖ ct_1 ‖ ct_2)
-keys := BLAKE3-XOF("qrier 2026-11-04 session-keys v1", SK)[0..160]
+keys := HKDF(0, ss_1 ‖ ss_2 ‖ dh_a, "qrier 2026-11-25 session-keys v1" ‖ transcript, 160)
      =  root ‖ header_A ‖ header_B ‖ tag_A→B ‖ tag_B→A
 ```
 
-`sender` залежить від `flag`: 0 означає лише `node_id_A` (32 байти), 1 означає всю `IdentityPublic` (3200 байтів). Форму обирає застосунок: `qrier-core` дає `node_id_A` (`NodeIdOnly`) лише тоді, коли від адресата вже прийшло повідомлення, тобто він точно має картку A. Позначка «взаємно» форми не змінює (ревізія ADR-0071 від 2026-11-13). Відповідач, що не знає A, відмовляє з `UnknownSender`, бо без публічного ключа A розшифрувати неможливо (ADR-0085, п. 7). Значення `K` обирає ініціатор. Воно входить до `SK`, тому розбіжність неможлива. Відповідач відхиляє `K` понад власну політику `max_kem_every_k` (типово 8, абсолютна межа 64) помилкою `Policy` без жодних змін (ADR-0007).
+Секрети — у вхід Extract, відкритий прозапис — в `info`: RFC 5869 §3.4 вимагає солі, незалежної від входу; TLS 1.3 так само кладе хеш прозапису в контекст `HKDF-Expand-Label` [Ref 133, §7.1].
+
+`sender` залежить від `flag`: 0 означає лише `node_id_A` (32 байти), 1 означає всю `IdentityPublic` (3232 байти). Форму обирає застосунок: `qrier-core` дає `node_id_A` (`NodeIdOnly`) лише тоді, коли від адресата вже прийшло повідомлення, тобто він точно має картку A. Позначка «взаємно» форми не змінює (ревізія ADR-0071 від 2026-11-13). Відповідач, що не знає A, відмовляє з `UnknownSender`, бо без відкритого ключа A розшифрувати неможливо (ADR-0085, п. 7). Значення `K` обирає ініціатор. Воно входить до прозапису, тому розбіжність неможлива. Відповідач відхиляє `K` понад власну політику `max_kem_every_k` (типово 8, абсолютна межа 64) помилкою `Policy` без жодних змін (ADR-0007).
 
 ### Формат повідомлення до першої відповіді
 
 Усі повідомлення A до першої відповіді повторюють `Initiation`, бо будь-яке з них може загубитися:
 
 ```text
-wrap_key := BLAKE3-derive_key("qrier 2026-11-04 init-wrap v1", first_contact_tag_key)
+wrap_key := HKDF(0, first_contact_tag_key, "qrier 2026-11-25 init-wrap v1", 32)
 inner    := prekey_id (8) ‖ ct_1 (1120) ‖ ct_2 (1120) ‖ sender_box
 sealed   := XChaCha20-Poly1305(wrap_key, nonce, "qrier init v1", inner)
 wire     := (len(sealed) (2, LE) XOR LengthMask(wrap_key, nonce)) ‖ nonce (24, випадковий) ‖ sealed ‖ ratchet_message
@@ -222,23 +234,33 @@ wire     := (len(sealed) (2, LE) XOR LengthMask(wrap_key, nonce)) ‖ nonce (24,
 Випадок 1 у тому самому файлі (`K = 4`, форма `NodeIdOnly`):
 
 ```text
-init_id    = b11daef94e2d503e3b4b97adf2ff2b1f409236010d0df0d1260000e1c70fd282
-first_wire = 85a1 6a188d03ed9b4932c064130cf9a68e9fd2894bafd55bcc8e 2fc6707ad8f5b042…     // 2479 байтів, len = 2317 (0x090d), маска = 0xa888
+init_id    = 1825627cb54a9c49444436e51324f2b6d9c379885d33d94b3f9da0b7086850a7
+first_wire = f4fb 605f11dbb7e8b1049d36668d214b2a5ef710af079521476e 335d3b9673a14d31…     // 2479 байтів, len = 2317 (0x090d), маска = 0xf2f9
 ```
 
 ### Властивості відповідача
 
 `Session::respond` не потребує випадковості, детермінований і не змінює пул до успішного AEAD. Одноразовий pre-key видаляється лише разом із поверненням сесії. Повторний `Initiation` після успіху дає `AlreadyResponded` без змін, а викликач передає `ratchet_message` до наявної сесії за `init_id`. Пул і сесію слід зберігати в одній транзакції.
 
-**Відомі обмеження.** Автентифікація ініціатора лише класична: постквантовий підпис зламав би deniability, а постквантова deniable-автентифікація є відкритою задачею [Ref 17]. Одночасний початок сесії двома сторонами дає дві сесії; вибір між ними належить вищому рівню.
+**Відоме обмеження.** Одночасний початок сесії двома сторонами дає дві сесії; вибір між ними належить вищому рівню.
+
+### Автентичність проти квантового нападника
+
+Чесно, станом на 2026-11-25:
+
+- **Відповідач (B) автентифікований постквантово.** Ключі сесії залежать від `ss_1` і `ss_2` — секретів X-Wing на ключі з картки B, а картку підписано гібридним підписом Ed25519 + ML-DSA-65. Щоб видати себе за B, треба розшифрувати X-Wing (зламати ML-KEM-768) або підробити підпис картки (зламати ML-DSA-65), бо X25519 обидва складники не рятує.
+- **Ініціатор (A) автентифікований лише класично.** Те, що перше повідомлення від A, тримається тільки на `dh_a = X25519(ik_A.auth, PK_B.auth)`: X-Wing дає B конфіденційність, але не каже, хто інкапсулював, а підпису в першому повідомленні немає навмисно — він зламав би deniability (постквантова deniable-автентифікація — відкрита задача [Ref 17]).
+- **Що може нападник із квантовим комп'ютером.** Обчисливши секрет `ik_A.auth` з відкритого ключа A (він у картці A), він може **почати нову сесію з B від імені A**: B прийме перше повідомлення як від A і відповість у цій сесії, а нападник читатиме відповіді, бо сам створив її ключі. Так само з будь-яким контактом, чий ключ автентифікації відомий.
+- **Чого він не може.** Прочитати чи підробити повідомлення справжніх сесій A–B — записані раніше («збери зараз, зламай потім») чи нові: ключі сесій залежать від секретів X-Wing (ML-KEM), а PQ-кроки ratchet оновлюють їх далі. Видати себе за B. Підробити картку.
+- **Отже:** конфіденційність — постквантова і проти «збери зараз, зламай потім»; автентичність відповідача — постквантова; **автентичність ініціатора нових сесій — лише класична** й падає, щойно в нападника є квантовий комп'ютер (у момент атаки, а не заднім числом: записаний трафік цього не дає). Це питання власникові (звіт заміни криптографії), не виправлено.
 
 ## PQ Double Ratchet
 
 Основа: Double Ratchet із шифруванням заголовків [Ref 15], модель безпеки [Ref 33], ідея рідкісних PQ-кроків [Ref 34].
 
 ```text
-Ланцюг:   ck' = BLAKE3-keyed_hash(ck, 0x01),  mk = BLAKE3-keyed_hash(ck, 0x02)
-Корінь:   root' ‖ ck ‖ next_header_key = BLAKE3-XOF("qrier 2026-11-04 ratchet-root v1", root ‖ input)[0..96]
+KDF_CK:   ck' = HMAC(ck, 0x02),  mk = HMAC(ck, 0x01)                                                  // [Ref 15, §5.2]
+KDF_RK:   root' ‖ ck ‖ next_header_key = HKDF(salt = root, ikm = input, "qrier 2026-11-25 ratchet-root v1", 96)
 ```
 
 ### Розклад PQ-кроків
@@ -250,7 +272,7 @@ first_wire = 85a1 6a188d03ed9b4932c064130cf9a68e9fd2894bafd55bcc8e 2fc6707ad8f5b
 Ланцюг g несе ct:       g ≥ 1 і g mod K = 0
 
 Без ct:   input = X25519(dhs, dhr)
-З ct:     input = Combine(ss_m, X25519(dhs, dhr), ct, dhs_pub, ek, dhr)     // комбайнер гібридного KEM
+З ct:     input = X25519(dhs, dhr) ‖ ss_xwing                    // ss_xwing — секрет X-Wing на опублікований ek (рішення власника 2026-11-25)
 ```
 
 | K | Ланцюги з `ek` | Ланцюги з `ct` | Частка ланцюгів без PQ-полів |
@@ -262,12 +284,12 @@ first_wire = 85a1 6a188d03ed9b4932c064130cf9a68e9fd2894bafd55bcc8e 2fc6707ad8f5b
 
 Частки виміряно тестом `overhead_by_k` на 24 ланцюгах. Наявність `ek` і `ct` звіряється з розкладом: відсутній `ct` на PQ-кроці є помилкою, запасного режиму немає.
 
-K **не впливає на захист записаного трафіку**: корінь від початку містить ML-KEM-секрет, тому зловмисник, який лише записує, отримає результати X25519, але не корінь. K визначає, як швидко сесія відновиться проти квантового зловмисника після компрометації пристрою (ADR-0006). Формального доказу для цієї конструкції немає.
+K **не впливає на захист записаного трафіку**: корінь від початку містить секрети X-Wing початку сесії, тому зловмисник, який лише записує, отримає результати X25519, але не корінь. K визначає, як швидко сесія відновиться проти квантового зловмисника після компрометації пристрою (ADR-0006). Формального доказу для цієї конструкції немає.
 
 ### Формат повідомлення
 
 ```text
-header := dh (32) ‖ previous (4, LE) ‖ number (4, LE) ‖ flags (1) ‖ [ek (1184)] ‖ [ct (1088)]       // flags: 1 = ek, 2 = ct
+header := dh (32) ‖ previous (4, LE) ‖ number (4, LE) ‖ flags (1) ‖ [ek (1216)] ‖ [ct (1120)]       // flags: 1 = ek, 2 = ct
 sealed_header := XChaCha20-Poly1305(header_key, nonce, ad, header)
 wire   := (len(sealed_header) (2, LE) XOR LengthMask(header_key, nonce)) ‖ nonce (24) ‖ sealed_header ‖ body
 body   := ChaCha20-Poly1305(mk, nonce = 0, ad ‖ len(aad) (8, LE) ‖ aad ‖ sealed_header, plaintext)
@@ -279,25 +301,27 @@ ad     := node_id_A ‖ node_id_B                                               
 | Випадок | Байтів понад відкритий текст |
 | --- | --- |
 | Ланцюг без PQ-полів | 99 |
-| Ланцюг із `ct` | 1187 |
-| Ланцюг із `ek` | 1283 |
-| Ланцюг з `ek` і `ct` (лише K = 1) | 2371 |
+| Ланцюг із `ct` | 1219 |
+| Ланцюг із `ek` | 1315 |
+| Ланцюг з `ek` і `ct` (лише K = 1) | 2435 |
 | Перше повідомлення, форма `NodeIdOnly`, K ≠ 1 | 2442 |
-| Перше повідомлення, форма `FullIdentity`, K ≠ 1 | 5610 |
+| Перше повідомлення, форма `FullIdentity`, K ≠ 1 | 5642 |
+
+Заголовок `dh` перевіряється як будь-який чужий ключ X25519 (канонічність і малий порядок).
 
 Випадок 1 у [`qrier-ratchet-v1.json`](../../crates/qrier-crypto/tests/vectors/qrier-ratchet-v1.json), перший крок ratchet (`K = 4`, без PQ-полів):
 
 ```text
-reply_wire  = 4289 83accc712d9005eeb40d3c45662b2e267ac391226412e0bb b9c3057bcda8…    // 119 байтів, довжина заголовка 57
-second_wire = 46ab fa0ca98dbaf6148733eb00b8a51aeacd3cb649b4bf410c08 2e41a59c7d6b571e…    // 122 байти
+reply_wire  = a5f2 fef7ae0d8e6401dedfd8f766175c20ea230e73a9212c7b0d 9eae8bbe5a46…    // 119 байтів, довжина заголовка 57
+second_wire = fd39 a3d562793161503dd29cc1a11a6f1a99e2f87eb40f34643f fd663120f23ddbb8…    // 122 байти
 ```
 
-Випадок 2 (`K = 1`) має `reply_wire` 2391 байт, бо несе `ek` і `ct`. Ці вектори фіксують формат і не є незалежною перевіркою правильності.
+Випадок 2 (`K = 1`) має `reply_wire` 2455 байтів, бо несе `ek` і `ct`. Ці вектори фіксують формат і не є незалежною перевіркою правильності.
 
 ### Маска довжини
 
 ```text
-LengthMask(key, nonce) := BLAKE3-derive_key("qrier 2026-11-04 length-mask v1", key ‖ nonce)[0..2]     // як u16, LE
+LengthMask(key, nonce) := HMAC(key, "qrier 2026-11-25 length-mask v1" ‖ nonce)[0..2]     // як u16, LE
 ```
 
 Поле довжини без маски показувало б кур'єру, чи є в ланцюгу `ek` або `ct` і чи це перше повідомлення сесії. Отримувач знімає маску кожним ключем-кандидатом; чужий ключ дає псевдовипадкову довжину, яка майже завжди не належить до допустимих. Клас розміру bundle все ще показує, що ланцюг несе PQ-поля; маска приховує лише те, чого клас не видає (ADR-0016). Формальної моделі цього приховування немає.
@@ -317,31 +341,31 @@ LengthMask(key, nonce) := BLAKE3-derive_key("qrier 2026-11-04 length-mask v1", k
 ## Теги
 
 ```text
-dest_tag(key, epoch)   = BLAKE3-keyed_hash(key, "qrier dest-tag v1"   ‖ epoch (8, LE))[0..16]
-route_hint(key, epoch) = BLAKE3-keyed_hash(key, "qrier route-hint v1" ‖ epoch (8, LE))[0..16]
+dest_tag(key, epoch)   = HMAC(key, "qrier 2026-11-25 dest-tag v1"   ‖ epoch (8, LE))[0..16]
+route_hint(key, epoch) = HMAC(key, "qrier 2026-11-25 route-hint v1" ‖ epoch (8, LE))[0..16]
 epoch                  = floor(unix_seconds / 86400)
-ack_commit             = BLAKE3(ack_secret (32))[0..16]
+ack_commit             = H_tag("qrier 2026-11-25 ack-commit v1", ack_secret (32))[0..16]
 ```
 
-Довжина повідомлення визначає мітку, а `epoch` має фіксовану довжину, тому кодування ін'єктивне. Значення не пов'язані між собою за припущення про BLAKE3 як PRF (ADR-0001).
+Мітки мають сталу довжину, а `epoch` — фіксовану, тому кодування ін'єктивне. Значення не пов'язані між собою як виходи PRF HMAC-SHA-256 (ADR-0001).
 
 | Значення | Ключ | Застосування |
 | --- | --- | --- |
-| `dest_tag`, pairwise | `tag_A→B` або `tag_B→A` з розгортання `SK` | усі повідомлення після першої відповіді; не змінюється кроками ratchet |
-| `dest_tag`, перший контакт (`first_contact_tag`) | `first_contact_tag_key` із картки адресата (у версії 2 — одноразовий, свій для картки) | повідомлення ініціатора, доки `Session::awaiting_reply()` |
-| `route_hint` | `route_hint_key` з картки адресата версії 2; у версії 1 — `first_contact_tag_key` | опційна підказка для контактів адресата |
+| `dest_tag`, pairwise | `tag_A→B` або `tag_B→A` з ключів сесії | усі повідомлення після першої відповіді; не змінюється кроками ratchet |
+| `dest_tag`, перший контакт (`first_contact_tag`) | `first_contact_tag_key` із картки адресата (одноразовий, свій для картки) | повідомлення ініціатора, доки `Session::awaiting_reply()` |
+| `route_hint` | `route_hint_key` з картки адресата | опційна підказка для контактів адресата |
 
 `TagKey::window` повертає 5 тегів вікна ±2 доби, `TagKey::route_hint_window` 5 підказок. Вікно впізнавання протоколу зустрічі ширше й асиметричне, його задає `qrier-sync` (ADR-0059). Мітки `dest_tag` і `route_hint` різні, тому значення одного ключа в одній епосі не збігаються, і кур'єр не може зіставити `route_hint` із тегом першого повідомлення (ADR-0009). `AckSecret::verify` порівнює зобов'язання за сталий час і не потребує ключів.
 
 Випадок 0 у [`qrier-tags-v1.json`](../../crates/qrier-crypto/tests/vectors/qrier-tags-v1.json):
 
 ```text
-key        = 6133da1a34b1c3cdfd9c52e676784028e190b8e615cee125d7eb78cad1eb6e79
+key        = 71d7c6ede62aa76318358d59b728f953d7a6ed3e45de31bdd2b235563cc154d1
 epoch      = 20833                                                                // unix_seconds = 1800000000
-dest_tag   = a4d43fc4f9de6f4772491da7cfc45cc4
-route_hint = 8570d4b2aff1a7783bc2422134afe5ee
-ack_secret = 36e2fb5adfcb29726bd8829fd154e6b33ee81ce4094c8049891899b167238649
-ack_commit = c8d0efe64179c09b8e9fdd8646f942e6
+dest_tag   = 5a484a13517e14ca708af618d6e42148
+route_hint = a4dcd8811474d66ce98e7973c2ac9278
+ack_secret = 3f44bc67e3b0ecd5b75cfbac724c65fe8e98cc0fe2ab63961e0558ffc1baf02b
+ack_commit = 711412c8e53d20bbfeabcc8f14116f3a
 ```
 
 ## Sender Keys
@@ -351,10 +375,10 @@ ack_commit = c8d0efe64179c09b8e9fdd8646f942e6
 ```text
 Distribution := version (1) ‖ chain_id (16) ‖ counter (4, LE) ‖ chain_key (32) ‖ verifying_key (32)    // 85 байтів, секрет
 
-ck'        := BLAKE3-keyed_hash(ck, 0x01)
-mk         := BLAKE3-keyed_hash(ck, 0x02)
-body_key   := BLAKE3-derive_key("qrier 2026-11-04 sender-key-body v1",
-                  mk ‖ chain_id ‖ counter (4, LE) ‖ BLAKE3(aad))
+ck'        := HMAC(ck, 0x02)
+mk         := HMAC(ck, 0x01)
+body_key   := HKDF(0, mk, "qrier 2026-11-25 sender-key-body v1" ‖ chain_id ‖ counter (4, LE) ‖
+                  H_tag("qrier 2026-11-25 sender-key-aad v1", aad), 32)
 ciphertext := ChaCha20-Poly1305(body_key, nonce = 0, aad = "", plaintext)
 signature  := Ed25519(sk_chain, chain_id ‖ counter (4, LE) ‖ ciphertext)
 wire       := chain_id ‖ counter (4, LE) ‖ ciphertext ‖ signature (64)                                 // +100 байтів
@@ -376,11 +400,11 @@ wire       := chain_id ‖ counter (4, LE) ‖ ciphertext ‖ signature (64)    
 Випадок 0 у [`qrier-sender-key-v1.json`](../../crates/qrier-crypto/tests/vectors/qrier-sender-key-v1.json), перше повідомлення (27 байтів відкритого тексту, `aad` = `group 0`):
 
 ```text
-chain_id   = b371eeea5c8cbef4fde9ce9a6b30ee83
+chain_id   = 483197138538af4eae5e61a3497077d6
 counter    = 00000000
-ciphertext = e57c92144136c84b74c481bfee7d8131c965dc629c97ce96a965adebd43281772b2947e39c4e3cabfffd99     // 27 + тег 16
-signature  = 33456b3532a5ee3b573ce90859ff5c8dbd61c0548303a46781d372a17ac8796c
-             0477d2da5e016c4510ca70836c7f76dffe9063faac743baa22df105cd457bb0b
+ciphertext = 03ed8a2cd71b6b064e9e18ec4c95453fdbe580bde833fd54419186103aa4dd524d22ef59f4a8fbe785515b     // 27 + тег 16
+signature  = c84bc1495ba405d33c41c47c2408ba7bda66a26464a32b660f257796d151ef6c
+             952f61e274ee17581c6d0f4ed817b87a949b0ecf432e5dae51eb0a2a558b400d
 ```
 
 ## Доказ роботи
@@ -404,13 +428,13 @@ nonce     = 1200000000000000
 
 ## PIN-слоти
 
-Файл має сталий розмір незалежно від кількості PIN і не містить видимої різниці між записами (ADR-0012). Версія 2 (ADR-0098): два рівноправні профілі й запис стирання.
+Файл має сталий розмір незалежно від кількості PIN і не містить видимої різниці між записами (ADR-0012). Версія 3 (заміна криптографії 2026-11-25; будова версії 2, ADR-0098): два рівноправні профілі й запис стирання.
 
 ### Формат
 
 ```text
 File   := header (42) ‖ slot_0 ‖ … ‖ slot_7                                           // 874 байти
-header := version (1) ‖ m_kib (4, LE) ‖ t (4, LE) ‖ p (1) ‖ salt (32)                 // version = 2
+header := version (1) ‖ m_kib (4, LE) ‖ t (4, LE) ‖ p (1) ‖ salt (32)                 // version = 3
 slot_i := nonce (24) ‖ ciphertext (64) ‖ tag (16)                                     // 104 байти
 record(Profile) := 1 (1) ‖ peer_at (1) ‖ nuke_at (1) ‖ claim (16) ‖ нулі (13) ‖ profile_key (32)
 record(Nuke)    := 2 (1) ‖ нулі (31) ‖ випадкові (32)
@@ -433,14 +457,14 @@ record(Nuke)    := 2 (1) ‖ нулі (31) ‖ випадкові (32)
 ```text
 master := Argon2id(password = PIN, salt, secret = pepper, m, t, p, версія 0x13, вихід 32 байти)     // рівно один раз
 для кожного i від 0 до 7, без дострокового виходу:
-    key_i := BLAKE3-derive_key("qrier 2026-11-19 pin-slot v2", master ‖ i (1))
+    key_i := HKDF(0, master, "qrier 2026-11-25 pin-slot v1" ‖ i (1), 32)
     спроба XChaCha20-Poly1305(key_i, nonce_i, aad = header ‖ i (1), slot_i)
-результат вибирається через subtle; жодного успіху або version ≠ 2 = WrongPin
+результат вибирається через subtle; жодного успіху або version ≠ 3 = WrongPin
 ```
 
 Позиції справжніх записів випадкові. Прив'язка до `header` та `i` не дозволяє переставляти записи чи непомітно занижувати параметри. `pepper` є обов'язковим 32-байтовим значенням із keystore; неправильний pepper і неправильний PIN дають ту саму помилку `WrongPin`.
 
-**Файл іншої версії** (зокрема версії 1) `SlotFile::from_bytes` розбирає, а `unlock` виконує ту саму роботу — одне Argon2id з параметрів його заголовка й 8 спроб AEAD — і завжди відповідає `WrongPin`. Змінити такий файл не можна (`SlotDenied`). Так стара тека даних не розповідає про себе ні текстом, ні часом (рішення власника 2026-11-19).
+**Файл іншої версії** (зокрема версій 1 і 2 — до заміни криптографії) `SlotFile::from_bytes` розбирає, а `unlock` виконує ту саму роботу — одне Argon2id з параметрів його заголовка й 8 спроб AEAD — і завжди відповідає `WrongPin`. Змінити такий файл не можна (`SlotDenied`). Так стара тека даних не розповідає про себе ні текстом, ні часом (рішення власника 2026-11-19).
 
 ### Параметри
 
@@ -469,30 +493,30 @@ master := Argon2id(password = PIN, salt, secret = pepper, m, t, p, версія 
 
 ### Приклад
 
-Випадок 0 у [`qrier-pin-slots-v2.json`](../../crates/qrier-crypto/tests/vectors/qrier-pin-slots-v2.json), один профільний запис на позиції 3. Параметри в цих векторах є найменшими допустимими й фіксують лише формат:
+Випадок 0 у [`qrier-pin-slots-v3.json`](../../crates/qrier-crypto/tests/vectors/qrier-pin-slots-v3.json), один профільний запис. Параметри в цих векторах є найменшими допустимими й фіксують лише формат:
 
 ```text
-version = 02
-m_kib   = 00400000                                                            // 16 384
+version = 03
+m_kib   = 00400000                                                            // 16384
 t       = 01000000
 p       = 01
-salt    = 61608507d5d826c32dc898a17c04870a755006b83debfe2d63dd9e40cdd3e123
-slot_0  = 9ebc34358e788ad0c113ce16b178126715b1320bc30d0a15…                   // випадкові байти
+salt    = 6eb7804e0467beea8070498338e341cdc4e934a32d55882cf51f15108554ea1a
+slot_0  = c23d653b7a3215c9e23f02b48dc038914a6710d804b64c48…
 ```
 
-Випадки 1–3: другий профіль, PIN стирання з другого профілю, заміни з обох боків (у полі `steps`). Файли версії 1 (`qrier-pin-slots-v1.json`, `-v1-r2.json`) лишаються фікстурами: новий код не відкриває їх жодним PIN.
+Випадки 1–3: другий профіль, PIN стирання з другого профілю, заміни з обох боків (у полі `steps`). Файли версій 1 і 2 (`qrier-pin-slots-v1.json`, `-v1-r2.json`, `-v2.json`) лишаються фікстурами: новий код не відкриває їх жодним PIN.
 
 Ці вектори фіксують формат і не є незалежною перевіркою правильності.
 
 ## Noise
 
-Шифрування лінка між двома вузлами: `Noise_XX_25519_ChaChaPoly_BLAKE2s` для невідомого співрозмовника й `Noise_IK_25519_ChaChaPoly_BLAKE2s` для відомого [Ref 14], реалізація `snow` (ADR-0014). Статичний ключ лінка (`LinkKey`) не є identity-ключем.
+Шифрування лінка між двома вузлами: `Noise_XX_25519_ChaChaPoly_SHA256` для невідомого співрозмовника й `Noise_IK_25519_ChaChaPoly_SHA256` для відомого [Ref 14], реалізація `snow` (ADR-0014) з власним резолвером (рішення власника 2026-11-25): SHA-256 на `sha2` 0.11, X25519 на `x25519-dalek`, що відкидає нульовий результат обміну (`snow` сам його не відкидає), ChaChaPoly на `chacha20poly1305` 0.11, випадковість ОС. Вбудованого резолвера `snow` немає, тож у продукті немає ні `sha2` 0.10, ні `blake2` 0.10 (BLAKE2b 0.11 лишається всередині Argon2id, RFC 9106). Статичний ключ лінка (`LinkKey`) не є identity-ключем.
 
 ```text
 prologue := protocol_version (2, LE) ‖ transport_id (2, LE)
 ```
 
-`prologue` входить до хешу рукостискання, тому розбіжність версії чи транспорту дає помилку `Noise` під час рукостискання (ADR-0015).
+`prologue` входить до хешу рукостискання, тому розбіжність версії чи транспорту дає помилку `Noise` під час рукостискання (ADR-0015). `protocol_version` = 2 з заміни криптографії: вузол попередньої версії рукостискання не завершить.
 
 Сам Noise тут класичний. Постквантову властивість лінка забезпечує `qrier-sync` за допомогою двох операцій транспорту:
 
@@ -504,8 +528,16 @@ prologue := protocol_version (2, LE) ‖ transport_id (2, LE)
 Правильність перевіряють вектори cacophony [Ref 40] для обох патернів: кожне повідомлення рукостискання і транспорту та хеш рукостискання за зафіксованих ефемерних ключів збігаються з опублікованими, наприклад:
 
 ```text
-Noise_XX_25519_ChaChaPoly_BLAKE2s: handshake_hash = 6c4c56cf71612f72d05ceb96c0155e6f4ea54a26b504c93de632a2db4a49d200
-Noise_IK_25519_ChaChaPoly_BLAKE2s: handshake_hash = 48f3cb8bc9319da4ba1e9933991b1c4ed4034f1f126a76d3a1fbcfd7f94248d4
+Noise_XX_25519_ChaChaPoly_SHA256: handshake_hash = c8e5f64e846193be2a834104c2a009868d6c9f3bd3c186299888b488b2f1f58e
+Noise_IK_25519_ChaChaPoly_SHA256: handshake_hash = 0b0f68fb0c27e03ce9b97565995ed4838cc0581b762ef72b062f6a546419fad7
 ```
 
-На відміну від власних KAT, це незалежні вектори.
+На відміну від власних KAT, це незалежні вектори: тим самим векторам відповідає незалежний співрозмовник на вбудованому резолвері `snow` у тестах `qrier-sync`.
+
+## Рівень стійкості
+
+**Мета — 128 бітів класичної стійкості.** X25519 і Ed25519 — близько 128 бітів [Ref 8], [Ref 7]; SHA-256 — 128 бітів до колізій і 256 до передобразу [Ref 136, табл. 1]; HMAC- і HKDF-SHA-256 з 256-бітовими ключами як PRF не слабші; ChaCha20 — 256-бітовий ключ, тег Poly1305 — 16 байтів [Ref 9].
+
+**Категорія 3 NIST** (ML-KEM-768 [Ref 5], ML-DSA-65 [Ref 6]) стосується постквантового компонента: конфіденційності сесій проти квантового нападника, що записує трафік зараз (X-Wing стійкий, доки стійкий ML-KEM-768 або X25519 [Ref 127, §6]), і неможливості підробити підпис картки. Вище 128 бітів систему вона не піднімає: решта ланок класичні, а автентичність ініціатора — лише класична (розділ «Автентичність проти квантового нападника»).
+
+**256-бітові ідентифікатори** (`node_id`, `bundle_id`, корінь Меркла) обмежують стійкість до колізій 128 бітами. Прийнято: колізія дає нападнику два **власні** об'єкти з одним ідентифікатором, а видати себе за чужий — друга передобраз, 256 бітів. **Обрізані значення:** 128-бітові теги й зобов'язання — 128 бітів до передобразу; `prekey_id` (64 біти) — покажчик серед власних ключів; відбиток (132 біти Argon2id) — друга передобраз 2^132, колізія двох власних ідентичностей 2^66 обчислень Argon2id (ADR-0075).

@@ -1,5 +1,5 @@
 //! Сесія проти незалежного співрозмовника: `snow` напряму, ключі з опублікованого вектора cacophony
-//! для `Noise_XX_25519_ChaChaPoly_BLAKE2s`, виведення ключів і шифр записано в цьому файлі окремо.
+//! для `Noise_XX_25519_ChaChaPoly_SHA256`, виведення ключів і шифр записано в цьому файлі окремо.
 //!
 //! Сам вектор цілком, із зафіксованими ефемерними ключами обох сторін, перевіряє `qrier-crypto`
 //! (`noise::tests::cacophony_vectors`). Сесія бере ефемерний ключ із `getrandom`, тому побайтово з
@@ -228,7 +228,7 @@ fn other_protocol_version_does_not_handshake() {
     let mut peer = snow::Builder::new(SUITE.parse().unwrap())
         .local_private_key(&hex_of(&vector, "resp_static"))
         .unwrap()
-        .prologue(&[2, 0, 0, 0])
+        .prologue(&[1, 0, 0, 0])
         .unwrap()
         .build_responder()
         .unwrap();

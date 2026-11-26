@@ -360,17 +360,17 @@ fn text_room_of_a_bundle_is_measured() {
     assert_eq!(room(ordinary, SizeClass::K1), Some(755));
     assert_eq!(room(ordinary, SizeClass::K4), Some(3_827));
     // Перше повідомлення не вміщується у 4 KiB: воно найменше, що займає 16 KiB.
-    assert_eq!(initiating, 5_610);
+    assert_eq!(initiating, 5_642);
     assert_eq!(room(initiating, SizeClass::K4), None);
-    assert_eq!(room(initiating, SizeClass::K16), Some(10_604));
+    assert_eq!(room(initiating, SizeClass::K16), Some(10_572));
     // Форма `NodeIdOnly` без `IdentityPublic` уміщується у 4 KiB.
     assert_eq!(room(2_442, SizeClass::K1), None);
     assert_eq!(room(2_442, SizeClass::K4), Some(1_484));
-    // Крок KEM додає ключ ML-KEM-768, шифротекст або обидва: такий текст іде у 4 KiB.
-    assert_eq!(room(ordinary + 1_184, SizeClass::K1), None);
-    assert_eq!(room(ordinary + 1_088, SizeClass::K1), None);
-    assert_eq!(room(ordinary + 1_184, SizeClass::K4), Some(2_643));
-    assert_eq!(room(ordinary + 1_184 + 1_088, SizeClass::K4), Some(1_555));
+    // PQ-крок додає ключ X-Wing (1216), шифротекст (1120) або обидва: такий текст іде у 4 KiB.
+    assert_eq!(room(ordinary + 1_216, SizeClass::K1), None);
+    assert_eq!(room(ordinary + 1_120, SizeClass::K1), None);
+    assert_eq!(room(ordinary + 1_216, SizeClass::K4), Some(2_611));
+    assert_eq!(room(ordinary + 1_216 + 1_120, SizeClass::K4), Some(1_491));
 }
 
 // Правило великих bundle.

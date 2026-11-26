@@ -24,7 +24,8 @@
 //!
 //! // B публікує картку, A її перевіряє.
 //! let prekey = pool.generate_one_time(&mut rng)?;
-//! let card = PreKeyBundle::create(&bob, &prekey, &tag_key, 2_000_000_000, &mut rng)?;
+//! let route_key = TagKey::generate(&mut rng);
+//! let card = PreKeyBundle::create(&bob, &prekey, &tag_key, &route_key, 2_000_000_000, &mut rng)?;
 //! let card = PreKeyBundle::from_bytes(&card.to_bytes())?.verify(1_800_000_000)?;
 //!
 //! // A надсилає перше повідомлення, B приймає його.
@@ -56,17 +57,20 @@ use zeroize::Zeroizing;
 
 use crate::CryptoError;
 use crate::aead;
+use crate::hash::tagged;
 use crate::identity::{IdentityKeys, IdentityPublic, NodeId};
 use crate::kdf::{
-    CONTEXT_INIT_WRAP, CONTEXT_SENDER_BOX, CONTEXT_SESSION_INIT, CONTEXT_SESSION_KEYS,
-    derive_expand, derive_key, key_at, length_mask,
+    CONTEXT_INIT_ID, CONTEXT_INIT_WRAP, CONTEXT_SENDER_BOX, CONTEXT_SESSION_KEYS,
+    CONTEXT_SESSION_TRANSCRIPT, derive_key, hkdf, key_at, length_mask,
 };
-use crate::kem::{HybridCiphertext, x25519_dh};
+use crate::kem::x25519_dh;
 use crate::prekey::{PreKeyId, PreKeyKind, PreKeyPool, VerifiedPreKeyBundle};
 use crate::ratchet::{MAX_KEM_EVERY_K, Ratchet, RatchetInit, Reader, SessionConfig};
 use crate::tags::TagKey;
+use crate::xwing::HybridCiphertext;
 
-const SESSION_VERSION: u8 = 1;
+/// Версія 2: стан ratchet версії 2 і ключі X-Wing (рішення власника 2026-11-25).
+const SESSION_VERSION: u8 = 2;
 const WRAP_NONCE_LEN: usize = 24;
 const WRAP_AAD: &[u8] = b"qrier init v1";
 const SENDER_NODE_ID: u8 = 0;
@@ -85,36 +89,39 @@ pub enum SenderForm {
     FullIdentity,
 }
 
+/// Сіль HKDF без природної солі (RFC 5869 §2.2).
+const ZERO_SALT: [u8; 32] = [0; 32];
+
 fn init_id_of(ct_1: &HybridCiphertext, ct_2: &HybridCiphertext) -> [u8; 32] {
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(&ct_1.to_bytes());
-    hasher.update(&ct_2.to_bytes());
-    *hasher.finalize().as_bytes()
+    tagged(CONTEXT_INIT_ID, &[&ct_1.to_bytes(), &ct_2.to_bytes()])
 }
 
 fn wrap_key_of(tag_key: &TagKey) -> Zeroizing<[u8; 32]> {
     derive_key(CONTEXT_INIT_WRAP, &[tag_key.as_bytes()])
 }
 
+/// `HKDF(0, ss_1 ‖ ss_2, «session-sender» ‖ node_id_B ‖ prekey_id ‖ init_id)`; `init_id` прив'язує обидва
+/// шифротексти.
 fn sender_box_key(
     ss_1: &[u8; 32],
     ss_2: &[u8; 32],
     responder: &NodeId,
     prekey_id: &PreKeyId,
-    ct_1: &HybridCiphertext,
-    ct_2: &HybridCiphertext,
+    init_id: &[u8; 32],
 ) -> Zeroizing<[u8; 32]> {
-    derive_key(
-        CONTEXT_SENDER_BOX,
+    let mut key = Zeroizing::new([0u8; 32]);
+    hkdf(
+        &ZERO_SALT,
+        &[ss_1, ss_2],
         &[
-            ss_1,
-            ss_2,
+            CONTEXT_SENDER_BOX.as_bytes(),
             responder.as_bytes(),
             prekey_id.as_bytes(),
-            &ct_1.to_bytes(),
-            &ct_2.to_bytes(),
+            init_id,
         ],
-    )
+        &mut key[..],
+    );
+    key
 }
 
 struct SessionKeys {
@@ -137,12 +144,10 @@ fn session_keys(
     ct_1: &HybridCiphertext,
     ct_2: &HybridCiphertext,
 ) -> SessionKeys {
-    let shared = derive_key(
-        CONTEXT_SESSION_INIT,
+    // Секрети — у вхід Extract, відкритий прозапис — у `info` (RFC 5869 §3.4: сіль не залежить від входу).
+    let transcript = tagged(
+        CONTEXT_SESSION_TRANSCRIPT,
         &[
-            ss_1,
-            ss_2,
-            dh_initiator,
             initiator.as_bytes(),
             responder.as_bytes(),
             prekey_id.as_bytes(),
@@ -151,7 +156,13 @@ fn session_keys(
             &ct_2.to_bytes(),
         ],
     );
-    let material = derive_expand::<160>(CONTEXT_SESSION_KEYS, &[&shared[..]]);
+    let mut material = Zeroizing::new([0u8; 160]);
+    hkdf(
+        &ZERO_SALT,
+        &[ss_1, ss_2, dh_initiator],
+        &[CONTEXT_SESSION_KEYS.as_bytes(), &transcript],
+        &mut material[..],
+    );
     SessionKeys {
         root: key_at(&material, 0),
         header_initiator: key_at(&material, 1),
@@ -253,7 +264,7 @@ impl FirstMessage {
         })
     }
 
-    /// Ідентифікатор початку сесії: `BLAKE3(ct_1 ‖ ct_2)`. Однаковий для всіх повторних
+    /// Ідентифікатор початку сесії: `H_tag(«init-id», ct_1 ‖ ct_2)`. Однаковий для всіх повторних
     /// надсилань одного `Initiation`.
     #[must_use]
     pub const fn init_id(&self) -> &[u8; 32] {
@@ -320,10 +331,7 @@ impl Session {
 
         let (ct_1, ss_1) = identity.kem_public().encapsulate(rng)?;
         let (ct_2, ss_2) = prekey.key().encapsulate(rng)?;
-        let dh = x25519_dh(
-            &me.kem_secret().x25519_secret(),
-            prekey.key().x25519_bytes(),
-        )?;
+        let dh = x25519_dh(&me.kem_secret().auth_secret(), prekey.key().auth_bytes())?;
 
         let mut sender_plain = Zeroizing::new(Vec::with_capacity(SENDER_MAX_LEN));
         sender_plain.extend_from_slice(&config.kem_every_k.to_le_bytes());
@@ -343,8 +351,7 @@ impl Session {
             ss_2.as_bytes(),
             &responder,
             &prekey_id,
-            &ct_1,
-            &ct_2,
+            &init_id,
         );
         // Ключ унікальний для пари ciphertext, тому нульовий nonce безпечний.
         let sender_box = aead::seal(&box_key, &[0u8; 12], &init_id, &sender_plain)?;
@@ -377,7 +384,7 @@ impl Session {
             next_recv_header: keys.header_responder,
             // Ключ створить перший `encrypt`: до нього в стані немає приватного ключа X25519.
             dh_secret: None,
-            dh_remote: Some(*prekey.key().x25519_bytes()),
+            dh_remote: Some(*prekey.key().auth_bytes()),
             pending_send: true,
         });
 
@@ -438,8 +445,7 @@ impl Session {
             ss_2.as_bytes(),
             &responder,
             &first.prekey_id,
-            &first.ct_1,
-            &first.ct_2,
+            &first.init_id,
         );
         // Неявне відхилення ML-KEM стає помилкою саме тут.
         let sender_plain = aead::open(&box_key, &[0u8; 12], &first.init_id, &first.sender_box)?;
@@ -467,8 +473,8 @@ impl Session {
         reader.finish()?;
 
         let initiator = peer.node_id();
-        let prekey_secret = prekey.x25519_secret();
-        let dh = x25519_dh(&prekey_secret, peer.kem_public().x25519_bytes())?;
+        let prekey_secret = prekey.auth_secret();
+        let dh = x25519_dh(&prekey_secret, peer.kem_public().auth_bytes())?;
         let keys = session_keys(
             ss_1.as_bytes(),
             ss_2.as_bytes(),
@@ -730,10 +736,17 @@ mod tests {
             PreKeyKind::OneTime => pool.generate_one_time(&mut rng).unwrap(),
             PreKeyKind::LastResort => pool.last_resort_public(),
         };
-        let card = PreKeyBundle::create(&bob, &prekey, &tag_key, EXPIRES, &mut rng)
-            .unwrap()
-            .verify(NOW)
-            .unwrap();
+        let card = PreKeyBundle::create(
+            &bob,
+            &prekey,
+            &tag_key,
+            &TagKey::from_bytes(&[0x52; 32]),
+            EXPIRES,
+            &mut rng,
+        )
+        .unwrap()
+        .verify(NOW)
+        .unwrap();
         World {
             alice,
             bob,
@@ -992,7 +1005,7 @@ mod tests {
         let mut a = initiate(&mut w, SenderForm::FullIdentity);
         let wire = a.encrypt(b"x", b"aad", &mut w.rng).unwrap();
         let first = FirstMessage::open(&wire, &w.tag_key).unwrap();
-        let secret = w.pool.find(first.prekey_id).unwrap().0.x25519_secret();
+        let secret = w.pool.find(first.prekey_id).unwrap().0.auth_secret();
 
         let state = respond(&mut w, &first).unwrap().session.to_bytes();
         assert!(!state.windows(32).any(|window| window == &secret[..]));
@@ -1278,8 +1291,7 @@ mod tests {
                 prekey.decapsulate(&first.ct_2).unwrap().as_bytes(),
                 &w.bob.node_id(),
                 &first.prekey_id,
-                &first.ct_1,
-                &first.ct_2,
+                &first.init_id,
             );
             let mut plain =
                 aead::open(&box_key, &[0u8; 12], &first.init_id, &first.sender_box).unwrap();
@@ -1371,23 +1383,15 @@ mod tests {
         let (x, y) = ([1u8; 32], [2u8; 32]);
         let (id_1, id_2) = (NodeId::from_bytes([3u8; 32]), NodeId::from_bytes([4u8; 32]));
         let (pk_1, pk_2) = (PreKeyId([5u8; 8]), PreKeyId([6u8; 8]));
-        let ct_1 = HybridCiphertext::from_bytes(&[7u8; HybridCiphertext::LEN]).unwrap();
-        let ct_2 = HybridCiphertext::from_bytes(&[8u8; HybridCiphertext::LEN]).unwrap();
+        let (init_1, init_2) = ([7u8; 32], [8u8; 32]);
 
-        let base = sender_box_key(&x, &x, &id_1, &pk_1, &ct_1, &ct_1);
+        let base = sender_box_key(&x, &x, &id_1, &pk_1, &init_1);
         for (name, key) in [
-            ("ss_1", sender_box_key(&y, &x, &id_1, &pk_1, &ct_1, &ct_1)),
-            ("ss_2", sender_box_key(&x, &y, &id_1, &pk_1, &ct_1, &ct_1)),
-            (
-                "responder",
-                sender_box_key(&x, &x, &id_2, &pk_1, &ct_1, &ct_1),
-            ),
-            (
-                "prekey_id",
-                sender_box_key(&x, &x, &id_1, &pk_2, &ct_1, &ct_1),
-            ),
-            ("ct_1", sender_box_key(&x, &x, &id_1, &pk_1, &ct_2, &ct_1)),
-            ("ct_2", sender_box_key(&x, &x, &id_1, &pk_1, &ct_1, &ct_2)),
+            ("ss_1", sender_box_key(&y, &x, &id_1, &pk_1, &init_1)),
+            ("ss_2", sender_box_key(&x, &y, &id_1, &pk_1, &init_1)),
+            ("responder", sender_box_key(&x, &x, &id_2, &pk_1, &init_1)),
+            ("prekey_id", sender_box_key(&x, &x, &id_1, &pk_2, &init_1)),
+            ("init_id", sender_box_key(&x, &x, &id_1, &pk_1, &init_2)),
         ] {
             assert_ne!(*key, *base, "{name}");
         }
