@@ -125,6 +125,15 @@ class ActionRaceTest {
         }
     }
 
+    /** Видалення контакта (ADR-0105): одне, і після нього — перелік розмов. */
+    @Test
+    fun `deleting a contact twice deletes once and returns to the conversations`() {
+        at(Screen.Conversation(FakeBridge.ALICE.nodeId), Screen.DeleteContact(FakeBridge.ALICE.nodeId))
+        race("deleteContact", listOf(Screen.Conversations)) {
+            model.deleteContact(FakeBridge.ALICE.nodeId)
+        }
+    }
+
     @Test
     fun `saving a label twice saves once and does not pop the conversation`() {
         at(Screen.Conversation(FakeBridge.ALICE.nodeId), Screen.Label(FakeBridge.ALICE.nodeId))

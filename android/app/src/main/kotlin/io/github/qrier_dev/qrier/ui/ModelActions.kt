@@ -45,6 +45,9 @@ class ModelActions(private val model: AppModel, private val platform: Platform =
     override fun setLabel(node: String, label: String) {
         model.setLabel(node, label)
     }
+    override fun deleteContact(node: String) {
+        model.deleteContact(node)
+    }
     override fun verify(node: String) {
         model.verify(node)
     }

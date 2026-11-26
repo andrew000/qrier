@@ -99,6 +99,8 @@ interface Actions {
     fun pickCard() {}
     fun addContact(mutual: Boolean, label: String) {}
     fun setLabel(node: String, label: String) {}
+    /** Кнопку видалення контакта втримано 2 с (ADR-0105). */
+    fun deleteContact(node: String) {}
     fun verify(node: String) {}
     fun send(node: String, text: String) {}
     fun accept(node: String) {}
@@ -184,6 +186,7 @@ private fun ScreenContent(screen: Screen, state: UiState, local: Local, actions:
         Screen.Requests -> RequestsScreen(state, actions)
         is Screen.Request -> RequestScreen(state, screen.node, actions)
         is Screen.Label -> LabelScreen(state, screen.node, actions)
+        is Screen.DeleteContact -> DeleteContactScreen(state, screen.node, actions)
         Screen.Settings -> SettingsScreen(state, local, actions)
         is Screen.ExtraPin -> ExtraPinScreen(state, if (screen.nuke) PinFlowKind.NUKE else PinFlowKind.SECOND, actions)
         Screen.ChangePin -> ExtraPinScreen(state, PinFlowKind.CHANGE, actions)
@@ -577,6 +580,10 @@ fun ConversationScreen(state: UiState, node: String, actions: Actions) {
                                     actions.verify(node)
                                 })
                             }
+                            DropdownMenuItem(text = { Text(stringResource(R.string.delete_contact)) }, onClick = {
+                                menu = false
+                                actions.open(Screen.DeleteContact(node))
+                            })
                         }
                     }
                 },
@@ -622,6 +629,7 @@ private fun keyOf(entry: HistoryEntry, index: Int): String = when (entry) {
     is HistoryEntry.Sent -> "s${entry.lamport}"
     is HistoryEntry.Received -> "r${entry.lamport}"
     is HistoryEntry.Waiting -> "w${entry.first}-${entry.last}-$index"
+    is HistoryEntry.NoReply -> "n"
 }
 
 /** Бульбашка: своя — праворуч акцентом, чужа — ліворуч нейтральна; час і статус дрібно всередині. */
@@ -635,6 +643,16 @@ private fun Bubble(entry: HistoryEntry) {
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
+        // Відповіді немає довше за поріг (ADR-0104): підказка попросити нову картку.
+        is HistoryEntry.NoReply -> Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+            Text(
+                stringResource(R.string.no_reply_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
             )
         }
         // Бульбашка — за шириною тексту, але не ширша за рядок без поля 48 dp з протилежного боку.
@@ -761,6 +779,21 @@ fun LabelScreen(state: UiState, node: String, actions: Actions) {
     }
 }
 
+/** Підтвердження видалення контакта утриманням 2 с (ADR-0105): що зникне і що буде, якщо людина напише знову. */
+@Composable
+fun DeleteContactScreen(state: UiState, node: String, actions: Actions) {
+    val contact = state.contacts.firstOrNull { it.nodeId == node }
+    Page(topBar = { QTopBar(stringResource(R.string.delete_contact), onBack = { actions.back() }) }) { padding ->
+        ScrollBody(padding) {
+            if (contact != null) {
+                Text(contactName(contact), style = MaterialTheme.typography.titleMedium, modifier = Modifier.sensitive())
+            }
+            Text(stringResource(R.string.delete_contact_note), style = MaterialTheme.typography.bodyMedium)
+            HoldButton(text = stringResource(R.string.delete_contact_hold), onHeld = { actions.deleteContact(node) })
+        }
+    }
+}
+
 // --- Картки --------------------------------------------------------------------------------------------
 
 @Composable
@@ -780,6 +813,7 @@ fun MyCardScreen(state: UiState, actions: Actions) {
                     }
                 }
             }
+            Text(stringResource(R.string.card_one_person), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(onClick = { actions.saveCard(days) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Text(stringResource(R.string.export_card), textAlign = TextAlign.Center)
             }
@@ -1245,6 +1279,7 @@ fun ResponsibilityScreen(actions: Actions) {
         R.string.responsibility_order to R.string.responsibility_order_text,
         R.string.responsibility_wipe to R.string.responsibility_wipe_text,
         R.string.responsibility_network to R.string.responsibility_network_text,
+        R.string.responsibility_cards to R.string.responsibility_cards_text,
     )
     val system = listOf(
         R.string.responsibility_keyboard to R.string.responsibility_keyboard_text,

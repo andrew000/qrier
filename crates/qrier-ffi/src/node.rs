@@ -758,6 +758,19 @@ impl QrierNode {
         .await
     }
 
+    /// Видаляє контакт (ADR-0105): картку, сесії, історію, позначки, мітку й відбиток.
+    ///
+    /// # Помилки
+    ///
+    /// [`QrierError::State`], помилки ядра.
+    pub async fn delete_contact(&self, node: String) -> Result<(), QrierError> {
+        let node = node_of(&node)?;
+        self.run(
+            move |shared| async move { Ok(shared.core().await?.core.delete_contact(node).await?) },
+        )
+        .await
+    }
+
     /// Надсилає текст.
     ///
     /// # Помилки

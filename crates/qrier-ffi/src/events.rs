@@ -26,6 +26,8 @@ pub enum NodeEvent {
     },
     /// Змінилися «вузли поруч»: перечитати `nearby`.
     NearbyChanged,
+    /// Хтось написав за вже використаною карткою (ADR-0102, ревізія 2): показати один раз. Хто — невідомо.
+    SpentCardTried,
     /// Цикл вузла закінчився сам, без блокування.
     Stopped,
 }
@@ -58,6 +60,7 @@ pub(crate) fn event_of(event: &CoreEvent) -> Option<NodeEvent> {
         CoreEvent::StorageWarning { percent } => {
             Some(NodeEvent::StorageWarning { percent: *percent })
         }
+        CoreEvent::SpentCardTried { .. } => Some(NodeEvent::SpentCardTried),
         _ => None,
     }
 }
@@ -67,6 +70,15 @@ mod tests {
     use qrier_core::NodeId;
 
     use super::*;
+
+    /// Знахідка №25: спроба за погашеною карткою доходить до Kotlin без числа й без відправника.
+    #[test]
+    fn a_spent_card_try_becomes_its_own_event() {
+        assert_eq!(
+            event_of(&CoreEvent::SpentCardTried { cards: 2 }),
+            Some(NodeEvent::SpentCardTried)
+        );
+    }
 
     #[test]
     fn core_events_become_node_events_without_the_sender() {

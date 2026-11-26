@@ -194,6 +194,7 @@ fn history_of(items: Vec<HistoryItem>) -> Vec<dto::HistoryEntry> {
                 delivered_at,
             },
             HistoryItem::Waiting { first, last } => dto::HistoryEntry::Waiting { first, last },
+            HistoryItem::NoReply { since } => dto::HistoryEntry::NoReply { since },
         })
         .collect()
 }
@@ -582,6 +583,16 @@ impl App {
         Ok(self.core().await?.core.decline_request(node).await?)
     }
 
+    /// Видаляє контакт (ADR-0105): картку, сесії, історію, позначки, мітку й відбиток.
+    ///
+    /// # Помилки
+    ///
+    /// [`Failure::State`], помилки ядра.
+    pub async fn delete_contact(&self, node: &str) -> Result<(), Failure> {
+        let node = node_of(node)?;
+        Ok(self.core().await?.core.delete_contact(node).await?)
+    }
+
     /// Надсилає текст.
     ///
     /// # Помилки
@@ -713,6 +724,7 @@ fn forward(event: &CoreEvent, nearby: &SyncMutex<Nearby>, sink: &Sink) {
         CoreEvent::StorageWarning { percent } => {
             sink(dto::Event::StorageWarning { percent: *percent });
         }
+        CoreEvent::SpentCardTried { .. } => sink(dto::Event::SpentCardTried),
         _ => {}
     }
 }

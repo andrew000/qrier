@@ -1110,11 +1110,30 @@ fn repeated_counter_above_a_hole_leaves_the_hole_alone() {
     let mut w = world("aboveHole");
     let mut alice = peer(b"alice", &w.keys.last_resort_card);
     let node = alice.node();
-    for (lamport, secret) in [(2, 1), (3, 2), (3, 3)] {
-        let message = alice.write(lamport, secret, b"x");
+    // Різні тексти з тим самим лічильником: той самий текст із тим самим лічильником — уже повтор (ADR-0104).
+    for (lamport, secret, body) in [(2, 1, &b"x"[..]), (3, 2, b"x"), (3, 3, b"y")] {
+        let message = alice.write(lamport, secret, body);
         deliver_first_text(&mut w.store, &message, &w.keys.tag_key, NOW).unwrap();
     }
     assert_eq!(messages(&w.store, &node), ["?1-1", "2", "3", "3"]);
+    assert_eq!(w.store.check_invariants().unwrap(), None);
+}
+
+/// Повтор того самого повідомлення (той самий відправник, лічильник і текст) іншим bundle, як після оновлення
+/// картки (ADR-0104): другого запису в `inbox` немає, а доставка й `seen` — як для першого.
+#[test]
+fn the_same_message_again_is_one_inbox_row() {
+    let mut w = world("sameAgain");
+    let mut alice = peer(b"alice", &w.keys.last_resort_card);
+    let node = alice.node();
+    let first = alice.write(1, 1, b"x");
+    let again = alice.write(1, 2, b"x");
+    let one = deliver_first_text(&mut w.store, &first, &w.keys.tag_key, NOW).unwrap();
+    let two = deliver_first_text(&mut w.store, &again, &w.keys.tag_key, NOW).unwrap();
+    assert!(!one.duplicate && two.duplicate);
+    assert_eq!(one.mid, two.mid);
+    assert_eq!(messages(&w.store, &node), ["1"]);
+    assert!(w.store.has_seen(again.id()).unwrap());
     assert_eq!(w.store.check_invariants().unwrap(), None);
 }
 

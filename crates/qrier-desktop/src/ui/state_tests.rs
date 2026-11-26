@@ -1194,3 +1194,58 @@ fn an_empty_fingerprint_reply_keeps_the_words_already_shown() {
     ui.update(Message::RequestFingerprint("rr".to_owned(), Ok(Vec::new())));
     assert_eq!(ui.selected_request().unwrap().fingerprint, shown);
 }
+
+/// Видалення контакта (ADR-0105): спершу пояснення, потім утримання 2 с; без пояснення утримання нічого не
+/// робить, а після видалення розмова закрита й контакти перечитуються.
+#[test]
+fn deleting_a_contact_asks_first_and_needs_the_hold() {
+    let (mut ui, t0) = unlocked();
+    let at = |millis: u64| t0 + Duration::from_millis(millis);
+    ui.update(Message::Contacts(Ok(vec![contact("cc", None)])));
+    ui.update(Message::Select("cc".to_owned()));
+    ui.update(Message::HoldPress(HoldTarget::DeleteContact));
+    ui.update(Message::Tick(at(100)));
+    assert!(
+        ui.update(Message::Tick(at(2200))).is_empty(),
+        "без пояснення не видаляється"
+    );
+    ui.update(Message::HoldRelease);
+    ui.update(Message::CancelDeleteContact);
+    ui.update(Message::AskDeleteContact);
+    assert!(ui.main.deleting);
+    ui.update(Message::HoldPress(HoldTarget::DeleteContact));
+    ui.update(Message::Tick(at(3000)));
+    assert!(ui.update(Message::Tick(at(4900))).is_empty(), "ще не 2 с");
+    assert_eq!(
+        ui.update(Message::Tick(at(5100))),
+        vec![Effect::DeleteContact("cc".to_owned())]
+    );
+    ui.update(Message::HoldRelease);
+    assert_eq!(
+        ui.update(Message::ContactDeleted("cc".to_owned(), Ok(()))),
+        vec![Effect::LoadContacts, Effect::LoadRequests]
+    );
+    assert!(!ui.main.deleting);
+    assert_eq!(ui.main.selected, None);
+    assert!(ui.main.history.is_empty());
+    // Інший контакт закриває пояснення.
+    ui.update(Message::Contacts(Ok(vec![
+        contact("dd", None),
+        contact("ee", None),
+    ])));
+    ui.update(Message::Select("dd".to_owned()));
+    ui.update(Message::AskDeleteContact);
+    ui.update(Message::Select("ee".to_owned()));
+    assert!(!ui.main.deleting);
+}
+
+/// Хтось написав за вже використаною карткою (ADR-0102, ревізія 2): один рядок угорі, без імені.
+#[test]
+fn a_spent_card_event_shows_a_banner() {
+    let (mut ui, _) = unlocked();
+    assert!(
+        ui.update(Message::Core(dto::Event::SpentCardTried))
+            .is_empty()
+    );
+    assert_eq!(ui.banner.as_deref(), Some(strings::SPENT_CARD_TRIED));
+}

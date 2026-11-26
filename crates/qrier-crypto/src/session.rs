@@ -579,6 +579,16 @@ impl Session {
         &self.init_id
     }
 
+    /// Id pre-key картки адресата, за якою ініціатор почав сесію, доки він чекає на першу відповідь; після
+    /// неї — `None`. За ним `qrier-core` бачить, що сесію почато за іншою карткою, ніж збережена зараз
+    /// (знахідка №25, ADR-0104).
+    #[must_use]
+    pub fn pending_prekey_id(&self) -> Option<PreKeyId> {
+        let pending = self.pending.as_ref()?;
+        let bytes = pending.inner.get(..PreKeyId::LEN)?;
+        Some(PreKeyId(bytes.try_into().ok()?))
+    }
+
     /// Node ID співрозмовника.
     #[must_use]
     pub const fn peer(&self) -> NodeId {

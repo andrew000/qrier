@@ -37,8 +37,8 @@ mod test_rng;
 
 pub use error::NodeError;
 pub use node::{
-    CARD_GRACE_SECONDS, MAX_OPEN_CARDS, Meeting, MeetingConfig, MeetingReport, Node, NodeParams,
-    Received,
+    CARD_GRACE_SECONDS, MAX_OPEN_CARDS, Meeting, MeetingConfig, MeetingReport,
+    NO_REPLY_HINT_SECONDS, Node, NodeParams, Received, STALE_SESSION_SECONDS,
 };
 
 // Типи, які бачить інтерфейс: десктоп залежить у робочому просторі лише від qrier-core і транспорту

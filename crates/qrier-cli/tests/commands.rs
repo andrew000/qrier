@@ -554,3 +554,30 @@ fn own_fingerprint_matches_the_one_computed_from_node_id() {
         format!("fingerprint {words}")
     );
 }
+
+/// `delete-contact` видаляє контакт тією самою логікою, що й вікно (ADR-0105); вдруге — помилка.
+#[test]
+fn delete_contact_removes_the_contact_and_its_history() {
+    let mut w = Work::new("cli delete");
+    let ivan = w.init("ivan", "123123");
+    w.init("jane", "321321");
+    let card = w.card("ivan", "123123");
+    w.add("jane", "321321", &card);
+    let [profile, secrets] = w.profile("jane");
+    w.run(&["send", &profile, &secrets, &ivan, "привіт"], "321321\n")
+        .unwrap();
+    let deleted = w
+        .run(&["delete-contact", &profile, &secrets, &ivan], "321321\n")
+        .unwrap();
+    assert_eq!(deleted.trim(), format!("deleted {ivan}"));
+    assert!(
+        w.run(&["send", &profile, &secrets, &ivan, "ще"], "321321\n")
+            .is_err(),
+        "без картки контакту не надіслати"
+    );
+    assert!(
+        w.run(&["delete-contact", &profile, &secrets, &ivan], "321321\n")
+            .is_err(),
+        "контакта вже немає"
+    );
+}

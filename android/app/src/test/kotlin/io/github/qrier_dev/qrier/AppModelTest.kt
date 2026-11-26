@@ -30,6 +30,14 @@ class AppModelTest {
     private fun model(bridge: FakeBridge): AppModel =
         AppModel(bridge, TestScope(UnconfinedTestDispatcher()), awaitsArrival = false).also { it.start() }
 
+    /** Знахідка №25: хтось написав за вже використаною карткою — один рядок-сповіщення, без імені й вмісту. */
+    @Test
+    fun `a spent card event shows its notice`() {
+        val model = model(FakeBridge(Phase.UNLOCKED))
+        model.onEvent(io.github.qrier_dev.qrier.ffi.NodeEvent.SpentCardTried)
+        assertEquals(R.string.spent_card_tried, model.state.value.notice)
+    }
+
     @Test
     fun `the first screen follows the phase`() {
         assertEquals(Screen.Intro, model(FakeBridge(Phase.NO_PROFILE)).state.value.screen)

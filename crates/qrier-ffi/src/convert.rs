@@ -89,6 +89,7 @@ pub(crate) fn history_of(items: Vec<HistoryItem>) -> Vec<HistoryEntry> {
                 delivered_at,
             },
             HistoryItem::Waiting { first, last } => HistoryEntry::Waiting { first, last },
+            HistoryItem::NoReply { since } => HistoryEntry::NoReply { since },
         })
         .collect()
 }

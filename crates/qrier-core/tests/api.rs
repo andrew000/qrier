@@ -525,7 +525,17 @@ async fn an_undelivered_message_expires_after_its_ttl() {
         );
         run.started_unix = NOW + later;
         let (core, _events) = Core::spawn(node, Vec::new(), run, rng);
-        let history = core.conversation(bob_id).await.unwrap();
+        let mut history = core.conversation(bob_id).await.unwrap();
+        // Після `NO_REPLY_HINT_SECONDS` без ACK і відповіді розмова закінчується підказкою (ADR-0104).
+        let hint = matches!(history.last(), Some(HistoryItem::NoReply { since }) if *since == NOW);
+        assert_eq!(
+            hint,
+            later >= qrier_core::NO_REPLY_HINT_SECONDS,
+            "{later}: {history:?}"
+        );
+        if hint {
+            history.pop();
+        }
         assert!(
             matches!(history.as_slice(), [HistoryItem::Sent { state, .. }] if *state == expected),
             "{later}: {history:?}"

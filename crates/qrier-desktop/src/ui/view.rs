@@ -636,6 +636,11 @@ fn chat<'a>(ui: &'a Ui, contact: &'a dto::Contact, c: Colors) -> El<'a> {
             .style(theme::flat(c))
             .on_press(Message::EditLabel),
     );
+    actions = actions.push(
+        button(text(strings::DELETE_CONTACT).size(13))
+            .style(theme::flat(c))
+            .on_press(Message::AskDeleteContact),
+    );
     let status: El<'_> = if contact.verified {
         text(strings::VERIFIED).size(13).color(c.delivered).into()
     } else {
@@ -678,6 +683,23 @@ fn chat<'a>(ui: &'a Ui, contact: &'a dto::Contact, c: Colors) -> El<'a> {
             ]
             .spacing(8)
             .align_y(Alignment::Center),
+        );
+    }
+    if ui.main.deleting {
+        header = header.push(
+            column![
+                text(strings::DELETE_CONTACT_NOTE).size(14),
+                row![
+                    hold_button(strings::DELETE_CONTACT_HOLD, HoldTarget::DeleteContact, c),
+                    button(text(strings::CANCEL).size(13))
+                        .style(theme::flat(c))
+                        .on_press(Message::CancelDeleteContact)
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+                progress_bar(0.0..=1.0, ui.hold_progress(HoldTarget::DeleteContact)).girth(6)
+            ]
+            .spacing(6),
         );
     }
     let header = container(header.spacing(8))
@@ -837,6 +859,12 @@ fn bubble<'a>(entry: &'a dto::HistoryEntry, now: u64, c: Colors) -> El<'a> {
         .width(Length::Fill)
         .align_x(Horizontal::Center)
         .into(),
+        dto::HistoryEntry::NoReply { .. } => {
+            container(warning(text(strings::NO_REPLY_HINT).size(14), c))
+                .width(Length::Fill)
+                .align_x(Horizontal::Center)
+                .into()
+        }
         dto::HistoryEntry::Received {
             sent_at,
             text: body,
@@ -913,6 +941,7 @@ fn card_pane(ui: &Ui, c: Colors) -> El<'_> {
             ]
             .spacing(10)
             .align_y(Alignment::Center),
+            warning(text(strings::CARD_ONE_PERSON).size(14), c),
             row![
                 button(text(strings::EXPORT_CARD).size(14))
                     .padding([8, 14])

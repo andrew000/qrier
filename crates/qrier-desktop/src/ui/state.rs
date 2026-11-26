@@ -103,6 +103,8 @@ pub enum HoldTarget {
     Wipe,
     /// Замінити другий профіль (ADR-0098).
     ReplaceSecond,
+    /// Видалити вибраний контакт (ADR-0105).
+    DeleteContact,
 }
 
 /// Поле PIN.
@@ -197,6 +199,10 @@ pub enum Message {
     CancelLabel,
     /// Позначка «відбиток звірено» для вибраного контакта.
     MarkVerified,
+    /// Відкрити підтвердження видалення вибраного контакта (ADR-0105).
+    AskDeleteContact,
+    /// Не видаляти.
+    CancelDeleteContact,
     /// Пасивний режим.
     SetPassive(bool),
     /// Заблокувати зараз.
@@ -241,6 +247,8 @@ pub enum Message {
     RequestAccepted(String, Result<(), dto::Failure>),
     /// Відповідь: запит відхилено.
     RequestDeclined(String, Result<(), dto::Failure>),
+    /// Відповідь: контакт видалено.
+    ContactDeleted(String, Result<(), dto::Failure>),
     /// Відповідь: власний відбиток.
     Mine(Result<Vec<String>, dto::Failure>),
     /// Відповідь: відбиток відкритого запиту (порожній — людина відкрила інший).
@@ -325,6 +333,8 @@ pub enum Effect {
     AcceptRequest(String),
     /// Відхилити запит.
     DeclineRequest(String),
+    /// Видалити контакт (ADR-0105).
+    DeleteContact(String),
     /// Прочитати власний відбиток.
     LoadMine,
     /// Перечитати розмову.
@@ -443,6 +453,8 @@ pub struct Main {
     pub preview: Option<Preview>,
     /// Редагована мітка вибраного контакта.
     pub editing_label: Option<String>,
+    /// Відкрито підтвердження видалення вибраного контакта.
+    pub deleting: bool,
     /// Заповнення й налаштування.
     pub status: Option<dto::Status>,
     /// «Вузли поруч».
@@ -487,6 +499,7 @@ impl Default for Main {
             card_days: 30,
             preview: None,
             editing_label: None,
+            deleting: false,
             status: None,
             nearby: dto::Nearby::default(),
             pin_kind: SlotKind::Profile,
@@ -754,6 +767,32 @@ impl Ui {
                     Err(failure) => self.fail(failure),
                 }
             }
+            Message::AskDeleteContact => {
+                if self.selected_contact().is_some() {
+                    self.main.deleting = true;
+                    self.main.editing_label = None;
+                }
+                Vec::new()
+            }
+            Message::CancelDeleteContact => {
+                self.main.deleting = false;
+                self.reset_hold(HoldTarget::DeleteContact);
+                Vec::new()
+            }
+            Message::ContactDeleted(node, result) => {
+                self.main.deleting = false;
+                self.reset_hold(HoldTarget::DeleteContact);
+                match result {
+                    Ok(()) => {
+                        if self.main.selected.as_ref() == Some(&node) {
+                            self.main.selected = None;
+                            self.main.history.clear();
+                        }
+                        vec![Effect::LoadContacts, Effect::LoadRequests]
+                    }
+                    Err(failure) => self.fail(failure),
+                }
+            }
             Message::RequestDeclined(node, result) => {
                 self.main.deciding = false;
                 self.main.declining = false;
@@ -776,6 +815,7 @@ impl Ui {
                 self.main.notice = None;
                 self.main.error = None;
                 self.main.declining = false;
+                self.main.deleting = false;
                 if pane != Pane::Chat {
                     self.main.selected = None;
                 }
@@ -1132,6 +1172,12 @@ impl Ui {
             self.hold_fired = true;
             match self.hold_target {
                 HoldTarget::Wipe => effects.push(Effect::Nuke),
+                HoldTarget::DeleteContact => match self.selected_contact() {
+                    Some(contact) if self.main.deleting => {
+                        effects.push(Effect::DeleteContact(contact.node_id.clone()));
+                    }
+                    _ => self.reset_hold(HoldTarget::DeleteContact),
+                },
                 HoldTarget::ReplaceSecond => {
                     self.main.pin_kind = SlotKind::Profile;
                     let submitted = self.submit_add_pin();
@@ -1194,6 +1240,10 @@ impl Ui {
             dto::Event::NearbyChanged => vec![Effect::LoadNearby],
             dto::Event::StorageWarning { percent } => {
                 self.banner = Some(strings::storage_warning(percent));
+                Vec::new()
+            }
+            dto::Event::SpentCardTried => {
+                self.banner = Some(strings::SPENT_CARD_TRIED.to_owned());
                 Vec::new()
             }
             dto::Event::Stopped { message } => {
@@ -1265,6 +1315,7 @@ impl Ui {
     fn select(&mut self, node: String) -> Vec<Effect> {
         self.main.pane = Pane::Chat;
         self.main.declining = false;
+        self.main.deleting = false;
         self.main.editing_label = None;
         self.main.error = None;
         self.main.notice = None;

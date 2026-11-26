@@ -104,6 +104,12 @@ impl Store {
                 "UPDATE outbox SET delivered_at = ?1 WHERE bundle_id = ?2 AND delivered_at IS NULL",
                 params![at, &id[..]],
             )?;
+            // Запис, надісланий заново (ADR-0104): ACK попереднього bundle теж його позначає.
+            changed += tx.execute(
+                "UPDATE outbox SET delivered_at = ?1 WHERE delivered_at IS NULL \
+                 AND oid = (SELECT oid FROM outbox_resent WHERE bundle_id = ?2)",
+                params![at, &id[..]],
+            )?;
         }
         tx.commit()?;
         Ok(u32::try_from(changed).unwrap_or(u32::MAX))
@@ -140,6 +146,39 @@ impl Store {
                 delivered_at: delivered_at
                     .map(|at| u64::try_from(at).map_err(|_| StoreError::Corrupt))
                     .transpose()?,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Ще не доставлені записи історії контакту за порядком розмови. Їх `qrier-core` надсилає заново в новій
+    /// сесії, коли картку контакта оновлено, а попередні сесії лишились без відповіді (знахідка №25, ADR-0104).
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`], [`StoreError::Corrupt`].
+    pub fn undelivered_outbox(&self, peer: &NodeId) -> Result<Vec<OutboxEntry>, StoreError> {
+        let mut statement = self.conn.prepare(
+            "SELECT bundle_id, lamport, sent_at, body FROM outbox \
+             WHERE peer = ?1 AND delivered_at IS NULL ORDER BY lamport, oid",
+        )?;
+        let rows = statement.query_map([&peer.as_bytes()[..]], |row| {
+            Ok((
+                row.get::<_, Vec<u8>>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, Vec<u8>>(3)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, lamport, sent_at, body) = row?;
+            out.push(OutboxEntry {
+                bundle_id: id.try_into().map_err(|_| StoreError::Corrupt)?,
+                lamport: u64::try_from(lamport).map_err(|_| StoreError::Corrupt)?,
+                sent_at: u64::try_from(sent_at).map_err(|_| StoreError::Corrupt)?,
+                body: Zeroizing::new(body),
+                delivered_at: None,
             });
         }
         Ok(out)

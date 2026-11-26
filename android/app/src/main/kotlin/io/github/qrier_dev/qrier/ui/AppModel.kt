@@ -238,7 +238,7 @@ class AppModel(
     /** Чи читає екран дані з містка (тоді до кінця читання — заглушки). */
     private fun loads(screen: Screen, phase: Phase?): Boolean = when (screen) {
         Screen.Conversations, is Screen.Conversation, Screen.Requests, is Screen.Request, Screen.MyCard,
-        Screen.Settings, Screen.About, is Screen.Label, Screen.Nearby -> phase == Phase.UNLOCKED
+        Screen.Settings, Screen.About, is Screen.Label, is Screen.DeleteContact, Screen.Nearby -> phase == Phase.UNLOCKED
         else -> false
     }
 
@@ -517,6 +517,14 @@ class AppModel(
         refresh()
     }
 
+    /** Видаляє контакт з екрана підтвердження (ADR-0105) і повертає до переліку розмов. */
+    fun deleteContact(node: String) = launch(on = { it == Screen.DeleteContact(node) }) { started ->
+        bridge.deleteContact(node)
+        if (started != epoch) return@launch
+        update { it.copy(stack = ScreenStack.of(Screen.Conversations), conversation = emptyList()) }
+        refresh()
+    }
+
     fun setPassive(passive: Boolean) = launch(on = { it == Screen.Settings }) {
         bridge.setPresence(passive)
         refresh()
@@ -576,6 +584,8 @@ class AppModel(
                 epoch += 1
                 forget(Phase.LOCKED, R.string.stopped)
             }
+            // Один раз на картку (ADR-0102, ревізія 2): хто писав — невідомо.
+            is NodeEvent.SpentCardTried -> update { it.copy(notice = R.string.spent_card_tried) }
             else -> refresh()
         }
     }
@@ -643,7 +653,7 @@ class AppModel(
                 val discovery = bridge.discovery()
                 return { it.copy(nearby = nearby, discovery = discovery) }
             }
-            is Screen.Label -> {
+            is Screen.Label, is Screen.DeleteContact -> {
                 val contacts = bridge.contacts()
                 return { it.copy(contacts = contacts) }
             }
