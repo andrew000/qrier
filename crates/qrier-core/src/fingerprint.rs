@@ -314,4 +314,25 @@ mod tests {
         assert_eq!(compute(&node).unwrap(), expected);
         assert_eq!(compute_latest(&node).unwrap(), Some(expected));
     }
+
+    /// Черги немає: запит, що чекав на чуже обчислення, поки людина відкрила новіший, не рахується зовсім і
+    /// повертає `None` (ADR-0075).
+    #[test]
+    fn an_older_request_waiting_for_the_gate_gives_way_to_a_newer_one() {
+        let older = NodeId::from_bytes([0x51; 32]);
+        let newer = NodeId::from_bytes([0x52; 32]);
+        let gate = GATE.lock().unwrap_or_else(PoisonError::into_inner);
+        let waiting = std::thread::spawn(move || compute_latest(&older));
+        // Запит записав себе й чекає на замок. Інший тест цього процесу міг записати свій — тоді `older` так
+        // само вже не останній, тож висновок той самий.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while *WANTED.lock().unwrap_or_else(PoisonError::into_inner) != Some(older)
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::yield_now();
+        }
+        *WANTED.lock().unwrap_or_else(PoisonError::into_inner) = Some(newer);
+        drop(gate);
+        assert_eq!(waiting.join().unwrap().unwrap(), None);
+    }
 }

@@ -620,6 +620,8 @@ fn stamps(
 /// Усі мітки однакові в усіх файлах і каталогах: ні порядок створення, ні час операцій не видно. Поки профіль
 /// відкрито, час доступу відкритої бази веде ОС (Linux `relatime` оновлює його на першому читанні), тож він
 /// перевіряється лише після блокування (`open = false`).
+/// Решта файлів (слоти, секрети) і поки профіль відкрито мають той самий момент доступу: операція з PIN читає
+/// їх, а потім заморожує знову; на каталоги й відкриті бази це не поширюється.
 fn assert_one_moment(dir: &Path, state: &str, open: bool) {
     let all = stamps(dir);
     let (_, created, modified, _) = all[0].clone();
@@ -627,6 +629,12 @@ fn assert_one_moment(dir: &Path, state: &str, open: bool) {
         assert_eq!(*m, modified, "{state}: час зміни {path}");
         if !open {
             assert_eq!(*a, modified, "{state}: час доступу {path}");
+        }
+        if open && !Path::new(path).is_dir() && !path.ends_with(".qdb") {
+            assert_eq!(
+                *a, modified,
+                "{state}: час доступу {path}, профіль відкрито"
+            );
         }
         if let (Some(c), Some(created)) = (c, created) {
             assert_eq!(*c, created, "{state}: час створення {path}");
