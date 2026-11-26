@@ -598,3 +598,17 @@ fn after_locking_only_the_profile_and_secrets_stay_with_the_creation_time() {
         run(h.app.nuke()).unwrap();
     }
 }
+
+/// Відбиток незнайомого вузла — помилка ядра, а не порожній список: порожній список вікно читає як
+/// «людина тим часом відкрила інший запит» (`App::request_fingerprint`). Справжній запит через міст
+/// перевіряють `qrier-core` (`requests.rs`) і `qrier-ffi` (`node.rs`): тут транспортів немає.
+#[test]
+fn a_stranger_has_no_request_fingerprint() {
+    let h = created("stranger fingerprint");
+    let stranger = "5a".repeat(32);
+    assert!(
+        run(h.app.request_fingerprint(&stranger)).is_err(),
+        "відбиток для вузла, що не надсилав запиту"
+    );
+    assert!(run(h.app.request_fingerprint("5a")).is_err());
+}
