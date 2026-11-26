@@ -3063,7 +3063,6 @@ dependencies = [
 name = "qrier-bundle"
 version = "0.1.0"
 dependencies = [
- "blake3",
  "getrandom 0.4.3",
  "hex",
  "postcard",
@@ -3072,6 +3071,7 @@ dependencies = [
  "rand_core",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "zeroize",
 ]
 
@@ -3079,7 +3079,6 @@ dependencies = [
 name = "qrier-cli"
 version = "0.1.0"
 dependencies = [
- "blake3",
  "getrandom 0.4.3",
  "qrier-bundle",
  "qrier-cli",
@@ -3100,7 +3099,6 @@ dependencies = [
 name = "qrier-core"
 version = "0.1.0"
 dependencies = [
- "blake3",
  "getrandom 0.4.3",
  "libc",
  "qrier-bundle",
@@ -3159,7 +3157,6 @@ dependencies = [
 name = "qrier-ffi"
 version = "0.1.0"
 dependencies = [
- "blake3",
  "qrier-bundle",
  "qrier-core",
  "qrier-crypto",
@@ -3197,7 +3194,6 @@ dependencies = [
 name = "qrier-router"
 version = "0.1.0"
 dependencies = [
- "blake3",
  "proptest",
  "qrier-bundle",
  "qrier-crypto",
@@ -3226,7 +3222,6 @@ dependencies = [
 name = "qrier-store"
 version = "0.1.0"
 dependencies = [
- "blake3",
  "libsqlite3-sys",
  "proptest",
  "qrier-bundle",

@@ -7,9 +7,9 @@
 use qrier_crypto::pin_slots::{CLAIM_LEN, MAX_MEM_KIB, MIN_MEM_KIB};
 use qrier_crypto::{
     AckCommit, AckSecret, ContactCommitment, CryptoError, Epoch, FirstMessage, HybridCiphertext,
-    HybridKemSecretKey, HybridSignature, IdentityKeys, IdentityPublic, PowParams, PreKeyBundle,
-    PreKeyPool, SenderForm, SenderKeyChain, SenderKeyDistribution, SenderKeyReceiver, Session,
-    SessionConfig, SigDomain, SlotFile, SlotKind, SlotParams, TagKey, pow_solve, pow_verify,
+    HybridKemSecretKey, HybridSignature, IdentityKeys, IdentityPublic, PreKeyBundle, PreKeyPool,
+    SenderForm, SenderKeyChain, SenderKeyDistribution, SenderKeyReceiver, Session, SessionConfig,
+    SigDomain, SlotFile, SlotKind, SlotParams, TagKey,
 };
 use serde_json::Value;
 
@@ -166,25 +166,6 @@ fn sender_keys() {
                 &plaintext[..]
             );
         }
-    }
-}
-
-#[test]
-fn proof_of_work() {
-    for case in cases(include_str!("vectors/qrier-pow-v1.json")) {
-        let challenge: [u8; 32] = bytes(&case, "challenge").try_into().unwrap();
-        let nonce: [u8; 8] = bytes(&case, "nonce").try_into().unwrap();
-        let params = PowParams {
-            mem_kib: u32::try_from(case["mem_kib"].as_u64().unwrap()).unwrap(),
-            iterations: u32::try_from(case["iterations"].as_u64().unwrap()).unwrap(),
-            difficulty_bits: u8::try_from(case["difficulty_bits"].as_u64().unwrap()).unwrap(),
-        };
-        pow_verify(&challenge, &nonce, params).unwrap();
-        let start = case["start"].as_u64().unwrap();
-        assert_eq!(
-            pow_solve(&challenge, params, start, 100_000).unwrap(),
-            nonce
-        );
     }
 }
 

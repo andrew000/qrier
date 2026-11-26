@@ -67,7 +67,7 @@ fn item(seed: &[u8], tag: DestTag, class: SizeClass) -> Bundle {
     .prepare(&mut rng)
     .unwrap();
     let payload = vec![7u8; prepared.payload_capacity()];
-    prepared.seal(payload, &mut rng).unwrap()
+    prepared.seal(payload).unwrap()
 }
 
 static ITEMS: LazyLock<Items> = LazyLock::new(|| {
@@ -176,10 +176,6 @@ fn serve(session: &mut Session, script: Script, rng: &mut TestRng) {
                 Command::Admit { transfer_id, .. } => Reply::Admit {
                     transfer_id,
                     refusal: script.refusal(),
-                },
-                Command::VerifyPow { transfer_id, .. } => Reply::Pow {
-                    transfer_id,
-                    valid: true,
                 },
                 Command::AcceptBatch { items, .. } => {
                     Reply::Accepted(items.iter().map(|_| script.accepted()).collect())

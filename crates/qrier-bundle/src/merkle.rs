@@ -1,23 +1,23 @@
 //! Дерево Меркла файлу за схемою RFC 6962 §2.1 [Ref 46] з доменним розділенням листків і вузлів.
 //!
 //! ```text
-//! leaf(d)    := BLAKE3-derive_key("qrier 2026-11-04 merkle-leaf v1", d)
-//! node(l, r) := BLAKE3-derive_key("qrier 2026-11-04 merkle-node v1", l ‖ r)
+//! leaf(d)    := H_tag("qrier 2026-11-25 merkle-leaf v1", d)
+//! node(l, r) := H_tag("qrier 2026-11-25 merkle-node v1", l ‖ r)
 //! root(D)    := leaf(D[0])                                   якщо |D| = 1
 //! root(D)    := node(root(D[..k]), root(D[k..]))             k — найбільший степінь двійки, менший за |D|
 //! ```
 //!
-//! Різні контексти не дають видати внутрішній вузол за листок: це атака другого прообразу на дерево
+//! Різні мітки (`H_tag` — тегований SHA-256, [`qrier_crypto::hash::tagged`]) не дають видати внутрішній вузол за листок: це атака другого прообразу на дерево
 //! Меркла, від якої захищає доменне розділення RFC 6962.
 //!
 //! **Довжина доказу залежить від індексу.** Якщо кількість листків не є степенем двійки, дерево
 //! незбалансоване: за 5 листків доказ листка 4 містить один хеш, а листків 0–3 по три. Тому очікувану
 //! довжину дає [`proof_len`], і перевіряти її можна до читання самого доказу.
 
-use qrier_crypto::kdf::derive_key;
+use qrier_crypto::hash::tagged;
 
-const CONTEXT_LEAF: &str = "qrier 2026-11-04 merkle-leaf v1";
-const CONTEXT_NODE: &str = "qrier 2026-11-04 merkle-node v1";
+const CONTEXT_LEAF: &str = "qrier 2026-11-25 merkle-leaf v1";
+const CONTEXT_NODE: &str = "qrier 2026-11-25 merkle-node v1";
 
 /// Хеш вузла дерева.
 pub type Hash = [u8; 32];
@@ -25,13 +25,13 @@ pub type Hash = [u8; 32];
 /// Хеш листка: фрагмента файлу.
 #[must_use]
 pub fn leaf_hash(data: &[u8]) -> Hash {
-    *derive_key(CONTEXT_LEAF, &[data])
+    tagged(CONTEXT_LEAF, &[data])
 }
 
 /// Хеш внутрішнього вузла.
 #[must_use]
 pub fn node_hash(left: &Hash, right: &Hash) -> Hash {
-    *derive_key(CONTEXT_NODE, &[left, right])
+    tagged(CONTEXT_NODE, &[left, right])
 }
 
 /// Найбільший степінь двійки, менший за `count`; `count` не менше 2.
@@ -260,8 +260,10 @@ mod tests {
 
     #[test]
     fn leaf_and_node_contexts_differ_from_a_plain_hash() {
+        use sha2::{Digest, Sha256};
+
         let data = [0u8; 64];
-        let plain = *blake3::hash(&data).as_bytes();
+        let plain: Hash = Sha256::digest(data).into();
         assert_ne!(leaf_hash(&data), plain);
         assert_ne!(node_hash(&[0; 32], &[0; 32]), plain);
     }

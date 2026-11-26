@@ -69,7 +69,7 @@ just sim-plots dist/sim/sa-10x7/<прогін>/timing-1.csv
 
 ## Файл сценарію
 
-Таблиці `[run]`, `[area]`, `[mobility]` з однією з `[mobility.rwp]` або `[mobility.workday]`, `[radio]`, `[traffic]`, `[node]` з `[node.prophet]`, `[node.suspicion]`, `[node.gc]`, `[node.session]`, `[node.pow]`, і `[limits]`. Необов'язкові таблиці С-В (ADR-0065): `[islands]` (`courier_day`, `merge_day`), `[graveyards]` (`share`, `inflate_prophet`), `[spammers]` (`count`, `batch`, `ttl_s`), `[crashes]` (`meeting_share`, `after_write_share`, `restart_s`), `[link]` (`contact_bytes = "exact"` або `"hint"`); таблиці немає — варіант вимкнено, у наявній кожен ключ обов'язковий. Приклад з коментарями: [`tests/sim/scenarios/sa-10x1.toml`](../../tests/sim/scenarios/sa-10x1.toml). Дійсні числа записуються з крапкою: ціле там, де очікується дійсне, є помилкою, бо найчастіше означає переплутані одиниці.
+Таблиці `[run]`, `[area]`, `[mobility]` з однією з `[mobility.rwp]` або `[mobility.workday]`, `[radio]`, `[traffic]`, `[node]` з `[node.prophet]`, `[node.suspicion]`, `[node.gc]`, `[node.session]` і `[limits]` (`[node.pow]` прибрано разом із заготовкою PoW, 2026-11-25). Необов'язкові таблиці С-В (ADR-0065): `[islands]` (`courier_day`, `merge_day`), `[graveyards]` (`share`, `inflate_prophet`), `[spammers]` (`count`, `batch`, `ttl_s`), `[crashes]` (`meeting_share`, `after_write_share`, `restart_s`), `[link]` (`contact_bytes = "exact"` або `"hint"`); таблиці немає — варіант вимкнено, у наявній кожен ключ обов'язковий. Приклад з коментарями: [`tests/sim/scenarios/sa-10x1.toml`](../../tests/sim/scenarios/sa-10x1.toml). Дійсні числа записуються з крапкою: ціле там, де очікується дійсне, є помилкою, бо найчастіше означає переплутані одиниці.
 
 ## Результати прогону
 

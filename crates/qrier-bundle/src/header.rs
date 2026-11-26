@@ -1,4 +1,4 @@
-//! Заголовок bundle: 106 байтів фіксованої довжини.
+//! Заголовок bundle: 98 байтів фіксованої довжини.
 //!
 //! Усі поля мають тип `u8` або `[u8; N]`, тому `postcard` кодує їх без довжин і без varint:
 //! неканонічних кодувань не існує, а поля мають сталі зміщення (ADR-0017).
@@ -9,11 +9,11 @@ use crate::BundleError;
 use crate::class::SizeClass;
 
 /// Довжина заголовка.
-pub const HEADER_LEN: usize = 106;
-/// Довжина незмінних полів без `pow`: вони є AAD шифрування.
+pub const HEADER_LEN: usize = 98;
+/// Довжина незмінних полів: вони є AAD шифрування.
 pub const AAD_LEN: usize = 49;
-/// Поточна версія формату.
-pub const VERSION: u8 = 1;
+/// Поточна версія формату. Версія 2 (2026-11-25): без поля `pow`, `bundle_id` — тегований SHA-256.
+pub const VERSION: u8 = 2;
 /// Найбільший `ttl`: 30 діб.
 pub const MAX_TTL_SECONDS: u32 = 30 * 24 * 60 * 60;
 /// Точність `created_at`: одна година.
@@ -104,7 +104,6 @@ pub(crate) struct Header {
     pub(crate) ttl: [u8; 4],
     pub(crate) hops: u8,
     pub(crate) priority: u8,
-    pub(crate) pow: [u8; 8],
     pub(crate) size_class: u8,
 }
 
@@ -122,7 +121,7 @@ impl Header {
         postcard::take_from_bytes(bytes).map_err(|_| BundleError::InvalidLength)
     }
 
-    /// Незмінні поля без `pow`, `bundle_id`, `route_hint` і `hops`: це AAD шифрування.
+    /// Незмінні поля без `bundle_id`, `route_hint` і `hops`: це AAD шифрування.
     pub(crate) fn aad(&self) -> [u8; AAD_LEN] {
         let mut out = [0u8; AAD_LEN];
         let mut position = 0;
@@ -221,7 +220,6 @@ mod tests {
             ttl: [0x66; 4],
             hops: 0x07,
             priority: 0x08,
-            pow: [0x77; 8],
             size_class: 0x09,
         }
     }
@@ -243,8 +241,7 @@ mod tests {
         assert_eq!(&bytes[91..95], &[0x66; 4]);
         assert_eq!(bytes[95], 0x07);
         assert_eq!(bytes[96], 0x08);
-        assert_eq!(&bytes[97..105], &[0x77; 8]);
-        assert_eq!(bytes[105], 0x09);
+        assert_eq!(bytes[97], 0x09);
     }
 
     #[test]
@@ -291,7 +288,6 @@ mod tests {
         other.bundle_id = [0; 32];
         other.route_hint = [0; 16];
         other.hops = 0;
-        other.pow = [0; 8];
         assert_eq!(other.aad(), aad);
     }
 

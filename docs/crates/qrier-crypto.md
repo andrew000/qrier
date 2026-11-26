@@ -4,7 +4,7 @@
 
 Криптографічне ядро: гібридні постквантові примітиви, з яких будуються сесії, групи й захист профілів. Специфікація конструкцій міститься в [protocol/crypto.md](../protocol/crypto.md), повний дизайн у [plan-crypto.md](../plan-crypto.md).
 
-**Стан:** реалізовано `kdf`, `hash`, `aead`, `xwing`, `kem`, `sig`, `identity`, `prekey`, `session`, `ratchet`, `tags`, `sender_keys`, `pow`, `pin_slots`, `noise`, `fingerprint`. З 2026-11-25 (рішення власника) — X-Wing замість власного комбайнера, SHA-256/HKDF/HMAC замість BLAKE3, Noise на SHA-256 з власним резолвером, окремі ключі X25519 автентифікації; формати попередніх версій не читаються ([research/crypto-v2.md](../research/crypto-v2.md)).
+**Стан:** реалізовано `kdf`, `hash`, `aead`, `xwing`, `kem`, `sig`, `identity`, `prekey`, `session`, `ratchet`, `tags`, `sender_keys`, `pin_slots`, `noise`, `fingerprint`. З 2026-11-25 (рішення власника) — X-Wing замість власного комбайнера, SHA-256/HKDF/HMAC замість BLAKE3, Noise на SHA-256 з власним резолвером, окремі ключі X25519 автентифікації, заготовку PoW (`pow`) прибрано (ADR-0011, ревізія); формати попередніх версій не читаються ([research/crypto-v2.md](../research/crypto-v2.md)).
 
 ## Межі
 
@@ -25,7 +25,6 @@
 | `ratchet` | `SessionConfig`, `MAX_KEM_EVERY_K`, `SKIPPED_KEY_TTL_SECONDS` |
 | `sender_keys` | `SenderKeyChain`, `SenderKeyDistribution`, `SenderKeyReceiver`, `chain_id_of` |
 | `tags` | `TagKey`, `Epoch`, `DestTag`, `RouteHint`, `AckSecret`, `AckCommit` |
-| `pow` | `PowParams`, `pow_solve`, `pow_verify` |
 | `pin_slots` | `SlotFile` (`create`, `from_bytes`, `unlock`, `replace_peer`, `set_nuke`, `change_pin`), `SlotParams`, `SlotKind` (`Profile`, `Nuke`), `Unlocked` (`kind`, `slot`, `profile_key`, `claim`), `ProfileKey`, `CLAIM_LEN`; версія файлу 2 (ADR-0098) |
 | `noise` | `NoiseHandshake`, `NoiseTransport`, `LinkKey`, `NoisePrologue`, `InitiatorPattern`, `ResponderPattern` |
 | `kdf` | `derive_key` |
@@ -71,9 +70,9 @@ docker compose run --rm dev just test
 | | `tests/kat_hmac_hkdf.rs` | HMAC-SHA-256 — RFC 4231 [Ref 131] (7), HKDF-SHA-256 — RFC 5869 [Ref 129] (3) |
 | | `tests/kat_argon2.rs` | RFC 9106 §5.3 [Ref 10] |
 | | `src/noise.rs` | cacophony [Ref 40]: `Noise_XX_…_SHA256` та `Noise_IK_…_SHA256` на власному резолвері, усі повідомлення рукостискання і транспорту, хеш рукостискання |
-| Власні KAT | `tests/kat_qrier.rs` | фіксація формату комбайнера, підпису, Node ID, картки, зобов'язання, початку сесії, перших кроків ratchet, тегів, `ack_commit`, Sender Keys, PoW і файлу PIN-слотів |
+| Власні KAT | `tests/kat_qrier.rs` | фіксація формату комбайнера, підпису, Node ID, картки, зобов'язання, початку сесії, перших кроків ratchet, тегів, `ack_commit`, Sender Keys і файлу PIN-слотів |
 | DTN-сценарії | `tests/scenarios.rs` | переставлення, дублікати, втрати перших повідомлень, довгі розриви, одночасне надсилання, ліміти, збереження стану, копія стану, теги за фазами сесії, модель на `proptest` для K = 1, 2, 4, 8 |
-| Модульні | `src/*.rs` | кругові тести, підміна кожного компонента, перенесення компонентів підпису між ключами, вплив кожного входу комбайнера, неявне відхилення до AEAD, підробка учасником групи з ключем ланцюга, межі складності PoW, лічильники спроб AEAD і викликів Argon2 у файлі слотів, вигляд файлів з 1 і 8 записами, розбір без паніки (`proptest`) |
+| Модульні | `src/*.rs` | кругові тести, підміна кожного компонента, перенесення компонентів підпису між ключами, вплив кожного входу комбайнера, неявне відхилення до AEAD, підробка учасником групи з ключем ланцюга, лічильники спроб AEAD і викликів Argon2 у файлі слотів, вигляд файлів з 1 і 8 записами, розбір без паніки (`proptest`) |
 
 Джерела векторів описано в [`tests/vectors/README.md`](../../crates/qrier-crypto/tests/vectors/README.md).
 

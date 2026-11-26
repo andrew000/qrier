@@ -3,7 +3,6 @@
 //! викликає [`crate::execute`], де є і сховище, і таблиці викликача (ADR-0043).
 
 use qrier_bundle::{Bundle, MAX_PRIORITY};
-use qrier_crypto::PowParams;
 use qrier_crypto::tags::RouteHint;
 
 use crate::session::LinkClass;
@@ -60,30 +59,12 @@ pub trait Policy {
     fn decide(&self, candidate: &RelayCandidate) -> Option<RelayDecision>;
     /// Локальний пріоритет отриманого bundle, від 0 до 3. Поле заголовка лише дорадче.
     fn priority_of(&self, bundle: &Bundle, from_contact: bool) -> u8;
-    /// Параметри перевірки доказу роботи з локальних сталих (ADR-0011).
-    fn pow_params(&self) -> PowParams;
 }
 
 /// Spray-and-wait [Ref 2] без оцінок: половина копій, усі кандидати в одному класі, пріоритет із
 /// заголовка. Лише для тестів і симулятора, поки немає `qrier-router`.
-#[derive(Clone, Copy, Debug)]
-pub struct EvenSpray {
-    /// Параметри перевірки доказу роботи.
-    pub pow: PowParams,
-}
-
-impl Default for EvenSpray {
-    /// Найменші параметри: остаточних значень ще немає (ADR-0011).
-    fn default() -> Self {
-        Self {
-            pow: PowParams {
-                mem_kib: 8,
-                iterations: 1,
-                difficulty_bits: 4,
-            },
-        }
-    }
-}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EvenSpray;
 
 impl Policy for EvenSpray {
     fn decide(&self, candidate: &RelayCandidate) -> Option<RelayDecision> {
@@ -98,9 +79,5 @@ impl Policy for EvenSpray {
 
     fn priority_of(&self, bundle: &Bundle, _from_contact: bool) -> u8 {
         bundle.priority().min(MAX_PRIORITY)
-    }
-
-    fn pow_params(&self) -> PowParams {
-        self.pow
     }
 }

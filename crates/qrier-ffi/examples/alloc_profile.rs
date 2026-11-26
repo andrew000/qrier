@@ -25,18 +25,13 @@ use qrier_core::keystore::insecure_file;
 use qrier_core::node::provision;
 use qrier_core::profile::{self, Size};
 use qrier_core::{Meeting, MeetingConfig, Node, NodeParams, ProfileSize, SlotParams};
-use qrier_crypto::{PowParams, SenderForm};
+use qrier_crypto::SenderForm;
 use qrier_store::{Limits, ProfileDir};
 use qrier_sync::{Framing, LinkCaps, LinkClass, Role};
 use test_rng::TestRng;
 
 const NOW: u64 = 1_800_000_000;
 const PIN: &[u8] = b"58392017461583920174";
-const POW: PowParams = PowParams {
-    mem_kib: 8,
-    iterations: 1,
-    difficulty_bits: 4,
-};
 const MESSAGES: usize = 1_000;
 const FILE_LEN: u64 = 64 * 1024 * 1024;
 const KEY: [u8; 32] = [0x42; 32];
@@ -91,7 +86,7 @@ fn create_and_open(runs: usize) {
             &secrets,
             PIN,
             SlotParams::default(),
-            NodeParams::new(POW),
+            NodeParams::new(),
             NOW,
             &mut rng,
         )
@@ -117,7 +112,7 @@ fn party(dir: &Path, name: &str) -> Party {
         .open_store_raw(&KEY, Limits::default(), NOW)
         .expect("відкриття сховища");
     let first_contact = provision(&mut store, &mut rng).expect("ідентичність");
-    let node = Node::new(store, first_contact, NodeParams::new(POW), NOW, &mut rng).expect("вузол");
+    let node = Node::new(store, first_contact, NodeParams::new(), NOW, &mut rng).expect("вузол");
     Party { node, rng }
 }
 

@@ -362,7 +362,7 @@ fn spam(rng: &mut TestRng, now: u64, ttl: u32) -> Result<Bundle, SimError> {
     let payload = (0..prepared.payload_capacity())
         .map(|_| u8::try_from(draw::below(rng, 256)).unwrap_or(0))
         .collect();
-    prepared.seal(payload, rng).map_err(invalid)
+    prepared.seal(payload).map_err(invalid)
 }
 
 /// Граф контактів (хто чию картку має) і впорядковані пари критерію «джерело, адресат».

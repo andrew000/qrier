@@ -40,7 +40,6 @@ pub mod kdf;
 pub mod kem;
 pub mod noise;
 pub mod pin_slots;
-pub mod pow;
 pub mod prekey;
 pub mod ratchet;
 pub mod sender_keys;
@@ -62,7 +61,6 @@ pub use noise::{
     InitiatorPattern, LinkKey, NoiseHandshake, NoisePrologue, NoiseTransport, ResponderPattern,
 };
 pub use pin_slots::{CLAIM_LEN, ProfileKey, SlotFile, SlotKind, SlotParams, Unlocked};
-pub use pow::{PowParams, pow_solve, pow_verify};
 pub use prekey::{
     ContactCommitment, PreKeyBundle, PreKeyId, PreKeyKind, PreKeyPool, PreKeyPublic,
     VerifiedPreKeyBundle,

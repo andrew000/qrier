@@ -11,7 +11,7 @@ const KIND_AT: usize = 33;
 const DEST_TAG_AT: usize = 35;
 const ACK_COMMIT_AT: usize = 67;
 const CREATED_AT_AT: usize = 83;
-const SIZE_CLASS_AT: usize = 105;
+const SIZE_CLASS_AT: usize = HEADER_LEN - 1;
 const KIND_ACK: u8 = 3;
 
 /// Поля заголовка, які потрібні до кінця передачі: сам bundle ще не перевірено, тому їм не можна
@@ -195,7 +195,7 @@ mod tests {
         bytes[82] = 0xcd;
         bytes[83] = 0x11;
         bytes[90] = 0x22;
-        bytes[105] = class;
+        bytes[97] = class;
         bytes
     }
 

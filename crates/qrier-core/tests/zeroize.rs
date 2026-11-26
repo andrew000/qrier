@@ -28,7 +28,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use common::{NOW, POW, Party, STREAM, TempDir, TestRng, meet_recorded, party};
+use common::{NOW, Party, STREAM, TempDir, TestRng, meet_recorded, party};
 use qrier_core::api::Core;
 use qrier_core::card;
 use qrier_core::profile::{self, Size};
@@ -368,7 +368,7 @@ fn lifecycle(pass: &str, collect: bool) -> (Collected, u64) {
         saved: Mutex::new(None),
     };
     let mut rng = TestRng::new(b"witness a");
-    let params = || NodeParams::new(POW);
+    let params = || NodeParams::new();
 
     witness::step(1);
     profile::create(

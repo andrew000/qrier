@@ -9,7 +9,7 @@ use common::{
     KEY_A, NOW, Spec, TempDir, TestRng, ack_bundle, bundle, bundle_of_kind, label, proof,
 };
 use qrier_bundle::{Bundle, HEADER_LEN, Kind, SizeClass};
-use qrier_crypto::kdf::derive_key;
+use qrier_crypto::hash::tagged;
 use qrier_store::{
     ACK_RETENTION_SECONDS, Accepted, Incoming, Limits, ProfileDir, Store, StoreError,
     TOMBSTONE_PERCENT, TOMBSTONE_ROW_BYTES,
@@ -641,15 +641,13 @@ fn ack_bundle_with_a_foreign_payload_is_invalid() {
     // Останній байт належить нульовому доповненню після секрету. `bundle_id` не автентифікує вміст,
     // тому кур'єр здатен перерахувати його сам (`protocol/bundle.md`).
     *bytes.last_mut().unwrap() ^= 1;
-    let id = *derive_key(
-        "qrier 2026-11-04 bundle-id v1",
+    let id = tagged(
+        "qrier 2026-11-25 bundle-id v1",
         &[
             &bytes[0..1],
             &bytes[33..51],
             &bytes[67..95],
-            &bytes[96..97],
-            &bytes[105..106],
-            &bytes[97..105],
+            &bytes[96..98],
             &bytes[HEADER_LEN..],
         ],
     );

@@ -638,7 +638,7 @@ fn header_offsets_match_a_real_bundle() {
         assert_eq!(&bytes[35..51], &item.dest_tag().as_bytes()[..]);
         assert_eq!(&bytes[67..83], &item.ack_commit().as_bytes()[..]);
         assert_eq!(&bytes[83..91], &item.created_at().to_le_bytes()[..]);
-        assert_eq!(bytes[105], code);
+        assert_eq!(bytes[97], code);
     }
     assert_eq!(common::store_common::ack_bundle(1, NOW).to_bytes()[33], 3);
 
@@ -704,73 +704,20 @@ fn proofs_and_bundles_move_in_the_same_meeting() {
     assert!(meeting.closed());
 }
 
-/// Отримане від контакту потрапляє до пакета зі згаданим контактом, а для `Channel` іде перевірка.
+/// Чужий `Channel` іде до пакета сховища без додаткових команд: доказу роботи більше немає.
 #[test]
-fn channel_bundle_goes_through_proof_of_work() {
-    let (mut session, mut peer) = stranger(STREAM, b"pow", 0);
+fn channel_bundle_goes_straight_to_the_batch() {
+    let (mut session, mut peer) = stranger(STREAM, b"channel", 0);
     let item = common::store_common::bundle_of_kind(Spec::new(2, 1), Kind::Channel);
     peer.send(&mut session, &whole(0, &item));
-    let mut store = FakeStore {
-        pow_valid: true,
-        ..FakeStore::default()
-    };
-    store.serve(&mut session, &mut TestRng::new(b"serve"));
-    assert_eq!(
-        store.count(|command| matches!(command, Command::VerifyPow { .. })),
-        1
-    );
     peer.send(&mut session, &[0x50]);
+    let mut store = FakeStore::default();
     store.serve(&mut session, &mut TestRng::new(b"serve"));
     assert_eq!(
         store.count(|command| matches!(command, Command::AcceptBatch { .. })),
         1
     );
-}
-
-#[test]
-fn wrong_proof_of_work_is_refused_with_a_violation() {
-    let (mut session, mut peer) = stranger(STREAM, b"bad pow", 0);
-    let item = common::store_common::bundle_of_kind(Spec::new(2, 1), Kind::Channel);
-    peer.send(&mut session, &whole(0, &item));
-    FakeStore::default().serve(&mut session, &mut TestRng::new(b"serve"));
-    assert_eq!(session.violations(), 1);
-    let plain = drain_plain(&mut session, &mut peer);
-    assert!(
-        plain.contains(
-            &Message::Decline {
-                transfer_id: 0,
-                reason: DeclineReason::Invalid
-            }
-            .encode()
-            .unwrap()
-        )
-    );
-}
-
-/// Правильний доказ роботи проходить справжню перевірку `execute`, неправильний ні.
-#[test]
-fn execute_checks_proof_of_work_with_policy_parameters() {
-    let mut node = node("pow execute");
-    let policy = qrier_sync::EvenSpray::default();
-    let item = common::store_common::bundle_of_kind(Spec::new(2, 1), Kind::Channel);
-    let reply = qrier_sync::execute(
-        &mut node.store,
-        Command::VerifyPow {
-            transfer_id: 7,
-            bundle: Box::new(item),
-        },
-        &policy,
-        NOW,
-    )
-    .unwrap();
-    // Нульовий доказ роботи не має нульових старших бітів із імовірністю 15/16 для цього входу.
-    assert!(matches!(
-        reply,
-        Reply::Pow {
-            transfer_id: 7,
-            valid: false
-        }
-    ));
+    assert_eq!(session.violations(), 0);
 }
 
 #[test]
@@ -801,10 +748,6 @@ impl qrier_sync::Policy for HandsOff {
 
     fn priority_of(&self, _bundle: &qrier_bundle::Bundle, _from_contact: bool) -> u8 {
         3
-    }
-
-    fn pow_params(&self) -> qrier_crypto::PowParams {
-        qrier_sync::EvenSpray::default().pow
     }
 }
 

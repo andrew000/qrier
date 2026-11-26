@@ -9,8 +9,8 @@ use qrier_bundle::{
 };
 use qrier_crypto::kdf::derive_key;
 use qrier_crypto::{
-    AckSecret, CryptoError, Epoch, FirstMessage, IdentityKeys, LinkKey, NodeId, PowParams,
-    PreKeyBundle, PreKeyPool, SenderForm, Session, SessionConfig, TagKey, VerifiedPreKeyBundle,
+    AckSecret, CryptoError, Epoch, FirstMessage, IdentityKeys, LinkKey, NodeId, PreKeyBundle,
+    PreKeyPool, SenderForm, Session, SessionConfig, TagKey, VerifiedPreKeyBundle,
 };
 use qrier_router::{
     Estimates, Gc, Hints, MeetingPolicy, Prophet, Strategy, Suspicion, gc_due, initial_copies,
@@ -75,25 +75,15 @@ pub struct NodeParams {
     pub gc: Gc,
     /// Параметри сесій ratchet.
     pub session: SessionConfig,
-    /// Доказ роботи для каналів: типових значень немає (ADR-0011).
-    pub pow: PowParams,
     /// Стратегія ретрансляції: обрана, а інші лише для порівняння в симуляторі.
     pub strategy: Strategy,
 }
-
-/// Параметри доказу роботи для застосунків (CLI, десктоп). Доказ роботи потрібен лише каналам, а на етапі 1
-/// їх немає (ADR-0011): значення не діють.
-pub const APP_POW: PowParams = PowParams {
-    mem_kib: 8,
-    iterations: 1,
-    difficulty_bits: 4,
-};
 
 impl NodeParams {
     /// Значення з архітектури й ADR-0052, ADR-0058. Значення для видів `Direct` і `Ack` задано завжди,
     /// тому запасні значення тут не діють, а тест звіряє їх із `qrier-router`.
     #[must_use]
-    pub fn new(pow: PowParams) -> Self {
+    pub fn new() -> Self {
         Self {
             direct_copies: initial_copies(Kind::Direct).unwrap_or(1),
             ack_copies: initial_copies(Kind::Ack).unwrap_or(1),
@@ -104,9 +94,14 @@ impl NodeParams {
             suspicion: Some(Suspicion::default()),
             gc: Gc::default(),
             session: SessionConfig::default(),
-            pow,
             strategy: Strategy::SprayProphet,
         }
+    }
+}
+
+impl Default for NodeParams {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -558,13 +553,8 @@ impl Node {
         Ok(Meeting {
             session,
             // Власні оцінки потрібні лише разом з оцінками співрозмовника, тому приходять разом із ними.
-            policy: MeetingPolicy::new(
-                self.hints.clone(),
-                Estimates::default(),
-                config.now,
-                self.params.pow,
-            )
-            .with_strategy(self.params.strategy),
+            policy: MeetingPolicy::new(self.hints.clone(), Estimates::default(), config.now)
+                .with_strategy(self.params.strategy),
             label: config.peer,
             now: config.now,
             report: MeetingReport::default(),
@@ -1027,7 +1017,7 @@ fn seal<R: CryptoRng + ?Sized>(
         };
         let wire = session.encrypt(&padded, &prepared.aad(), rng)?;
         return Ok(Outgoing {
-            bundle: prepared.seal(wire, rng)?,
+            bundle: prepared.seal(wire)?,
             copies: spec.copies,
         });
     }
@@ -1086,11 +1076,7 @@ mod tests {
         let dir = ProfileDir::create_raw(&temp, &[7; 32], 4 * 1024 * 1024, &mut rng).unwrap();
         let mut store = dir.open_store_raw(&[7; 32], Limits::default(), 0).unwrap();
         let first_contact = provision(&mut store, &mut rng).unwrap();
-        let params = NodeParams::new(PowParams {
-            mem_kib: 8,
-            iterations: 1,
-            difficulty_bits: 4,
-        });
+        let params = NodeParams::new();
         let mut node = Node::new(store, first_contact, params, 0, &mut rng).unwrap();
         let mut seen = Vec::new();
         for rotation in 0..50 {

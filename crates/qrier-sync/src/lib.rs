@@ -96,8 +96,7 @@ pub use link::{LinkKeys, PROTOCOL_VERSION, Role, derive_link_keys};
 pub use policy::{EvenSpray, Policy, RelayCandidate, RelayClass, RelayDecision};
 pub use quota::{
     CONTACT_IDLE_PROOFS, CONTACT_PROOFS, CONTACT_TAG_BUNDLES, CONTACT_VARIANTS, INITIATIONS,
-    POW_CHECKS_HIGH, POW_CHECKS_LOW, STRANGER_IDLE_PROOFS, STRANGER_PROOFS, STRANGER_TAG_BUNDLES,
-    STRANGER_VARIANTS,
+    STRANGER_IDLE_PROOFS, STRANGER_PROOFS, STRANGER_TAG_BUNDLES, STRANGER_VARIANTS,
 };
 pub use reveal::{contact_prefix, reveal_slot};
 pub use schedule::{LARGE_BUNDLE, Offer, OfferClass};

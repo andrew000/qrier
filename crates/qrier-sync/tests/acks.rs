@@ -51,7 +51,7 @@ fn unknown_proof_changes_nothing_except_its_own_acked_row() {
         Command::ApplyAcks {
             proofs: vec![proof(99)],
         },
-        &EvenSpray::default(),
+        &EvenSpray,
         NOW,
     )
     .unwrap();
@@ -297,7 +297,7 @@ fn local_lists_session_peers_then_cards_once_each() {
     let reply = execute(
         &mut a.store,
         Command::LoadLocal { limit: 10 },
-        &EvenSpray::default(),
+        &EvenSpray,
         NOW,
     )
     .unwrap();
@@ -312,7 +312,7 @@ fn local_lists_session_peers_then_cards_once_each() {
     let reply = execute(
         &mut a.store,
         Command::LoadLocal { limit: 10 },
-        &EvenSpray::default(),
+        &EvenSpray,
         NOW,
     )
     .unwrap();
@@ -343,13 +343,7 @@ fn local_leaves_out_the_session_of_an_open_request() {
     deliver_first_text(&mut b.store, &first, &b.keys.tag_key, NOW).unwrap();
     let a_node = a.keys.me.node_id();
     let load = |store: &mut qrier_store::Store| {
-        let reply = execute(
-            store,
-            Command::LoadLocal { limit: 10 },
-            &EvenSpray::default(),
-            NOW,
-        )
-        .unwrap();
+        let reply = execute(store, Command::LoadLocal { limit: 10 }, &EvenSpray, NOW).unwrap();
         let Reply::Local(local) = reply else {
             panic!("очікувано Local");
         };

@@ -167,7 +167,7 @@ fn no_relay_bundles_are_not_offered() {
             peer_is_contact: false,
             link: LinkClass::High,
         },
-        &EvenSpray::default(),
+        &EvenSpray,
         NOW,
     )
     .unwrap();
@@ -219,7 +219,7 @@ fn offer_keeps_the_newest_up_to_its_limit() {
             peer_is_contact: false,
             link: LinkClass::High,
         },
-        &EvenSpray::default(),
+        &EvenSpray,
         NOW,
     )
     .unwrap();
@@ -239,13 +239,7 @@ fn seen_ids_stop_at_the_limit() {
     for seed in 1..=5 {
         accept(&mut a.store, seed);
     }
-    let reply = execute(
-        &mut a.store,
-        Command::SeenIds { limit: 3 },
-        &EvenSpray::default(),
-        NOW,
-    )
-    .unwrap();
+    let reply = execute(&mut a.store, Command::SeenIds { limit: 3 }, &EvenSpray, NOW).unwrap();
     let Reply::SeenIds(ids) = reply else {
         panic!("очікувано SeenIds");
     };

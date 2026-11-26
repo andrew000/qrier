@@ -4,7 +4,7 @@
 
 use qrier_bundle::{Bundle, BundleParams, Flags, Kind, SizeClass};
 use qrier_crypto::tags::{DestTag, RouteHint};
-use qrier_crypto::{Epoch, NodeId, PowParams, TagKey};
+use qrier_crypto::{Epoch, NodeId, TagKey};
 use qrier_router::{Estimates, Hints, MeetingPolicy};
 use qrier_sync::{LinkClass, RelayCandidate};
 
@@ -12,12 +12,6 @@ use qrier_sync::{LinkClass, RelayCandidate};
 pub mod store_common;
 
 pub use store_common::{KEY_A, Keys, NOW, TempDir, TestRng, node_keys, rand_fill, secret};
-
-pub const POW: PowParams = PowParams {
-    mem_kib: 8,
-    iterations: 1,
-    difficulty_bits: 4,
-};
 
 pub const LOW: LinkClass = LinkClass::Low {
     contact_bytes: 62_500,
@@ -44,7 +38,7 @@ pub fn destination(label: &[u8]) -> Destination {
 }
 
 pub fn policy(hints: Hints) -> MeetingPolicy {
-    MeetingPolicy::new(hints, Estimates::default(), NOW, POW)
+    MeetingPolicy::new(hints, Estimates::default(), NOW)
 }
 
 pub fn candidate(copies_left: u8, route_hint: RouteHint) -> RelayCandidate {
@@ -85,5 +79,5 @@ pub fn bundle_with(seed: u64, kind: Kind, hint: Option<RouteHint>, priority: u8)
     .unwrap();
     let mut payload = vec![0u8; prepared.payload_capacity()];
     rand_fill(&mut rng, &mut payload);
-    prepared.seal(payload, &mut rng).unwrap()
+    prepared.seal(payload).unwrap()
 }

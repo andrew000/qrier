@@ -2,11 +2,9 @@
 
 mod common;
 
-use common::{
-    Destination, LOW, NOW, POW, bundle_with, candidate, destination, policy, stranger_hint,
-};
+use common::{Destination, LOW, NOW, bundle_with, candidate, destination, policy, stranger_hint};
 use qrier_bundle::{Kind, MAX_PRIORITY};
-use qrier_crypto::{Epoch, NodeId, PowParams, TagKey};
+use qrier_crypto::{Epoch, NodeId, TagKey};
 use qrier_router::{Estimates, Hints, MeetingPolicy, Strategy, Suspicion, order_of};
 use qrier_store::ContactStats;
 use qrier_sync::{LinkClass, Policy, RelayClass, RelayDecision};
@@ -17,7 +15,6 @@ fn knowing(dest: &Destination, own: f64, peer: f32) -> MeetingPolicy {
         dest.hints.clone(),
         [(dest.node, own)].into_iter().collect(),
         NOW,
-        POW,
     );
     policy.set_peer_estimates(&[(dest.node, peer)]);
     policy
@@ -282,13 +279,6 @@ fn header_can_lower_the_priority_but_not_raise_it() {
     assert_eq!(policy.priority_of(&lowered, true), 3);
     let raised = bundle_with(2, Kind::Direct, Some(stranger_hint()), 0);
     assert_eq!(policy.priority_of(&raised, false), MAX_PRIORITY);
-}
-
-#[test]
-fn proof_of_work_parameters_are_the_given_ones() {
-    let policy = policy(Hints::default());
-    let params: PowParams = policy.pow_params();
-    assert_eq!(params, POW);
 }
 
 // Базові стратегії симулятора (`plan-router-sim.md` §7.5): обрана стратегія типова.

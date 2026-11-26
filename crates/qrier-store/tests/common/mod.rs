@@ -141,7 +141,7 @@ pub fn bundle_of_kind(spec: Spec, kind: Kind) -> Bundle {
     .unwrap();
     let mut payload = vec![0u8; prepared.payload_capacity()];
     rand_fill(&mut rng, &mut payload);
-    prepared.seal(payload, &mut rng).unwrap()
+    prepared.seal(payload).unwrap()
 }
 
 /// Доказ для секрету з цим номером.
@@ -214,7 +214,7 @@ pub fn seal_text(
             continue;
         };
         let wire = session.encrypt(&padded, &prepared.aad(), rng).unwrap();
-        return prepared.seal(wire, rng).unwrap();
+        return prepared.seal(wire).unwrap();
     }
     panic!("повідомлення не вміщується в жоден клас");
 }
