@@ -614,6 +614,8 @@ struct Neighbours {
     /// Узведений бар'єр: перший виклик чекає на другий, тож обидва вузли кличуть одне одного одночасно.
     armed: std::sync::atomic::AtomicBool,
     barrier: tokio::sync::Barrier,
+    /// Наступний виклик цієї сторони не доходить: лінк співрозмовнику не передається, зустріч обривається.
+    dead_call: [std::sync::atomic::AtomicBool; 2],
 }
 
 struct NeighbourTransport {
@@ -676,6 +678,14 @@ impl Transport for NeighbourTransport {
 
     async fn connect(&self, _addr: &PeerAddr) -> Result<Box<dyn LinkIo>, TransportError> {
         self.dials.fetch_add(1, Ordering::SeqCst);
+        if self.shared.dead_call[self.side].swap(false, Ordering::SeqCst) {
+            let (near, _far) = tokio::io::duplex(64);
+            return Ok(Box::new(DuplexLink {
+                stream: near,
+                role: Role::Dialer,
+                peer: self.other(),
+            }));
+        }
         let (near, far) = tokio::io::duplex(64 * 1024);
         // Лінк іде співрозмовнику лише після бар'єра: інакше той прийняв би його, а не покликав сам.
         if self.shared.armed.load(Ordering::SeqCst) {
@@ -698,6 +708,10 @@ fn neighbours(hide_peer: bool) -> (NeighbourTransport, NeighbourTransport, Arc<N
         ids: std::sync::Mutex::new([None, None]),
         armed: std::sync::atomic::AtomicBool::new(false),
         barrier: tokio::sync::Barrier::new(2),
+        dead_call: [
+            std::sync::atomic::AtomicBool::new(false),
+            std::sync::atomic::AtomicBool::new(false),
+        ],
     });
     let (to_b, from_a) = mpsc::unbounded_channel();
     let (to_a, from_b) = mpsc::unbounded_channel();
@@ -943,6 +957,91 @@ async fn simultaneous_calls_without_a_known_peer_do_not_loop() {
             CoreEvent::MeetingFinished { outcome: Some(o), .. } if *o != qrier_sync::Outcome::Completed
         )),
         "зіткнення не було: {seen_a:?} {seen_b:?}"
+    );
+    for core in [core_a, core_b] {
+        let (node, result) = core.stop().await;
+        result.unwrap();
+        node.unwrap().into_store().close(NOW).unwrap();
+    }
+}
+
+/// Той, хто кликав усупереч правилу й не зустрівся, поступається: доки не відбудеться зустріч, він більше
+/// не кличе сам, а чекає виклику того, кому кликати за правилом (`Peers::yielded`, ADR-0083). Інакше
+/// поспіх повторював би виклик кожні `min_remeet`. Тест вище перевіряє лише доставку, а вона настає й без
+/// поступки (мутаційний прогін 3 `crypto-v2`). Тут повідомлення має лише той, хто кличе всупереч правилу, тож
+/// співрозмовник сам не кличе (`remeet` 900 с), а перший виклик не доходить: за три `min_remeet` після
+/// невдачі нових викликів немає.
+#[tokio::test(flavor = "current_thread")]
+async fn the_caller_against_the_rule_waits_to_be_called_after_a_failed_call() {
+    let (mut alice, mut bob) = (party("yield alice"), party("yield bob"));
+    let (card_a, card_b) = (alice.card(), bob.card());
+    let (alice_id, bob_id) = (alice.id(), bob.id());
+    let (node_a, rng_a, _temp_a) = split(alice);
+    let (node_b, rng_b, _temp_b) = split(bob);
+    let (transport_a, transport_b, shared) = neighbours(true);
+    let dials = [
+        Arc::clone(&transport_a.dials),
+        Arc::clone(&transport_b.dials),
+    ];
+    let min_remeet = Duration::from_secs(2);
+    let run = config(Presence::Announce, Duration::from_secs(900), min_remeet);
+    let (core_a, mut events_a) = Core::spawn(node_a, vec![Box::new(transport_a)], run, rng_a);
+    let (core_b, mut events_b) = Core::spawn(node_b, vec![Box::new(transport_b)], run, rng_b);
+    core_a.add_verified_contact(card_b, true).await.unwrap();
+    core_b.add_verified_contact(card_a, true).await.unwrap();
+    let (mut seen_a, mut seen_b) = (Vec::new(), Vec::new());
+    let first = |e: &CoreEvent| matches!(e, CoreEvent::MeetingFinished { .. });
+    let (met_a, met_b) = tokio::join!(
+        within(&mut events_a, Duration::from_secs(30), first, &mut seen_a),
+        within(&mut events_b, Duration::from_secs(30), first, &mut seen_b)
+    );
+    assert!(met_a && met_b, "перша зустріч не відбулася");
+    let ids = *shared.ids.lock().unwrap();
+    let (eph_a, eph_b) = (ids[0].unwrap(), ids[1].unwrap());
+    // Сторона 0 — транспорт A. Кличе всупереч правилу той, кому за правилом не кликати.
+    let against = usize::from(qrier_transport::dials_first(
+        &eph_a,
+        &eph_b,
+        Presence::Announce,
+    ));
+    let (core, events, seen, to) = if against == 0 {
+        (&core_a, &mut events_a, &mut seen_a, bob_id)
+    } else {
+        (&core_b, &mut events_b, &mut seen_b, alice_id)
+    };
+    assert!(!qrier_transport::dials_first(
+        &ids[against].unwrap(),
+        &ids[1 - against].unwrap(),
+        Presence::Announce
+    ));
+    seen.clear();
+    shared.dead_call[against].store(true, Ordering::SeqCst);
+    let before = dials[against].load(Ordering::SeqCst);
+    core.send(to, b"yield".to_vec()).await.unwrap();
+    assert!(
+        within(
+            events,
+            Duration::from_secs(30),
+            |e| matches!(
+                e,
+                CoreEvent::MeetingFinished {
+                    role: qrier_sync::Role::Initiator,
+                    outcome,
+                    ..
+                } if *outcome != Some(qrier_sync::Outcome::Completed)
+            ),
+            seen
+        )
+        .await,
+        "виклик усупереч правилу не відбувся: {seen:?}"
+    );
+    let failed = dials[against].load(Ordering::SeqCst);
+    assert_eq!(failed, before + 1, "один виклик");
+    tokio::time::sleep(min_remeet * 3).await;
+    assert_eq!(
+        dials[against].load(Ordering::SeqCst),
+        failed,
+        "після невдалого виклику всупереч правилу кличе знову, а не чекає"
     );
     for core in [core_a, core_b] {
         let (node, result) = core.stop().await;

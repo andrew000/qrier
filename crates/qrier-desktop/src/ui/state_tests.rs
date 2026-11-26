@@ -1161,3 +1161,36 @@ fn the_requests_list_is_a_separate_pane() {
     ui.update(Message::Requests(Ok(Vec::new())));
     assert_eq!(ui.main.pane, Pane::Chat, "порожній перелік — до розмов");
 }
+
+/// Прострочену картку не додати й після звірки слів (ADR-0102). Тест вище перевіряє прострочену лише
+/// незвіреною, тож без умови строку вона пройшла б (мутаційний прогін 3 `crypto-v2`).
+#[test]
+fn an_expired_card_is_not_added_even_when_verified() {
+    let (mut ui, _) = unlocked();
+    ui.update(Message::CardPicked(Ok(Some(dto::CardPreview {
+        token: 6,
+        node_id: "ee".to_owned(),
+        fingerprint: vec!["w".to_owned(); 12],
+        expires_at: 1,
+        expired: true,
+        known: false,
+    }))));
+    ui.update(Message::PreviewVerified(true));
+    assert!(
+        ui.update(Message::ConfirmAdd).is_empty(),
+        "прострочену звірену не додати"
+    );
+}
+
+/// Порожня відповідь на прохання відбитка не затирає вже показаний відбиток запиту: порожньою ядро
+/// відповідає, коли людина тим часом відкрила інший запит (`App::request_fingerprint`).
+#[test]
+fn an_empty_fingerprint_reply_keeps_the_words_already_shown() {
+    let (mut ui, _) = unlocked();
+    ui.update(Message::Requests(Ok(vec![request("rr", 1)])));
+    ui.update(Message::SelectRequest("rr".to_owned()));
+    let shown = ui.selected_request().unwrap().fingerprint.clone();
+    assert_eq!(shown.len(), 12);
+    ui.update(Message::RequestFingerprint("rr".to_owned(), Ok(Vec::new())));
+    assert_eq!(ui.selected_request().unwrap().fingerprint, shown);
+}

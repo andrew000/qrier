@@ -714,4 +714,36 @@ mod tests {
             assert_eq!(canonical(addr), addr, "{same}");
         }
     }
+
+    /// Анонс, жодна адреса якого не проходить правило, дає `PeerOutside` (ADR-0088, ревізія 2); анонс лише з
+    /// непридатними адресами не дає нічого. Інтеграційний тест `a_neighbour_with_no_address_in_our_subnets_is_reported_as_outside`
+    /// цього не гарантує: де в анонсі є link-local (контейнер із fe80), сусід приходить як `PeerSeen`
+    /// (мутаційний прогін 3 `crypto-v2`). Адреси лише розбираються правилом: жодного пакета нікуди.
+    #[tokio::test(flavor = "current_thread")]
+    async fn an_announce_with_only_outside_addresses_is_reported_as_outside() {
+        let mut lan = LanTransport::with_networks(
+            Presence::Passive,
+            Limits::default(),
+            SharedNetworks::new(),
+        )
+        .unwrap();
+        let ephemeral = [0xe4; 16];
+        let resolved = |addrs: &str| {
+            ServiceInfo::new(
+                SERVICE_TYPE,
+                &instance_name(&ephemeral),
+                &host_name(&ephemeral),
+                addrs,
+                4000,
+                &[(VERSION_KEY, VERSION)][..],
+            )
+            .unwrap()
+            .as_resolved_service()
+        };
+        assert!(matches!(
+            lan.on_resolved(&resolved("192.168.77.7")),
+            Some(TransportEvent::PeerOutside { ephemeral: seen }) if seen == ephemeral
+        ));
+        assert!(lan.on_resolved(&resolved("0.0.0.0")).is_none());
+    }
 }
