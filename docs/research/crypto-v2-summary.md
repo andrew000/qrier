@@ -99,4 +99,15 @@ SHA-256 на 64 КіБ на телефонах: 27,0 мкс (S25 Ultra) і 42,1 
 
 ## 8. Збірки
 
-<!-- BUILDS -->
+Зібрано з `master` `a67b356` (злиття `crypto-v2-sim`), у `dist/` (поза git):
+
+| Файл | Розмір, байтів | SHA-256 |
+| --- | ---: | --- |
+| `dist/android/qrier-a67b356-debug.apk` (сталий debug-ключ, відбиток `4C:64:03:85:…:B9:B0:AD:7B` збігається з копією власника) | 57 255 781 | `bcbbe48e9f2bd3ce8f17afd9bfd52d32815d4b085880f72a3f7a81fcdc5ff955` |
+| `dist/android/qrier-a67b356-release-unsigned.apk` | 20 134 304 | `7f9bb84063d1cfaf4e92caf772f240d02718dacd707627b3140eac9b52f8516f` |
+| `dist/windows-a67b356/qrier-desktop.exe` | 17 014 784 | `8982f5175064b486d95a3630520e6065943d1c22feb820cb63d2cdfa307eef5a` |
+| `dist/windows-a67b356/qrier-cli.exe` | 8 296 448 | `bc72c5b8d2095d82300337503c71e4c2cf94db9ee10f5c31d58034f30bc1be18` |
+
+- unsigned release-APK побайтово такий самий, як у `just android-apk-repro` на `9443e66`: після нього змінювались лише тести;
+- Windows: `just build-windows` — асемблерний OpenSSL (`aesni_*`, `vpaes_*`, AESENC у `qrier-desktop.exe`), вікно з `WDA_EXCLUDEFROMCAPTURE`, MSVC 18.12.0, SDK 10.0.26100.0, rustc 1.100.0;
+- суми лежать і поряд із файлами: `dist/android/SHA256SUMS`, `dist/windows-a67b356/SHA256SUMS`.
