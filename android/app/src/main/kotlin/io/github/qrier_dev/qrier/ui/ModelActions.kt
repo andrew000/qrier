@@ -57,6 +57,7 @@ class ModelActions(private val model: AppModel, private val platform: Platform =
     override fun decline(node: String) {
         model.decline(node)
     }
+    override fun benchFingerprint() = model.benchFingerprint()
     override fun setPassive(passive: Boolean) {
         model.setPassive(passive)
     }

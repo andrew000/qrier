@@ -38,6 +38,19 @@ class AppModelTest {
     }
 
     @Test
+    fun `the fingerprint bench runs without a profile and keeps its result for the diagnostics file`() {
+        val bridge = FakeBridge(Phase.LOCKED)
+        val model = model(bridge)
+        model.open(Screen.Diagnostics)
+        model.benchFingerprint()
+        val bench = model.state.value.bench!!
+        assertFalse(bench.running)
+        assertEquals(FakeBridge.BENCH, bench.result)
+        assertEquals(1, bridge.calls["benchFingerprint"])
+        assertEquals(Screen.Diagnostics, model.state.value.screen)
+    }
+
+    @Test
     fun `the stack pushes, does not repeat the top and keeps its root`() {
         val stack = ScreenStack.of(Screen.Conversations).push(Screen.Settings).push(Screen.Settings)
         assertEquals(2, stack.screens.size)

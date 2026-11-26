@@ -22,6 +22,7 @@
 uniffi::setup_scaffolding!();
 
 mod alloc;
+mod bench;
 mod convert;
 mod diagnostics;
 mod error;
@@ -35,6 +36,7 @@ mod vault;
 #[cfg(feature = "test-support")]
 pub use alloc::zeroized_blocks;
 pub use alloc::{ZeroizingAlloc, wipe};
+pub use bench::{BenchProgress, BenchRow, FingerprintBench};
 pub use diagnostics::{DiagnosticEntry, DiagnosticKind, PlatformEvent, RING};
 pub use error::{QrierError, VaultError};
 pub use events::{EventSink, NodeEvent};

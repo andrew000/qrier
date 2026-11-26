@@ -188,6 +188,13 @@
     <string name="diagnostics_gesture">Жест «назад» (debug)</string>
     <string name="diagnostics_gesture_note">Значок «Зберегти у файл…» угорі записує й журнал жесту «назад»: розділ «# gesture» у кінці файлу. У ньому лише види екранів і числа; очищається на блокуванні.</string>
     <string name="diagnostics_save">Зберегти у файл…</string>
+    <string name="bench_title">Відбиток: вимір</string>
+    <string name="bench_note">Скільки на цьому телефоні триває обчислення відбитка з різними параметрами. Займає до кількох хвилин і до 256 МіБ пам\'яті; профіль не потрібен. Результат потрапляє у файл діагностики.</string>
+    <string name="bench_run">Виміряти відбиток</string>
+    <string name="bench_progress">Вимірюється: %1$d з %2$d</string>
+    <string name="bench_row">%1$d МіБ, t = %2$d: %3$d мс (%4$d–%5$d)</string>
+    <string name="bench_peak">пік %1$d МіБ</string>
+    <string name="bench_sha">SHA-256, 64 КіБ: %1$.1f мкс</string>
     <string name="diagnostics_persist">Зберігати журнал діагностики між запусками</string>
     <string name="diagnostics_persist_note">Лише в debug-збірці. Файл лежить у приватному каталозі застосунку й зникає, коли вимикач вимкнено або профіль знищено. Файл спільний для обох профілів: з увімкненим вимикачем кожен профіль бачить події іншого.</string>
 

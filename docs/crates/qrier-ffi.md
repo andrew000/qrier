@@ -31,6 +31,7 @@
 | `suspend conversation(node)`, `requests()`, `requestConversation`, `acceptRequest`, `declineRequest`, `send(node, text)` | розмови й запити (ADR-0085) |
 | `suspend setPresence(passive)`, `status()` | режим і стан профілю |
 | `nearby()`, `discovery()`, `diagnostics()` | знімки без очікування |
+| `suspend benchFingerprint(progress)` | «Діагностика → Виміряти відбиток» без профілю: `FingerprintBench` (рядки `BenchRow`, SHA-256 на 64 КіБ, `text` — таблиця для файла діагностики); `qrier_core::bench` у блокувальному потоці |
 | `setNetwork(ready)` | ворота Wi-Fi-транспорту (ADR-0097): `true` — є Wi-Fi і дозвіл, транспорт будується заново; `false` — зупиняється, профіль працює як «блокнот» |
 | `setLocalNetworks(addresses)` | адреси інтерфейсу Wi-Fi з префіксами (`LocalAddress`, з `LinkProperties`) для правила «лише своя підмережа» (ADR-0088, ревізія 2); на кожну зміну мережі; порожньо — лише link-local. У журнал — лише кількість |
 | `notePlatform(event)` | подія платформи (`PlatformEvent`: Wi-Fi, дозвіл, MulticastLock, служба, обмеження у фоні) у журнал діагностики, вид `platform` |
@@ -42,6 +43,7 @@
 | `SecretVault` | `level()`, `createKey()`, `wrapSecrets(plain)`, `unwrapSecrets(wrapped)`, `destroyKey()`; помилки — `VaultException` |
 | `EventSink` | `onEvent(NodeEvent)` з робочого потоку Rust; не блокує |
 | `CreateProgress` | `onProgress(done, total)` з блокувального потоку |
+| `BenchProgress` | `onProgress(done, total)` виміру відбитка, з блокувального потоку |
 
 **Помилки** — `QrierException`:
 - `WrongPin`, `ShortPin`, `State`, `NoCard`, `Days`, `TextLength`, `Label`;

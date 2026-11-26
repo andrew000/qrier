@@ -822,6 +822,30 @@ impl QrierNode {
     pub fn diagnostics(&self) -> Vec<DiagnosticEntry> {
         self.shared.journal.entries()
     }
+
+    /// «Діагностика → Виміряти відбиток»: Argon2id відбитка з кожним рядком таблиці параметрів, 5 повторів,
+    /// пам'ять процесу й SHA-256 на 64 КіБ. Профіль не потрібен; рахується в блокувальному потоці.
+    ///
+    /// # Помилки
+    ///
+    /// [`QrierError::Other`], якщо Argon2id не прийняв параметрів або рантайм зупинено.
+    pub async fn bench_fingerprint(
+        &self,
+        progress: Arc<dyn crate::bench::BenchProgress>,
+    ) -> Result<crate::bench::FingerprintBench, QrierError> {
+        self.handle
+            .spawn_blocking(move || {
+                qrier_core::bench::fingerprint_bench(
+                    &qrier_core::bench::TABLE,
+                    qrier_core::bench::REPEATS,
+                    |done, total| progress.on_progress(done, total),
+                )
+            })
+            .await
+            .map_err(QrierError::other)?
+            .map(crate::bench::FingerprintBench::from)
+            .map_err(QrierError::other)
+    }
 }
 
 /// Найменші параметри Argon2id поза тестами самого `qrier-crypto` (`MIN_MEM_KIB` = 16 МіБ).

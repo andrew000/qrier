@@ -23,6 +23,9 @@ ed25519-dalek = { version = "=3.0.0", features = ["zeroize"] }
 ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc", "rand_core", "zeroize"] }
 ml-kem = { version = "=0.3.4", default-features = false, features = ["zeroize"] }
 rand_core = "=0.10.1"
+# SHA-256 для відкритих хешів і основа HMAC/HKDF (рішення власника 2026-11-25, research/crypto-v2.md). Уже в
+# дереві через ed25519-dalek; `zeroize` затирає стан хешера.
+sha2 = { version = "=0.11.1", default-features = false, features = ["zeroize"] }
 snow = { version = "=0.10.0", default-features = false, features = ["use-blake2", "use-chacha20poly1305", "use-curve25519", "use-getrandom"] }
 subtle = "=2.6.1"
 x25519-dalek = { version = "=3.0.0", features = ["static_secrets", "zeroize"] }

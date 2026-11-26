@@ -18,6 +18,7 @@
 #![deny(missing_docs)]
 
 pub mod api;
+pub mod bench;
 pub mod card;
 pub mod crash;
 mod error;

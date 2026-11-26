@@ -98,7 +98,9 @@ class MainActivity : ComponentActivity() {
         if (uri != null) {
             val events = viewModel.model.state.value.diagnostics.joinToString("\n") { "${Clock.time(it.at)}\t${it.kind.name}\t${it.detail}" }
             // Debug-збірка: журнал жесту «назад» — окремим розділом (у release `gestureJournal` — `null`).
-            val text = gestureJournal?.let { journal -> events + "\n\n# gesture\n" + journal.lines().joinToString("\n") } ?: events
+            val withGesture = gestureJournal?.let { journal -> events + "\n\n# gesture\n" + journal.lines().joinToString("\n") } ?: events
+            // «Виміряти відбиток»: таблиця — окремим розділом, якщо вимір уже був.
+            val text = viewModel.model.state.value.bench?.result?.let { withGesture + "\n\n" + it.text } ?: withGesture
             write(uri, text.toByteArray(Charsets.UTF_8))
         }
     }
