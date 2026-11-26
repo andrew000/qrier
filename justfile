@@ -217,6 +217,14 @@ mutation *args:
     bash tools/disk-guard.sh "мутації"
     bash docs/research/mutation/run.sh {{ args }}
 
+# Продовжує зупинений чи перерваний прогін (рішення власника 2026-11-26): результати з файлу `from`
+# (повного результату або dist/mutation-partial.txt) переносяться, виконуються лише решта. Файл з іншого
+# commit — лише з MUTATION_RESUME_COMMIT (docs/research/mutation-testing.md, «Продовження прогону»).
+# Запуск: docker compose run --rm -T dev just mutation-resume <from> [результат]
+mutation-resume from *args:
+    bash tools/disk-guard.sh "продовження мутацій"
+    MUTATION_RESUME="{{ from }}" bash docs/research/mutation/run.sh {{ args }}
+
 # Вільне місце на диску даних Docker і скільки займає Docker: віртуальний диск (*.vhdx), образи, томи, кеш
 # збірки (tools/disk-report.sh, рішення власника 2026-11-25). Потім запобіжник tools/disk-guard.sh (поріг
 # 30 ГіБ): код 1, якщо місця менше. Запуск на хості (з PowerShell чи Git Bash); диск — із QRIER_DISK_PROBE.
@@ -590,14 +598,14 @@ sim scenario="tests/sim/scenarios/sa-10x1.toml" out="dist/sim" *flags="":
     cargo build --release --locked -p qrier-sim
     commit=$(git -c safe.directory=/workspace rev-parse HEAD)
     # Невідстежувані файли не рахуються: результати попереднього прогону лягають у робоче дерево, а текст
-    # сценарію й так копіюється в результати разом із BLAKE3.
+    # сценарію й так копіюється в результати разом із його хешем (тегований SHA-256).
     if [ -n "$(git -c safe.directory=/workspace status --porcelain --untracked-files=no)" ]; then commit="$commit-dirty"; fi
     QRIER_COMMIT="$commit" QRIER_RUSTC="$(rustc --version)" "${CARGO_TARGET_DIR:-target}/release/qrier-sim" {{ scenario }} {{ out }} {{ flags }}
 
-# Регресія S1: прогін має бути побайтово як базова таблиця етапу 1 (рішення власника 2026-11-10,
+# Регресія S1: прогін має бути побайтово як базова таблиця (з 2026-11-25 — після заміни криптографії; рішення власника 2026-11-10,
 # docs/research/data/sim/s1-100x7/README.md).
 s1-check run:
-    bash tests/sim/baseline.sh check {{ run }} docs/research/data/sim/s1-100x7/run-e65cdbb-20261110T200306Z/data.sha256
+    bash tests/sim/baseline.sh check {{ run }} docs/research/data/sim/s1-100x7/run-557497f-20261125T182725Z/data.sha256
 
 # Повна перевірка перед злиттям
 check: versions-check fmt clippy boundaries windows test deny doc fuzz-build

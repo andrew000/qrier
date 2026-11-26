@@ -816,3 +816,89 @@ fn both_profiles_see_the_same_through_the_bridge() {
         node.lock().await.unwrap();
     });
 }
+
+/// Відбиток запиту від незнайомого (ADR-0075): у переліку порожній, доки людина запит не відкрила;
+/// `request_fingerprint` рахує дванадцять слів відправника, і далі перелік показує їх.
+#[test]
+fn a_request_gets_its_fingerprint_only_when_opened() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let (temp_a, temp_b) = (TempDir::new("request-fp-a"), TempDir::new("request-fp-b"));
+        let (transport_a, transport_b) = pair();
+        let transport = |t| {
+            let slot = Mutex::new(Some(t));
+            Arc::new(move |_presence| {
+                let transport: common::PairTransport = slot
+                    .lock()
+                    .unwrap()
+                    .take()
+                    .ok_or_else(|| "транспорт уже віддано".to_owned())?;
+                let boxed: Box<dyn qrier_core::DynTransport> = Box::new(transport);
+                Ok((vec![boxed], None))
+            }) as qrier_core::session::Transports
+        };
+        let a = QrierNode::with_transports(
+            temp_a.config(),
+            FakeVault::new(VaultLevel::Tee),
+            Arc::new(Recorder::default()),
+            transport(transport_a),
+            Some(Size::Test(FILE_LEN)),
+            FAST,
+        )
+        .unwrap();
+        let b = QrierNode::with_transports(
+            temp_b.config(),
+            FakeVault::new(VaultLevel::Tee),
+            Arc::new(Recorder::default()),
+            transport(transport_b),
+            Some(Size::Test(FILE_LEN)),
+            FAST,
+        )
+        .unwrap();
+        for node in [&a, &b] {
+            node.create(
+                pin(PIN),
+                ProfileSizeChoice::M256,
+                Arc::new(Progress::default()),
+            )
+            .await
+            .unwrap();
+        }
+        // Лише A додає B (у парі зустріч починає A): для B перше повідомлення A — запит.
+        let token = a
+            .inspect_card(b.export_card(7).await.unwrap())
+            .await
+            .unwrap()
+            .token;
+        let id_b = a.add_contact(token, true, "B".to_owned()).await.unwrap();
+        a.send(id_b, "привіт".to_owned()).await.unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        let requests = loop {
+            let requests = b.requests().await.unwrap();
+            if !requests.is_empty() || std::time::Instant::now() > deadline {
+                break requests;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        };
+        assert_eq!(requests.len(), 1, "запит дійшов");
+        assert!(
+            requests[0].fingerprint.is_empty(),
+            "до відкриття не рахується"
+        );
+
+        let words = b
+            .request_fingerprint(requests[0].node_id.clone())
+            .await
+            .unwrap();
+        assert_eq!(words.len(), 12);
+        assert_eq!(words, a.my_fingerprint().await.unwrap());
+        assert_eq!(
+            b.requests().await.unwrap()[0].fingerprint,
+            words,
+            "записано"
+        );
+    });
+}

@@ -1,0 +1,74 @@
+2026-11-26T09:56:24Z begin всього=19 перенесено=0 commit=3797298395742fd1a8779fbe19f8ef47c351b4df змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=dist/mutation-crypto-v2-probe.txt
+2026-11-26T09:56:24Z продовження з dist/mutation-crypto-v2.txt (commit=40d9d2110f70f06f38ade2e8c06382bb3d41a786): перенесено 1260, стани ^caught$, у списку змінено 0, у crates/ додано: crates/qrier-core/src/fingerprint.rs +21; crates/qrier-core/tests/profile.rs +20; crates/qrier-core/tests/requests.rs +6; crates/qrier-core/tests/session.rs +8; crates/qrier-ffi/tests/node.rs +86; crates/qrier-store/tests/deniable.rs +37; 
+2026-11-26T09:57:48Z control start qrier-bundle
+2026-11-26T09:57:55Z control qrier-bundle збірка=7s
+2026-11-26T09:57:56Z control qrier-bundle тестів=129 разом=8s найповільніший=1s ack_bundle_and_proof
+2026-11-26T09:57:56Z control start qrier-cli
+2026-11-26T09:58:32Z control qrier-cli збірка=36s
+2026-11-26T09:59:25Z control qrier-cli тестів=15 разом=89s найповільніший=53s two_processes_deliver_both_ways_also_with_a_passive_node
+2026-11-26T09:59:25Z control start qrier-core
+2026-11-26T09:59:32Z control qrier-core збірка=7s
+2026-11-26T10:00:53Z control qrier-core тестів=155 разом=88s найповільніший=33s secrets_freed_unzeroized_across_the_profile_lifecycle
+2026-11-26T10:00:53Z control start qrier-crypto
+2026-11-26T10:00:56Z control qrier-crypto збірка=3s
+2026-11-26T10:00:59Z control qrier-crypto тестів=238 разом=6s найповільніший=1s pin_slots::tests::debug_does_not_reveal_secrets
+2026-11-26T10:00:59Z control start qrier-desktop
+2026-11-26T10:01:31Z control qrier-desktop збірка=32s
+2026-11-26T10:01:34Z control qrier-desktop тестів=52 разом=35s найповільніший=2s both_profiles_look_the_same_in_the_window
+2026-11-26T10:01:34Z control start qrier-ffi
+2026-11-26T10:01:44Z control qrier-ffi збірка=10s
+2026-11-26T10:02:24Z control qrier-ffi тестів=35 разом=50s найповільніший=35s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side
+2026-11-26T10:02:24Z control start qrier-store
+2026-11-26T10:02:26Z control qrier-store збірка=2s
+2026-11-26T10:03:04Z control qrier-store тестів=188 разом=40s найповільніший=12s the_earlier_born_file_is_the_first_profile_only_about_half_the_time
+2026-11-26T10:03:04Z control start qrier-sync
+2026-11-26T10:03:08Z control qrier-sync збірка=4s
+2026-11-26T10:04:01Z control qrier-sync тестів=336 разом=57s найповільніший=26s sync_follows_the_model
+2026-11-26T10:04:01Z control start qrier-transport-lan
+2026-11-26T10:04:03Z control qrier-transport-lan збірка=2s
+2026-11-26T10:04:17Z control qrier-transport-lan тестів=54 разом=16s найповільніший=8s a_link_local_ipv6_address_with_a_scope_connects
+2026-11-26T10:05:54Z прогрів worker=0 29s target=3539МіБ
+2026-11-26T10:05:58Z start worker=0 ffi/node | відбиток запиту порожній
+2026-11-26T10:07:40Z done=1/19 worker=0 caught 102s (збірка 12s, найдовший тест 70s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side) ffi/node | відбиток запиту порожній
+2026-11-26T10:07:41Z start worker=0 store/settings | мітка без обрізання
+2026-11-26T10:10:15Z done=2/19 worker=0 caught 154s (збірка 1s, найдовший тест 51s a_card_wakes_the_session_up_to_the_skip_limit) store/settings | мітка без обрізання
+2026-11-26T10:10:17Z start worker=0 desktop/ui/state | відхилений лишається відкритим
+2026-11-26T10:10:24Z done=3/19 worker=0 caught 7s (збірка 2s, найдовший тест 4s both_profiles_look_the_same_in_the_window) desktop/ui/state | відхилений лишається відкритим
+2026-11-26T10:10:36Z прогрів worker=2 320s target=3569МіБ
+2026-11-26T10:10:36Z прогрів worker=1 320s target=3569МіБ
+2026-11-26T10:10:37Z start worker=2 kdf | контекст ключів сесії змінено
+2026-11-26T10:10:37Z прогрів worker=3 317s target=3569МіБ
+2026-11-26T10:10:37Z start worker=1 bundle/merkle | контекст листка змінено
+2026-11-26T10:10:38Z start worker=3 sync/session | повідомлення після закриття обробляються
+2026-11-26T10:10:38Z прогрів worker=5 314s target=3569МіБ
+2026-11-26T10:10:39Z start worker=5 core/run | відбиток записується для будь-кого
+2026-11-26T10:10:39Z done=4/19 worker=1 kat-only 2s (збірка 1s, найдовший тест 1s messages_flow_through_bundles_for_every_k_and_phase) bundle/merkle | контекст листка змінено
+2026-11-26T10:10:40Z start worker=1 desktop/ui/state | додатковий PIN посеред зміни
+2026-11-26T10:10:41Z прогрів worker=4 320s target=3569МіБ
+2026-11-26T10:10:42Z start worker=4 core/profile | свій відбиток не записується
+2026-11-26T10:10:43Z done=5/19 worker=2 kat-only 6s (збірка 1s, найдовший тест 1s signature_generation) kdf | контекст ключів сесії змінено
+2026-11-26T10:10:43Z start worker=2 desktop/nearby | причина не запам.ятовується
+2026-11-26T10:10:46Z done=6/19 worker=1 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | додатковий PIN посеред зміни
+2026-11-26T10:10:46Z start worker=1 desktop/app | строк картки будь-який
+2026-11-26T10:10:49Z done=7/19 worker=2 caught 6s (збірка 3s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/nearby | причина не запам.ятовується
+2026-11-26T10:10:50Z start worker=2 desktop/app | відбиток запиту порожній
+2026-11-26T10:10:52Z done=8/19 worker=1 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/app | строк картки будь-який
+2026-11-26T10:10:52Z start worker=1 cli/app | inbox показує запити
+2026-11-26T10:10:56Z done=9/19 worker=2 survived 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/app | відбиток запиту порожній
+2026-11-26T10:11:38Z done=10/19 worker=3 survived 60s (збірка 1s, найдовший тест 28s sync_follows_the_model) sync/session | повідомлення після закриття обробляються
+2026-11-26T10:11:39Z start worker=3 lan/subnet | мережа: маска IPv4 ширша
+2026-11-26T10:11:47Z done=11/19 worker=1 caught 55s (збірка 2s, найдовший тест 53s two_processes_deliver_both_ways_also_with_a_passive_node) cli/app | inbox показує запити
+2026-11-26T10:11:54Z done=12/19 worker=3 caught 15s (збірка 0s, найдовший тест 8s a_link_local_ipv6_address_with_a_scope_connects) lan/subnet | мережа: маска IPv4 ширша
+2026-11-26T10:11:54Z start worker=3 desktop/ui/state | фокус не в тому полі
+2026-11-26T10:11:58Z done=13/19 worker=3 caught 4s (збірка 1s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/state | фокус не в тому полі
+2026-11-26T10:12:10Z done=14/19 worker=4 caught 88s (збірка 1s, найдовший тест 36s secrets_freed_unzeroized_across_the_profile_lifecycle) core/profile | свій відбиток не записується
+2026-11-26T10:12:11Z start worker=4 lan/lib | вхідні з-поза підмережі
+2026-11-26T10:12:15Z done=15/19 worker=5 caught 97s (збірка 3s, найдовший тест 36s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | відбиток записується для будь-кого
+2026-11-26T10:12:15Z start worker=5 core/run | власний лінк не обривається
+2026-11-26T10:12:26Z done=16/19 worker=4 caught 15s (збірка 0s, найдовший тест 8s a_link_local_ipv6_address_with_a_scope_connects) lan/lib | вхідні з-поза підмережі
+2026-11-26T10:12:26Z start worker=4 desktop/ui/state | відкриття двічі читає все
+2026-11-26T10:12:31Z done=17/19 worker=4 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | відкриття двічі читає все
+2026-11-26T10:13:43Z done=18/19 worker=5 caught 88s (збірка 0s, найдовший тест 33s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | власний лінк не обривається
+2026-11-26T10:13:43Z start worker=5 desktop/ui/format | статуси навпаки
+2026-11-26T10:13:47Z done=19/19 worker=5 caught 4s (збірка 1s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/format | статуси навпаки
+2026-11-26T10:13:47Z finished найбільше_в_пам'яті=510МіБ

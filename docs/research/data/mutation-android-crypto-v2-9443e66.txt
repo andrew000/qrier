@@ -1,0 +1,30 @@
+# commit 9443e66c6c8afade8d9d6bf5340d1d9b1c87a28a, змінених файлів android/: 0, 2026-11-25T19:27:39Z
+# індекс|модуль|стан|мутація|тести
+1|nav|caught|шар — не глибина в стеку|*BackGestureTest
+2|nav|caught|шар за напрямком, як до виправлення|*BackGestureTest
+3|nav|caught|обробник вимикається на час дії|*KeyboardBackTest
+4|nav|caught|крок майстра не повертається|*BackGestureTest
+5|nav|caught|скасування повертає стрибком|*BackGestureTest
+6|nav|caught|повернення не зупиняється, коли екран змінився|*BackGestureTest
+7|nav|caught|жест рухає й після зміни екрана|*BackGestureTest
+8|nav|caught|завершення знімає й після зміни екрана|*BackGestureTest
+9|nav|caught|щит лишається після повернення|*BackGestureTest
+10|nav|caught|поглинутий жест не повертає екрана|*BackGestureTest
+11|nav|caught|новий жест не перериває повернення|*BackGestureTest
+12|nav|caught|журнал не очищується на заміні стека|*BackGestureTest
+13|nav|caught|журнал бачить node_id|*BackGestureTest
+14|nav|caught|щит не лежить під час повернення|*BackGestureTest *InputRaceTest
+15|nav|caught|новий жест не дає усталитися переходу|*BackGestureTest
+16|nav|survived|новий жест не чекає зупинки повернення|*BackGestureTest
+17|model|caught|зміна PIN як PIN стирання|*TwinsTest
+18|model|caught|майстер зміни PIN не відкривається|*TwinsTest
+19|cards|caught|додати без звірки|*AddContactTest
+20|model|caught|відбиток запиту не просять|*AppModelTest
+21|hygiene|caught|клавіатура вчиться|*HygieneTest
+22|hygiene|caught|буфер без позначки чутливого|*HygieneTest
+23|hygiene|caught|буфер не прибирається|*HygieneTest
+24|hygiene|caught|прибирається й чужий запис|*HygieneTest
+25|hygiene|caught|фон не відкладає прибирання|*HygieneTest
+26|hygiene|caught|автозаповнення бачить вікно|*HygieneTest
+27|hygiene|caught|поля копіюють повз наш буфер|*HygieneTest
+# готово: 27 мутацій у списку

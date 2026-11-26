@@ -187,6 +187,43 @@ fn files_keep_the_frozen_creation_time() {
     all_frozen(&dir, created);
 }
 
+/// `refreeze_dir` ставить момент файлу слотів кожному файлу каталогу, а не лише самому каталогу: після запису
+/// файлу слотів чи заміни другого профілю мітки файлів `.qdb` інакше видавали б час операції (ADR-0077).
+#[test]
+fn refreezing_gives_every_file_the_moment_of_the_slots_file() {
+    let (_temp, path, dir) = create("refreeze");
+    let frozen = qrier_store::frozen_time(&path).unwrap();
+    let later = frozen + std::time::Duration::from_secs(4_321);
+    for file in dir.files() {
+        std::fs::File::options()
+            .write(true)
+            .open(file)
+            .unwrap()
+            .set_times(
+                std::fs::FileTimes::new()
+                    .set_modified(later)
+                    .set_accessed(later),
+            )
+            .unwrap();
+    }
+    qrier_store::refreeze_dir(&path).unwrap();
+    for file in dir.files().iter().chain([&path.join("slots.bin")]) {
+        let metadata = std::fs::metadata(file).unwrap();
+        assert_eq!(
+            metadata.modified().unwrap(),
+            frozen,
+            "зміна {}",
+            file.display()
+        );
+        assert_eq!(
+            metadata.accessed().unwrap(),
+            frozen,
+            "доступ {}",
+            file.display()
+        );
+    }
+}
+
 #[test]
 fn no_shared_memory_file_also_after_reopening() {
     let (_temp, _path, dir) = create("shm");

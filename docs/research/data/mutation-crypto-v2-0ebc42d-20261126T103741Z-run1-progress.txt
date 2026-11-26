@@ -1,0 +1,380 @@
+2026-11-26T10:37:41Z begin всього=172 перенесено=1260 commit=0ebc42daad59522f62a92dcb316500feb068fd80 змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=dist/mutation-crypto-v2-run3.txt
+2026-11-26T10:37:41Z продовження з dist/mutation-crypto-v2.txt (commit=40d9d2110f70f06f38ade2e8c06382bb3d41a786): перенесено 1260, стани ^caught$, у списку змінено 0, у crates/ додано: crates/qrier-core/src/fingerprint.rs +21; crates/qrier-core/tests/profile.rs +20; crates/qrier-core/tests/requests.rs +6; crates/qrier-core/tests/session.rs +8; crates/qrier-desktop/tests/app.rs +14; crates/qrier-ffi/tests/node.rs +86; crates/qrier-store/tests/deniable.rs +37; 
+2026-11-26T10:38:37Z control start qrier-bundle
+2026-11-26T10:38:38Z control qrier-bundle збірка=1s
+2026-11-26T10:38:38Z control qrier-bundle тестів=129 разом=1s найповільніший=0s valid_chunk_allocates_so_the_counter_works
+2026-11-26T10:38:38Z control start qrier-cli
+2026-11-26T10:38:39Z control qrier-cli збірка=1s
+2026-11-26T10:39:32Z control qrier-cli тестів=15 разом=54s найповільніший=53s two_processes_deliver_both_ways_also_with_a_passive_node
+2026-11-26T10:39:32Z control start qrier-core
+2026-11-26T10:39:33Z control qrier-core збірка=1s
+2026-11-26T10:40:54Z control qrier-core тестів=155 разом=82s найповільніший=33s secrets_freed_unzeroized_across_the_profile_lifecycle
+2026-11-26T10:40:54Z control start qrier-crypto
+2026-11-26T10:40:54Z control qrier-crypto збірка=0s
+2026-11-26T10:40:58Z control qrier-crypto тестів=238 разом=4s найповільніший=1s signature_generation
+2026-11-26T10:40:58Z control start qrier-desktop
+2026-11-26T10:40:59Z control qrier-desktop збірка=1s
+2026-11-26T10:41:03Z control qrier-desktop тестів=53 разом=5s найповільніший=3s both_profiles_look_the_same_in_the_window
+2026-11-26T10:41:03Z control start qrier-ffi
+2026-11-26T10:41:05Z control qrier-ffi збірка=2s
+2026-11-26T10:41:55Z control qrier-ffi тестів=35 разом=52s найповільніший=37s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side
+2026-11-26T10:41:55Z control start qrier-store
+2026-11-26T10:41:56Z control qrier-store збірка=1s
+2026-11-26T10:42:34Z control qrier-store тестів=188 разом=39s найповільніший=11s the_earlier_born_file_is_the_first_profile_only_about_half_the_time
+2026-11-26T10:42:34Z control start qrier-sync
+2026-11-26T10:42:35Z control qrier-sync збірка=1s
+2026-11-26T10:43:28Z control qrier-sync тестів=336 разом=54s найповільніший=25s sync_follows_the_model
+2026-11-26T10:43:28Z control start qrier-transport-lan
+2026-11-26T10:43:28Z control qrier-transport-lan збірка=0s
+2026-11-26T10:43:43Z control qrier-transport-lan тестів=54 разом=15s найповільніший=8s a_link_local_ipv6_address_with_a_scope_connects
+2026-11-26T10:44:54Z прогрів worker=5 12s target=3540МіБ
+2026-11-26T10:44:55Z start worker=5 bundle/merkle | контекст вузла змінено
+2026-11-26T10:44:55Z прогрів worker=4 13s target=3541МіБ
+2026-11-26T10:44:55Z прогрів worker=1 13s target=3541МіБ
+2026-11-26T10:44:55Z start worker=4 bundle/merkle | контекст листка змінено
+2026-11-26T10:44:55Z start worker=1 xwing | u = p вважається канонічним
+2026-11-26T10:44:57Z done=1/172 worker=5 kat-only 2s (збірка 0s, найдовший тест 1s messages_flow_through_bundles_for_every_k_and_phase) bundle/merkle | контекст вузла змінено
+2026-11-26T10:44:57Z done=2/172 worker=4 kat-only 2s (збірка 1s, найдовший тест 1s merkle::tests::every_proof_of_every_small_tree_verifies) bundle/merkle | контекст листка змінено
+2026-11-26T10:44:58Z start worker=5 kdf | контекст ключів сесії змінено
+2026-11-26T10:44:58Z start worker=4 sig | контекст ML-DSA змінено
+2026-11-26T10:45:00Z прогрів worker=3 13s target=3541МіБ
+2026-11-26T10:45:00Z start worker=3 bundle/bundle | контекст bundle_id змінено
+2026-11-26T10:45:01Z done=3/172 worker=1 survived 6s (збірка 1s, найдовший тест 1s signature_generation) xwing | u = p вважається канонічним
+2026-11-26T10:45:02Z done=4/172 worker=3 kat-only 2s (збірка 1s, найдовший тест 1s file_travels_through_a_session_in_any_order) bundle/bundle | контекст bundle_id змінено
+2026-11-26T10:45:02Z start worker=1 bundle/chunk | контекст cid змінено
+2026-11-26T10:45:02Z start worker=3 sig | префікс не підписується
+2026-11-26T10:45:04Z done=5/172 worker=5 kat-only 6s (збірка 0s, найдовший тест 1s skip_limit_is_enforced) kdf | контекст ключів сесії змінено
+2026-11-26T10:45:04Z done=6/172 worker=4 kat-only 6s (збірка 1s, найдовший тест 1s session::tests::initiation_is_hidden_without_the_card) sig | контекст ML-DSA змінено
+2026-11-26T10:45:05Z start worker=5 pin_slots | сесія Nuke змінює файл
+2026-11-26T10:45:05Z start worker=4 pin_slots | файл іншої версії змінюється
+2026-11-26T10:45:05Z прогрів worker=0 11s target=3540МіБ
+2026-11-26T10:45:05Z start worker=0 bundle/merkle | діти вузла переставлені
+2026-11-26T10:45:05Z прогрів worker=2 13s target=3543МіБ
+2026-11-26T10:45:05Z start worker=2 kem | нульовий DH автентифікації приймається
+2026-11-26T10:45:07Z done=7/172 worker=1 kat-only 5s (збірка 4s, найдовший тест 1s sender_keys_flow_through_bundles) bundle/chunk | контекст cid змінено
+2026-11-26T10:45:07Z start worker=1 ratchet | новий ланцюг без нашої відповіді
+2026-11-26T10:45:07Z done=8/172 worker=0 kat-only 2s (збірка 1s, найдовший тест 0s merkle_tree_vectors) bundle/merkle | діти вузла переставлені
+2026-11-26T10:45:07Z start worker=0 kdf | контекст зовнішнього шару змінено
+2026-11-26T10:45:08Z done=9/172 worker=3 kat-only 6s (збірка 1s, найдовший тест 1s signature_verification) sig | префікс не підписується
+2026-11-26T10:45:09Z start worker=3 pin_slots | файл іншої версії відкривається
+2026-11-26T10:45:10Z done=10/172 worker=2 survived 5s (збірка 1s, найдовший тест 1s signature_generation) kem | нульовий DH автентифікації приймається
+2026-11-26T10:45:11Z start worker=2 ratchet | перелік довжин заголовка не перевіряється
+2026-11-26T10:45:11Z done=11/172 worker=5 survived 6s (збірка 2s, найдовший тест 1s skip_limit_is_enforced) pin_slots | сесія Nuke змінює файл
+2026-11-26T10:45:11Z done=12/172 worker=4 survived 6s (збірка 2s, найдовший тест 1s tags::tests::window_does_not_overflow_at_the_extremes) pin_slots | файл іншої версії змінюється
+2026-11-26T10:45:11Z start worker=5 core/run | відбиток записується для будь-кого
+2026-11-26T10:45:11Z start worker=4 core/profile | свій відбиток не записується
+2026-11-26T10:45:12Z done=13/172 worker=1 survived 5s (збірка 1s, найдовший тест 1s state_survives_persistence_between_any_two_actions) ratchet | новий ланцюг без нашої відповіді
+2026-11-26T10:45:12Z done=14/172 worker=0 kat-only 5s (збірка 1s, найдовший тест 1s session::tests::k_outside_the_hard_limit_is_rejected_by_the_responder) kdf | контекст зовнішнього шару змінено
+2026-11-26T10:45:12Z start worker=1 sync/filter | межа ваги при побудові зсунута
+2026-11-26T10:45:13Z start worker=0 store/profile | заміна змінює час нового профілю
+2026-11-26T10:45:14Z done=15/172 worker=3 survived 5s (збірка 0s, найдовший тест 1s skip_limit_is_enforced) pin_slots | файл іншої версії відкривається
+2026-11-26T10:45:14Z start worker=3 core/fingerprint | новіший запит не скасовує очікування
+2026-11-26T10:45:16Z done=16/172 worker=2 survived 5s (збірка 0s, найдовший тест 1s signature_generation) ratchet | перелік довжин заголовка не перевіряється
+2026-11-26T10:45:16Z start worker=2 tags | мітку dest_tag змінено
+2026-11-26T10:45:21Z done=17/172 worker=2 kat-only 5s (збірка 1s, найдовший тест 1s signature_generation) tags | мітку dest_tag змінено
+2026-11-26T10:45:22Z start worker=2 sync/session | повідомлення після закриття обробляються
+2026-11-26T10:46:00Z done=18/172 worker=0 survived 47s (збірка 1s, найдовший тест 13s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/profile | заміна змінює час нового профілю
+2026-11-26T10:46:00Z start worker=0 ffi/node | відбиток запиту порожній
+2026-11-26T10:46:17Z done=19/172 worker=1 survived 65s (збірка 2s, найдовший тест 31s sync_follows_the_model) sync/filter | межа ваги при побудові зсунута
+2026-11-26T10:46:18Z start worker=1 core/session | зміна PIN не заморожує
+2026-11-26T10:46:25Z done=20/172 worker=2 survived 63s (збірка 1s, найдовший тест 29s sync_follows_the_model) sync/session | повідомлення після закриття обробляються
+2026-11-26T10:46:25Z start worker=2 store/times | повторне заморожування пропускає файли
+2026-11-26T10:46:46Z done=21/172 worker=4 caught 95s (збірка 2s, найдовший тест 40s secrets_freed_unzeroized_across_the_profile_lifecycle) core/profile | свій відбиток не записується
+2026-11-26T10:46:46Z start worker=4 desktop/ui/state | додатковий PIN посеред зміни
+2026-11-26T10:46:46Z done=22/172 worker=5 caught 95s (збірка 1s, найдовший тест 41s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | відбиток записується для будь-кого
+2026-11-26T10:46:47Z start worker=5 desktop/nearby | причина не запам.ятовується
+2026-11-26T10:46:50Z done=23/172 worker=3 caught 96s (збірка 1s, найдовший тест 42s secrets_freed_unzeroized_across_the_profile_lifecycle) core/fingerprint | новіший запит не скасовує очікування
+2026-11-26T10:46:50Z start worker=3 core/run | причина: тайм-аут як відмова
+2026-11-26T10:46:52Z done=24/172 worker=4 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | додатковий PIN посеред зміни
+2026-11-26T10:46:53Z start worker=4 lan/subnet | правило: петлеві дозволено
+2026-11-26T10:46:53Z done=25/172 worker=5 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/nearby | причина не запам.ятовується
+2026-11-26T10:46:53Z start worker=5 lan/subnet | правило: fe80 без scope дозволено
+2026-11-26T10:46:55Z done=26/172 worker=0 caught 55s (збірка 2s, найдовший тест 40s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side) ffi/node | відбиток запиту порожній
+2026-11-26T10:46:56Z start worker=0 lan/subnet | мережа: маска IPv4 ширша
+2026-11-26T10:47:08Z done=27/172 worker=5 caught 15s (збірка 1s, найдовший тест 8s a_link_local_ipv6_address_with_a_scope_connects) lan/subnet | правило: fe80 без scope дозволено
+2026-11-26T10:47:08Z start worker=5 lan/hops | межа: IPv4 не ставиться
+2026-11-26T10:47:10Z done=28/172 worker=2 caught 45s (збірка 1s, найдовший тест 15s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/times | повторне заморожування пропускає файли
+2026-11-26T10:47:10Z start worker=2 lan/subnet | мережа: задовгий префікс дозволено
+2026-11-26T10:47:24Z done=29/172 worker=0 caught 28s (збірка 0s, найдовший тест 28s a_link_local_ipv6_address_with_a_scope_connects) lan/subnet | мережа: маска IPv4 ширша
+2026-11-26T10:47:24Z start worker=0 lan/subnet | правило: своя підмережа відкидається
+2026-11-26T10:47:35Z done=30/172 worker=5 caught 27s (збірка 0s, найдовший тест 20s announcements_carry_no_loopback_addresses) lan/hops | межа: IPv4 не ставиться
+2026-11-26T10:47:36Z start worker=5 lan/lib | петлеві з анонсу беруться
+2026-11-26T10:47:38Z done=31/172 worker=0 caught 14s (збірка 1s, найдовший тест 8s a_link_local_ipv6_address_with_a_scope_connects) lan/subnet | правило: своя підмережа відкидається
+2026-11-26T10:47:38Z start worker=0 lan/hops | межа: IPv4 на подвійному стеку не ставиться
+2026-11-26T10:47:38Z done=32/172 worker=2 caught 28s (збірка 0s, найдовший тест 28s a_link_local_ipv6_address_with_a_scope_connects) lan/subnet | мережа: задовгий префікс дозволено
+2026-11-26T10:47:38Z start worker=2 lan/subnet | інтерфейси: петлеві беруться
+2026-11-26T10:47:46Z done=33/172 worker=1 caught 88s (збірка 1s, найдовший тест 39s secrets_freed_unzeroized_across_the_profile_lifecycle) core/session | зміна PIN не заморожує
+2026-11-26T10:47:47Z start worker=1 lan/subnet | мережа: маска IPv6 вужча
+2026-11-26T10:47:51Z done=34/172 worker=5 caught 15s (збірка 0s, найдовший тест 8s a_link_local_ipv6_address_with_a_scope_connects) lan/lib | петлеві з анонсу беруться
+2026-11-26T10:47:51Z start worker=5 core/run | поступка не діє
+2026-11-26T10:48:07Z done=35/172 worker=0 caught 29s (збірка 1s, найдовший тест 28s a_link_local_ipv6_address_with_a_scope_connects) lan/hops | межа: IPv4 на подвійному стеку не ставиться
+2026-11-26T10:48:07Z start worker=0 lan/addr | link-local IPv6 раніше
+2026-11-26T10:48:07Z done=36/172 worker=2 caught 29s (збірка 1s, найдовший тест 28s a_link_local_ipv6_address_with_a_scope_connects) lan/subnet | інтерфейси: петлеві беруться
+2026-11-26T10:48:07Z start worker=2 lan/lib | вхідні з-поза підмережі
+2026-11-26T10:48:12Z done=37/172 worker=1 caught 25s (збірка 0s, найдовший тест 20s announcements_carry_no_loopback_addresses) lan/subnet | мережа: маска IPv6 вужча
+2026-11-26T10:48:12Z start worker=1 lan/subnet | правило: будь-яка адреса
+2026-11-26T10:48:15Z done=38/172 worker=3 caught 85s (збірка 1s, найдовший тест 35s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | причина: тайм-аут як відмова
+2026-11-26T10:48:15Z start worker=3 lan/subnet | мережа: IPv4 в IPv6 не зводиться
+2026-11-26T10:48:20Z done=39/172 worker=4 caught 87s (збірка 0s, найдовший тест 20s unfinished_handshake_is_cut_after_the_timeout_even_unread) lan/subnet | правило: петлеві дозволено
+2026-11-26T10:48:20Z start worker=4 lan/subnet | інтерфейси: повтори лишаються
+2026-11-26T10:48:22Z done=40/172 worker=0 caught 15s (збірка 0s, найдовший тест 8s a_link_local_ipv6_address_with_a_scope_connects) lan/addr | link-local IPv6 раніше
+2026-11-26T10:48:22Z start worker=0 core/run | завершена зустріч не знімає поспіху
+2026-11-26T10:48:27Z done=41/172 worker=2 caught 20s (збірка 1s, найдовший тест 16s a_link_local_ipv6_address_with_a_scope_connects) lan/lib | вхідні з-поза підмережі
+2026-11-26T10:48:27Z start worker=2 lan/addr | повтори не відкидаються
+2026-11-26T10:48:42Z done=42/172 worker=2 caught 15s (збірка 1s, найдовший тест 8s a_link_local_ipv6_address_with_a_scope_connects) lan/addr | повтори не відкидаються
+2026-11-26T10:48:43Z start worker=2 core/run | поспішний чекає повний проміжок
+2026-11-26T10:48:44Z done=43/172 worker=3 caught 29s (збірка 1s, найдовший тест 28s a_link_local_ipv6_address_with_a_scope_connects) lan/subnet | мережа: IPv4 в IPv6 не зводиться
+2026-11-26T10:48:44Z start worker=3 lan/subnet | інтерфейси: вимкнені беруться
+2026-11-26T10:48:47Z done=44/172 worker=1 caught 35s (збірка 0s, найдовший тест 28s a_link_local_ipv6_address_with_a_scope_connects) lan/subnet | правило: будь-яка адреса
+2026-11-26T10:48:47Z start worker=1 lan/hops | межа: два кроки
+2026-11-26T10:48:49Z done=45/172 worker=4 caught 29s (збірка 0s, найдовший тест 28s a_link_local_ipv6_address_with_a_scope_connects) lan/subnet | інтерфейси: повтори лишаються
+2026-11-26T10:48:49Z start worker=4 lan/lib | зʼєднання з-поза підмережі
+2026-11-26T10:48:59Z done=46/172 worker=3 caught 15s (збірка 1s, найдовший тест 8s a_link_local_ipv6_address_with_a_scope_connects) lan/subnet | інтерфейси: вимкнені беруться
+2026-11-26T10:49:00Z start worker=3 lan/lib | анонс: поза підмережею мовчки
+2026-11-26T10:49:15Z done=47/172 worker=3 survived 15s (збірка 0s, найдовший тест 8s a_link_local_ipv6_address_with_a_scope_connects) lan/lib | анонс: поза підмережею мовчки
+2026-11-26T10:49:15Z start worker=3 lan/lib | адреса джерела не зводиться до IPv4
+2026-11-26T10:49:17Z done=48/172 worker=4 caught 28s (збірка 0s, найдовший тест 28s a_link_local_ipv6_address_with_a_scope_connects) lan/lib | зʼєднання з-поза підмережі
+2026-11-26T10:49:18Z start worker=4 lan/lib | мертва адреса бере весь бюджет
+2026-11-26T10:49:22Z done=49/172 worker=1 caught 35s (збірка 1s, найдовший тест 28s a_link_local_ipv6_address_with_a_scope_connects) lan/hops | межа: два кроки
+2026-11-26T10:49:23Z start worker=1 lan/addr | link-local за ширшою маскою
+2026-11-26T10:49:24Z done=50/172 worker=5 caught 93s (збірка 1s, найдовший тест 39s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | поступка не діє
+2026-11-26T10:49:24Z start worker=5 core/run | невдалий виклик не поступається
+2026-11-26T10:49:30Z done=51/172 worker=3 caught 15s (збірка 0s, найдовший тест 8s a_link_local_ipv6_address_with_a_scope_connects) lan/lib | адреса джерела не зводиться до IPv4
+2026-11-26T10:49:31Z start worker=3 core/run | новий ACK не поспішає
+2026-11-26T10:49:46Z done=52/172 worker=4 caught 28s (збірка 0s, найдовший тест 28s a_link_local_ipv6_address_with_a_scope_connects) lan/lib | мертва адреса бере весь бюджет
+2026-11-26T10:49:46Z start worker=4 core/run | будь-який підсумок — завершена зустріч
+2026-11-26T10:49:51Z done=53/172 worker=1 caught 28s (збірка 0s, найдовший тест 28s a_link_local_ipv6_address_with_a_scope_connects) lan/addr | link-local за ширшою маскою
+2026-11-26T10:49:51Z start worker=1 core/run | зниклий лишається в поспіху
+2026-11-26T10:49:57Z done=54/172 worker=0 caught 95s (збірка 1s, найдовший тест 38s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | завершена зустріч не знімає поспіху
+2026-11-26T10:49:57Z start worker=0 core/run | власний лінк не обривається
+2026-11-26T10:51:18Z done=55/172 worker=2 caught 155s (збірка 1s, найдовший тест 61s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | поспішний чекає повний проміжок
+2026-11-26T10:51:18Z start worker=2 store/settings | довга мітка приймається
+2026-11-26T10:51:26Z done=56/172 worker=1 caught 95s (збірка 1s, найдовший тест 37s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | зниклий лишається в поспіху
+2026-11-26T10:51:26Z start worker=1 store/settings | мітка без обрізання
+2026-11-26T10:51:35Z done=57/172 worker=5 survived 131s (збірка 1s, найдовший тест 53s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | невдалий виклик не поступається
+2026-11-26T10:51:35Z start worker=5 store/settings | мітка не перезаписується
+2026-11-26T10:51:40Z done=58/172 worker=0 caught 103s (збірка 1s, найдовший тест 41s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | власний лінк не обривається
+2026-11-26T10:51:40Z start worker=0 store/settings | пасивний за замовчуванням
+2026-11-26T10:51:46Z done=59/172 worker=3 caught 135s (збірка 0s, найдовший тест 61s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | новий ACK не поспішає
+2026-11-26T10:51:46Z start worker=3 store/settings | керування напрямком у мітці
+2026-11-26T10:52:00Z done=60/172 worker=4 caught 134s (збірка 1s, найдовший тест 60s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | будь-який підсумок — завершена зустріч
+2026-11-26T10:52:01Z start worker=4 store/settings | порожня мітка не знімає
+2026-11-26T10:52:01Z done=61/172 worker=2 caught 43s (збірка 1s, найдовший тест 13s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/settings | довга мітка приймається
+2026-11-26T10:52:01Z start worker=2 store/settings | недоставлені разом із доставленими
+2026-11-26T10:52:11Z done=62/172 worker=1 caught 45s (збірка 1s, найдовший тест 15s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/settings | мітка без обрізання
+2026-11-26T10:52:11Z start worker=1 store/settings | відсоток понад 100
+2026-11-26T10:52:21Z done=63/172 worker=5 caught 46s (збірка 1s, найдовший тест 16s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/settings | мітка не перезаписується
+2026-11-26T10:52:21Z start worker=5 store/times | відсутній другий файл не пропускається
+2026-11-26T10:52:28Z done=64/172 worker=0 caught 48s (збірка 1s, найдовший тест 18s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/settings | пасивний за замовчуванням
+2026-11-26T10:52:28Z start worker=0 store/fingerprints | відбиток не замінюється
+2026-11-26T10:52:35Z done=65/172 worker=3 caught 49s (збірка 1s, найдовший тест 20s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/settings | керування напрямком у мітці
+2026-11-26T10:52:35Z start worker=3 store/inbox | запис за іншим номером
+2026-11-26T10:52:48Z done=66/172 worker=5 caught 27s (збірка 1s, найдовший тест 17s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/times | відсутній другий файл не пропускається
+2026-11-26T10:52:48Z start worker=5 core/run | немає попередження про заповнення
+2026-11-26T10:52:49Z done=67/172 worker=4 caught 48s (збірка 1s, найдовший тест 18s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/settings | порожня мітка не знімає
+2026-11-26T10:52:49Z start worker=4 store/profile | поступ не повідомляється
+2026-11-26T10:52:50Z done=68/172 worker=2 caught 49s (збірка 1s, найдовший тест 17s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/settings | недоставлені разом із доставленими
+2026-11-26T10:52:50Z start worker=2 core/run | у кур.єрів за будь-якої кількості
+2026-11-26T10:53:00Z done=69/172 worker=1 caught 49s (збірка 1s, найдовший тест 17s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/settings | відсоток понад 100
+2026-11-26T10:53:00Z start worker=1 store/requests | відхилення лишає відбиток
+2026-11-26T10:53:18Z done=70/172 worker=0 caught 50s (збірка 1s, найдовший тест 19s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/fingerprints | відбиток не замінюється
+2026-11-26T10:53:18Z start worker=0 core/run | режим присутності не зберігається
+2026-11-26T10:53:24Z done=71/172 worker=3 caught 49s (збірка 1s, найдовший тест 18s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/inbox | запис за іншим номером
+2026-11-26T10:53:25Z start worker=3 core/run | TTL лише за очищенням
+2026-11-26T10:53:38Z done=72/172 worker=4 caught 49s (збірка 1s, найдовший тест 16s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/profile | поступ не повідомляється
+2026-11-26T10:53:38Z start worker=4 core/run | доставлене не позначається в статусі
+2026-11-26T10:53:49Z done=73/172 worker=1 caught 49s (збірка 1s, найдовший тест 18s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/requests | відхилення лишає відбиток
+2026-11-26T10:53:49Z start worker=1 core/run | контакти без мітки
+2026-11-26T10:54:29Z done=74/172 worker=5 caught 101s (збірка 1s, найдовший тест 48s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | немає попередження про заповнення
+2026-11-26T10:54:29Z start worker=5 core/node | передача власних не лічиться
+2026-11-26T10:54:29Z done=75/172 worker=2 caught 99s (збірка 1s, найдовший тест 47s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | у кур.єрів за будь-якої кількості
+2026-11-26T10:54:30Z start worker=2 core/run | немає події у кур.єрів
+2026-11-26T10:54:54Z done=76/172 worker=0 caught 96s (збірка 1s, найдовший тест 45s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | режим присутності не зберігається
+2026-11-26T10:54:55Z start worker=0 core/node | збережений режим ігнорується
+2026-11-26T10:54:58Z done=77/172 worker=3 caught 93s (збірка 1s, найдовший тест 40s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | TTL лише за очищенням
+2026-11-26T10:54:58Z start worker=3 core/run | подія без лічильника
+2026-11-26T10:55:10Z done=78/172 worker=4 caught 92s (збірка 2s, найдовший тест 41s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | доставлене не позначається в статусі
+2026-11-26T10:55:11Z start worker=4 core/run | стан без розміру профілю
+2026-11-26T10:55:25Z done=79/172 worker=1 caught 96s (збірка 2s, найдовший тест 47s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | контакти без мітки
+2026-11-26T10:55:25Z start worker=1 core/node | ключі тегів у deliver виймаються з вектора
+2026-11-26T10:56:17Z done=80/172 worker=5 caught 108s (збірка 1s, найдовший тест 45s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | передача власних не лічиться
+2026-11-26T10:56:17Z start worker=5 core/api | знищення не стирає
+2026-11-26T10:56:18Z done=81/172 worker=2 caught 108s (збірка 1s, найдовший тест 45s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | немає події у кур.єрів
+2026-11-26T10:56:19Z start worker=2 core/node | сесії в deliver виймаються з вектора
+2026-11-26T10:56:27Z done=82/172 worker=0 caught 92s (збірка 1s, найдовший тест 39s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | збережений режим ігнорується
+2026-11-26T10:56:28Z start worker=0 core/profile | поступ не передається
+2026-11-26T10:56:41Z done=83/172 worker=4 caught 90s (збірка 0s, найдовший тест 39s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | стан без розміру профілю
+2026-11-26T10:56:41Z start worker=4 core/api | блокування не закриває сховище
+2026-11-26T10:56:48Z done=84/172 worker=3 caught 110s (збірка 1s, найдовший тест 40s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | подія без лічильника
+2026-11-26T10:56:49Z start worker=3 sync/command | ключі тегів у load_local виймаються з вектора
+2026-11-26T10:57:02Z done=85/172 worker=1 caught 97s (збірка 1s, найдовший тест 42s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | ключі тегів у deliver виймаються з вектора
+2026-11-26T10:57:02Z start worker=1 core/profile | профіль є завжди
+2026-11-26T10:57:55Z done=86/172 worker=5 caught 98s (збірка 1s, найдовший тест 49s secrets_freed_unzeroized_across_the_profile_lifecycle) core/api | знищення не стирає
+2026-11-26T10:57:55Z start worker=5 desktop/app | строк картки будь-який
+2026-11-26T10:58:00Z done=87/172 worker=2 caught 101s (збірка 1s, найдовший тест 45s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | сесії в deliver виймаються з вектора
+2026-11-26T10:58:00Z start worker=2 core/profile | зміна PIN не пише файл слотів
+2026-11-26T10:58:01Z done=88/172 worker=5 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/app | строк картки будь-який
+2026-11-26T10:58:01Z start worker=5 desktop/nearby | роль переставлено
+2026-11-26T10:58:04Z done=89/172 worker=0 caught 96s (збірка 1s, найдовший тест 46s secrets_freed_unzeroized_across_the_profile_lifecycle) core/profile | поступ не передається
+2026-11-26T10:58:05Z start worker=0 desktop/app | текст без межі
+2026-11-26T10:58:07Z done=90/172 worker=5 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/nearby | роль переставлено
+2026-11-26T10:58:07Z start worker=5 desktop/ui/state | згода на файл не потрібна
+2026-11-26T10:58:11Z done=91/172 worker=0 caught 6s (збірка 2s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/app | текст без межі
+2026-11-26T10:58:11Z start worker=0 desktop/nearby | збої з.єднання не лічаться
+2026-11-26T10:58:12Z done=92/172 worker=5 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | згода на файл не потрібна
+2026-11-26T10:58:12Z start worker=5 desktop/ui/state | блокування повторюється
+2026-11-26T10:58:17Z done=93/172 worker=0 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/nearby | збої з.єднання не лічаться
+2026-11-26T10:58:17Z start worker=0 desktop/ui/state | запасний файл без потреби
+2026-11-26T10:58:17Z done=94/172 worker=5 caught 5s (збірка 2s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/state | блокування повторюється
+2026-11-26T10:58:18Z start worker=5 desktop/ui/state | підказка без очікування
+2026-11-26T10:58:20Z done=95/172 worker=4 caught 99s (збірка 1s, найдовший тест 39s secrets_freed_unzeroized_across_the_profile_lifecycle) core/api | блокування не закриває сховище
+2026-11-26T10:58:20Z start worker=4 core/profile | зміна PIN не прив.язана до відкритого профілю
+2026-11-26T10:58:20Z done=96/172 worker=3 caught 91s (збірка 1s, найдовший тест 39s secrets_freed_unzeroized_across_the_profile_lifecycle) sync/command | ключі тегів у load_local виймаються з вектора
+2026-11-26T10:58:21Z start worker=3 core/profile | зміна PIN приймає короткий
+2026-11-26T10:58:23Z done=97/172 worker=0 caught 6s (збірка 1s, найдовший тест 2s every_screen_renders_in_both_themes) desktop/ui/state | запасний файл без потреби
+2026-11-26T10:58:23Z start worker=0 desktop/ui/state | утримання коротше
+2026-11-26T10:58:23Z done=98/172 worker=5 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | підказка без очікування
+2026-11-26T10:58:23Z start worker=5 desktop/ui/state | чужа розмова на екрані
+2026-11-26T10:58:29Z done=99/172 worker=0 caught 6s (збірка 2s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/state | утримання коротше
+2026-11-26T10:58:29Z start worker=0 desktop/ui/state | підказка в пасивному режимі
+2026-11-26T10:58:29Z done=100/172 worker=5 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | чужа розмова на екрані
+2026-11-26T10:58:29Z start worker=5 desktop/ui/state | блокування лишає вікно
+2026-11-26T10:58:31Z done=101/172 worker=1 caught 89s (збірка 1s, найдовший тест 40s secrets_freed_unzeroized_across_the_profile_lifecycle) core/profile | профіль є завжди
+2026-11-26T10:58:31Z start worker=1 desktop/app | порожній текст надсилається
+2026-11-26T10:58:35Z done=102/172 worker=0 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | підказка в пасивному режимі
+2026-11-26T10:58:35Z done=103/172 worker=5 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | блокування лишає вікно
+2026-11-26T10:58:35Z start worker=0 desktop/ui/state | прострочену картку додано
+2026-11-26T10:58:35Z start worker=5 desktop/ui/format | ініціали малими
+2026-11-26T10:58:38Z done=104/172 worker=1 caught 7s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/app | порожній текст надсилається
+2026-11-26T10:58:38Z start worker=1 desktop/nearby | зниклий не переходить до нещодавніх
+2026-11-26T10:58:40Z done=105/172 worker=0 survived 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | прострочену картку додано
+2026-11-26T10:58:41Z start worker=0 desktop/ui/state | новий PIN без повтору
+2026-11-26T10:58:41Z done=106/172 worker=5 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/format | ініціали малими
+2026-11-26T10:58:42Z start worker=5 desktop/ui/state | кроки підказки лишаються після блокування
+2026-11-26T10:58:44Z done=107/172 worker=1 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/nearby | зниклий не переходить до нещодавніх
+2026-11-26T10:58:44Z start worker=1 desktop/ui/state | розблокування двічі
+2026-11-26T10:58:46Z done=108/172 worker=0 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | новий PIN без повтору
+2026-11-26T10:58:46Z start worker=0 desktop/ui/format | назва без мітки
+2026-11-26T10:58:47Z done=109/172 worker=5 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | кроки підказки лишаються після блокування
+2026-11-26T10:58:47Z start worker=5 desktop/ui/state | скасування не закриває підтвердження
+2026-11-26T10:58:49Z done=110/172 worker=1 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | розблокування двічі
+2026-11-26T10:58:49Z start worker=1 desktop/ui/state | знищення двічі
+2026-11-26T10:58:52Z done=111/172 worker=0 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/format | назва без мітки
+2026-11-26T10:58:52Z start worker=0 desktop/ui/state | запиту можна відповісти
+2026-11-26T10:58:52Z done=112/172 worker=5 caught 5s (збірка 2s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/state | скасування не закриває підтвердження
+2026-11-26T10:58:53Z start worker=5 desktop/ui/state | нове повідомлення не перечитує запитів
+2026-11-26T10:58:54Z done=113/172 worker=1 caught 5s (збірка 2s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/state | знищення двічі
+2026-11-26T10:58:55Z start worker=1 desktop/ui/state | закрита підказка вертається
+2026-11-26T10:58:57Z done=114/172 worker=0 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | запиту можна відповісти
+2026-11-26T10:58:57Z start worker=0 desktop/ui/state | після прийняття не відкривається розмова
+2026-11-26T10:58:58Z done=115/172 worker=5 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | нове повідомлення не перечитує запитів
+2026-11-26T10:58:58Z start worker=5 desktop/strings | множина повідомлень без 11–14
+2026-11-26T10:59:00Z done=116/172 worker=1 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | закрита підказка вертається
+2026-11-26T10:59:00Z start worker=1 desktop/ui/state | відбиток запиту не просять
+2026-11-26T10:59:03Z done=117/172 worker=0 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | після прийняття не відкривається розмова
+2026-11-26T10:59:03Z start worker=0 desktop/ui/state | повідомлення запиту читається як розмова
+2026-11-26T10:59:03Z done=118/172 worker=5 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/strings | множина повідомлень без 11–14
+2026-11-26T10:59:03Z start worker=5 cli/app | accept відхиляє
+2026-11-26T10:59:05Z done=119/172 worker=1 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | відбиток запиту не просять
+2026-11-26T10:59:05Z start worker=1 desktop/ui/state | помилка стану не перечитує стан
+2026-11-26T10:59:08Z done=120/172 worker=0 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | повідомлення запиту читається як розмова
+2026-11-26T10:59:08Z start worker=0 desktop/ui/state | після відхилення — до розмов, а не до переліку
+2026-11-26T10:59:10Z done=121/172 worker=1 caught 5s (збірка 2s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/state | помилка стану не перечитує стан
+2026-11-26T10:59:11Z start worker=1 desktop/ui/format | зсув поясу не враховується
+2026-11-26T10:59:13Z done=122/172 worker=0 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | після відхилення — до розмов, а не до переліку
+2026-11-26T10:59:13Z start worker=0 cli/app | requests без повідомлень
+2026-11-26T10:59:15Z done=123/172 worker=1 caught 4s (збірка 1s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/format | зсув поясу не враховується
+2026-11-26T10:59:16Z start worker=1 desktop/ui/state | запит видно поза своєю панеллю
+2026-11-26T10:59:21Z done=124/172 worker=1 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | запит видно поза своєю панеллю
+2026-11-26T10:59:21Z start worker=1 desktop/ui/state | відхилений лишається відкритим
+2026-11-26T10:59:25Z done=125/172 worker=1 caught 4s (збірка 1s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/state | відхилений лишається відкритим
+2026-11-26T10:59:26Z start worker=1 desktop/ui/state | картка не перечитує запитів
+2026-11-26T10:59:30Z done=126/172 worker=1 caught 4s (збірка 1s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/state | картка не перечитує запитів
+2026-11-26T10:59:30Z start worker=1 desktop/ui/state | зниклий запит — до розмов, а не до переліку
+2026-11-26T10:59:35Z done=127/172 worker=1 caught 5s (збірка 2s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/state | зниклий запит — до розмов, а не до переліку
+2026-11-26T10:59:35Z start worker=1 desktop/app | подія у кур.єрів як доставлено
+2026-11-26T10:59:40Z done=128/172 worker=0 caught 27s (збірка 1s, найдовший тест 26s two_processes_deliver_both_ways_also_with_a_passive_node) cli/app | requests без повідомлень
+2026-11-26T10:59:40Z done=129/172 worker=1 caught 5s (збірка 1s, найдовший тест 2s every_screen_renders_in_both_themes) desktop/app | подія у кур.єрів як доставлено
+2026-11-26T10:59:41Z done=130/172 worker=2 caught 101s (збірка 1s, найдовший тест 46s secrets_freed_unzeroized_across_the_profile_lifecycle) core/profile | зміна PIN не пише файл слотів
+2026-11-26T10:59:42Z start worker=2 desktop/app | мітка не перевіряється до додавання
+2026-11-26T10:59:47Z done=131/172 worker=2 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/app | мітка не перевіряється до додавання
+2026-11-26T10:59:47Z start worker=2 desktop/app | файл картки без межі
+2026-11-26T10:59:52Z done=132/172 worker=2 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/app | файл картки без межі
+2026-11-26T10:59:52Z start worker=2 desktop/ui/state | простій у секундах
+2026-11-26T10:59:55Z done=133/172 worker=4 caught 95s (збірка 1s, найдовший тест 42s secrets_freed_unzeroized_across_the_profile_lifecycle) core/profile | зміна PIN не прив.язана до відкритого профілю
+2026-11-26T10:59:55Z start worker=4 desktop/nearby | межа нещодавніх не діє
+2026-11-26T10:59:57Z done=134/172 worker=2 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | простій у секундах
+2026-11-26T10:59:57Z start worker=2 desktop/ui/state | відпускання не скидає
+2026-11-26T10:59:57Z done=135/172 worker=5 caught 54s (збірка 1s, найдовший тест 53s two_processes_deliver_both_ways_also_with_a_passive_node) cli/app | accept відхиляє
+2026-11-26T11:00:01Z done=136/172 worker=4 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/nearby | межа нещодавніх не діє
+2026-11-26T11:00:01Z start worker=4 desktop/ui/state | короткий PIN приймається
+2026-11-26T11:00:01Z done=137/172 worker=3 caught 100s (збірка 1s, найдовший тест 41s secrets_freed_unzeroized_across_the_profile_lifecycle) core/profile | зміна PIN приймає короткий
+2026-11-26T11:00:02Z start worker=3 desktop/app | відбиток запиту порожній
+2026-11-26T11:00:02Z done=138/172 worker=2 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | відпускання не скидає
+2026-11-26T11:00:02Z start worker=2 desktop/ui/state | межа байтів не діє
+2026-11-26T11:00:06Z done=139/172 worker=4 caught 5s (збірка 2s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/state | короткий PIN приймається
+2026-11-26T11:00:07Z start worker=4 desktop/ui/state | дія не скидає відлік
+2026-11-26T11:00:07Z done=140/172 worker=2 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | межа байтів не діє
+2026-11-26T11:00:07Z start worker=2 desktop/ui/state | порожня відповідь затирає відбиток
+2026-11-26T11:00:08Z done=141/172 worker=3 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/app | відбиток запиту порожній
+2026-11-26T11:00:08Z start worker=3 desktop/ui/state | PIN-и не порівнюються
+2026-11-26T11:00:12Z done=142/172 worker=4 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | дія не скидає відлік
+2026-11-26T11:00:12Z start worker=4 desktop/ui/state | відлік від застарілого часу
+2026-11-26T11:00:12Z done=143/172 worker=2 survived 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | порожня відповідь затирає відбиток
+2026-11-26T11:00:12Z start worker=2 desktop/ui/format | статуси навпаки
+2026-11-26T11:00:14Z done=144/172 worker=3 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | PIN-и не порівнюються
+2026-11-26T11:00:14Z start worker=3 desktop/ui/state | вимкнене автоблокування діє
+2026-11-26T11:00:17Z done=145/172 worker=4 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | відлік від застарілого часу
+2026-11-26T11:00:17Z start worker=4 desktop/ui/state | статус повертається назад
+2026-11-26T11:00:18Z done=146/172 worker=2 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/format | статуси навпаки
+2026-11-26T11:00:18Z start worker=2 desktop/ui/format | секунди дня від.ємні до 1970
+2026-11-26T11:00:19Z done=147/172 worker=3 caught 5s (збірка 2s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/state | вимкнене автоблокування діє
+2026-11-26T11:00:20Z start worker=3 desktop/ui/state | фокус не в тому полі
+2026-11-26T11:00:22Z done=148/172 worker=4 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | статус повертається назад
+2026-11-26T11:00:22Z start worker=4 desktop/ui/state | відкриття двічі читає все
+2026-11-26T11:00:23Z done=149/172 worker=2 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/format | секунди дня від.ємні до 1970
+2026-11-26T11:00:23Z start worker=2 desktop/ui/state | прийняття двічі
+2026-11-26T11:00:24Z done=150/172 worker=3 caught 4s (збірка 1s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/state | фокус не в тому полі
+2026-11-26T11:00:25Z start worker=3 desktop/ui/state | порожній текст надсилається з інтерфейсу
+2026-11-26T11:00:27Z done=151/172 worker=4 caught 5s (збірка 2s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/state | відкриття двічі читає все
+2026-11-26T11:00:28Z start worker=4 desktop/ui/format | рік без поправки на січень і лютий
+2026-11-26T11:00:28Z done=152/172 worker=2 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | прийняття двічі
+2026-11-26T11:00:28Z start worker=2 desktop/ui/state | після відхилення список не перечитується
+2026-11-26T11:00:30Z done=153/172 worker=3 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | порожній текст надсилається з інтерфейсу
+2026-11-26T11:00:30Z start worker=3 desktop/ui/state | зупинка вузла не блокує
+2026-11-26T11:00:33Z done=154/172 worker=4 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/format | рік без поправки на січень і лютий
+2026-11-26T11:00:33Z start worker=4 desktop/ui/state | кроки підказки не розгортаються
+2026-11-26T11:00:33Z done=155/172 worker=2 caught 5s (збірка 2s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/state | після відхилення список не перечитується
+2026-11-26T11:00:34Z start worker=2 desktop/ui/state | запити не читаються після відкриття
+2026-11-26T11:00:35Z done=156/172 worker=3 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | зупинка вузла не блокує
+2026-11-26T11:00:35Z start worker=3 desktop/ui/format | строк минув вище за доставлено
+2026-11-26T11:00:38Z done=157/172 worker=4 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | кроки підказки не розгортаються
+2026-11-26T11:00:38Z start worker=4 desktop/ui/state | підтвердження не відкривається
+2026-11-26T11:00:39Z done=158/172 worker=2 caught 5s (збірка 1s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/state | запити не читаються після відкриття
+2026-11-26T11:00:39Z start worker=2 desktop/ui/state | порожній перелік лишається відкритим
+2026-11-26T11:00:40Z done=159/172 worker=3 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/format | строк минув вище за доставлено
+2026-11-26T11:00:40Z start worker=3 desktop/ui/format | короткий час не для сьогодні
+2026-11-26T11:00:43Z done=160/172 worker=4 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | підтвердження не відкривається
+2026-11-26T11:00:43Z start worker=4 desktop/ui/state | зниклий запит лишається відкритим
+2026-11-26T11:00:44Z done=161/172 worker=2 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | порожній перелік лишається відкритим
+2026-11-26T11:00:44Z start worker=2 desktop/app | подія строк минув не пересилається
+2026-11-26T11:00:45Z done=162/172 worker=3 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/format | короткий час не для сьогодні
+2026-11-26T11:00:46Z start worker=3 desktop/ui/state | відхилення без підтвердження
+2026-11-26T11:00:48Z done=163/172 worker=4 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | зниклий запит лишається відкритим
+2026-11-26T11:00:48Z start worker=4 desktop/ui/state | запит відкриває розмову
+2026-11-26T11:00:49Z done=164/172 worker=2 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/app | подія строк минув не пересилається
+2026-11-26T11:00:50Z done=165/172 worker=3 caught 4s (збірка 1s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/state | відхилення без підтвердження
+2026-11-26T11:00:51Z start worker=3 desktop/ui/state | помилка лишає кнопки заблокованими
+2026-11-26T11:00:52Z done=166/172 worker=4 caught 4s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | запит відкриває розмову
+2026-11-26T11:00:53Z start worker=4 cli/app | inbox показує запити
+2026-11-26T11:00:55Z done=167/172 worker=3 caught 4s (збірка 1s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/state | помилка лишає кнопки заблокованими
+2026-11-26T11:00:56Z start worker=3 desktop/ui/state | інша панель лишає підтвердження
+2026-11-26T11:01:00Z done=168/172 worker=3 caught 4s (збірка 1s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/ui/state | інша панель лишає підтвердження
+2026-11-26T11:01:00Z start worker=3 desktop/ui/state | перелік не перечитує запитів
+2026-11-26T11:01:05Z done=169/172 worker=3 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | перелік не перечитує запитів
+2026-11-26T11:01:05Z start worker=3 desktop/app | подія інтерфейсу без лічильника
+2026-11-26T11:01:09Z done=170/172 worker=3 caught 4s (збірка 1s, найдовший тест 2s both_profiles_look_the_same_in_the_window) desktop/app | подія інтерфейсу без лічильника
+2026-11-26T11:01:46Z done=171/172 worker=4 caught 53s (збірка 0s, найдовший тест 53s two_processes_deliver_both_ways_also_with_a_passive_node) cli/app | inbox показує запити
+2026-11-26T11:01:46Z start worker=4 lan/lib | власний анонс не ставить ознаку
+2026-11-26T11:02:20Z done=172/172 worker=4 caught 34s (збірка 1s, найдовший тест 20s own_announcement_alone_sets_the_heard_flag) lan/lib | власний анонс не ставить ознаку
+2026-11-26T11:02:20Z finished найбільше_в_пам'яті=467МіБ

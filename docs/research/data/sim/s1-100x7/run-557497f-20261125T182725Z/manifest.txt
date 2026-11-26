@@ -1,0 +1,21 @@
+# scenario=s1-100x7 commit=557497f1d7b0089a15c0921fa430d90ce7fcdbe3 rustc=rustc 1.100.0 (0ef1bc386 2026-11-09) scenario_sha256=6336ea001fd99f096422ce82798c395e3cf0842c5dba2060f50710f28c3d78f9 started=20261125T182725Z workers=8
+seed=1 trace_sha256=3c6ca563d57c7ae5a7c2ba9405bb120726b1f4d5903aa911d47ccbe5045e70b0 contacts=12971 pairs=2074 meeting_attempts=22490 contact_s_p50=63 contact_s_p95=4038 contact_s_max=9823 trace_ms=8341
+seed=1 run_ms=321010
+seed=2 trace_sha256=1789f44cd15378dc73703073616b06937b7d9267e4b086bbc8706ad714ef2940 contacts=13284 pairs=2152 meeting_attempts=22976 contact_s_p50=62 contact_s_p95=4071 contact_s_max=12746 trace_ms=8335
+seed=2 run_ms=317937
+seed=3 trace_sha256=4f54ced5976d4c18036a1fe39ae783d2ac8a068f4d3633a2d3337f5a0993c55a contacts=11704 pairs=1763 meeting_attempts=20681 contact_s_p50=63 contact_s_p95=4078 contact_s_max=10182 trace_ms=8303
+seed=3 run_ms=298605
+seed=4 trace_sha256=b82f41869e0c684abc2d233e2cb01f7bc6ca05073198d04d91d87d1bafd12091 contacts=12149 pairs=2087 meeting_attempts=21139 contact_s_p50=62 contact_s_p95=4073 contact_s_max=11213 trace_ms=8325
+seed=4 run_ms=294668
+seed=5 trace_sha256=0ed582ce29b9a749f6adda9d0f5b8ea507e206dfa1e7586b931c57a2b98ac88b contacts=12707 pairs=2040 meeting_attempts=22671 contact_s_p50=65 contact_s_p95=4160 contact_s_max=10790 trace_ms=8497
+seed=5 run_ms=325529
+seed=6 trace_sha256=329359d771ef0ac50bd7288c94e8cefcf47ca1f7420e539fb210737a24bd60b6 contacts=12025 pairs=2003 meeting_attempts=20923 contact_s_p50=62 contact_s_p95=4037 contact_s_max=9796 trace_ms=7842
+seed=6 run_ms=299875
+seed=7 trace_sha256=c36afd690cc7a89c0e03161513e2deb946b0d6a98a2849622ad1ad9d837270b1 contacts=12517 pairs=1940 meeting_attempts=21568 contact_s_p50=62 contact_s_p95=4026 contact_s_max=8980 trace_ms=8211
+seed=7 run_ms=309627
+seed=8 trace_sha256=8a30982b29027818f559ab6c8bb2cb25f4fdba38aea8b0d7e56681fd13a64b53 contacts=12718 pairs=1981 meeting_attempts=22260 contact_s_p50=64 contact_s_p95=4095 contact_s_max=9593 trace_ms=7722
+seed=8 run_ms=310592
+seed=9 trace_sha256=0f90303d59057911f344cb43ac581ed7e26ada2cbf80dc9e1f75941a4921e9d4 contacts=13273 pairs=2023 meeting_attempts=23284 contact_s_p50=63 contact_s_p95=4103 contact_s_max=10102 trace_ms=7583
+seed=9 run_ms=267543
+seed=10 trace_sha256=9c76b80a661bf1c9b843f80675ee045e35eefe81cdfc3808daa5b034dc161f20 contacts=12814 pairs=1896 meeting_attempts=22551 contact_s_p50=64 contact_s_p95=4042 contact_s_max=11692 trace_ms=8092
+seed=10 run_ms=260452

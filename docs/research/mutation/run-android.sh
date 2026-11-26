@@ -110,6 +110,9 @@ mut model $MODEL "майстер зміни PIN не відкривається"
 SCREENS="ui/Screens.kt"
 mut cards $SCREENS "додати без звірки" 's/enabled = !preview\.expired && verified && !state\.busy,/enabled = !preview.expired \&\& !state.busy,/' '*AddContactTest'
 
+# Відбиток із дванадцяти слів (ADR-0075, 2026-11-25): відбиток запиту рахується лише при відкритті.
+mut model $MODEL "відбиток запиту не просять" 's/if \(requests\.any \{ it\.nodeId == screen\.node && it\.fingerprint\.isEmpty\(\) \}\) \{/if (false) {/' '*AppModelTest'
+
 HYG="ui/Hygiene.kt"
 mut hygiene $HYG "клавіатура вчиться" 's/info\.imeOptions = info\.imeOptions or EditorInfo\.IME_FLAG_NO_PERSONALIZED_LEARNING/info.imeOptions = info.imeOptions/' '*HygieneTest'
 mut hygiene $HYG "буфер без позначки чутливого" 's/        clip\.description\.extras = PersistableBundle\(\)\.apply \{ putBoolean\(EXTRA_IS_SENSITIVE, true\) \}\n//' '*HygieneTest'

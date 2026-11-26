@@ -164,6 +164,9 @@ pub struct AuthKemSecretKey {
     public: AuthKemPublicKey,
 }
 
+/// Ключ X-Wing затирає себе сам ([`HybridKemSecretKey`]), ключ X25519 — `Zeroizing`.
+impl zeroize::ZeroizeOnDrop for AuthKemSecretKey {}
+
 impl AuthKemSecretKey {
     /// Довжина зерна: X-Wing 32 байти + X25519 32 байти.
     pub const SEED_LEN: usize = HybridKemSecretKey::SEED_LEN + X25519_LEN;

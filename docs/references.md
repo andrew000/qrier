@@ -185,3 +185,5 @@
 - **[Ref 135]** P. Wuille, J. Nick, T. Ruffing. *BIP 340: Schnorr Signatures for secp256k1.* Bitcoin Improvement Proposals, 2020, розділ «Design» (tagged hashes). <https://github.com/bitcoin/bips/blob/master/bip-0340.mediawiki>
 - **[Ref 136]** Q. Dang. *Recommendation for Applications Using Approved Hash Algorithms.* NIST SP 800-107 Rev. 1, 2012. <https://doi.org/10.6028/NIST.SP.800-107r1>. Табл. 1 (стійкість хеш-функцій)
 - **[Ref 137]** C. Percival, S. Josefsson. *The scrypt Password-Based Key Derivation Function.* RFC 7914, 2016. <https://www.rfc-editor.org/rfc/rfc7914>
+- **[Ref 138]** Microsoft. *Windows Subsystem for Linux, release 2.5.6.* Нотатки до випуску: «Put sparse vhd support behind an --allow-unsafe flag». <https://github.com/microsoft/WSL/releases/tag/2.5.6>
+- **[Ref 139]** Docker Inc. *Docker Desktop release notes.* Випуски 4.34.0 (2024-08-29, автоматичне повернення місця для WSL2) і 4.59.0 (2026-02-02, тимчасово вимкнене стискання диска даних WSL). <https://docs.docker.com/desktop/release-notes/>

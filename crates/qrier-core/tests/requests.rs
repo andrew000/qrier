@@ -228,6 +228,12 @@ async fn a_request_is_listed_read_accepted_and_then_answered() {
     assert_eq!(requests[0].fingerprint, None);
     let opened = core.request_fingerprint(a_id).await.unwrap();
     assert_eq!(opened, Some(Core::fingerprint(a_id).await.unwrap()));
+    // Чужий `node_id` (не запит і не контакт) відбитка не дістає: інакше база показувала б, чий рахували.
+    let stranger = NodeId::from_bytes([0x5a; 32]);
+    assert!(matches!(
+        core.request_fingerprint(stranger).await,
+        Err(ApiError::Node(NodeError::NoRequest))
+    ));
     assert_eq!(core.requests().await.unwrap()[0].fingerprint, opened);
     assert_eq!(requests[0].messages, 2);
     assert!(requests[0].first_at <= requests[0].last_at);

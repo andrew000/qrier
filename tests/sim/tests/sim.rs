@@ -353,8 +353,8 @@ fn criterion_line_round_trips() {
 
 /// `run.workers` змінює лише те, скільки зерен іде одночасно (дочірніми процесами): детерміновані файли
 /// й таблиця критерію ті самі, що за одного зерна за раз. Порівнюється все, крім рядка заголовка, де
-/// стоять назва й BLAKE3 сценарію. Третій прогін — файл із `workers = 1` і `--workers 2`: прапорець
-/// перекриває файл, а `scenario_blake3` і весь `criterion.md` лишаються тими самими, що без нього.
+/// стоять назва й хеш сценарію. Третій прогін — файл із `workers = 1` і `--workers 2`: прапорець
+/// перекриває файл, а `scenario_sha256` і весь `criterion.md` лишаються тими самими, що без нього.
 #[test]
 fn workers_do_not_change_the_results() {
     let root = std::env::temp_dir().join("qrier-sim-workers");
@@ -436,7 +436,7 @@ fn workers_do_not_change_the_results() {
     assert_eq!(outputs[0], outputs[2]);
     assert_eq!(
         headers[0], headers[2],
-        "прапорець не змінює заголовка й BLAKE3 сценарію"
+        "прапорець не змінює заголовка й хешу сценарію"
     );
 }
 

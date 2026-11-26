@@ -6,7 +6,9 @@
 # (AGENTS.md §8), тому робоче дерево і том cargo-target не зачіпаються, а OpenSSL і SQLCipher
 # збираються лише під час першого прогону.
 # Кожен тест виконується окремим процесом під timeout: тест, що висить на мутанті, зупиняє лише себе.
-# Стан прогону: dist/mutation-progress.txt
+# Стан прогону: dist/mutation-progress.txt. Кожен результат одразу дописується в dist/mutation-partial.txt,
+# тож і перерваний прогін лишає файл, з якого його можна продовжити: just mutation-resume <файл> [результат].
+# Не редагуйте цей файл, поки прогін іде: bash читає скрипт частинами за зсувом (AGENTS.md §8).
 # Формат рядка результату: індекс|модуль|стан|мутація|кількість тестів|тести
 #   caught    виявив хоча б один тест, не лише власний KAT; тест, який не вклався в час, має позначку (timeout)
 #   kat-only  виявили лише зафіксовані власні KAT
@@ -40,19 +42,51 @@ ROOT="$(pwd)"
 PROGRESS="$ROOT/${MUTATION_PROGRESS:-dist/mutation-progress.txt}"
 mkdir -p "$(dirname "$OUT")" "$(dirname "$PROGRESS")"
 PLAN=0
-KAT_TESTS='^(session_init_and_first_ratchet_step|hybrid_kem|hybrid_signature|tags_and_ack_commit|sender_keys|proof_of_work|pin_slots|direct_bundle|group_bundle_without_hint_or_commit|channel_bundle_with_proof_of_work|ack_bundle_and_proof|envelope_and_padding|frame_encoding|merkle_tree_vectors|file_cid_and_chunk_envelope)$'
+KAT_TESTS='^(session_init_and_first_ratchet_step|hybrid_kem|hybrid_signature|tags_and_ack_commit|sender_keys|pin_slots|direct_bundle|group_bundle_without_hint_or_commit|channel_bundle|ack_bundle_and_proof|envelope_and_padding|frame_encoding|merkle_tree_vectors|file_cid_and_chunk_envelope|fingerprints_match_the_vectors)$'
 
 note() {
     echo "$(date -u +%FT%TZ) $*" >> "$PROGRESS"
 }
 
+PARTIAL="$ROOT/${MUTATION_PARTIAL:-dist/mutation-partial.txt}"
+
 # Запобіжник місця (tools/disk-guard.sh, рішення власника 2026-11-10): Docker на WSL2 не має межі
 # диска й падає, коли місце скінчиться. Перевірка — перед стартом, перед прогрівом кожного процесу й
-# далі кожні DISK_CHECK_EVERY власних мутацій процесу. Якщо місця менше за поріг, спільний файл
-# DISK_STOP зупиняє всі процеси перед наступною мутацією; решта мутацій дістає стан `stopped`.
-DISK_CHECK_EVERY="${MUTATION_DISK_CHECK_EVERY:-5}"
+# далі перед кожною мутацією (DISK_CHECK_EVERY, типово 1; рішення власника 2026-11-26). Якщо місця менше
+# за поріг, спільний файл DISK_STOP зупиняє всі процеси перед наступною мутацією; решта мутацій дістає
+# стан `stopped`, а прогін продовжується з файлу результату (just mutation-resume).
+DISK_CHECK_EVERY="${MUTATION_DISK_CHECK_EVERY:-1}"
 DISK_STOP=/tmp/mutation-disk-stop
 DISK_GUARD="$ROOT/tools/disk-guard.sh"
+
+# Каталог збірки процесу не росте разом із прогоном (рішення власника 2026-11-26). Перед кожною
+# мутацією з incremental-каталогу кожного крейта прибираються всі сесії, крім найновішої: rustc сам
+# лишає по одній, але сесії перерваних і задовгих збірок лишаються назавжди. Кожні TARGET_CHECK_EVERY
+# власних мутацій процесу розмір його каталогу збірки порівнюється з розміром після прогріву; якщо він
+# виріс більш ніж на TARGET_SLACK_GIB, incremental-каталог видаляється цілком (наступна збірка мутованого
+# крейта — з нуля, залежності лишаються). Каталог іншого процесу ніхто не чіпає.
+TARGET_CHECK_EVERY="${MUTATION_TARGET_CHECK_EVERY:-5}"
+TARGET_SLACK_GIB="${MUTATION_TARGET_SLACK_GIB:-4}"
+WARM_KIB=""
+
+prune_target() {
+    local inc="$CARGO_TARGET_DIR/debug/incremental" dir old size
+    if [ -d "$inc" ]; then
+        for dir in "$inc"/*/; do
+            [ -d "$dir" ] || continue
+            find "$dir" -mindepth 1 -maxdepth 1 -type d -name 's-*' -printf '%T@ %p\n' | sort -rn | tail -n +2 | cut -d' ' -f2- \
+                | while IFS= read -r old; do rm -rf "$old" "$old.lock"; done
+        done
+    fi
+    if [ -z "$WARM_KIB" ] || [ $((MINE % TARGET_CHECK_EVERY)) -ne 0 ]; then
+        return 0
+    fi
+    size="$(du -sk "$CARGO_TARGET_DIR" 2> /dev/null | cut -f1)"
+    if [ -n "$size" ] && [ "$size" -gt $((WARM_KIB + TARGET_SLACK_GIB * 1024 * 1024)) ]; then
+        note "target worker=$WORKER: $((size / 1024)) МіБ проти $((WARM_KIB / 1024)) МіБ після прогріву, incremental видалено"
+        rm -rf "$inc"
+    fi
+}
 
 disk_ok() {
     local message
@@ -67,10 +101,13 @@ disk_ok() {
 
 # Записує результат мутації і стан прогону. Використовує змінні mut() через динамічну область видимості.
 report() {
-    local state="$1" count="$2" tests="$3" done_count
-    echo "$INDEX|$module|$state|$name|$count|$tests"
+    local state="$1" count="$2" tests="$3" done_count line
+    line="$INDEX|$module|$state|$name|$count|$tests"
+    echo "$line"
     (
         flock 9
+        # Одразу на диск: перерваний прогін продовжується з цього файлу.
+        echo "$line" >> "$PARTIAL"
         done_count=$(($(grep -c ' done=' "$PROGRESS") + 1))
         note "done=$done_count/$TOTAL worker=$WORKER $state $((SECONDS - started))s (збірка $((built - started))s, найдовший тест ${slowest:-немає}) $module | $name"
     ) 9> /tmp/mutation-progress.lock
@@ -87,7 +124,10 @@ build_tests() {
     fi
     # Шляхи тестів — із JSON-повідомлень Cargo (stdout), діагностика — у BUILD_LOG (stderr; ADR-0091).
     local json="$TEST_TMP.build.json"
-    BUILD_LOG="$(timeout "$BUILD_TIMEOUT" cargo test --config 'profile.dev.package."*".opt-level=2' -p "$1" "${features[@]}" --locked --lib --tests --no-run --message-format=json-render-diagnostics 2>&1 > "$json")" || status=$?
+    # Без налагоджувальної інформації (вимога власника 2026-11-26 стежити за місцем): прогону вона не потрібна, а
+    # саме вона робить тестові програми важкими (qrier-desktop — ~500 МіБ кожна). Кожна мутація переписує їх
+    # наново, і віртуальний диск Docker ріс від сумарного обсягу записаного, а не від того, що лишається.
+    BUILD_LOG="$(timeout "$BUILD_TIMEOUT" cargo test --config 'profile.dev.package."*".opt-level=2' --config profile.dev.debug=0 -p "$1" "${features[@]}" --locked --lib --tests --no-run --message-format=json-render-diagnostics 2>&1 > "$json")" || status=$?
     EXES="$(python3 tools/cargo-artifacts.py "$json" tests "$1" || true)"
     return "$status"
 }
@@ -133,6 +173,14 @@ mut() {
     fi
     # MUTATION_ONLY: регулярний вираз над «модуль|назва», щоб перевірити лише змінений код.
     if [ -n "${MUTATION_ONLY:-}" ] && ! [[ "$module|$name" =~ $MUTATION_ONLY ]]; then
+        return 0
+    fi
+    # Продовження: результат із попереднього файлу переноситься з нинішнім індексом, мутація не виконується.
+    if [ -n "${KEEP["$module|$name"]+x}" ]; then
+        if [ "$PLAN" -eq 1 ]; then
+            local kept="${KEEP["$module|$name"]}"
+            echo "keep|$INDEX|$module|${kept%%|*}|$name|${kept#*|}"
+        fi
         return 0
     fi
     # Модулі `bundle/x`, `store/x`, `sync/x`, `router/x`, `cli/x`, `core/x`, `transport/x`, `lan/x`, `desktop/x` і `ffi/x` належать крейтам qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-cli, qrier-core, qrier-transport, qrier-transport-lan, qrier-desktop і qrier-ffi, решта qrier-crypto.
@@ -185,11 +233,16 @@ mut() {
     esac
     local test_crate="${tests_of:-$crate}"
     if [ "$PLAN" -eq 1 ]; then
-        echo "$test_crate"
+        echo "run|$test_crate"
         return 0
     fi
-    [ $((INDEX % WORKERS)) -eq "$WORKER" ] || return 0
+    # Розподіл за лічильником виконуваних мутацій, а не за індексом: перенесені й відкинуті MUTATION_ONLY
+    # мутації не перекошують навантаження процесів.
+    PICK=$((PICK + 1))
+    [ $((PICK % WORKERS)) -eq "$WORKER" ] || return 0
     MINE=$((MINE + 1))
+    # До перевірки місця: `report` бере ці змінні, а під `set -u` зупинка без них ламала прогін (2026-11-25).
+    local started=$SECONDS built=$SECONDS slowest=""
     if [ ! -e "$DISK_STOP" ] && [ $((MINE % DISK_CHECK_EVERY)) -eq 0 ]; then
         disk_ok "мутація $INDEX, процес $WORKER" || true
     fi
@@ -197,7 +250,9 @@ mut() {
         report stopped 0 "мало місця на диску"
         return 0
     fi
-    local started=$SECONDS built=$SECONDS slowest=""
+    prune_target
+    started=$SECONDS
+    built=$SECONDS
     note "start worker=$WORKER $module | $name"
     local file="crates/$crate/src/$stem.rs"
     cp "$file" "$WORK/orig.rs"
@@ -246,24 +301,21 @@ mut() {
 
 mutations() {
     # kem: комбайнер і перевірка нульового секрету.
-    mut kem "ss_m не входить до комбайнера" 's/&\[ss_m, ss_x, ct_m, ct_x, ek_m, pk_x\]/&[ss_x, ct_m, ct_x, ek_m, pk_x]/'
-    mut kem "ss_x не входить до комбайнера" 's/&\[ss_m, ss_x, ct_m, ct_x, ek_m, pk_x\]/&[ss_m, ct_m, ct_x, ek_m, pk_x]/'
-    mut kem "ct_m не входить до комбайнера" 's/&\[ss_m, ss_x, ct_m, ct_x, ek_m, pk_x\]/&[ss_m, ss_x, ct_x, ek_m, pk_x]/'
-    mut kem "ct_x не входить до комбайнера" 's/&\[ss_m, ss_x, ct_m, ct_x, ek_m, pk_x\]/&[ss_m, ss_x, ct_m, ek_m, pk_x]/'
-    mut kem "ek_m не входить до комбайнера" 's/&\[ss_m, ss_x, ct_m, ct_x, ek_m, pk_x\]/&[ss_m, ss_x, ct_m, ct_x, pk_x]/'
-    mut kem "pk_x не входить до комбайнера" 's/&\[ss_m, ss_x, ct_m, ct_x, ek_m, pk_x\]/&[ss_m, ss_x, ct_m, ct_x, ek_m]/'
-    mut kem "інкапсуляція приймає нульовий X25519" 's/let result = if contributory \{\n(\s+let shared = combine)/let result = if contributory || true {\n$1/'
-    mut kem "декапсуляція приймає нульовий X25519" 's/let result = if contributory \{\n(\s+Ok\(combine)/let result = if contributory || true {\n$1/'
-    mut kdf "контекст комбайнера змінено" 's/"qrier 2026-11-04 hybrid-kem v1"/"qrier 2026-11-04 hybrid-kem v2"/'
+    # X-Wing (рішення власника 2026-11-25): одержувач лише RejectNonContrib, відправник перевіряє pk_X, ключ автентифікації — X25519.
+    mut xwing "декапсуляція без RejectNonContrib" 's/key: DecapsulationKeyRejectNonContrib,/key: x_wing::DecapsulationKey,/; s/let key = DecapsulationKeyRejectNonContrib::from\(\*seed\);/let key = x_wing::DecapsulationKey::from(*seed);/'
+    mut xwing "pk_X не перевіряється" 's/\n\s+check_x25519_public\(&pk_x\)\?;//'
+    mut xwing "неканонічний u приймається" 's/let canonical = u\[31\] & 0x80 == 0 && \{/let canonical = true || {/'
+    mut xwing "малий порядок приймається" 's/\.was_contributory\(\)\n/.was_contributory() | true\n/'
+    mut xwing "u = p вважається канонічним" 's/let mut less = false;/let mut less = true;/'
+    mut kem "DH автентифікації без перевірки ключа" 's/\n\s+check_x25519_public\(public\)\?;//'
+    mut kem "нульовий DH автентифікації приймається" 's/if shared\.was_contributory\(\) \{/if true {/'
+    mut kem "ключ автентифікації не перевіряється" 's/\n\s+check_x25519_public\(&auth\)\?;//'
 
     # qrier-bundle: bundle_id, AAD, перевірки розбору, padding, конверт, ACK.
-    mut bundle/bundle "pow не входить до bundle_id" 's/&\[&header\.aad\(\), &header\.pow, payload\]/\&[\&header.aad(), payload]/'
-    mut bundle/bundle "payload не входить до bundle_id" 's/\*derive_key\(CONTEXT_ID, &\[&header\.aad\(\), &header\.pow, payload\]\)/{ let _ = payload; *derive_key(CONTEXT_ID, \&[\&header.aad(), \&header.pow]) }/'
-    mut bundle/bundle "незмінні поля не входять до bundle_id" 's/&\[&header\.aad\(\), &header\.pow, payload\]/\&[\&header.pow, payload]/'
-    mut bundle/bundle "payload не входить до challenge" 's/derive_key\(CONTEXT_POW, &\[&header\.aad\(\), payload\]\)/{ let _ = payload; derive_key(CONTEXT_POW, \&[\&header.aad()]) }/'
-    mut bundle/bundle "незмінні поля не входять до challenge" 's/derive_key\(CONTEXT_POW, &\[&header\.aad\(\), payload\]\)/{ let _ = header; derive_key(CONTEXT_POW, \&[payload]) }/'
-    mut bundle/bundle "контекст bundle_id змінено" 's/CONTEXT_ID: &str = "qrier 2026-11-04 bundle-id v1"/CONTEXT_ID: \&str = "qrier 2026-11-04 bundle-id v2"/'
-    mut bundle/bundle "контекст challenge змінено" 's/CONTEXT_POW: &str = "qrier 2026-11-04 bundle-pow v1"/CONTEXT_POW: \&str = "qrier 2026-11-04 bundle-pow v2"/'
+    mut bundle/bundle "payload не входить до bundle_id" 's/tagged\(CONTEXT_ID, &\[&header\.aad\(\), payload\]\)/{ let _ = payload; tagged(CONTEXT_ID, \&[\&header.aad()]) }/'
+    mut bundle/bundle "незмінні поля не входять до bundle_id" 's/tagged\(CONTEXT_ID, &\[&header\.aad\(\), payload\]\)/{ let _ = header; tagged(CONTEXT_ID, \&[payload]) }/'
+    mut bundle/bundle "контекст bundle_id змінено" 's/CONTEXT_ID: &str = "qrier 2026-11-25 bundle-id v1"/CONTEXT_ID: \&str = "qrier 2026-11-25 bundle-id v2"/'
+    mut bundle/header "версія 1 приймається" 's/if self\.version != VERSION \{/if self.version != VERSION \&\& self.version != 1 {/'
     mut bundle/bundle "bundle_id не перевіряється під час розбору" 's/if id_of\(&header, payload\) != header\.bundle_id \{\n\s+return Err\(BundleError::IdMismatch\);\n\s+\}//'
     mut bundle/bundle "значення полів не перевіряються під час розбору" 's/\n\s+header\.validate\(\)\?;//'
     mut bundle/bundle "size_class не звіряється з довжиною" 's/if header\.size_class\(\) != Some\(class\) \{\n\s+return Err\(BundleError::ClassMismatch\);\n\s+\}/let _ = class;/'
@@ -271,7 +323,6 @@ mutations() {
     mut bundle/bundle "prepare приймає ACK" 's/if self\.kind == Kind::Ack \{\n\s+return Err\(BundleError::UnsupportedKind\);\n\s+\}//'
     mut bundle/bundle "відсутній route_hint нульовий" 's/Some\(hint\) => \*hint\.as_bytes\(\),\n\s+None => random\(rng\),/Some(hint) => *hint.as_bytes(),\n            None => [0u8; 16],/'
     mut bundle/bundle "відсутній ack_commit нульовий" 's/Some\(commit\) => \*commit\.as_bytes\(\),\n\s+None => random\(rng\),/Some(commit) => *commit.as_bytes(),\n            None => [0u8; 16],/'
-    mut bundle/bundle "pow без PoW нульовий" 's/Ok\(self\.finish\(random\(rng\), payload\)\)/{ let _ = \&rng; Ok(self.finish([0u8; 8], payload)) }/'
     mut bundle/bundle "довжина payload не перевіряється" 's/if payload\.len\(\) == self\.payload_capacity\(\) \{/if payload.len() != usize::MAX {/'
     mut bundle/bundle "priority не перевіряється в prepare" 's/\n\s+validate_priority\(params\.priority\)\?;//'
     mut bundle/bundle "ttl не перевіряється в prepare" 's/\n\s+validate_ttl\(params\.ttl\)\?;//'
@@ -312,20 +363,18 @@ mutations() {
     mut bundle/ack "from_bundle не звіряє ack_commit" 's/if bundle\.size_class\(\) != SizeClass::K1\n\s+\|\| bundle\.ack_commit\(\) != AckCommit::from_bytes\(\[0u8; 16\]\)/if bundle.size_class() != SizeClass::K1/'
     mut bundle/ack "from_bundle не звіряє flags" 's/\n\s+\|\| bundle\.flags\(\) != Flags::NONE//'
     mut bundle/ack "from_bundle не звіряє priority" 's/\n\s+\|\| bundle\.priority\(\) != 0//'
-    mut bundle/ack "from_bundle не звіряє pow" 's/\n\s+\|\| bundle\.pow\(\) != &\[0u8; 8\]//'
     mut bundle/ack "from_bundle приймає ненульове доповнення" 's/if padding\.iter\(\)\.any\(\|byte\| \*byte != 0\) \{\n\s+return Err\(BundleError::InvalidEncoding\);\n\s+\}/let _ = padding;/'
-    mut bundle/ack "ACK не є відтворюваним: випадковий pow" 's/Ok\(prepared\.finish\(\[0u8; 8\], payload\)\)/{ let mut pow = [0u8; 8]; rng.fill_bytes(\&mut pow); Ok(prepared.finish(pow, payload)) }/'
     mut bundle/ack "ACK із випадковим ack_commit" 's/PreparedBundle::new\(&params, route_hint, \[0u8; 16\]\)\?/PreparedBundle::new(\&params, route_hint, route_hint)?/'
     mut bundle/ack "route_hint ACK нульовий" 's/rng\.fill_bytes\(&mut route_hint\);/let _ = \&rng;/'
     mut bundle/ack "доказ записано не на початок payload" 's/payload\[\.\.Self::LEN\]\.copy_from_slice\(&self\.to_bytes\(\)\);/payload[1..=Self::LEN].copy_from_slice(\&self.to_bytes());/'
 
     # qrier-bundle: дерево Меркла.
-    mut bundle/merkle "контекст листка дорівнює контексту вузла" 's/CONTEXT_LEAF: &str = "qrier 2026-11-04 merkle-leaf v1"/CONTEXT_LEAF: \&str = "qrier 2026-11-04 merkle-node v1"/'
-    mut bundle/merkle "контекст листка змінено" 's/CONTEXT_LEAF: &str = "qrier 2026-11-04 merkle-leaf v1"/CONTEXT_LEAF: \&str = "qrier 2026-11-04 merkle-leaf v2"/'
-    mut bundle/merkle "контекст вузла змінено" 's/CONTEXT_NODE: &str = "qrier 2026-11-04 merkle-node v1"/CONTEXT_NODE: \&str = "qrier 2026-11-04 merkle-node v2"/'
-    mut bundle/merkle "вузол не залежить від лівого" 's/derive_key\(CONTEXT_NODE, &\[left, right\]\)/{ let _ = left; derive_key(CONTEXT_NODE, \&[right]) }/'
-    mut bundle/merkle "вузол не залежить від правого" 's/derive_key\(CONTEXT_NODE, &\[left, right\]\)/{ let _ = right; derive_key(CONTEXT_NODE, \&[left]) }/'
-    mut bundle/merkle "діти вузла переставлені" 's/derive_key\(CONTEXT_NODE, &\[left, right\]\)/derive_key(CONTEXT_NODE, \&[right, left])/'
+    mut bundle/merkle "контекст листка дорівнює контексту вузла" 's/CONTEXT_LEAF: &str = "qrier 2026-11-25 merkle-leaf v1"/CONTEXT_LEAF: \&str = "qrier 2026-11-25 merkle-node v1"/'
+    mut bundle/merkle "контекст листка змінено" 's/CONTEXT_LEAF: &str = "qrier 2026-11-25 merkle-leaf v1"/CONTEXT_LEAF: \&str = "qrier 2026-11-25 merkle-leaf v2"/'
+    mut bundle/merkle "контекст вузла змінено" 's/CONTEXT_NODE: &str = "qrier 2026-11-25 merkle-node v1"/CONTEXT_NODE: \&str = "qrier 2026-11-25 merkle-node v2"/'
+    mut bundle/merkle "вузол не залежить від лівого" 's/tagged\(CONTEXT_NODE, &\[left, right\]\)/{ let _ = left; tagged(CONTEXT_NODE, \&[right]) }/'
+    mut bundle/merkle "вузол не залежить від правого" 's/tagged\(CONTEXT_NODE, &\[left, right\]\)/{ let _ = right; tagged(CONTEXT_NODE, \&[left]) }/'
+    mut bundle/merkle "діти вузла переставлені" 's/tagged\(CONTEXT_NODE, &\[left, right\]\)/tagged(CONTEXT_NODE, \&[right, left])/'
     mut bundle/merkle "поділ навпіл замість степеня двійки" 's/1 << \(count - 1\)\.ilog2\(\)/count.div_ceil(2)/'
     mut bundle/merkle "proof_len не перевіряє індекс" 's/if index >= count \{\n\s+return None;\n\s+\}//'
     mut bundle/merkle "довжина доказу не перевіряється" 's/if proof_len\(index, count\)\? != proof\.len\(\) \{\n\s+return None;\n\s+\}//'
@@ -336,9 +385,9 @@ mutations() {
     mut bundle/merkle "індекс у правій гілці не зміщується" 's/collect_proof\(right, index - left\.len\(\), out\)\?;/collect_proof(right, index, out)?;/'
 
     # qrier-bundle: файли.
-    mut bundle/chunk "cid не залежить від довжини" 's/derive_key\(CONTEXT_CID, &\[root, &file_len\.to_le_bytes\(\)\]\)/{ let _ = file_len; derive_key(CONTEXT_CID, \&[root]) }/'
-    mut bundle/chunk "cid не залежить від кореня" 's/derive_key\(CONTEXT_CID, &\[root, &file_len\.to_le_bytes\(\)\]\)/{ let _ = root; derive_key(CONTEXT_CID, \&[\&file_len.to_le_bytes()]) }/'
-    mut bundle/chunk "контекст cid змінено" 's/CONTEXT_CID: &str = "qrier 2026-11-04 cid v1"/CONTEXT_CID: \&str = "qrier 2026-11-04 cid v2"/'
+    mut bundle/chunk "cid не залежить від довжини" 's/tagged\(CONTEXT_CID, &\[root, &file_len\.to_le_bytes\(\)\]\)/{ let _ = file_len; tagged(CONTEXT_CID, \&[root]) }/'
+    mut bundle/chunk "cid не залежить від кореня" 's/tagged\(CONTEXT_CID, &\[root, &file_len\.to_le_bytes\(\)\]\)/{ let _ = root; tagged(CONTEXT_CID, \&[\&file_len.to_le_bytes()]) }/'
+    mut bundle/chunk "контекст cid змінено" 's/CONTEXT_CID: &str = "qrier 2026-11-25 cid v1"/CONTEXT_CID: \&str = "qrier 2026-11-25 cid v2"/'
     mut bundle/chunk "verify не звіряє cid" 's/if cid_of\(&root, self\.file_len\) != self\.cid \{\n\s+return Err\(BundleError::InvalidChunk\);\n\s+\}/let _ = root;/'
     mut bundle/chunk "форма не звіряє довжину доказу" 's/if merkle::proof_len\(index, count\) != Some\(proof_hashes\)\n\s+\|\| data_len/let _ = proof_hashes;\n        if data_len/'
     mut bundle/chunk "форма не звіряє довжину даних" 's/ != Some\(proof_hashes\)\n\s+\|\| data_len != chunk_len\(file_len, index, count\)\n/ != Some(proof_hashes)\n/'
@@ -407,20 +456,21 @@ mutations() {
     mut bundle/frame "останній кадр не запам.ятовується" 's/if frame\.is_last\(\) \{\n\s+self\.last = Some\(frame\.seq\);\n\s+\}//'
 
     # Маска довжини і next_overhead (ADR-0016).
-    mut kdf "маска не залежить від ключа" 's/derive_key\(CONTEXT_LENGTH_MASK, &\[key, nonce\]\)/{ let _ = key; derive_key(CONTEXT_LENGTH_MASK, \&[nonce]) }/'
-    mut kdf "маска не залежить від nonce" 's/derive_key\(CONTEXT_LENGTH_MASK, &\[key, nonce\]\)/{ let _ = nonce; derive_key(CONTEXT_LENGTH_MASK, \&[key]) }/'
+    mut kdf "маска не залежить від ключа" 's/hmac\(key, &\[CONTEXT_LENGTH_MASK\.as_bytes\(\), nonce\]\)/hmac(\&[0u8; 32], \&[CONTEXT_LENGTH_MASK.as_bytes(), nonce])/'
+    mut kdf "маска не залежить від nonce" 's/hmac\(key, &\[CONTEXT_LENGTH_MASK\.as_bytes\(\), nonce\]\)/{ let _ = nonce; hmac(key, \&[CONTEXT_LENGTH_MASK.as_bytes()]) }/'
     mut kdf "маска нульова" 's/u16::from_le_bytes\(\[output\[0\], output\[1\]\]\)/{ let _ = output; 0 }/'
     mut ratchet "перелік довжин заголовка не перевіряється" 's/if !\[\n\s+HEADER_BASE_LEN,.*?\.contains\(&plain_len\)\n\s+\|\| rest\.len\(\) < header_len/if rest.len() < header_len/s'
-    mut ratchet "next_overhead без ek" 's/if ek \{\n\s+plain_header \+= ML_KEM_EK_LEN;\n\s+\}//'
-    mut ratchet "next_overhead без ct" 's/if ct \{\n\s+plain_header \+= ML_KEM_CT_LEN;\n\s+\}//'
+    mut ratchet "next_overhead без ek" 's/if ek \{\n\s+plain_header \+= XWING_EK_LEN;\n\s+\}//'
+    mut ratchet "next_overhead без ct" 's/if ct \{\n\s+plain_header \+= XWING_CT_LEN;\n\s+\}//'
     mut ratchet "next_overhead ігнорує майбутній крок" 's/let \(ek, ct\) = if self\.pending_send \{/let (ek, ct) = if false {/'
     mut session "next_overhead без Initiation" 's/Some\(pending\) => ratchet \+ 2 \+ WRAP_NONCE_LEN \+ pending\.inner\.len\(\) \+ aead::TAG_LEN,/Some(_) => ratchet,/'
     mut session "чужий ключ у FirstMessage дає InvalidEncoding" 's/sealed_len > reader\.rest\(\)\.len\(\) \{\n\s+return Err\(CryptoError::Aead\);/sealed_len > reader.rest().len() {\n            return Err(CryptoError::InvalidEncoding);/'
 
     # kdf і aead.
-    mut kdf "ключ повідомлення збігається з наступним ключем ланцюга" 's/CHAIN_MESSAGE: &\[u8\] = &\[2\]/CHAIN_MESSAGE: \&[u8] = \&[1]/'
-    mut kdf "кореневий крок не залежить від кореня" 's/&\[root, input\]/\&[input]/'
-    mut kdf "кореневий крок не залежить від входу" 's/&\[root, input\]/\&[root]/'
+    mut kdf "ключ повідомлення збігається з наступним ключем ланцюга" 's/const CHAIN_MESSAGE: &\[u8\] = &\[0x01\];/const CHAIN_MESSAGE: \&[u8] = \&[0x02];/'
+    mut kdf "вхід KDF_CK наступного ключа змінено" 's/const CHAIN_NEXT: &\[u8\] = &\[0x02\];/const CHAIN_NEXT: \&[u8] = \&[0x03];/'
+    mut kdf "кореневий крок не залежить від кореня" 's/hkdf\(\n(\s+)root,\n(\s+)input,/hkdf(\n$1\&[0u8; 32],\n$2input,/'
+    mut kdf "кореневий крок не залежить від входу" 's/(hkdf\(\n\s+root,\n\s+)input,/${1}{ let _ = input; \&[] as \&[\&[u8]] },/'
     mut aead "seal не прив'язує aad" 's/(pub fn seal\(.*?)aad,\n(\s+\},)/$1aad: b"",\n$2/s'
     mut aead "open не прив'язує aad" 's/(pub fn open\(.*?)Payload \{ msg: wire, aad \}/$1Payload { msg: wire, aad: b"" }/s'
     mut aead "xseal не прив'язує aad" 's/(pub fn xseal\(.*?)aad,\n(\s+\},)/$1aad: b"",\n$2/s'
@@ -434,8 +484,8 @@ mutations() {
     mut sig "node_id не підписується" 's/\n\s+signed\.extend_from_slice\(node_id\.as_bytes\(\)\);//'
     mut sig "префікс не підписується" 's/\n\s+signed\.extend_from_slice\(SIGNED_PREFIX\);//'
     mut sig "контекст ML-DSA змінено" 's/b"qrier-hybrid-v1"/b"qrier-hybrid-v2"/'
-    mut identity "ключ підпису не входить до Node ID" 's/\n\s+hasher\.update\(&verifying\.to_bytes\(\)\);//'
-    mut identity "ключ KEM не входить до Node ID" 's/\n\s+hasher\.update\(&kem\.to_bytes\(\)\);//'
+    mut identity "ключ підпису не входить до Node ID" 's/&\[&verifying\.to_bytes\(\), &kem\.to_bytes\(\)\]/\&[\&kem.to_bytes()]/'
+    mut identity "ключ KEM не входить до Node ID" 's/&\[&verifying\.to_bytes\(\), &kem\.to_bytes\(\)\]/\&[\&verifying.to_bytes()]/'
 
     # prekey.
     mut prekey "картка без перевірки підпису" 's/self\.identity\n\s+\.verify\(SigDomain::PreKeyBundle, &signed, &self\.signature\)\?;/let _ = (\&signed, \&self.signature);/'
@@ -443,20 +493,22 @@ mutations() {
     mut prekey "межа терміну картки" 's/if now >= self\.expires_at/if now > self.expires_at/'
     mut prekey "зобов'язання завжди збігається" 's/expected\[\.\.\]\.ct_eq\(&self\.to_bytes\(\)\[\.\.\]\)\.into\(\)/{ let _ = expected; true }/'
     mut prekey "ключ тега не підписано" 's/\n\s+out\.extend_from_slice\(first_contact_tag_key\);//'
-    mut prekey "термін не підписано" 's/(first_contact_tag_key\);)\n\s+out\.extend_from_slice\(&expires_at\.to_le_bytes\(\)\);/$1/'
+    mut prekey "термін не підписано" 's/(out\.extend_from_slice\(route_hint_key\);)\n\s+out\.extend_from_slice\(&expires_at\.to_le_bytes\(\)\);/$1/'
     mut prekey "одноразовий ключ не видаляється" 's/\n\s+self\.one_time\.remove\(&id\);//'
     mut prekey "init_id не запам'ятовується" 's/\n\s+self\.responded\.push_back\(init_id\);//'
     mut prekey "init_id не витісняються" 's/self\.responded\.pop_front\(\);//'
 
     # session: входи SK і поведінка.
     mut session "K не входить до SK" 's/\n\s+&k\.to_le_bytes\(\),//'
-    mut session "dh_a не входить до SK" 's/\n\s+dh_initiator,(\n\s+initiator\.as_bytes)/$1/'
-    mut session "node_id ініціатора не входить до SK" 's/(dh_initiator,)\n\s+initiator\.as_bytes\(\),/$1/'
+    mut session "dh_a не входить до SK" 's/&\[ss_1, ss_2, dh_initiator\]/\&[ss_1, ss_2]/'
+    mut session "node_id ініціатора не входить до прозапису" 's/(CONTEXT_SESSION_TRANSCRIPT,\n\s+&\[)\n\s+initiator\.as_bytes\(\),/$1/'
     mut session "node_id відповідача не входить до SK" 's/(initiator\.as_bytes\(\),)\n\s+responder\.as_bytes\(\),(\n\s+prekey_id)/$1$2/'
     mut session "prekey_id не входить до SK" 's/(responder\.as_bytes\(\),)\n\s+prekey_id\.as_bytes\(\),(\n\s+&k\.to_le)/$1$2/'
     mut session "ct_1 не входить до SK" 's/(&k\.to_le_bytes\(\),)\n\s+&ct_1\.to_bytes\(\),/$1/'
     mut session "ct_2 не входить до SK" 's/(&k\.to_le_bytes\(\),\n\s+&ct_1\.to_bytes\(\),)\n\s+&ct_2\.to_bytes\(\),/$1/'
-    mut session "відповідач не входить до ключа запису про відправника" 's/(ss_2,)\n\s+responder\.as_bytes\(\),(\n\s+prekey_id\.as_bytes\(\),\n\s+&ct_1)/$1$2/'
+    mut session "відповідач не входить до ключа запису про відправника" 's/(CONTEXT_SENDER_BOX\.as_bytes\(\),)\n\s+responder\.as_bytes\(\),/$1/'
+    mut session "прозапис не входить до ключів сесії" 's/&\[CONTEXT_SESSION_KEYS\.as_bytes\(\), &transcript\]/\&[CONTEXT_SESSION_KEYS.as_bytes()]/'
+    mut kdf "контекст ключів сесії змінено" 's/"qrier 2026-11-25 session-keys v1"/"qrier 2026-11-25 session-keys v2"/'
     mut session "init_id не входить до AAD запису про відправника" 's/&\[0u8; 12\], &init_id, /\&[0u8; 12], b"", /; s/&\[0u8; 12\], &first\.init_id, /\&[0u8; 12], b"", /'
     mut session "pre-key споживається до AEAD" 's/(let plaintext = ratchet\.decrypt\(&first\.ratchet_wire, aad, now\)\?;)/pool.mark_responded(first.prekey_id, first.init_id);\n        $1/'
     mut session "pre-key не споживається" 's/\n\s+pool\.mark_responded\(first\.prekey_id, first\.init_id\);//'
@@ -469,12 +521,12 @@ mutations() {
     mut session "без абсолютної межі K у відповідача" 's/let k = reader\.u32\(\)\?;\n\s+if k == 0 \|\| k > MAX_KEM_EVERY_K \{\n\s+return Err\(CryptoError::InvalidEncoding\);\n\s+\}/let k = reader.u32()?;/'
     mut session "ключі тегів напрямків переплутано" 's/send_tag: keys\.tag_initiator,\n(\s+)recv_tag: keys\.tag_responder,/send_tag: keys.tag_responder,\n$1recv_tag: keys.tag_initiator,/'
     mut session "ініціатор зберігає невикористаний секрет" 's/dh_secret: None,\n(\s+dh_remote: Some\(\*prekey)/dh_secret: Some(Zeroizing::new([1u8; 32])),\n$1/'
-    mut kdf "контекст зовнішнього шару змінено" 's/"qrier 2026-11-04 init-wrap v1"/"qrier 2026-11-04 init-wrap v2"/'
+    mut kdf "контекст зовнішнього шару змінено" 's/"qrier 2026-11-25 init-wrap v1"/"qrier 2026-11-25 init-wrap v2"/'
 
     # ratchet.
     mut ratchet "decrypt не атомарний" 's/let mut next = self\.clone\(\);\n\s+let plaintext = next\.decrypt_in_place\(wire, aad, now\)\?;\n\s+\*self = next;/let plaintext = self.decrypt_in_place(wire, aad, now)?;/'
     mut ratchet "encrypt не атомарний" 's/let mut next = self\.clone\(\);\n\s+let wire = next\.encrypt_in_place\(plaintext, aad, rng\)\?;\n\s+\*self = next;/let wire = self.encrypt_in_place(plaintext, aad, rng)?;/'
-    mut ratchet "PQ-крок не виконується при надсиланні" 's/let input: Key = if carries_ct\(self\.chain, self\.k\) \{/let input: Key = if false \&\& carries_ct(self.chain, self.k) {/'
+    mut ratchet "PQ-крок не виконується при надсиланні" 's/let shared = if carries_ct\(self\.chain, self\.k\) \{\n(\s+let ek = self\.peer_ek)/let shared = if false \&\& carries_ct(self.chain, self.k) {\n$1/'
     mut ratchet "немає звіряння з розкладом" 's/if header\.ek\.is_some\(\) != publishes_ek\(self\.chain, self\.k\)\n\s+\|\| header\.ct\.is_some\(\) != carries_ct\(self\.chain, self\.k\)\n\s+\{\n\s+return Err\(CryptoError::InvalidEncoding\);\n\s+\}//'
     mut ratchet "ct лише в першому повідомленні ланцюга" 's/ct: self\.send_ct\.clone\(\),/ct: if self.send_number == 0 { self.send_ct.clone() } else { None },/'
     mut ratchet "ek лише в першому повідомленні ланцюга" 's/ek: self\.send_ek\.clone\(\),/ek: if self.send_number == 0 { self.send_ek.clone() } else { None },/'
@@ -491,20 +543,20 @@ mutations() {
     mut ratchet "витісняються найновіші" 's/self\.skipped\.drain\(\.\.self\.skipped\.len\(\) - limit\);/self.skipped.truncate(limit);/'
     mut ratchet "термін ключів не застосовується" 's/\n\s+self\.expire_skipped\(now\);//'
     mut ratchet "новий ланцюг без нашої відповіді" 's/if self\.pending_send \{\n\s+\/\/[^\n]*\n\s+return Err\(CryptoError::InvalidEncoding\);\n\s+\}//'
-    mut ratchet "ek співрозмовника не перевіряється" 's/\n\s+ml_kem_check_ek\(ek\)\?;//'
+    mut ratchet "ek співрозмовника не перевіряється" 's/\n\s+xwing_check_ek\(ek\)\?;//'
     mut ratchet "використаний X25519 не стирається" 's/let secret = self\.dh_secret\.take\(\)\.ok_or/let secret = self.dh_secret.clone().ok_or/'
     mut ratchet "межа K у стані не перевіряється" 's/let k = reader\.u32\(\)\?;\n\s+if k == 0 \|\| k > MAX_KEM_EVERY_K \{\n\s+return Err\(CryptoError::InvalidEncoding\);\n\s+\}/let k = reader.u32()?;/'
-    mut kdf "контекст ratchet змінено" 's/"qrier 2026-11-04 ratchet-root v1"/"qrier 2026-11-04 ratchet-root v2"/'
+    mut kdf "контекст ratchet змінено" 's/"qrier 2026-11-25 ratchet-root v1"/"qrier 2026-11-25 ratchet-root v2"/'
 
     # tags.
     mut tags "route_hint має мітку dest_tag" 's/self\.tag\(ROUTE_HINT_LABEL, epoch\)/self.tag(DEST_TAG_LABEL, epoch)/'
-    mut tags "епоха не хешується" 's/\n\s+hasher\.update\(&epoch\.0\.to_le_bytes\(\)\);//'
+    mut tags "епоха не хешується" 's/hmac\(&self\.0\[\.\.\], &\[label, &epoch\.0\.to_le_bytes\(\)\]\)/{ let _ = epoch; hmac(\&self.0[..], \&[label]) }/'
     mut tags "вікно зсунуто" 's/\(WINDOW_LEN as u64 - 1\) \/ 2/1/'
     mut tags "вікно з переповненням" 's/\.saturating_sub\(/.wrapping_sub(/'
     mut tags "епоха триває годину" 's/SECONDS_PER_EPOCH: u64 = 86_400/SECONDS_PER_EPOCH: u64 = 3_600/'
     mut tags "ACK перевіряється завжди успішно" 's/ack_commit_of\(revealed\)\.ct_eq\(&commit\.0\)\.into\(\)/{ let _ = (revealed, commit); true }/'
     mut tags "ACK звіряє 15 байтів" 's/ack_commit_of\(revealed\)\.ct_eq\(&commit\.0\)\.into\(\)/ack_commit_of(revealed)[..15].ct_eq(\&commit.0[..15]).into()/'
-    mut tags "мітку dest_tag змінено" 's/b"qrier dest-tag v1"/b"qrier dest-tag v2"/'
+    mut tags "мітку dest_tag змінено" 's/b"qrier 2026-11-25 dest-tag v1"/b"qrier 2026-11-25 dest-tag v2"/'
 
     # sender_keys.
     mut sender_keys "підпис не перевіряється" 's/\.map_err\(\|_\| CryptoError::Signature\)\?;/.map_err(|_| CryptoError::Signature).ok();/'
@@ -512,9 +564,9 @@ mutations() {
     mut sender_keys "counter не підписано" 's/\n\s+signed\.extend_from_slice\(&counter\.to_le_bytes\(\)\);//'
     mut sender_keys "chain_id не підписано" 's/\n\s+signed\.extend_from_slice\(chain_id\);//'
     mut sender_keys "ciphertext не підписано" 's/\n\s+signed\.extend_from_slice\(ciphertext\);//'
-    mut sender_keys "aad не входить до ключа тіла" 's/\n\s+blake3::hash\(aad\)\.as_bytes\(\),//'
-    mut sender_keys "counter не входить до ключа тіла" 's/(message_key,\n\s+chain_id,)\n\s+&counter\.to_le_bytes\(\),/$1/'
-    mut sender_keys "chain_id не входить до ключа тіла" 's/(message_key,)\n\s+chain_id,(\n\s+&counter)/$1$2/'
+    mut sender_keys "aad не входить до ключа тіла" 's/\n\s+&tagged\(CONTEXT_SENDER_KEY_AAD, &\[aad\]\),//'
+    mut sender_keys "counter не входить до ключа тіла" 's/(chain_id,)\n\s+&counter\.to_le_bytes\(\),/$1/'
+    mut sender_keys "chain_id не входить до ключа тіла" 's/(CONTEXT_SENDER_KEY_BODY\.as_bytes\(\),)\n\s+chain_id,/$1/'
     mut sender_keys "пропущений ключ не стирається" 's/\n\s+self\.skipped\.remove\(position\);//'
     mut sender_keys "слабкий ключ приймається" 's/if key\.is_weak\(\) \{\n\s+return Err\(CryptoError::InvalidKey\);\n\s+\}//'
     mut sender_keys "стан просувається до AEAD" 's/(let key = body_key\(&message_key, &self\.chain_id, counter, aad\);\n\s+let plaintext = aead::open)/self.next_counter = next_counter;\n        $1/'
@@ -528,20 +580,15 @@ mutations() {
     mut sender_keys "читання не прибирає прострочені ключі" 's/(self\.skipped\.append\(&mut new_skipped\);)\n\s+self\.expire_skipped\(now\);/$1/'
     mut sender_keys "розсилка починається з нуля" 's/counter: self\.counter,\n(\s+chain_key: self\.chain_key\.clone\(\),)/counter: 0,\n$1/'
 
-    # pow.
-    mut pow "межа перевірки" 's/if leading_zero_bits\(&hash\) >= u32::from\(params\.difficulty_bits\)/if leading_zero_bits(\&hash) > u32::from(params.difficulty_bits)/'
-    mut pow "межа пошуку" 's/(if leading_zero_bits\(&work\(&argon2, challenge, &nonce\)\?\)\s*)>=/$1>/'
-    mut pow "nonce і challenge переставлено" 's/\.hash_password_into\(nonce, challenge, &mut hash\)/.hash_password_into(challenge, nonce, \&mut hash)/'
-    mut pow "переповнення лічильника" 's/start\.wrapping_add\(attempt\)/(start + attempt)/'
-    mut pow "зайва спроба" 's/for attempt in 0\.\.max_attempts/for attempt in 0..=max_attempts/'
-    mut pow "start ігнорується" 's/start\.wrapping_add\(attempt\)/{ let _ = start; attempt }/'
-    mut pow "неповний байт не лічиться" 's/return bits \+ byte\.leading_zeros\(\);/return bits;/'
-    mut pow "інший алгоритм" 's/Algorithm::Argon2id, Version::V0x13, params\)\)/Algorithm::Argon2i, Version::V0x13, params))/'
+    # hash: тегований SHA-256 (ADR-0001).
+    mut hash "мітка входить один раз" 's/hasher\.update\(tag_hash\);\n\s+hasher\.update\(tag_hash\);/hasher.update(tag_hash);/'
+    mut hash "мітка не хешується" 's/let tag_hash = Sha256::digest\(tag\.as_bytes\(\)\);/let tag_hash = Sha256::digest(tag.as_bytes()); let tag_hash = { let _ = tag_hash; Sha256::digest(b"") };/'
+    mut noise "нульовий DH Noise приймається" 's/if !shared\.was_contributory\(\) \{/if false {/'
 
     # pin_slots.
     mut pin_slots "вихід після першого успіху" 's/attempt\.found \|= opened;/attempt.found |= opened; if bool::from(attempt.found) { break; }/'
     mut pin_slots "останній запис пропускається" 's/for index in 0\.\.SLOT_COUNT as u8 \{\n(\s+let key = slot_key\(master, index\);)/for index in 0..(SLOT_COUNT as u8 - 1) {\n$1/'
-    mut pin_slots "індекс не входить до ключа запису" 's/derive_key\(CONTEXT_PIN_SLOT, &\[master, &\[index\]\]\)/{ let _ = index; derive_key(CONTEXT_PIN_SLOT, \&[master]) }/'
+    mut pin_slots "індекс не входить до ключа запису" 's/&\[CONTEXT_PIN_SLOT\.as_bytes\(\), &\[index\]\]/\&[CONTEXT_PIN_SLOT.as_bytes()]/'
     mut pin_slots "індекс не входить до AAD" 's/aad\[HEADER_LEN\] = index;/let _ = index;/'
     mut pin_slots "заголовок не входить до AAD" 's/aad\[\.\.HEADER_LEN\]\.copy_from_slice\(&self\.header\(\)\);//'
     mut pin_slots "pepper ігнорується" 's/Argon2::new_with_secret\(pepper, /Argon2::new_with_secret(\&[0u8; 32], /'
@@ -784,7 +831,7 @@ mutations() {
     mut store/store "відкриття ставить поточний час" 's/align_times\(path, other, created_at\)\?;/align_times(path, other, now)?;/'
     mut store/store "закриття ставить поточний час" 's/align_times\(&path, other\.as_deref\(\), created_at\)/align_times(\&path, other.as_deref(), now)/'
     mut store/store "момент створення перезаписується" 's/if let Some\(stored\) = stored \{/if let Some(stored) = stored.filter(|_| false) {/'
-    mut store/store "файл слотів без часу" 's/&& slots\.exists\(\)/\&\& false/'
+    mut store/times "файл слотів без часу" 's/\n\s+paths\.push\(dir\.join\(SLOTS_NAME\)\);//'
     mut store/profile "файл слотів із часом запису" 's/        file\.set_times\(times_of\(&self\.files\[0\]\)\?\)\?;\n//'
     mut store/profile "заміна змінює час нового профілю" 's/        file\.set_times\(times\)\?;\n        drop\(file\);\n        failpoint::hit\("takeover:after_head"\);/        drop(file);\n        failpoint::hit("takeover:after_head");/'
     mut store/profile "порядок створення сталий" 's/let order: \[\(&Path, &\[u8\]\); 2\] = if coin\[0\] & 1 == 0 \{/let order: [(\&Path, \&[u8]); 2] = if true {/'
@@ -829,19 +876,19 @@ mutations() {
     mut store/session "синхронізація: межа до відбору" 's/pub fn sync_tag_keys\(&self, limit: u32\) -> Result<Vec<SessionTags>, StoreError> \{/pub fn sync_tag_keys(\&self, limit: u32) -> Result<Vec<SessionTags>, StoreError> { if limit < 1000 { let all = self.recv_tag_keys(limit)?; let keep = self.sync_tag_keys(1000)?; return Ok(all.into_iter().filter(|t| keep.iter().any(|k| k.peer == t.peer)).collect()); }/'
 
     # qrier-sync: лінк, rekey, фільтр, формат (зупинка 1).
-    mut sync/link "handshake_hash не входить до виведення" 's/let parts: \[&\[u8\]; 2\] = \[handshake_hash, ss\.as_bytes\(\)\];/let _ = handshake_hash; let parts: [\&[u8]; 1] = [ss.as_bytes()];/'
-    mut sync/link "ss не входить до виведення" 's/let parts: \[&\[u8\]; 2\] = \[handshake_hash, ss\.as_bytes\(\)\];/let _ = ss; let parts: [\&[u8]; 1] = [handshake_hash];/'
-    mut sync/link "контекст i2r змінено" 's/"qrier 2026-11-06 link-rekey i2r v1"/"qrier 2026-11-06 link-rekey i2r v2"/'
-    mut sync/link "контекст r2i змінено" 's/"qrier 2026-11-06 link-rekey r2i v1"/"qrier 2026-11-06 link-rekey r2i v2"/'
-    mut sync/link "контекст binding змінено" 's/"qrier 2026-11-06 link-binding v1"/"qrier 2026-11-06 link-binding v2"/'
+    mut sync/link "handshake_hash не входить до виведення" 's/hkdf\(\n(\s+)handshake_hash,/{ let _ = handshake_hash; () }; hkdf(\n$1\&[0u8; 32],/'
+    mut sync/link "ss не входить до виведення" 's/&\[ss\.as_bytes\(\)\],/\&[\&[0u8; 32] as \&[u8]],/'
+    mut sync/link "контекст i2r змінено" 's/"qrier 2026-11-25 link-i2r v1"/"qrier 2026-11-25 link-i2r v2"/'
+    mut sync/link "контекст r2i змінено" 's/"qrier 2026-11-25 link-r2i v1"/"qrier 2026-11-25 link-r2i v2"/'
+    mut sync/link "контекст binding змінено" 's/"qrier 2026-11-25 link-binding v1"/"qrier 2026-11-25 link-binding v2"/'
     mut sync/link "ключі напрямків переставлені" 's/transport\.rekey\(&keys\.initiator, &keys\.responder\);/transport.rekey(\&keys.responder, \&keys.initiator);/'
     mut sync/link "відповідач міняє ключі до PqResp" 's/let sealed = self\.seal\(&plain\)\?;\n\s+self\.rekey\(&ss\)\?;/self.rekey(\&ss)?;\n        let sealed = self.seal(\&plain)?;/'
     mut sync/link "rekey не виконується" 's/transport\.rekey\(&keys\.initiator, &keys\.responder\);//'
     mut sync/link "payload рукостискання приймається" 's/Ok\(0\) => \{\n\s+\*turn \+= 1;\n\s+Ok\(\(\)\)\n\s+\}/Ok(_) => {\n                *turn += 1;\n                Ok(())\n            }/'
-    mut sync/link "версія не входить до prologue" 's/protocol_version: PROTOCOL_VERSION,/protocol_version: 2,/'
+    mut sync/link "версія не входить до prologue" 's/protocol_version: PROTOCOL_VERSION,/protocol_version: 3,/'
     mut sync/link "транспорт не входить до prologue" 's/transport_id,\n\s+\};/transport_id: { let _ = transport_id; 0 },\n        };/'
-    mut sync/filter "сіль не входить до індексів" 's/blake3::Hasher::new_keyed\(salt\)/blake3::Hasher::new_keyed(\&[0u8; 32])/'
-    mut sync/filter "елемент не входить до індексів" 's/\.update\(item\)\n\s+\.finalize_xof/.update(\&item[..0])\n        .finalize_xof/'
+    mut sync/filter "сіль не входить до індексів" 's/&\[salt, item, /\&[\&[0u8; 32], item, /g'
+    mut sync/filter "елемент не входить до індексів" 's/&\[salt, item, /\&[salt, \&item[..0], /g'
     mut sync/filter "доповнення не доводить вагу до половини" 's/fill_to_half\(&mut bits, rng\);//'
     mut sync/filter "вага понад половину приймається при побудові" 's/if weight\(&bits\) <= \(total \/ 2\) as u64 \{/if true {/'
     mut sync/filter "межа ваги при побудові зсунута" 's/if weight\(&bits\) <= \(total \/ 2\) as u64 \{/if weight(\&bits) < (total \/ 2) as u64 {/'
@@ -850,7 +897,7 @@ mutations() {
     mut sync/filter "contains перевіряє лише перший індекс" 's/for &position in &positions\(&self\.salt, item, total, self\.hashes\)\[\.\.self\.hashes\] \{/for \&position in \&positions(\&self.salt, item, total, self.hashes)[..1] {/'
     mut sync/filter "межа класу зсунута" 's/if contacts <= CAPACITY_K2 \{/if contacts < CAPACITY_K2 {/'
     mut sync/filter "доповнення бере перші нулі" 's/let pick = taken \+ below\(rng, rest as u32\) as usize;/let _ = (\&rng, rest); let pick = taken;/'
-    mut sync/filter "власні теги не входять до фільтра" 's/\.chain\(core::iter::once\(first_contact\)\)/.chain(core::iter::once(first_contact).take(0))/'
+    mut sync/filter "власні теги не входять до фільтра" 's/\.chain\(first_contact\)/.chain(first_contact.iter().take(0))/'
     mut sync/framing "довжина на потоці little-endian" 's/out\.extend_from_slice\(&len\.to_be_bytes\(\)\);/out.extend_from_slice(\&len.to_le_bytes());/'
     mut sync/framing "нульова довжина приймається" 's/if len == 0 \{\n\s+return Err\(SyncError::Malformed\);\n\s+\}//'
     mut sync/framing "номер потоку не росте" 's/self\.next_stream = self\.next_stream\.wrapping_add\(1\);//'
@@ -878,20 +925,20 @@ mutations() {
     mut sync/wire "copies 0 на першій відкидається" 's/            copies <= MAX_COPIES\n/            copies >= 1 \&\& copies <= MAX_COPIES\n/'
     mut sync/wire "порожні дані частини приймаються" 's/\|\| data\.is_empty\(\)\n//'
     # qrier-sync: розкриття, контакти, докази, звіряння (зупинка 2).
-    mut sync/reveal "binding не входить до слота" 's/\n\s+binding,\n(\s+&\[role_byte)/\n$1/'
+    mut sync/reveal "binding не входить до слота" 's/let key = hmac\(\n(\s+)binding,/let key = hmac(\n$1\&[0u8; 32],/'
     mut sync/reveal "роль не входить до слота" 's/\n\s+&\[role_byte\(sender\)\],//'
     mut sync/reveal "ключ send не входить до слота" 's/\n\s+sender_send_key,//'
     mut sync/reveal "ключ recv не входить до слота" 's/\n\s+sender_recv_key,//'
-    mut sync/reveal "контекст reveal змінено" 's/"qrier 2026-11-06 reveal v1"/"qrier 2026-11-06 reveal v2"/'
-    mut sync/reveal "контекст contact змінено" 's/"qrier 2026-11-06 contact v1"/"qrier 2026-11-06 contact v2"/'
-    mut sync/reveal "binding не входить до префікса" 's/derive_key\(CONTEXT_CONTACT, &\[binding, node\.as_bytes\(\)\]\)/{ let _ = binding; derive_key(CONTEXT_CONTACT, \&[node.as_bytes()]) }/'
+    mut sync/reveal "контекст reveal змінено" 's/"qrier 2026-11-25 reveal v1"/"qrier 2026-11-25 reveal v2"/'
+    mut sync/reveal "контекст contact змінено" 's/"qrier 2026-11-25 contact v1"/"qrier 2026-11-25 contact v2"/'
+    mut sync/reveal "binding не входить до префікса" 's/hmac\(binding, &\[CONTEXT_CONTACT\.as_bytes\(\), node\.as_bytes\(\)\]\)/{ let _ = binding; hmac(\&[0u8; 32], \&[CONTEXT_CONTACT.as_bytes(), node.as_bytes()]) }/'
     mut sync/reveal "кандидат за одним тегом" 's/all &= filter\.contains/all = filter.contains/'
     mut sync/reveal "кандидатів менше за 8" 's/if chosen\.len\(\) == REVEAL_SLOTS \{/if chosen.len() == REVEAL_SLOTS - 1 {/'
     mut sync/reveal "порожні слоти нульові" 's/rng\.fill_bytes\(slot\);/let _ = slot;/'
     mut sync/reveal "слоти не тасуються" 's/slots\.swap\(position, usize::from\(byte\[0\] % bound\)\);//'
     mut sync/reveal "ключі слота не розвернуто під час перевірки" 's/session\.recv_tag_key\.as_bytes\(\),\n\s+session\.send_tag_key\.as_bytes\(\),/session.send_tag_key.as_bytes(),\n            session.recv_tag_key.as_bytes(),/'
     mut sync/reveal "перевіряється лише перший слот" 's/for slot in slots\.as_chunks::<REVEAL_SLOT_LEN>\(\)\.0 \{/for slot in slots.as_chunks::<REVEAL_SLOT_LEN>().0.iter().take(1) {/'
-    mut sync/reveal "будь-який слот збігається" 's/blake3::Hash::from_bytes\(left\) == blake3::Hash::from_bytes\(right\)/{ let _ = (left, right); true }/'
+    mut sync/reveal "будь-який слот збігається" 's/b\.len\(\) == REVEAL_SLOT_LEN && bool::from\(a\[\.\.\]\.ct_eq\(b\)\)/{ let _ = (a, b); true }/'
     mut sync/session "розкриття не взаємне" 's/\n\s+\/\/ Взаємне:[^\n]*\n\s+\.filter\(\|index\| self\.reveal_sent\.contains\(index\)\)//'
     mut sync/session "роль відправника власна" 's/Role::Initiator => Role::Responder,\n\s+Role::Responder => Role::Initiator,/Role::Initiator => Role::Initiator,\n            Role::Responder => Role::Responder,/'
     mut sync/session "Contacts приймається вдруге" 's/if revealed\.contacts_received \|\| /if /'
@@ -971,7 +1018,7 @@ mutations() {
     mut sync/transfer "зміщення виду" 's/const KIND_AT: usize = 33;/const KIND_AT: usize = 34;/'
     mut sync/transfer "зміщення тега" 's/const DEST_TAG_AT: usize = 35;/const DEST_TAG_AT: usize = 36;/'
     mut sync/transfer "зміщення зобов'язання" 's/const ACK_COMMIT_AT: usize = 67;/const ACK_COMMIT_AT: usize = 68;/'
-    mut sync/transfer "зміщення класу" 's/const SIZE_CLASS_AT: usize = 105;/const SIZE_CLASS_AT: usize = 104;/'
+    mut sync/transfer "зміщення класу" 's/const SIZE_CLASS_AT: usize = HEADER_LEN - 1;/const SIZE_CLASS_AT: usize = HEADER_LEN - 2;/'
     mut sync/transfer "клас 3 як 16 KiB" 's/3 => SizeClass::K64,/3 => SizeClass::K16,/'
     mut sync/transfer "сума понад клас" 's/if open\.read > open\.expected \|\| chunk\.last/if chunk.last/'
     mut sync/transfer "позначка останньої без перевірки" 's/\|\| chunk\.last != \(open\.read == open\.expected\)//'
@@ -1041,7 +1088,7 @@ mutations() {
     mut sync/session "незаписане не зменшується" 's/self\.inbound\.unwritten = self\.inbound\.unwritten\.saturating_sub\(len\);\n\s+match result/match result/'
     mut sync/session "Initiation без межі" 's/if mine && \(!first \|\| self\.bundles\.admit_initiation\(\)\) \{/if mine {/'
     mut sync/session "теги сесій не впізнаються" 's/\.any\(\|session\| session\.recv_tag_key\.dest_tag\(epoch\)\.as_bytes\(\) == tag\)/.any(|_| false)/'
-    mut sync/session "теги першого контакту не впізнаються" 's/if self\.first_contact\.dest_tag\(epoch\)\.as_bytes\(\) == tag \{/if false {/'
+    mut sync/session "теги першого контакту не впізнаються" 's/\.any\(\|key\| key\.dest_tag\(epoch\)\.as_bytes\(\) == tag\)/.any(|key| { let _ = key; false })/'
     mut sync/session "свої теги за send" 's/session\.recv_tag_key\.dest_tag\(epoch\)\.as_bytes\(\) == tag/session.send_tag_key.dest_tag(epoch).as_bytes() == tag/'
     mut sync/session "тег за часом зустрічі" 's/let local = self\.local\.as_ref\(\)\?;\n(\s+)let epoch = Epoch::from_unix\(created_at\);/let local = self.local.as_ref()?;\n$1let epoch = Epoch::from_unix(local.now);/'
     mut sync/session "перше повідомлення як звичайне" 's/let first = owner == Some\(TagOwner::FirstContact\);/let first = false;/'
@@ -1062,10 +1109,6 @@ mutations() {
     mut sync/session "відмова 16 KiB не лічиться" 's/self\.stats\.k16_declined \+= 1;\n//'
     mut sync/session "лічиться не лише 16 KiB" 's/if bundle\.size_class\(\) == SizeClass::K16 \{/if bundle.size_class() != SizeClass::K1 {/'
     mut sync/session "підтвердження без межі" 's/if header\.is_ack && !self\.bundles\.admit_ack_bundle\(\) \{/if false {/'
-    mut sync/session "канал без доказу роботи" 's/if item\.bundle\.kind\(\) != Kind::Channel \{/if true {/'
-    mut sync/session "доказ роботи без межі" 's/if !self\.bundles\.admit_pow\(\) \{/if false {/'
-    mut sync/session "неправильний доказ роботи проходить" 's/if valid \{\n\s+self\.push_batch\(item\);/if true {\n            self.push_batch(item);/'
-    mut sync/session "неправильний доказ без порушення" 's/self\.refuse\(transfer_id, DeclineReason::Invalid\);\n\s+self\.add_violations\(1\);\n\s+\}\n\s+\}/self.refuse(transfer_id, DeclineReason::Invalid);\n        }\n    }/'
     mut sync/session "перехід не лічиться" 's/bundle\.increment_hops\(\);//'
     mut sync/session "частина Low" 's/const LOW_CHUNK_LEN: usize = 4_088;/const LOW_CHUNK_LEN: usize = 4_087;/'
     mut sync/session "частина High" 's/Self::High => MAX_PLAINTEXT - CHUNK_HEADER_LEN,/Self::High => MAX_PLAINTEXT - CHUNK_HEADER_LEN - 1,/'
@@ -1093,7 +1136,7 @@ mutations() {
     mut sync/session "оцінки не відпускають сканування" 's/(Event::ProphetReceived\(estimates\)\);)\n\s+if let Some\(filter\) = self\.outbound\.relay_waiting\.take\(\) \{\n\s+self\.push_relay_scan\(filter\);\n\s+\}/$1/'
     mut sync/session "Done не відпускає сканування" 's/(сканування не чекає \(ADR-0051\)\.)\n\s+if let Some\(filter\) = self\.outbound\.relay_waiting\.take\(\) \{\n\s+self\.push_relay_scan\(filter\);\n\s+\}/$1/'
     mut sync/session "стан сесії завжди обмін" 's/pub const fn stage\(&self\) -> Stage \{\n\s+self\.stage/pub const fn stage(\&self) -> Stage {\n        Stage::Exchange/'
-    mut sync/session "квота bundle чужого для контакту" 's/self\.bundles = BundleQuota::new\(node\.is_some\(\), self\.class\.pow_checks\(\)\);/self.bundles = BundleQuota::new(false, self.class.pow_checks());/'
+    mut sync/session "квота bundle чужого для контакту" 's/self\.bundles = BundleQuota::new\(node\.is_some\(\)\);/self.bundles = BundleQuota::new(false);/'
 
     # qrier-sync, зупинка 3: команди.
     mut sync/command "скан лишає старші" 's/newest\.pop_front\(\);\n(\s+\}\n\s+newest\.push_back)/newest.pop_back();\n$1/'
@@ -1123,7 +1166,6 @@ mutations() {
     mut sync/command "лінк із команди не передається" 's/peer_is_contact,\n\s+link,\n\s+\};/peer_is_contact,\n                link: LinkClass::High,\n            };\n            let _ = link;/'
     mut sync/command "пріоритет не від політики" 's/priority: policy\.priority_of\(&item\.bundle, item\.from_contact\),/priority: 3,/'
     mut sync/command "контакт не доходить до пріоритету" 's/policy\.priority_of\(&item\.bundle, item\.from_contact\)/policy.priority_of(\&item.bundle, false)/'
-    mut sync/command "доказ роботи без перевірки" 's/valid: bundle\.verify_pow\(policy\.pow_params\(\)\)\.is_ok\(\),/valid: true,/'
     mut sync/command "копії не записуються" 's/None => store\.set_copies_batch\(&items\)\?,/None => {}/'
     mut sync/command "пакет лише перший" 's/store\.accept_batch\(&incoming, now\)\?/store.accept_batch(\&incoming[..1], now)?/'
     mut sync/command "мітка peer не передається" 's/source,\n\s+\}\)/source: PeerLabel([0; 16]),\n                })/'
@@ -1136,8 +1178,6 @@ mutations() {
     mut sync/quota "Initiation 9" 's/pub const INITIATIONS: u32 = 8;/pub const INITIATIONS: u32 = 9;/'
     mut sync/quota "підтвердження контакту як чужого" 's/ack_bundle_limit: if contact \{\n\s+CONTACT_PROOFS/ack_bundle_limit: if contact {\n                STRANGER_PROOFS/'
     mut sync/quota "підтвердження межа включно" 's/self\.ack_bundles >= self\.ack_bundle_limit/self.ack_bundles > self.ack_bundle_limit/'
-    mut sync/quota "доказ роботи Low 9" 's/pub const POW_CHECKS_LOW: u32 = 8;/pub const POW_CHECKS_LOW: u32 = 9;/'
-    mut sync/quota "доказ роботи High 65" 's/pub const POW_CHECKS_HIGH: u32 = 64;/pub const POW_CHECKS_HIGH: u32 = 65;/'
     mut sync/quota "межа варіантів включно" 's/if variants >= self\.variants_limit \|\| tags/if variants > self.variants_limit || tags/'
     mut sync/quota "межа тега включно" 's/\|\| tags >= self\.tag_limit \{/|| tags > self.tag_limit {/'
     mut sync/quota "контакт із межами чужого: варіанти" 's/variants_limit: if contact \{\n\s+CONTACT_VARIANTS/variants_limit: if contact {\n                STRANGER_VARIANTS/'
@@ -1289,7 +1329,6 @@ mutations() {
     mut router/decide "підказка без часу створення" 's/\.contact_of\(&bundle\.route_hint\(\), bundle\.created_at\(\)\)/.contact_of(\&bundle.route_hint(), 0)/'
     mut router/decide "заголовок піднімає пріоритет" 's/local\.max\(bundle\.priority\(\)\.min\(MAX_PRIORITY\)\)/local.min(bundle.priority().min(MAX_PRIORITY))/'
     mut router/decide "заголовок не важить" 's/local\.max\(bundle\.priority\(\)\.min\(MAX_PRIORITY\)\)/local/'
-    mut router/decide "доказ роботи сталий" 's/fn pow_params\(&self\) -> PowParams \{\n\s+self\.pow/fn pow_params(\&self) -> PowParams {\n        PowParams { mem_kib: 16, ..self.pow }/'
     # qrier-cli: параметри прогону доходять до bundle.
     mut core/node "L власних не з параметра" 's/copies: self\.params\.direct_copies,/copies: 8,/'
     mut core/node "TTL власних не з параметра" 's/ttl: self\.params\.direct_ttl,/ttl: 604_800,/'
@@ -1302,7 +1341,7 @@ mutations() {
     mut core/node "старіша сесія" 's/\.iter\(\)\n\s+\.rev\(\)\n(\s+)\.find/.iter()\n$1.find/'
     mut core/node "тег першого контакту завжди" 's/let dest_tag = if session\.awaiting_reply\(\) \{/let dest_tag = if true {/'
     mut core/node "тег сесії завжди" 's/let dest_tag = if session\.awaiting_reply\(\) \{/let dest_tag = if false {/'
-    mut core/node "без підказки" 's/route_hint: spec\.contact_key\.map\(\|key\| key\.route_hint\(epoch\)\),/route_hint: None,/'
+    mut core/node "без підказки" 's/route_hint: spec\.contact_key\.map\(\|keys\| keys\.route\.route_hint\(epoch\)\),/route_hint: None,/'
     mut core/node "пріоритет заголовка найнижчий" 's/priority: 0,\n(\s+)size_class: class,/priority: 3,\n$1size_class: class,/'
     mut core/node "лише найбільший клас" 's/for class in \[SizeClass::K1, SizeClass::K4, SizeClass::K16, SizeClass::K64\]/for class in [SizeClass::K64]/'
     mut core/node "прострочена картка дає ключ" 's/if let Ok\(verified\) = card\.verify\(now\)/if let Ok(verified) = card.clone().verify(0)/'
@@ -1315,7 +1354,7 @@ mutations() {
     mut core/node "форма тексту не перевіряється" 's/message::decode\(inner\)\.ok_or\(NodeError::Malformed\)\?/message::decode(inner).unwrap_or((1, 0, b""))/'
     mut core/node "невідомий текст валить зустріч" 's/\| NodeError::Malformed\n(\s+)\| NodeError::Store\(/| NodeError::Store(/'
     mut core/node "тег сесії навпаки" 's/if session\.recv_tag_key\(\)\.dest_tag\(epoch\) != tag \{/if session.recv_tag_key().dest_tag(epoch) == tag {/'
-    mut core/node "тег першого контакту навпаки" 's/if self\.first_contact\.dest_tag\(epoch\) != tag \{/if self.first_contact.dest_tag(epoch) == tag {/'
+    mut core/node "тег першого контакту навпаки" 's/\.find\(\|\(_, key\)\| key\.dest_tag\(epoch\) == tag\)/.find(|(_, key)| key.dest_tag(epoch) != tag)/'
     mut core/node "тег за часом зустрічі" 's/let epoch = Epoch::from_unix\(bundle\.created_at\(\)\);/let epoch = Epoch::from_unix(now);/'
     mut core/node "мітка з ключа лінка" 's/PeerLabel\(self\.ephemeral\)/{ let mut label = [0u8; 16]; label.copy_from_slice(\&self.link_key.public()[..16]); PeerLabel(label) }/'
     mut core/node "мітка без ротації" 's/self\.ephemeral = random_label\(rng\);\n//'
@@ -1351,7 +1390,7 @@ mutations() {
     mut core/node "транзитивне від одиниці" 's/on_transitive\(old, p_peer, p_peer_dest/on_transitive(old, 1.0, p_peer_dest/'
     mut core/node "оцінки співрозмовника не діють" 's/meeting\.policy\.set_peer_estimates\(estimates\);\n//'
     mut core/node "власні оцінки не оновлюються" 's/meeting\n\s+\.policy\n\s+\.set_own_estimates\(self\.own_estimates\(now\)/drop(\&meeting.policy);\n        drop(self.own_estimates(now)/'
-    mut core/node "підказки порожні" 's/MeetingPolicy::new\(\n(\s+)self\.hints\.clone\(\),/MeetingPolicy::new(\n$1Hints::default(),/'
+    mut core/node "підказки порожні" 's/MeetingPolicy::new\(self\.hints\.clone\(\), /MeetingPolicy::new(Hints::default(), /'
     # qrier-cli: текст повідомлення.
     mut core/message "поля тексту переставлено" 's/u64::from_le_bytes\(\*lamport\),\n(\s+)u64::from_le_bytes\(\*sent_at\),/u64::from_le_bytes(*sent_at),\n$1u64::from_le_bytes(*lamport),/'
     mut core/message "lamport у BE" 's/out\.extend_from_slice\(&lamport\.to_le_bytes\(\)\);/out.extend_from_slice(\&lamport.to_be_bytes());/'
@@ -1402,20 +1441,25 @@ mutations() {
     mut core/card "межа довжини не діє" 's/if len > MAX_CARD_LEN \|\| len != body\.len\(\) \{/if len != body.len() {/'
     mut core/card "версія файла не пишеться" 's/    out\.push\(VERSION\);\n/    out.push(0);\n/'
     # Відбиток node_id із шести слів BIP-39 (ADR-0075).
-    mut core/fingerprint "біти з молодшого кінця" 's/let shift = 128 - BITS_PER_WORD \* \(position as u32 \+ 1\);/let shift = BITS_PER_WORD * position as u32;/'
-    mut core/fingerprint "маска 10 бітів" 's/& 0x7ff/\& 0x3ff/'
+    mut core/fingerprint "біти з молодшого кінця" 's/let set = bits\[at \/ 8\] >> \(7 - at % 8\) & 1;/let set = bits[at \/ 8] >> (at % 8) \& 1;/'
+    mut core/fingerprint "слово з 10 бітів" 's/for bit in 0\.\.BITS_PER_WORD as usize \{\n(\s+let at)/for bit in 0..BITS_PER_WORD as usize - 1 {\n$1/'
     mut core/fingerprint "скорочення з трьох літер" 's/lower\.len\(\) >= 4/lower.len() >= 3/'
     mut core/fingerprint "регістр важить" 's/let lower = text\.to_ascii_lowercase\(\);/let lower = text.to_owned();/'
     mut core/fingerprint "кількість слів не перевіряється" 's/if words\.len\(\) != WORDS \{/if false {/'
-    mut core/fingerprint "будь-який відбиток збігається" 's/\*self == Self::of\(node\)/true/'
-    mut core/api "власний відбиток чужого вузла" 's/Fingerprint::of\(&self\.node_id\)/Fingerprint::of(\&NodeId::from_bytes([0; 32]))/'
+    mut core/fingerprint "памʼять останнього не зважає на node_id" 's/&& last == \*node\n(\s+\{\n\s+return Ok\(fingerprint\);)/\&\& true\n$1/'
+    mut core/fingerprint "новіший запит не скасовує очікування" 's/if \*WANTED\.lock\(\)\.unwrap_or_else\(PoisonError::into_inner\) != Some\(\*node\) \{/if false {/'
+    mut core/fingerprint "to_bits з молодшого кінця" 's/if index >> \(BITS_PER_WORD as usize - 1 - bit\) & 1 == 1 \{/if index >> bit \& 1 == 1 {/'
+    mut core/api "власний відбиток чужого вузла" 's/let node = self\.node_id;\n(\s+if let Some\(stored\) = self\.stored_fingerprint\(node\))/let node = NodeId::from_bytes([0; 32]);\n$1/'
+    mut core/api "контакт отримує чужий відбиток" 's/let fingerprint = Self::fingerprint\(card\.node_id\(\)\)\.await\?;/let fingerprint = Self::fingerprint(NodeId::from_bytes([0; 32])).await?;/'
+    mut core/api "відбиток запиту не записується" 's/if let Some\(fingerprint\) = computed \{/if let Some(fingerprint) = computed.filter(|_| false) {/'
 
     # qrier-core: профілі normal/duress/nuke (ADR-0072).
     mut core/profile "короткий PIN приймається" 's/if pin\.len\(\) < MIN_PIN_LEN \{/if pin.len() < 1 {/'
-    mut core/profile "перервана заміна без особи" 's/            if store\.identity\(\)\?\.is_none\(\) \{\n                \/\/ Збій між `take_spare` і особою під час заміни: перше відкриття її доробляє\.\n                provision\(&mut store, rng\)\?;\n            \}\n//'
+    mut core/profile "перервана заміна без особи" 's/            if store\.identity\(\)\?\.is_none\(\) \{\n[^\n]*\n                provision_with_fingerprint\(&mut store, rng\)\?;\n            \}\n//'
     mut core/profile "перервана заміна не доробляється" 's/            match dir\.take_spare\(session\.claim\(\), session\.profile_key\(\), rng\) \{/            match Err::<(), StoreError>(StoreError::NoProfile) {/'
     mut core/profile "заміна без підготовки файла" 's/    dir\.take_spare\(&claim, &key, rng\)\?;\n//'
-    mut core/profile "особа нового профілю не створюється під час заміни" 's/    let mut store = dir\.open_store\(&key, Limits::default\(\), 0\)\?;\n    if store\.identity\(\)\?\.is_none\(\) \{\n        provision\(&mut store, rng\)\?;\n    \}\n/    let store = dir.open_store(\&key, Limits::default(), 0)?;\n/'
+    mut core/profile "особа нового профілю не створюється під час заміни" 's/    let mut store = dir\.open_store\(&key, Limits::default\(\), 0\)\?;\n    if store\.identity\(\)\?\.is_none\(\) \{\n        provision_with_fingerprint\(&mut store, rng\)\?;\n    \}\n/    let store = dir.open_store(\&key, Limits::default(), 0)?;\n/'
+    mut core/profile "свій відбиток не записується" 's/    store\.set_fingerprint\(&node_id, &own\.to_bits\(\)\)\?;/    let _ = own;/'
     mut core/profile "дія не прив.язана до відкритого профілю" 's/open_slot\.is_some_and\(\|slot\| slot != session\.slot\(\)\)/open_slot.is_some_and(|_| false)/'
     mut core/profile "дія з сесії Nuke" 's/if session\.kind\(\) != SlotKind::Profile \|\| open_slot/if open_slot/'
     mut core/profile "ключ першого контакту з keystore" 's/                first_contact_key\(keys\.pepper\(\), session\.profile_key\(\)\),/                TagKey::from_bytes(keys.first_contact()),/'
@@ -1433,16 +1477,19 @@ mutations() {
     mut core/run "взаємно знову дає коротку форму" 's/Ok\(if marks\.heard \{/Ok(if marks.mutual || marks.heard {/'
     mut core/run "доставка не позначається" 's/    node\.store_mut\(\)\.mark_delivered\(&report\.own_acked, now\)\?;\n//'
     mut core/run "позначка heard не ставиться" 's/            marks\.heard = true;\n            node\.store_mut\(\)\.set_contact_marks\(&from, marks\)\?;/            let _ = marks;/'
-    mut core/run "позначка mutual не ставиться" 's/                    marks\.mutual = true;\n                    node\.store_mut\(\)\.set_contact_marks\(&id, marks\)\?;/                    let _ = marks;/'
+    mut core/run "позначка mutual не ставиться" 's/marks\.mutual \|= mutual;/let _ = mutual;/'
     mut core/run "співрозмовник лише за ephemeral_id" 's/if peers\.seen\.insert\(\(index, ephemeral\), addr\)\.is_none\(\)/if peers.seen.insert((0, ephemeral), addr).is_none()/'
     # qrier-core: запити від незнайомих (ADR-0085).
     mut core/node "запиту можна надіслати" 's/        if self\.store\.is_request\(peer\)\? \{\n            return Err\(NodeError::PendingRequest\);/        if false {\n            return Err(NodeError::PendingRequest);/'
     mut core/run "будь-хто відкривається як запит" 's/    if node\.store\(\)\.is_request\(with\)\? \{\n        Ok\(\(\)\)/    if true {\n        Ok(())/'
     mut core/run "контакти без прийнятих запитів" 's/    ids\.extend\(node\.store\(\)\.accepted\(\)\?\);\n//'
-    mut core/run "відбиток запиту не того вузла" 's/fingerprint: Fingerprint::of\(&request\.node_id\),/fingerprint: Fingerprint::of(\&NodeId::from_bytes([0; 32])),/'
+    mut core/run "відбиток запиту не того вузла" 's/fingerprint: stored_fingerprint\(node, &request\.node_id\)\?,/fingerprint: stored_fingerprint(node, \&NodeId::from_bytes([0; 32]))?,/'
+    mut core/run "відбиток записується для будь-кого" 's/if \*id != node\.node_id\(\) && !store\.is_contact\(id\)\? && !store\.is_request\(id\)\? \{/if false {/'
+    mut core/run "контакт без відбитка" 's/node\.store_mut\(\)\n\s+\.set_fingerprint\(&id, &fingerprint\.to_bits\(\)\)\?;/let _ = \&fingerprint;/'
+    mut core/run "контакти без збереженого відбитка" 's/fingerprint: stored_fingerprint\(node, &node_id\)\?,/fingerprint: None,/'
     mut core/node "відмова запиту обриває зустріч" 's/\n\s+\| StoreError::Refused\(_\),//'
-    mut core/node "нерозкрите перше повідомлення не пам'ятається" 's/        let Ok\(first\) = FirstMessage::open\(bundle\.payload\(\), &self\.first_contact\) else \{\n            self\.store\.remember_refused\(bundle, now\)\?;/        let Ok(first) = FirstMessage::open(bundle.payload(), \&self.first_contact) else {/'
-    mut core/node "відкинуте перше повідомлення не пам'ятається" 's/        if delivery\.is_none\(\) \{\n            self\.store\.remember_refused\(bundle, now\)\?;\n        \}/        if delivery.is_none() {}/'
+    mut core/node "нерозкрите перше повідомлення не памʼятається" 's/(let Ok\(first\) = FirstMessage::open\(bundle\.payload\(\), &key\) else \{)\n\s+self\.store\.remember_refused\(bundle, now\)\?;/$1/'
+    mut core/node "відкинуте перше повідомлення не памʼятається" 's/None => self\.store\.remember_refused\(bundle, now\)\?,/None => {}/'
     mut core/node "приймається не запит" 's/(pub fn accept_request\(&mut self, peer: &NodeId, now: u64\) -> Result<\(\), NodeError> \{\n)        if !self\.store\.is_request\(peer\)\? \{\n            return Err\(NodeError::NoRequest\);\n        \}\n/$1/'
     mut core/node "відхиляється не запит" 's/(pub fn decline_request\(&mut self, peer: &NodeId, now: u64\) -> Result<\(\), NodeError> \{\n)        if !self\.store\.is_request\(peer\)\? \{\n            return Err\(NodeError::NoRequest\);\n        \}\n/$1/'
     # Життєвий цикл профілю переїхав із qrier-desktop (гілка core-session); перші п'ять — колишні desktop/app.
@@ -1491,7 +1538,8 @@ mutations() {
     mut ffi/node "відкриття не в журналі" 's/kind: DiagnosticKind::Opened,/kind: DiagnosticKind::Locked,/'
     mut ffi/node "рівень Keystore не з Kotlin" 's/KeystoreState::Ready\(Kind::AndroidKeystore\) => self\.vault_info\(\)\.await,/KeystoreState::Ready(Kind::AndroidKeystore) => VaultInfo {\n                level: VaultLevel::Tee,\n                note: None,\n            },/'
     mut ffi/node "строк картки будь-який" 's/if !CARD_DAYS\.contains\(&days\) \{/if false {/'
-    mut ffi/node "позначка звірення губиться" 's/            if verified \{/            if false {/'
+    mut ffi/node "відбиток картки не той" 's/fingerprint: words\(&Core::fingerprint\(node\)\.await\?\),/fingerprint: words(\&Core::fingerprint(qrier_core::NodeId::from_bytes([0; 32])).await?),/'
+    mut ffi/node "відбиток запиту порожній" 's/Ok\(words_of\(\n\s+shared\.core\(\)\.await\?\.core\.request_fingerprint\(node\)\.await\?,\n\s+\)\)/{ let _ = (\&shared, node); Ok(Vec::new()) }/'
     mut ffi/node "порожній текст надсилається" 's/if text\.trim\(\)\.is_empty\(\) \|\| text\.len\(\) > MAX_TEXT_BYTES \{/if text.len() > MAX_TEXT_BYTES {/'
     mut ffi/node "пасивний режим навпаки" 's/let presence = if passive \{/let presence = if !passive {/'
     mut ffi/node "вузли поруч без події" 's/                event_sink\.on_event\(NodeEvent::NearbyChanged\);\n//'
@@ -1577,8 +1625,8 @@ mutations() {
     mut core/session "невдале розблокування лишає слід" 's/            \/\/ І після відмови: невдала спроба теж не має лишати слідів у мітках каталогу\.\n            config\.freeze_data_dir\(\);\n//'
     mut core/session "зміна PIN не заморожує" 's/            config\.freeze_data_dir\(\);\n            done\.map_err/            done.map_err/'
     mut core/session "зміна PIN видає зайнятий" 's/                \/\/ Зайнятий PIN тощо — не має відрізнятися від неправильного \(питання власнику, ADR-0101\)\.\n                _ => SessionError::WrongPin,/                _ => SessionError::Other("зайнятий".into()),/'
-    mut prekey "картка v2 підписується в домені v1" 's/        if route_hint_key\.is_some\(\) \{\n            SigDomain::PreKeyBundleV2/        if route_hint_key.is_some() {\n            SigDomain::PreKeyBundle/'
-    mut prekey "route_hint v2 — з ключа першого контакту" 's/TagKey::from_bytes\(\s*self\.0\s*\.route_hint_key\s*\.as_ref\(\)\s*\.unwrap_or\(&self\.0\.first_contact_tag_key\),?\s*\)/TagKey::from_bytes(\&self.0.first_contact_tag_key)/'
+    mut prekey "картка підписується в іншому домені" 's/identity\.sign\(SigDomain::PreKeyBundle, &signed, rng\)/identity.sign(SigDomain::GroupOp, \&signed, rng)/'
+    mut prekey "route_hint з ключа першого контакту" 's/TagKey::from_bytes\(&self\.0\.route_hint_key\)/TagKey::from_bytes(\&self.0.first_contact_tag_key)/'
     mut prekey "витіснення не прибирає pre-key з пулу" 's/        self\.one_time\.remove\(&id\)\.is_some\(\)/        self.one_time.contains_key(\&id)/'
     mut store/cards "номер картки повторюється" 's/\[next\.checked_add\(1\)\.ok_or\(StoreError::Corrupt\)\?\]/[next]/'
     mut store/cards "витісняється найновіша" 's/for \(idx, prekey_id\) in &open\[\.\.excess\]/for (idx, prekey_id) in \&open[open.len() - excess..]/'
@@ -1641,8 +1689,8 @@ mutations() {
     mut lan/subnet "правило: IPv4 в IPv6 не зводиться" 's/    let ip = addr\.ip\(\)\.to_canonical\(\);\n    let usable/    let ip = addr.ip();\n    let usable/'
     mut lan/subnet "інтерфейси: петлеві беруться" 's/\.filter\(\|interface\| !interface\.loopback && /.filter(|interface| /'
     mut lan/subnet "інтерфейси: point-to-point беруться" 's/!interface\.point_to_point && //'
-    mut lan/subnet "інтерфейси: вимкнені беруться" 's/ && !interface\.down\)/)/'
-    mut lan/subnet "інтерфейси: повтори лишаються" 's/    list\.sort\(\);\n    list\.dedup\(\);\n    list\n\}\n\n\/\/\/ `fe80/    list\n}\n\n\/\/\/ `fe80/'
+    mut lan/subnet "інтерфейси: вимкнені беруться" 's/ && !interface\.down \{/ {/'
+    mut lan/subnet "інтерфейси: повтори лишаються" 's/\n\s+list\.dedup\(\);//'
     mut lan/subnet "спільні: повтори лишаються" 's/        list\.sort\(\);\n        list\.dedup\(\);\n        \*self/        *self/'
     mut lan/subnet "спільні: зміна не діє" 's/        \*self\.networks\.lock\(\)\.unwrap_or_else\(PoisonError::into_inner\) = list;/        let _ = list;/'
     mut lan/hops "межа: IPv4 не ставиться" 's/    \} else \{\n        socket\.set_ttl_v4\(HOPS\)\?;\n    \}/    }/'
@@ -1651,10 +1699,10 @@ mutations() {
     mut lan/hops "межа: два кроки" 's/pub const HOPS: u32 = 1;/pub const HOPS: u32 = 2;/'
     mut lan/lib "слухач без межі" 's/            hops::limit\(&listener, listener\.local_addr\(\)\?\.is_ipv6\(\)\)\?;\n//'
     mut lan/lib "вихідний без межі" 's/    hops::limit\(&tcp, socket\.is_ipv6\(\)\)\?;\n//'
-    mut lan/lib "вхідні з-поза підмережі" 's/        if verdict\(&from, &self\.networks\.networks\(\), self\.loopback\) != Verdict::Allowed \{\n            return None;\n        \}\n//'
-    mut lan/lib "анонс: адреси з-поза підмережі беруться" 's/                \.filter\(\|socket\| match verdict\(socket, &networks, self\.loopback\) \{\n                    Verdict::Allowed => true,/                .filter(|socket| match verdict(socket, \&networks, self.loopback) {\n                    Verdict::Allowed | Verdict::Outside => true,/'
+    mut lan/lib "вхідні з-поза підмережі" 's/        if judge\(&from, &self\.networks\.rules\(\), self\.loopback\) != Verdict::Allowed \{\n            return None;\n        \}\n//'
+    mut lan/lib "анонс: адреси з-поза підмережі беруться" 's/(\.filter\(\|socket\| match judge\(socket, &rules, self\.loopback\) \{\n\s+)Verdict::Allowed => true,/$1Verdict::Allowed | Verdict::Outside => true,/'
     mut lan/lib "анонс: поза підмережею мовчки" 's/            return outside\.then_some\(TransportEvent::PeerOutside \{ ephemeral \}\);/            return None;/'
-    mut lan/lib "з.єднання з-поза підмережі" 's/                \.filter\(\|socket\| match verdict\(socket, &networks, loopback\) \{\n                    Verdict::Allowed => true,/                .filter(|socket| match verdict(socket, \&networks, loopback) {\n                    Verdict::Allowed | Verdict::Outside => true,/'
+    mut lan/lib "зʼєднання з-поза підмережі" 's/(\.filter\(\|socket\| match judge\(socket, &rules, loopback\) \{\n\s+)Verdict::Allowed => true,/$1Verdict::Allowed | Verdict::Outside => true,/'
     mut lan/lib "причина: правило як «немає адреси»" 's/                    TransportError::OutsideSubnet\n/                    TransportError::NoAddress\n/'
     mut lan/lib "причина: тайм-аут як відмова" 's/            Err\(if timed_out == rounds \{/            Err(if false {/'
     mut lan/lib "петлеві з анонсу беруться" 's/                \.filter\(\|ip\| !ip\.to_ip_addr\(\)\.to_canonical\(\)\.is_loopback\(\)\)\n//'
@@ -1695,7 +1743,9 @@ mutations() {
     mut store/inbox "запис за іншим номером" 's/FROM inbox WHERE mid = \?1",/FROM inbox WHERE mid != ?1",/'
     mut store/profile "поступ не повідомляється" 's/        written\(count\);\n//'
     mut store/profile "профіль за каталогом" 's/        path\.join\(SLOTS_NAME\)\.is_file\(\)\n    \}/        path.is_dir()\n    }/'
-    mut store/store "відсутній другий файл не пропускається" 's/        && other\.exists\(\)\n/        \&\& true\n/'
+    mut store/times "відсутній другий файл не пропускається" 's/\.filter\(\|path\| path\.exists\(\)\)/.filter(|_path| true)/'
+    mut store/fingerprints "відбиток не замінюється" 's/ON CONFLICT \(node_id\) DO UPDATE SET bits = excluded\.bits/ON CONFLICT (node_id) DO NOTHING/'
+    mut store/requests "відхилення лишає відбиток" 's/\n\s+tx\.execute\("DELETE FROM fingerprints WHERE node_id = \?1", \[key\]\)\?;//'
 
     mut core/run "у кур.єрів за будь-якої кількості" 's/Some\(copies\) if copies < node\.params\(\)\.direct_copies => SentState::WithCouriers,/Some(copies) if copies < 1 => SentState::WithCouriers,/'
     mut core/run "TTL лише за очищенням" 's/    if now >= entry\.sent_at\.saturating_add\(ttl\) \{/    if false {/'
@@ -1726,7 +1776,7 @@ mutations() {
     mut desktop/app "текст без межі" 's/text\.trim\(\)\.is_empty\(\) \|\| text\.len\(\) > MAX_TEXT_BYTES/text.trim().is_empty()/'
     mut desktop/app "порожній текст надсилається" 's/text\.trim\(\)\.is_empty\(\) \|\| text\.len\(\) > MAX_TEXT_BYTES/text.len() > MAX_TEXT_BYTES/'
     mut desktop/app "мітка не перевіряється до додавання" 's/        qrier_core::normalize_label\(&label\)\.map_err\(\|_\| Failure::Label\)\?;\n//'
-    mut desktop/app "картка без позначки звірення" 's/        if verified \{/        if false {/'
+    mut desktop/app "відбиток запиту порожній" 's/Ok\(words_of\(open\.core\.request_fingerprint\(node\)\.await\?\)\)/{ let _ = (\&open, node); Ok(Vec::new()) }/'
     mut desktop/nearby "межа нещодавніх не діє" 's/        if self\.recent\.len\(\) > RECENT \{/        if false {/'
     mut desktop/nearby "роль переставлено" 's/initiator: \*role == qrier_core::run::SyncRole::Initiator,/initiator: *role != qrier_core::run::SyncRole::Initiator,/'
     mut desktop/nearby "збої з.єднання не лічаться" 's/self\.connect_failures = self\.connect_failures\.saturating_add\(1\);/let _ = self.connect_failures;/'
@@ -1755,7 +1805,9 @@ mutations() {
     mut desktop/ui/state "порожній текст надсилається з інтерфейсу" 's/            && !draft\.trim\(\)\.is_empty\(\)\n//'
     mut desktop/ui/state "статус повертається назад" 's/\*current = format::later_status\(\*current, status\);/*current = status;/'
     mut desktop/ui/state "чужа розмова на екрані" 's/                    if self\.main\.selected\.as_ref\(\) == Some\(&node\) \{\n                        self\.main\.history = history;/                    if true {\n                        self.main.history = history;/'
-    mut desktop/ui/state "прострочену картку додано" 's/            Some\(preview\) if !preview\.card\.expired => \{/            Some(preview) => {/'
+    mut desktop/ui/state "прострочену картку додано" 's/Some\(preview\) if !preview\.card\.expired && preview\.verified => \{/Some(preview) if preview.verified => {/'
+    mut desktop/ui/state "відбиток запиту не просять" 's/request\.node_id == node && request\.fingerprint\.is_empty\(\)/request.node_id == node \&\& false/'
+    mut desktop/ui/state "порожня відповідь затирає відбиток" 's/if !words\.is_empty\(\)\n(\s+&& let Some\(request\))/if true\n$1/'
     mut desktop/ui/state "зупинка вузла не блокує" 's/                self\.banner = Some\(message\);\n                self\.lock\(\)/                self.banner = Some(message);\n                Vec::new()/'
     mut desktop/ui/state "відкриття двічі читає все" 's/        if was_unlocked \{\n            return Vec::new\(\);/        if false {\n            return Vec::new();/'
     mut desktop/ui/state "блокування лишає вікно" 's/            self\.main = Main::default\(\);\n//'
@@ -1817,6 +1869,7 @@ prepare_tree() {
     export CARGO_TARGET_DIR="$TARGET_ROOT/$WORKER"
     TEST_TMP="$MUTATION_TMP/$WORKER"
     INDEX=0
+    PICK=0
 }
 
 # Контрольний прогін без мутацій, у тих самих умовах. Тест, близький до таймауту, дав би хибне
@@ -1863,24 +1916,120 @@ worker() {
         for crate in $CRATES; do
             build_tests "$crate" || note "прогрів worker=$WORKER: $crate не зібрався"
         done
+        WARM_KIB="$(du -sk "$CARGO_TARGET_DIR" 2> /dev/null | cut -f1)"
     fi
-    note "прогрів worker=$WORKER $((SECONDS - start))s"
+    note "прогрів worker=$WORKER $((SECONDS - start))s target=$((${WARM_KIB:-0} / 1024))МіБ"
     mutations
 }
+
+# Продовження прогону (рішення власника 2026-11-26): MUTATION_RESUME — файл результату попереднього
+# прогону, повний або dist/mutation-partial.txt перерваного. Ключ — «модуль|назва» (у списку унікальний).
+# - Той самий commit: переносяться всі кінцеві стани (caught, kat-only, survived, nocompile, notapplied);
+#   виконуються stopped і ті, яких у файлі немає.
+# - Інший commit — лише з явним MUTATION_RESUME_COMMIT, що збігається з commit файлу, і лише якщо від
+#   нього в crates/ рядки тільки додано (нові тести не скасовують виявлення). Тоді переноситься лише
+#   caught, а мутації, рядок яких у цьому списку змінився між commit, виконуються знову.
+# Незакомічені зміни в crates/ продовження не допускають.
+declare -A KEEP=()
+RESUME_NOTE=""
+load_resume() {
+    local from="$1" old_commit line module state name count tests keep_states key added
+    local -A relisted=()
+    if [ ! -f "$from" ]; then
+        echo "MUTATION_RESUME: файлу $from немає" >&2
+        return 1
+    fi
+    old_commit="$(sed -n 's/^# commit=\([0-9a-f]*\).*/\1/p' "$from" | head -1)"
+    if [ -z "$old_commit" ]; then
+        echo "MUTATION_RESUME: у $from немає рядка «# commit=»" >&2
+        return 1
+    fi
+    if [ "$DIRTY" -ne 0 ]; then
+        echo "MUTATION_RESUME: у crates/ є незакомічені зміни ($DIRTY файлів), продовження не допускається" >&2
+        return 1
+    fi
+    keep_states='^(caught|kat-only|survived|nocompile|notapplied)$'
+    if [ "$old_commit" != "$COMMIT" ]; then
+        if [ -z "${MUTATION_RESUME_COMMIT:-}" ] || [ "${#MUTATION_RESUME_COMMIT}" -lt 7 ] || [[ "$old_commit" != "$MUTATION_RESUME_COMMIT"* ]]; then
+            echo "MUTATION_RESUME: файл зроблено на $old_commit, а зараз $COMMIT; щоб усе ж продовжити, задайте MUTATION_RESUME_COMMIT=${old_commit:0:7}" >&2
+            return 1
+        fi
+        if ! git -c safe.directory='*' cat-file -e "$old_commit^{commit}" 2> /dev/null; then
+            echo "MUTATION_RESUME: commit $old_commit не знайдено в репозиторії" >&2
+            return 1
+        fi
+        local removed
+        removed="$(git -c safe.directory='*' diff --numstat "$old_commit" HEAD -- crates | awk '$2 != 0 { print $3 }')"
+        if [ -n "$removed" ]; then
+            echo "MUTATION_RESUME: від $old_commit у crates/ змінено або видалено рядки, перенесені результати недійсні: $(echo "$removed" | tr '\n' ' ')" >&2
+            return 1
+        fi
+        added="$(git -c safe.directory='*' diff --numstat "$old_commit" HEAD -- crates | awk '{ printf "%s +%s; ", $3, $1 }')"
+        keep_states='^caught$'
+        while IFS= read -r key; do
+            relisted["$key"]=1
+        done < <(git -c safe.directory='*' diff "$old_commit" HEAD -- docs/research/mutation/run.sh \
+            | sed -n 's/^[-+]    mut \([^ ]*\) "\([^"]*\)".*/\1|\2/p' | sed 's/@[^|]*|/|/')
+    fi
+    local kept=0
+    while IFS= read -r line; do
+        [[ "$line" == \#* ]] && continue
+        IFS='|' read -r _ module state name count tests <<< "$line"
+        [ -n "$name" ] || continue
+        key="$module|$name"
+        if [[ "$state" =~ $keep_states ]] && [ -z "${relisted["$key"]+x}" ]; then
+            KEEP["$key"]="$state|$count|$tests"
+            kept=$((kept + 1))
+        fi
+    done < "$from"
+    RESUME_NOTE="продовження з $from (commit=$old_commit): перенесено $kept, стани ${keep_states}, у списку змінено ${#relisted[@]}${added:+, у crates/ додано: $added}"
+}
+
+header() {
+    echo "# мутаційна перевірка"
+    echo "# commit=$COMMIT змінених файлів у crates=$DIRTY rustc=$(rustc --version) таймаут тесту=${TEST_TIMEOUT}s"
+    if [ -n "$RESUME_NOTE" ]; then
+        echo "# $RESUME_NOTE"
+    fi
+    echo "# індекс|модуль|стан|мутація|кількість тестів|тести"
+}
+
+if [ -n "${MUTATION_RESUME:-}" ]; then
+    load_resume "$MUTATION_RESUME" || exit 1
+fi
 
 PLAN=1
 INDEX=0
 SELECTED="$(mutations)"
 PLAN=0
+KEPT_LINES="$(echo "$SELECTED" | sed -n 's/^keep|//p')"
+SELECTED="$(echo "$SELECTED" | sed -n 's/^run|//p')"
 TOTAL="$(echo "$SELECTED" | grep -c .)"
+KEPT="$(echo "$KEPT_LINES" | grep -c .)"
 CRATES="$(echo "$SELECTED" | sort -u)"
-if [ "$TOTAL" -eq 0 ]; then
+if [ "$TOTAL" -eq 0 ] && [ "$KEPT" -eq 0 ]; then
     echo "MUTATION_ONLY не вибрав жодної мутації" >&2
     exit 1
 fi
+# MUTATION_PLAN_ONLY=1: лише показати, скільки мутацій буде виконано й перенесено, нічого не збираючи.
+if [ -n "${MUTATION_PLAN_ONLY:-}" ]; then
+    echo "виконати: $TOTAL, перенести: $KEPT${RESUME_NOTE:+ ($RESUME_NOTE)}"
+    echo "$SELECTED" | grep . | sort | uniq -c
+    exit 0
+fi
 : > "$PROGRESS"
 STARTED=$(date -u +%Y%m%dT%H%M%SZ)
-note "begin всього=$TOTAL commit=$COMMIT змінених=$DIRTY workers=$WORKERS jobs=$JOBS таймаут_тесту=${TEST_TIMEOUT}s результат=$OUT"
+note "begin всього=$TOTAL перенесено=$KEPT commit=$COMMIT змінених=$DIRTY workers=$WORKERS jobs=$JOBS таймаут_тесту=${TEST_TIMEOUT}s результат=$OUT"
+if [ -n "$RESUME_NOTE" ]; then
+    note "$RESUME_NOTE"
+fi
+# Неповний файл результату: заголовок і перенесені рядки зараз, решта — щойно мутацію завершено.
+{
+    header
+    if [ "$KEPT" -gt 0 ]; then
+        echo "$KEPT_LINES"
+    fi
+} > "$PARTIAL"
 # Найбільша зайнята пам'ять каталогу тестів: сталий розмір файлів помножено на кількість тестів.
 mkdir -p "$MUTATION_TMP"
 (
@@ -1896,28 +2045,35 @@ mkdir -p "$MUTATION_TMP"
 SAMPLER=$!
 trap 'kill "$SAMPLER" 2> /dev/null' EXIT
 rm -f "$DISK_STOP"
-if ! disk_ok "мутаційний прогін, мутацій: $TOTAL"; then
-    exit 1
-fi
-if ! (control); then
-    echo "Контрольний прогін не пройшов, див. $PROGRESS" >&2
-    exit 1
+if [ "$TOTAL" -gt 0 ]; then
+    if ! disk_ok "мутаційний прогін, мутацій: $TOTAL"; then
+        exit 1
+    fi
+    if ! (control); then
+        echo "Контрольний прогін не пройшов, див. $PROGRESS" >&2
+        exit 1
+    fi
 fi
 
 {
-    echo "# мутаційна перевірка"
-    echo "# commit=$COMMIT змінених файлів у crates=$DIRTY rustc=$(rustc --version) таймаут тесту=${TEST_TIMEOUT}s"
-    echo "# індекс|модуль|стан|мутація|кількість тестів|тести"
-    for id in $(seq 0 $((WORKERS - 1))); do
-        worker "$id" &
-    done | sort -t'|' -k1,1n
+    header
+    {
+        if [ "$KEPT" -gt 0 ]; then
+            echo "$KEPT_LINES"
+        fi
+        if [ "$TOTAL" -gt 0 ]; then
+            for id in $(seq 0 $((WORKERS - 1))); do
+                worker "$id" &
+            done
+        fi
+    } | sort -t'|' -k1,1n
 } > "$OUT"
 note "finished найбільше_в_пам'яті=$(cat /tmp/mutation-peak 2> /dev/null)МіБ"
 STOPPED=0
 if [ -e "$DISK_STOP" ]; then
     STOPPED=1
-    echo "# ЗУПИНЕНО: мало місця на диску даних Docker (tools/disk-guard.sh); рядки stopped не виконувались" >> "$OUT"
-    note "ЗУПИНЕНО: мало місця на диску; результат неповний"
+    echo "# ЗУПИНЕНО: мало місця на диску даних Docker (tools/disk-guard.sh); рядки stopped не виконувались; продовження: just mutation-resume $OUT" >> "$OUT"
+    note "ЗУПИНЕНО: мало місця на диску; результат неповний, продовження: just mutation-resume $OUT"
 fi
 
 # Кожен прогін лишає свої файли, навіть проміжний (mutation-testing.md, «Збереження прогонів»).
@@ -1936,8 +2092,8 @@ cp "$PROGRESS" "$PREFIX-$STARTED-run$RUN-progress.txt"
 echo "Збережено: $PREFIX-$STARTED-run$RUN.txt"
 
 echo "Результат: $OUT"
-cut -d'|' -f2,3 "$OUT" | grep -v '^#' | sort | uniq -c
+grep -v '^#' "$OUT" | cut -d'|' -f2,3 | sort | uniq -c
 if [ "$STOPPED" -eq 1 ]; then
-    echo "ЗУПИНЕНО: на диску даних Docker лишилося менше за поріг (tools/disk-guard.sh); прогін неповний, див. $PROGRESS" >&2
+    echo "ЗУПИНЕНО: на диску даних Docker лишилося менше за поріг (tools/disk-guard.sh); прогін неповний, див. $PROGRESS. Звільніть місце й продовжіть: just mutation-resume $OUT" >&2
     exit 2
 fi

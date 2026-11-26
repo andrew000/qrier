@@ -6,6 +6,7 @@ mod common;
 use common::{NOW, TempDir, TestRng};
 use qrier_core::NodeParams;
 use qrier_core::card;
+use qrier_core::fingerprint;
 use qrier_core::profile::{self, CoreError, Opened, Size};
 use qrier_crypto::pin_slots::MIN_MEM_KIB;
 use qrier_crypto::{NodeId, SlotKind, SlotParams};
@@ -125,6 +126,25 @@ fn a_second_profile_has_its_own_identity_and_the_same_rights() {
     assert_ne!(replaced, first, "перший профіль замінено новим");
     assert!(matches!(s.open("111111"), Err(CoreError::WrongPin)));
     assert_eq!(s.node_id("999999"), second);
+}
+
+/// Свій відбиток рахується разом з ідентичністю й лежить у сховищі з першого відкриття — і в першого
+/// профілю, і в другого після заміни: екран «Мій відбиток» не чекає Argon2id (ADR-0075).
+#[test]
+fn own_fingerprint_is_stored_with_the_identity() {
+    let mut s = Setup::new("core own fingerprint");
+    s.create("111111");
+    s.set_pin("111111", SlotKind::Profile, "999999").unwrap();
+    for pin in ["111111", "999999"] {
+        let opened = s.open(pin).unwrap();
+        let id = opened.node.node_id();
+        assert_eq!(
+            opened.node.store().fingerprint(&id).unwrap(),
+            Some(fingerprint::compute(&id).unwrap().to_bits()),
+            "{pin}"
+        );
+        opened.node.into_store().close(NOW).unwrap();
+    }
 }
 
 #[test]

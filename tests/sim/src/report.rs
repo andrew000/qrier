@@ -16,16 +16,16 @@ pub struct Header {
     pub commit: String,
     /// Версія компілятора.
     pub rustc: String,
-    /// BLAKE3 тексту сценарію.
+    /// тегований SHA-256 тексту сценарію.
     pub scenario_hash: String,
-    /// BLAKE3 сліду контактів.
+    /// тегований SHA-256 сліду контактів.
     pub trace_hash: String,
 }
 
 impl Header {
     fn line(&self) -> String {
         format!(
-            "# scenario={} seed={} commit={} rustc={} scenario_blake3={} trace_blake3={}\n",
+            "# scenario={} seed={} commit={} rustc={} scenario_sha256={} trace_sha256={}\n",
             self.scenario, self.seed, self.commit, self.rustc, self.scenario_hash, self.trace_hash
         )
     }
