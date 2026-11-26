@@ -6,7 +6,9 @@
 # (AGENTS.md §8), тому робоче дерево і том cargo-target не зачіпаються, а OpenSSL і SQLCipher
 # збираються лише під час першого прогону.
 # Кожен тест виконується окремим процесом під timeout: тест, що висить на мутанті, зупиняє лише себе.
-# Стан прогону: dist/mutation-progress.txt
+# Стан прогону: dist/mutation-progress.txt. Кожен результат одразу дописується в dist/mutation-partial.txt,
+# тож і перерваний прогін лишає файл, з якого його можна продовжити: just mutation-resume <файл> [результат].
+# Не редагуйте цей файл, поки прогін іде: bash читає скрипт частинами за зсувом (AGENTS.md §8).
 # Формат рядка результату: індекс|модуль|стан|мутація|кількість тестів|тести
 #   caught    виявив хоча б один тест, не лише власний KAT; тест, який не вклався в час, має позначку (timeout)
 #   kat-only  виявили лише зафіксовані власні KAT
@@ -46,13 +48,45 @@ note() {
     echo "$(date -u +%FT%TZ) $*" >> "$PROGRESS"
 }
 
+PARTIAL="$ROOT/${MUTATION_PARTIAL:-dist/mutation-partial.txt}"
+
 # Запобіжник місця (tools/disk-guard.sh, рішення власника 2026-11-10): Docker на WSL2 не має межі
 # диска й падає, коли місце скінчиться. Перевірка — перед стартом, перед прогрівом кожного процесу й
-# далі кожні DISK_CHECK_EVERY власних мутацій процесу. Якщо місця менше за поріг, спільний файл
-# DISK_STOP зупиняє всі процеси перед наступною мутацією; решта мутацій дістає стан `stopped`.
-DISK_CHECK_EVERY="${MUTATION_DISK_CHECK_EVERY:-5}"
+# далі перед кожною мутацією (DISK_CHECK_EVERY, типово 1; рішення власника 2026-11-26). Якщо місця менше
+# за поріг, спільний файл DISK_STOP зупиняє всі процеси перед наступною мутацією; решта мутацій дістає
+# стан `stopped`, а прогін продовжується з файлу результату (just mutation-resume).
+DISK_CHECK_EVERY="${MUTATION_DISK_CHECK_EVERY:-1}"
 DISK_STOP=/tmp/mutation-disk-stop
 DISK_GUARD="$ROOT/tools/disk-guard.sh"
+
+# Каталог збірки процесу не росте разом із прогоном (рішення власника 2026-11-26). Перед кожною
+# мутацією з incremental-каталогу кожного крейта прибираються всі сесії, крім найновішої: rustc сам
+# лишає по одній, але сесії перерваних і задовгих збірок лишаються назавжди. Кожні TARGET_CHECK_EVERY
+# власних мутацій процесу розмір його каталогу збірки порівнюється з розміром після прогріву; якщо він
+# виріс більш ніж на TARGET_SLACK_GIB, incremental-каталог видаляється цілком (наступна збірка мутованого
+# крейта — з нуля, залежності лишаються). Каталог іншого процесу ніхто не чіпає.
+TARGET_CHECK_EVERY="${MUTATION_TARGET_CHECK_EVERY:-5}"
+TARGET_SLACK_GIB="${MUTATION_TARGET_SLACK_GIB:-4}"
+WARM_KIB=""
+
+prune_target() {
+    local inc="$CARGO_TARGET_DIR/debug/incremental" dir old size
+    if [ -d "$inc" ]; then
+        for dir in "$inc"/*/; do
+            [ -d "$dir" ] || continue
+            find "$dir" -mindepth 1 -maxdepth 1 -type d -name 's-*' -printf '%T@ %p\n' | sort -rn | tail -n +2 | cut -d' ' -f2- \
+                | while IFS= read -r old; do rm -rf "$old" "$old.lock"; done
+        done
+    fi
+    if [ -z "$WARM_KIB" ] || [ $((MINE % TARGET_CHECK_EVERY)) -ne 0 ]; then
+        return 0
+    fi
+    size="$(du -sk "$CARGO_TARGET_DIR" 2> /dev/null | cut -f1)"
+    if [ -n "$size" ] && [ "$size" -gt $((WARM_KIB + TARGET_SLACK_GIB * 1024 * 1024)) ]; then
+        note "target worker=$WORKER: $((size / 1024)) МіБ проти $((WARM_KIB / 1024)) МіБ після прогріву, incremental видалено"
+        rm -rf "$inc"
+    fi
+}
 
 disk_ok() {
     local message
@@ -67,10 +101,13 @@ disk_ok() {
 
 # Записує результат мутації і стан прогону. Використовує змінні mut() через динамічну область видимості.
 report() {
-    local state="$1" count="$2" tests="$3" done_count
-    echo "$INDEX|$module|$state|$name|$count|$tests"
+    local state="$1" count="$2" tests="$3" done_count line
+    line="$INDEX|$module|$state|$name|$count|$tests"
+    echo "$line"
     (
         flock 9
+        # Одразу на диск: перерваний прогін продовжується з цього файлу.
+        echo "$line" >> "$PARTIAL"
         done_count=$(($(grep -c ' done=' "$PROGRESS") + 1))
         note "done=$done_count/$TOTAL worker=$WORKER $state $((SECONDS - started))s (збірка $((built - started))s, найдовший тест ${slowest:-немає}) $module | $name"
     ) 9> /tmp/mutation-progress.lock
@@ -135,6 +172,14 @@ mut() {
     if [ -n "${MUTATION_ONLY:-}" ] && ! [[ "$module|$name" =~ $MUTATION_ONLY ]]; then
         return 0
     fi
+    # Продовження: результат із попереднього файлу переноситься з нинішнім індексом, мутація не виконується.
+    if [ -n "${KEEP["$module|$name"]+x}" ]; then
+        if [ "$PLAN" -eq 1 ]; then
+            local kept="${KEEP["$module|$name"]}"
+            echo "keep|$INDEX|$module|${kept%%|*}|$name|${kept#*|}"
+        fi
+        return 0
+    fi
     # Модулі `bundle/x`, `store/x`, `sync/x`, `router/x`, `cli/x`, `core/x`, `transport/x`, `lan/x`, `desktop/x` і `ffi/x` належать крейтам qrier-bundle, qrier-store, qrier-sync, qrier-router, qrier-cli, qrier-core, qrier-transport, qrier-transport-lan, qrier-desktop і qrier-ffi, решта qrier-crypto.
     local crate=qrier-crypto stem="$module"
     case "$module" in
@@ -185,10 +230,13 @@ mut() {
     esac
     local test_crate="${tests_of:-$crate}"
     if [ "$PLAN" -eq 1 ]; then
-        echo "$test_crate"
+        echo "run|$test_crate"
         return 0
     fi
-    [ $((INDEX % WORKERS)) -eq "$WORKER" ] || return 0
+    # Розподіл за лічильником виконуваних мутацій, а не за індексом: перенесені й відкинуті MUTATION_ONLY
+    # мутації не перекошують навантаження процесів.
+    PICK=$((PICK + 1))
+    [ $((PICK % WORKERS)) -eq "$WORKER" ] || return 0
     MINE=$((MINE + 1))
     # До перевірки місця: `report` бере ці змінні, а під `set -u` зупинка без них ламала прогін (2026-11-25).
     local started=$SECONDS built=$SECONDS slowest=""
@@ -199,6 +247,7 @@ mut() {
         report stopped 0 "мало місця на диску"
         return 0
     fi
+    prune_target
     started=$SECONDS
     built=$SECONDS
     note "start worker=$WORKER $module | $name"
@@ -1817,6 +1866,7 @@ prepare_tree() {
     export CARGO_TARGET_DIR="$TARGET_ROOT/$WORKER"
     TEST_TMP="$MUTATION_TMP/$WORKER"
     INDEX=0
+    PICK=0
 }
 
 # Контрольний прогін без мутацій, у тих самих умовах. Тест, близький до таймауту, дав би хибне
@@ -1863,24 +1913,120 @@ worker() {
         for crate in $CRATES; do
             build_tests "$crate" || note "прогрів worker=$WORKER: $crate не зібрався"
         done
+        WARM_KIB="$(du -sk "$CARGO_TARGET_DIR" 2> /dev/null | cut -f1)"
     fi
-    note "прогрів worker=$WORKER $((SECONDS - start))s"
+    note "прогрів worker=$WORKER $((SECONDS - start))s target=$((${WARM_KIB:-0} / 1024))МіБ"
     mutations
 }
+
+# Продовження прогону (рішення власника 2026-11-26): MUTATION_RESUME — файл результату попереднього
+# прогону, повний або dist/mutation-partial.txt перерваного. Ключ — «модуль|назва» (у списку унікальний).
+# - Той самий commit: переносяться всі кінцеві стани (caught, kat-only, survived, nocompile, notapplied);
+#   виконуються stopped і ті, яких у файлі немає.
+# - Інший commit — лише з явним MUTATION_RESUME_COMMIT, що збігається з commit файлу, і лише якщо від
+#   нього в crates/ рядки тільки додано (нові тести не скасовують виявлення). Тоді переноситься лише
+#   caught, а мутації, рядок яких у цьому списку змінився між commit, виконуються знову.
+# Незакомічені зміни в crates/ продовження не допускають.
+declare -A KEEP=()
+RESUME_NOTE=""
+load_resume() {
+    local from="$1" old_commit line module state name count tests keep_states key added
+    local -A relisted=()
+    if [ ! -f "$from" ]; then
+        echo "MUTATION_RESUME: файлу $from немає" >&2
+        return 1
+    fi
+    old_commit="$(sed -n 's/^# commit=\([0-9a-f]*\).*/\1/p' "$from" | head -1)"
+    if [ -z "$old_commit" ]; then
+        echo "MUTATION_RESUME: у $from немає рядка «# commit=»" >&2
+        return 1
+    fi
+    if [ "$DIRTY" -ne 0 ]; then
+        echo "MUTATION_RESUME: у crates/ є незакомічені зміни ($DIRTY файлів), продовження не допускається" >&2
+        return 1
+    fi
+    keep_states='^(caught|kat-only|survived|nocompile|notapplied)$'
+    if [ "$old_commit" != "$COMMIT" ]; then
+        if [ -z "${MUTATION_RESUME_COMMIT:-}" ] || [ "${#MUTATION_RESUME_COMMIT}" -lt 7 ] || [[ "$old_commit" != "$MUTATION_RESUME_COMMIT"* ]]; then
+            echo "MUTATION_RESUME: файл зроблено на $old_commit, а зараз $COMMIT; щоб усе ж продовжити, задайте MUTATION_RESUME_COMMIT=${old_commit:0:7}" >&2
+            return 1
+        fi
+        if ! git -c safe.directory='*' cat-file -e "$old_commit^{commit}" 2> /dev/null; then
+            echo "MUTATION_RESUME: commit $old_commit не знайдено в репозиторії" >&2
+            return 1
+        fi
+        local removed
+        removed="$(git -c safe.directory='*' diff --numstat "$old_commit" HEAD -- crates | awk '$2 != 0 { print $3 }')"
+        if [ -n "$removed" ]; then
+            echo "MUTATION_RESUME: від $old_commit у crates/ змінено або видалено рядки, перенесені результати недійсні: $(echo "$removed" | tr '\n' ' ')" >&2
+            return 1
+        fi
+        added="$(git -c safe.directory='*' diff --numstat "$old_commit" HEAD -- crates | awk '{ printf "%s +%s; ", $3, $1 }')"
+        keep_states='^caught$'
+        while IFS= read -r key; do
+            relisted["$key"]=1
+        done < <(git -c safe.directory='*' diff "$old_commit" HEAD -- docs/research/mutation/run.sh \
+            | sed -n 's/^[-+]    mut \([^ ]*\) "\([^"]*\)".*/\1|\2/p' | sed 's/@[^|]*|/|/')
+    fi
+    local kept=0
+    while IFS= read -r line; do
+        [[ "$line" == \#* ]] && continue
+        IFS='|' read -r _ module state name count tests <<< "$line"
+        [ -n "$name" ] || continue
+        key="$module|$name"
+        if [[ "$state" =~ $keep_states ]] && [ -z "${relisted["$key"]+x}" ]; then
+            KEEP["$key"]="$state|$count|$tests"
+            kept=$((kept + 1))
+        fi
+    done < "$from"
+    RESUME_NOTE="продовження з $from (commit=$old_commit): перенесено $kept, стани ${keep_states}, у списку змінено ${#relisted[@]}${added:+, у crates/ додано: $added}"
+}
+
+header() {
+    echo "# мутаційна перевірка"
+    echo "# commit=$COMMIT змінених файлів у crates=$DIRTY rustc=$(rustc --version) таймаут тесту=${TEST_TIMEOUT}s"
+    if [ -n "$RESUME_NOTE" ]; then
+        echo "# $RESUME_NOTE"
+    fi
+    echo "# індекс|модуль|стан|мутація|кількість тестів|тести"
+}
+
+if [ -n "${MUTATION_RESUME:-}" ]; then
+    load_resume "$MUTATION_RESUME" || exit 1
+fi
 
 PLAN=1
 INDEX=0
 SELECTED="$(mutations)"
 PLAN=0
+KEPT_LINES="$(echo "$SELECTED" | sed -n 's/^keep|//p')"
+SELECTED="$(echo "$SELECTED" | sed -n 's/^run|//p')"
 TOTAL="$(echo "$SELECTED" | grep -c .)"
+KEPT="$(echo "$KEPT_LINES" | grep -c .)"
 CRATES="$(echo "$SELECTED" | sort -u)"
-if [ "$TOTAL" -eq 0 ]; then
+if [ "$TOTAL" -eq 0 ] && [ "$KEPT" -eq 0 ]; then
     echo "MUTATION_ONLY не вибрав жодної мутації" >&2
     exit 1
 fi
+# MUTATION_PLAN_ONLY=1: лише показати, скільки мутацій буде виконано й перенесено, нічого не збираючи.
+if [ -n "${MUTATION_PLAN_ONLY:-}" ]; then
+    echo "виконати: $TOTAL, перенести: $KEPT${RESUME_NOTE:+ ($RESUME_NOTE)}"
+    echo "$SELECTED" | grep . | sort | uniq -c
+    exit 0
+fi
 : > "$PROGRESS"
 STARTED=$(date -u +%Y%m%dT%H%M%SZ)
-note "begin всього=$TOTAL commit=$COMMIT змінених=$DIRTY workers=$WORKERS jobs=$JOBS таймаут_тесту=${TEST_TIMEOUT}s результат=$OUT"
+note "begin всього=$TOTAL перенесено=$KEPT commit=$COMMIT змінених=$DIRTY workers=$WORKERS jobs=$JOBS таймаут_тесту=${TEST_TIMEOUT}s результат=$OUT"
+if [ -n "$RESUME_NOTE" ]; then
+    note "$RESUME_NOTE"
+fi
+# Неповний файл результату: заголовок і перенесені рядки зараз, решта — щойно мутацію завершено.
+{
+    header
+    if [ "$KEPT" -gt 0 ]; then
+        echo "$KEPT_LINES"
+    fi
+} > "$PARTIAL"
 # Найбільша зайнята пам'ять каталогу тестів: сталий розмір файлів помножено на кількість тестів.
 mkdir -p "$MUTATION_TMP"
 (
@@ -1896,28 +2042,35 @@ mkdir -p "$MUTATION_TMP"
 SAMPLER=$!
 trap 'kill "$SAMPLER" 2> /dev/null' EXIT
 rm -f "$DISK_STOP"
-if ! disk_ok "мутаційний прогін, мутацій: $TOTAL"; then
-    exit 1
-fi
-if ! (control); then
-    echo "Контрольний прогін не пройшов, див. $PROGRESS" >&2
-    exit 1
+if [ "$TOTAL" -gt 0 ]; then
+    if ! disk_ok "мутаційний прогін, мутацій: $TOTAL"; then
+        exit 1
+    fi
+    if ! (control); then
+        echo "Контрольний прогін не пройшов, див. $PROGRESS" >&2
+        exit 1
+    fi
 fi
 
 {
-    echo "# мутаційна перевірка"
-    echo "# commit=$COMMIT змінених файлів у crates=$DIRTY rustc=$(rustc --version) таймаут тесту=${TEST_TIMEOUT}s"
-    echo "# індекс|модуль|стан|мутація|кількість тестів|тести"
-    for id in $(seq 0 $((WORKERS - 1))); do
-        worker "$id" &
-    done | sort -t'|' -k1,1n
+    header
+    {
+        if [ "$KEPT" -gt 0 ]; then
+            echo "$KEPT_LINES"
+        fi
+        if [ "$TOTAL" -gt 0 ]; then
+            for id in $(seq 0 $((WORKERS - 1))); do
+                worker "$id" &
+            done
+        fi
+    } | sort -t'|' -k1,1n
 } > "$OUT"
 note "finished найбільше_в_пам'яті=$(cat /tmp/mutation-peak 2> /dev/null)МіБ"
 STOPPED=0
 if [ -e "$DISK_STOP" ]; then
     STOPPED=1
-    echo "# ЗУПИНЕНО: мало місця на диску даних Docker (tools/disk-guard.sh); рядки stopped не виконувались" >> "$OUT"
-    note "ЗУПИНЕНО: мало місця на диску; результат неповний"
+    echo "# ЗУПИНЕНО: мало місця на диску даних Docker (tools/disk-guard.sh); рядки stopped не виконувались; продовження: just mutation-resume $OUT" >> "$OUT"
+    note "ЗУПИНЕНО: мало місця на диску; результат неповний, продовження: just mutation-resume $OUT"
 fi
 
 # Кожен прогін лишає свої файли, навіть проміжний (mutation-testing.md, «Збереження прогонів»).
@@ -1936,8 +2089,8 @@ cp "$PROGRESS" "$PREFIX-$STARTED-run$RUN-progress.txt"
 echo "Збережено: $PREFIX-$STARTED-run$RUN.txt"
 
 echo "Результат: $OUT"
-cut -d'|' -f2,3 "$OUT" | grep -v '^#' | sort | uniq -c
+grep -v '^#' "$OUT" | cut -d'|' -f2,3 | sort | uniq -c
 if [ "$STOPPED" -eq 1 ]; then
-    echo "ЗУПИНЕНО: на диску даних Docker лишилося менше за поріг (tools/disk-guard.sh); прогін неповний, див. $PROGRESS" >&2
+    echo "ЗУПИНЕНО: на диску даних Docker лишилося менше за поріг (tools/disk-guard.sh); прогін неповний, див. $PROGRESS. Звільніть місце й продовжіть: just mutation-resume $OUT" >&2
     exit 2
 fi

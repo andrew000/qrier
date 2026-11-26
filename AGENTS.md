@@ -156,6 +156,7 @@ just fuzz-build          # усі fuzz-цілі мають збиратися
 just fuzz-cmin <t>       # мінімізація корпусу
 just fuzz-coverage [крейт]
 just mutation            # мутаційна перевірка за docs/research/mutation-testing.md
+just mutation-resume <файл>  # продовження зупиненого чи перерваного прогону
 just mutation-clean      # том мутаційних збірок (хост)
 just store-coverage | sync-coverage | router-coverage | cli-coverage
 just measure | bench-store | sync-budget | ffi-alloc-cost
@@ -209,6 +210,7 @@ just demo | disk | docker-prune | android-key-check | clean
 - Перед початком крейта — короткий план (структура модулів, публічний API, тести) у PR-описі або `docs/plan-<crate>.md`; чекати ОК.
 - Невизначеність в архітектурі → питання, не припущення. Відповіді власника мають пріоритет над документом архітектури; після відповіді оновити документ.
 - Комітити часто, повідомлення у стилі `crypto: add hybrid KEM combiner`. Коміт — лише після зеленого `just check`; експерименти (мутаційні копії тощо) — в окремому target-томі, не в робочому.
+- **Не редагувати скрипт, який зараз виконується** (рішення власника 2026-11-26): `docs/research/mutation/run.sh`, `run-android.sh`, рецепти `justfile`, `tools/*.sh` тощо — поки прогін, що їх запустив, не завершився. Bash читає скрипт частинами за зсувом у файлі; правка на місці зсуває зсуви, і решта прогону виконує не той код або падає (мутаційний прогін 2026-11-25). `git checkout` після правки не рятує. Виправлення готувати окремо й застосовувати після завершення або зупинки прогону.
 - Коміти **без підпису** (без GPG/SSH signing, `commit.gpgsign=false`), без Co-authored-by і без згадок інструментів у повідомленні.
 - Remote: `git@github.com:andrew000/qrier.git` (приватний). Push: `master` — після злиття; робоча гілка етапу 1 — після кожної зупинки (план, PR), щоб власник бачив код на remote до злиття (рішення власника 2026-11-10); force-push заборонений. PR-описи лишаються в `docs/pr-<crate>.md` (GitHub PR не використовуються).
 - **GitHub Actions на remote вимкнено і не вмикаються.** Workflow `check.yml` існує лише для `act`: тригер `workflow_dispatch`, job під умовою `if: ${{ vars.ACT == 'true' }}`: `just ci` передає `--var ACT=true`, а на GitHub такої змінної немає (умова `env.ACT` на рівні job неможлива). CI = `just ci` локально, перед кожним злиттям у `master`.

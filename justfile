@@ -217,6 +217,14 @@ mutation *args:
     bash tools/disk-guard.sh "мутації"
     bash docs/research/mutation/run.sh {{ args }}
 
+# Продовжує зупинений чи перерваний прогін (рішення власника 2026-11-26): результати з файлу `from`
+# (повного результату або dist/mutation-partial.txt) переносяться, виконуються лише решта. Файл з іншого
+# commit — лише з MUTATION_RESUME_COMMIT (docs/research/mutation-testing.md, «Продовження прогону»).
+# Запуск: docker compose run --rm -T dev just mutation-resume <from> [результат]
+mutation-resume from *args:
+    bash tools/disk-guard.sh "продовження мутацій"
+    MUTATION_RESUME="{{ from }}" bash docs/research/mutation/run.sh {{ args }}
+
 # Вільне місце на диску даних Docker і скільки займає Docker: віртуальний диск (*.vhdx), образи, томи, кеш
 # збірки (tools/disk-report.sh, рішення власника 2026-11-25). Потім запобіжник tools/disk-guard.sh (поріг
 # 30 ГіБ): код 1, якщо місця менше. Запуск на хості (з PowerShell чи Git Bash); диск — із QRIER_DISK_PROBE.
