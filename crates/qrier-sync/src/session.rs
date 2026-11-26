@@ -425,7 +425,8 @@ pub struct Session {
     class: LinkClass,
     framing: Framing,
     peer: PeerLabel,
-    first_contact: TagKey,
+    /// Власні ключі тегів першого контакту: по одному на кожну непогашену картку (ADR-0102).
+    first_contact: Vec<TagKey>,
     link: Link,
     encoder: Encoder,
     deframer: Deframer,
@@ -480,6 +481,25 @@ impl Session {
         first_contact: TagKey,
         now_ms: u64,
     ) -> Result<Self, SyncError> {
+        Self::with_first_contacts(role, caps, link_key, peer, vec![first_contact], now_ms)
+    }
+
+    /// Як [`Self::new`], але з кількома власними ключами тегів першого контакту — по одному на непогашену
+    /// одноразову картку (ADR-0102). Кожен ключ займає у фільтрі адресата стільки ж, скільки одна сесія;
+    /// понад місткість найбільшого класу ключі відкидаються з кінця.
+    ///
+    /// # Помилки
+    ///
+    /// Як [`Self::new`].
+    pub fn with_first_contacts(
+        role: Role,
+        caps: LinkCaps,
+        link_key: &LinkKey,
+        peer: PeerLabel,
+        mut first_contact: Vec<TagKey>,
+        now_ms: u64,
+    ) -> Result<Self, SyncError> {
+        first_contact.truncate(FilterClass::K4.capacity());
         let mut session = Self {
             role,
             class: caps.class,
@@ -808,12 +828,15 @@ impl Session {
         let Some(local) = self.local.as_mut() else {
             return;
         };
-        let capacity = FilterClass::K4.capacity();
+        // Місткість класу вже враховує один власний ключ першого контакту; кожна наступна непогашена картка
+        // займає місце однієї сесії (ADR-0102).
+        let extra = self.first_contact.len().saturating_sub(1);
+        let capacity = FilterClass::K4.capacity().saturating_sub(extra);
         if local.sessions.len() > capacity {
             local.sessions.truncate(capacity);
             self.events.push_back(Event::FilterTruncated);
         }
-        let class = FilterClass::for_contacts(local.sessions.len());
+        let class = FilterClass::for_contacts(local.sessions.len() + extra);
         let built = recipient_filter(
             class,
             &local.sessions,
@@ -1295,7 +1318,11 @@ impl Session {
     fn tag_owner(&self, tag: &[u8; 16], created_at: u64) -> Option<TagOwner> {
         let local = self.local.as_ref()?;
         let epoch = Epoch::from_unix(created_at);
-        if self.first_contact.dest_tag(epoch).as_bytes() == tag {
+        if self
+            .first_contact
+            .iter()
+            .any(|key| key.dest_tag(epoch).as_bytes() == tag)
+        {
             return Some(TagOwner::FirstContact);
         }
         local

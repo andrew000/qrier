@@ -27,15 +27,18 @@ use crate::node::{Node, NodeParams, provision};
 /// Найменша довжина PIN (вимога 3 `docs/plan-core.md`, ADR-0013).
 pub const MIN_PIN_LEN: usize = 6;
 
-/// Контекст KDF ключа тегів першого контакту — однаковий для обох профілів (ADR-0098). Версія 1 виводила
-/// так лише ключ decoy (`"qrier 2026-11-10 duress first-contact tag key v1"`), а ключ основного профілю
-/// лежав у keystore.
-const CONTEXT_FIRST_CONTACT: &str = "qrier 2026-11-19 first-contact tag key v2";
+/// Контекст KDF секрету карток профілю — однаковий для обох профілів (ADR-0098). З нього вузол виводить ключ
+/// `route_hint` і ключ першого контакту кожної одноразової картки (ADR-0102). Сам секрет у картках не
+/// з'являється. Попередні контексти давали ключ першого контакту, що лежав у кожній картці версії 1:
+/// `"qrier 2026-11-19 first-contact tag key v2"` (обидва профілі) і ще раніше
+/// `"qrier 2026-11-10 duress first-contact tag key v1"` (лише decoy). Новий контекст — щоб із ключа, який
+/// роздано в старих картках, не виводився жоден нинішній.
+const CONTEXT_CARD_SECRET: &str = "qrier 2026-11-25 card secret v3";
 
-/// Ключ тегів першого контакту профілю: з pepper і ключа його бази, ніде не зберігається.
+/// Секрет карток профілю: з pepper і ключа його бази, ніде не зберігається.
 fn first_contact_key(pepper: &[u8; 32], profile_key: &ProfileKey) -> TagKey {
     TagKey::from_bytes(&derive_key(
-        CONTEXT_FIRST_CONTACT,
+        CONTEXT_CARD_SECRET,
         &[pepper, profile_key.as_bytes()],
     ))
 }

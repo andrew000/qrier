@@ -383,7 +383,7 @@ class BackGestureTest {
         open(Screen.AddContact)
         compose.runOnUiThread { model.inspectCard(ByteArray(16) { 1 }) }
         compose.waitForIdle()
-        compose.runOnUiThread { model.addContact(mutual = true, verified = false, label = "") }
+        compose.runOnUiThread { model.addContact(mutual = true, label = "") }
         compose.waitForIdle()
         val conversation = Screen.Conversation(FakeBridge.ALICE.nodeId)
         assertEquals(conversation, model.state.value.screen)

@@ -190,13 +190,13 @@ class BindingsTest {
 
         assertFailsWith<QrierException.Days> { alice.exportCard(8u) }
         assertFailsWith<QrierException.BadCard> { bob.inspectCard(byteArrayOf(1, 2, 3)) }
-        assertFailsWith<QrierException.NoCard> { bob.addContact(99u, true, false, "") }
+        assertFailsWith<QrierException.NoCard> { bob.addContact(99u, true, "") }
 
         val card = alice.exportCard(7u)
         val preview = bob.inspectCard(card)
         assertFalse(preview.expired)
         assertEquals(alice.myFingerprint(), preview.fingerprint)
-        val id = bob.addContact(preview.token, true, true, "Аліса")
+        val id = bob.addContact(preview.token, true, "Аліса")
         assertEquals(preview.nodeId, id)
         val contact = bob.contacts().single()
         assertEquals("Аліса", contact.label)

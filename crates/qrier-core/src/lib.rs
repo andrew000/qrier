@@ -35,7 +35,10 @@ pub mod session;
 mod test_rng;
 
 pub use error::NodeError;
-pub use node::{Meeting, MeetingConfig, MeetingReport, Node, NodeParams, Received};
+pub use node::{
+    CARD_GRACE_SECONDS, MAX_OPEN_CARDS, Meeting, MeetingConfig, MeetingReport, Node, NodeParams,
+    Received,
+};
 
 // Типи, які бачить інтерфейс: десктоп залежить у робочому просторі лише від qrier-core і транспорту
 // (відповідь власника 2 до docs/plan-ui.md, вимога Я1).

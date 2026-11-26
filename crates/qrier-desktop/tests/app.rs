@@ -320,20 +320,18 @@ fn cards_are_exported_previewed_and_added_by_token() {
     assert_eq!(
         run(alice
             .app
-            .add_contact(preview.token, true, true, "a\nb".to_owned())),
+            .add_contact(preview.token, true, "a\nb".to_owned())),
         Err(Failure::Label),
         "мітка перевіряється до додавання"
     );
 
     let id = run(alice
         .app
-        .add_contact(preview.token, true, true, " Боб ".to_owned()))
+        .add_contact(preview.token, true, " Боб ".to_owned()))
     .unwrap();
     assert_eq!(id, preview.node_id);
     assert_eq!(
-        run(alice
-            .app
-            .add_contact(preview.token, true, true, String::new())),
+        run(alice.app.add_contact(preview.token, true, String::new())),
         Err(Failure::NoCard),
         "токен одноразовий"
     );
@@ -355,16 +353,13 @@ fn cards_are_exported_previewed_and_added_by_token() {
     assert_eq!(run(alice.app.contacts()).unwrap()[0].label, None);
     assert!(run(alice.app.set_label("00", String::new())).is_err());
 
-    // Без позначки звірення її можна поставити окремо.
+    // Додавання з картки — лише звіреним (ADR-0102); повторна позначка нічого не ламає.
     let preview = run(bob
         .app
         .inspect_card(&run(alice.app.export_card(7)).unwrap()))
     .unwrap();
-    run(bob
-        .app
-        .add_contact(preview.token, false, false, String::new()))
-    .unwrap();
-    assert!(!run(bob.app.contacts()).unwrap()[0].verified);
+    run(bob.app.add_contact(preview.token, false, String::new())).unwrap();
+    assert!(run(bob.app.contacts()).unwrap()[0].verified);
     run(bob.app.verify(&preview.node_id)).unwrap();
     assert!(run(bob.app.contacts()).unwrap()[0].verified);
     for h in [alice, bob] {
@@ -379,10 +374,7 @@ fn sending_checks_the_length_and_shows_the_message_queued() {
         .app
         .inspect_card(&run(bob.app.export_card(30)).unwrap()))
     .unwrap();
-    let to = run(alice
-        .app
-        .add_contact(preview.token, false, false, String::new()))
-    .unwrap();
+    let to = run(alice.app.add_contact(preview.token, false, String::new())).unwrap();
     assert_eq!(
         run(alice.app.send(&to, "   ".to_owned())),
         Err(Failure::TextLength)
@@ -420,7 +412,7 @@ fn passive_mode_and_labels_survive_locking() {
     .unwrap();
     let bob_id = run(alice
         .app
-        .add_contact(preview.token, false, false, "Боб".to_owned()))
+        .add_contact(preview.token, false, "Боб".to_owned()))
     .unwrap();
     // Крок 7 протоколу приймання: мітку змінено, а не лише задано під час додавання.
     run(alice.app.set_label(&bob_id, "Боб з роботи".to_owned())).unwrap();

@@ -308,8 +308,6 @@ pub enum Effect {
         token: u64,
         /// Взаємно.
         mutual: bool,
-        /// Звірено.
-        verified: bool,
         /// Мітка.
         label: String,
     },
@@ -881,13 +879,13 @@ impl Ui {
                 }
                 Vec::new()
             }
+            // Без звірки слів картка не додається (рішення власника 2026-11-25, ADR-0102).
             Message::ConfirmAdd => match &self.main.preview {
-                Some(preview) if !preview.card.expired => {
+                Some(preview) if !preview.card.expired && preview.verified => {
                     self.main.error = None;
                     vec![Effect::AddContact {
                         token: preview.card.token,
                         mutual: preview.mutual,
-                        verified: preview.verified,
                         label: preview.label.clone(),
                     }]
                 }

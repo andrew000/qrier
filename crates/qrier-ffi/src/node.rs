@@ -565,8 +565,9 @@ impl QrierNode {
         .await
     }
 
-    /// Додає контакт із картки під токеном; `verified` ставить позначку разом із додаванням, `label` —
-    /// мітку (порожня — без мітки). Повертає `node_id`, hex.
+    /// Додає контакт із картки під токеном одразу звіреним (рішення власника 2026-11-25, ADR-0102): Kotlin кличе
+    /// це лише після того, як людина підтвердила, що слова збігаються. `label` — мітка (порожня — без мітки).
+    /// Повертає `node_id`, hex.
     ///
     /// # Помилки
     ///
@@ -575,7 +576,6 @@ impl QrierNode {
         &self,
         token: u64,
         mutual: bool,
-        verified: bool,
         label: String,
     ) -> Result<String, QrierError> {
         qrier_core::normalize_label(&label).map_err(|_| QrierError::Label)?;
@@ -588,10 +588,7 @@ impl QrierNode {
                 .remove(&token)
                 .ok_or(QrierError::NoCard)?;
             let open = shared.core().await?;
-            let node = open.core.add_contact(card, mutual).await?;
-            if verified {
-                open.core.verify(node).await?;
-            }
+            let node = open.core.add_verified_contact(card, mutual).await?;
             open.core.set_label(node, label).await?;
             Ok(hex(node.as_bytes()))
         })

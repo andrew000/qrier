@@ -469,7 +469,13 @@ fn lifecycle(pass: &str, collect: bool) -> (Collected, u64) {
     witness::step(8);
     let (mut c, mut d) = (party("witness c"), party("witness d"));
     for (stranger, text) in [(&mut c, TEXTS[2]), (&mut d, TEXTS[3])] {
-        stranger.node.add_contact(&card_a, NOW).unwrap();
+        // Картки одноразові: кожному незнайомому — своя (ADR-0102).
+        let card = card::encode(&a.card());
+        if collect {
+            add(&mut collected, L_PUBLIC, &card);
+        }
+        let card = card::decode(&card).unwrap();
+        stranger.node.add_contact(&card, NOW).unwrap();
         stranger
             .node
             .send(

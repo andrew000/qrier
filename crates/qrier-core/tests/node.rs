@@ -153,11 +153,27 @@ fn bundle_header_follows_the_architecture() {
         "час заголовка вниз до години"
     );
     assert_eq!(bundle.priority(), 0);
-    let card = b.card().verify(at).unwrap();
-    let key = card.first_contact_tag_key();
+    // Картка B, за якою пише A: тег першого контакту — з її одноразового ключа, `route_hint` — зі сталого
+    // ключа вузла, однакового в усіх картках B (ADR-0102).
+    let card = a.node.store().contacts().unwrap()[0]
+        .clone()
+        .verify(at)
+        .unwrap();
     let epoch = Epoch::from_unix(at);
-    assert_eq!(bundle.dest_tag(), key.first_contact_tag(epoch));
-    assert_eq!(bundle.route_hint(), key.route_hint(epoch));
+    assert_eq!(
+        bundle.dest_tag(),
+        card.first_contact_tag_key().first_contact_tag(epoch)
+    );
+    assert_eq!(bundle.route_hint(), card.route_hint_key().route_hint(epoch));
+    let another = b.card().verify(at).unwrap();
+    assert_eq!(
+        another.route_hint_key().as_bytes(),
+        card.route_hint_key().as_bytes()
+    );
+    assert_ne!(
+        another.first_contact_tag_key().as_bytes(),
+        card.first_contact_tag_key().as_bytes()
+    );
 }
 
 #[test]
@@ -211,7 +227,7 @@ fn send_needs_a_valid_card() {
         .send(&b.id(), b"x", SenderForm::NodeIdOnly, NOW, &mut a.rng);
     assert!(matches!(error, Err(NodeError::NoContact)));
 
-    let short_lived = b.node.card(NOW + HOUR, &mut b.rng).unwrap();
+    let short_lived = b.node.card(NOW, NOW + HOUR, &mut b.rng).unwrap();
     a.node.add_contact(&short_lived, NOW).unwrap();
     assert!(
         a.node
@@ -646,10 +662,11 @@ fn last_copy(name: &str, params: NodeParams) -> LastCopy {
     let mut better = party(&format!("{name} better"));
     befriend(&mut sender, &mut dest);
     talk(&mut holder, &mut better, NOW);
-    // Обидва знають адресата, а не відправника: підказка веде до контакта.
-    let card_dest = dest.card();
-    holder.node.add_contact(&card_dest, NOW).unwrap();
-    better.node.add_contact(&card_dest, NOW).unwrap();
+    // Обидва знають адресата, а не відправника: підказка веде до контакта. Картки одноразові — кожному своя
+    // (ADR-0102); `route_hint` у них той самий.
+    let (card_for_holder, card_for_better) = (dest.card(), dest.card());
+    holder.node.add_contact(&card_for_holder, NOW).unwrap();
+    better.node.add_contact(&card_for_better, NOW).unwrap();
     let card_holder = holder.card();
     let card_better = better.card();
     dest.node.add_contact(&card_holder, NOW).unwrap();

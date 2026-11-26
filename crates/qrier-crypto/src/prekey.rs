@@ -43,6 +43,12 @@ impl PreKeyId {
     pub const fn as_bytes(&self) -> &[u8; Self::LEN] {
         &self.0
     }
+
+    /// Ідентифікатор із байтів (наприклад, зі сховища).
+    #[must_use]
+    pub const fn from_bytes(bytes: [u8; Self::LEN]) -> Self {
+        Self(bytes)
+    }
 }
 
 /// Вид pre-key.
@@ -112,7 +118,10 @@ impl PreKeyPublic {
 /// Викликач зберігає пул разом із сесіями в одній транзакції: одноразовий ключ видаляється лише
 /// під час успішного [`crate::Session::respond`].
 pub struct PreKeyPool {
-    one_time: BTreeMap<PreKeyId, HybridKemSecretKey>,
+    /// Секрети в `Box`: вузли `BTreeMap` тримають лише вказівники. Значення прямо у вузлах лишало б байти
+    /// ключа у звільненій пам'яті вузла, коли мапу знищують чи значення виймають — `zeroize` затирає лише
+    /// вийняту копію (аллокатор-свідок `qrier-core/tests/zeroize.rs`, ADR-0102).
+    one_time: BTreeMap<PreKeyId, Box<HybridKemSecretKey>>,
     last_resort: HybridKemSecretKey,
     responded: VecDeque<[u8; 32]>,
 }
@@ -141,7 +150,7 @@ impl PreKeyPool {
         }
         let key = HybridKemSecretKey::generate(rng);
         let public = PreKeyPublic::new(PreKeyKind::OneTime, key.public_key().clone());
-        self.one_time.insert(public.id, key);
+        self.one_time.insert(public.id, Box::new(key));
         Ok(public)
     }
 
@@ -168,10 +177,22 @@ impl PreKeyPool {
 
     pub(crate) fn find(&self, id: PreKeyId) -> Option<(&HybridKemSecretKey, PreKeyKind)> {
         if let Some(key) = self.one_time.get(&id) {
-            return Some((key, PreKeyKind::OneTime));
+            return Some((&**key, PreKeyKind::OneTime));
         }
         (PreKeyId::of(self.last_resort.public_key()) == id)
             .then_some((&self.last_resort, PreKeyKind::LastResort))
+    }
+
+    /// Чи є в пулі невитрачений одноразовий ключ із таким id.
+    #[must_use]
+    pub fn has_one_time(&self, id: PreKeyId) -> bool {
+        self.one_time.contains_key(&id)
+    }
+
+    /// Прибирає невитрачений одноразовий ключ: його картку витіснено чи строк минув (ADR-0102). Повертає, чи
+    /// ключ був у пулі. Запасного ключа не чіпає.
+    pub fn discard_one_time(&mut self, id: PreKeyId) -> bool {
+        self.one_time.remove(&id).is_some()
     }
 
     /// Викликається лише після успішного AEAD першого повідомлення.
@@ -243,7 +264,7 @@ impl PreKeyPool {
         let mut one_time = BTreeMap::new();
         for _ in 0..count(&mut input, MAX_ONE_TIME_PREKEYS)? {
             let secret = key(&mut input)?;
-            one_time.insert(PreKeyId::of(secret.public_key()), secret);
+            one_time.insert(PreKeyId::of(secret.public_key()), Box::new(secret));
         }
 
         let mut responded = VecDeque::new();
@@ -272,39 +293,87 @@ impl fmt::Debug for PreKeyPool {
 
 /// Контактна картка: підписаний identity-ключем набір для початку сесії.
 ///
-/// Формат: `identity (3200) ‖ pre-key (1216) ‖ kind (1) ‖ first_contact_tag_key (32) ‖
-/// expires_at (8, LE) ‖ підпис (3373)`, разом 7830 байтів.
+/// Версія 1: `identity (3200) ‖ pre-key (1216) ‖ kind (1) ‖ first_contact_tag_key (32) ‖ expires_at (8, LE) ‖
+/// підпис (3373)`, разом 7830 байтів; підпис у домені [`SigDomain::PreKeyBundle`]. Ключ першого контакту
+/// дає і теги першого контакту, і `route_hint`.
+///
+/// Версія 2 (ADR-0102): `identity (3200) ‖ pre-key (1216) ‖ kind (1) ‖ first_contact_tag_key (32) ‖
+/// route_hint_key (32) ‖ expires_at (8, LE) ‖ підпис (3373)`, разом 7862 байти; підпис у домені
+/// [`SigDomain::PreKeyBundleV2`]. Ключ першого контакту — свій для кожної картки (одноразова), а `route_hint`
+/// дає окремий сталий ключ вузла. Версію розрізняє довжина.
 #[derive(Clone)]
 pub struct PreKeyBundle {
     identity: IdentityPublic,
     prekey: PreKeyPublic,
     first_contact_tag_key: [u8; TagKey::LEN],
+    /// Лише версія 2.
+    route_hint_key: Option<[u8; TagKey::LEN]>,
     expires_at: u64,
     signature: HybridSignature,
 }
 
 impl PreKeyBundle {
-    /// Довжина закодованої картки.
+    /// Довжина закодованої картки версії 1.
     pub const LEN: usize =
         IdentityPublic::LEN + HybridKemPublicKey::LEN + 1 + TagKey::LEN + 8 + HybridSignature::LEN;
-    const SIGNED_LEN: usize = Self::LEN - HybridSignature::LEN;
+    /// Довжина закодованої картки версії 2: на один ключ `route_hint` довша.
+    pub const LEN_V2: usize = Self::LEN + TagKey::LEN;
 
     fn signed_bytes(
         identity: &IdentityPublic,
         prekey: &PreKeyPublic,
         first_contact_tag_key: &[u8; TagKey::LEN],
+        route_hint_key: Option<&[u8; TagKey::LEN]>,
         expires_at: u64,
     ) -> Vec<u8> {
-        let mut out = Vec::with_capacity(Self::SIGNED_LEN);
+        let mut out = Vec::with_capacity(Self::LEN_V2 - HybridSignature::LEN);
         out.extend_from_slice(&identity.to_bytes());
         out.extend_from_slice(&prekey.key.to_bytes());
         out.push(prekey.kind.as_byte());
         out.extend_from_slice(first_contact_tag_key);
+        if let Some(route_hint_key) = route_hint_key {
+            out.extend_from_slice(route_hint_key);
+        }
         out.extend_from_slice(&expires_at.to_le_bytes());
         out
     }
 
-    /// Створює і підписує картку.
+    const fn domain(route_hint_key: Option<&[u8; TagKey::LEN]>) -> SigDomain {
+        if route_hint_key.is_some() {
+            SigDomain::PreKeyBundleV2
+        } else {
+            SigDomain::PreKeyBundle
+        }
+    }
+
+    fn sign<R: CryptoRng + ?Sized>(
+        identity: &IdentityKeys,
+        prekey: &PreKeyPublic,
+        first_contact_tag_key: &TagKey,
+        route_hint_key: Option<&TagKey>,
+        expires_at: u64,
+        rng: &mut R,
+    ) -> Result<Self, CryptoError> {
+        let route_hint_key = route_hint_key.map(|key| *key.as_bytes());
+        let signed = Self::signed_bytes(
+            identity.public(),
+            prekey,
+            first_contact_tag_key.as_bytes(),
+            route_hint_key.as_ref(),
+            expires_at,
+        );
+        Ok(Self {
+            identity: identity.public().clone(),
+            prekey: prekey.clone(),
+            first_contact_tag_key: *first_contact_tag_key.as_bytes(),
+            route_hint_key,
+            expires_at,
+            signature: identity.sign(Self::domain(route_hint_key.as_ref()), &signed, rng)?,
+        })
+    }
+
+    /// Створює і підписує картку версії 1: ключ першого контакту дає й `route_hint`. Лишається для тестів,
+    /// векторів і сумісності; вузли видають картки версії 2 ([`Self::create_v2`]).
     ///
     /// # Помилки
     ///
@@ -316,35 +385,68 @@ impl PreKeyBundle {
         expires_at: u64,
         rng: &mut R,
     ) -> Result<Self, CryptoError> {
-        let signed = Self::signed_bytes(
-            identity.public(),
+        Self::sign(
+            identity,
             prekey,
-            first_contact_tag_key.as_bytes(),
+            first_contact_tag_key,
+            None,
             expires_at,
-        );
-        Ok(Self {
-            identity: identity.public().clone(),
-            prekey: prekey.clone(),
-            first_contact_tag_key: *first_contact_tag_key.as_bytes(),
-            expires_at,
-            signature: identity.sign(SigDomain::PreKeyBundle, &signed, rng)?,
-        })
+            rng,
+        )
     }
 
-    /// Розбирає картку. Підпис перевіряє [`Self::verify`].
+    /// Створює і підписує картку версії 2 (ADR-0102): одноразовий ключ першого контакту й окремий сталий
+    /// ключ `route_hint`.
+    ///
+    /// # Помилки
+    ///
+    /// [`CryptoError::SigningFailed`], якщо не вдалося створити підпис.
+    pub fn create_v2<R: CryptoRng + ?Sized>(
+        identity: &IdentityKeys,
+        prekey: &PreKeyPublic,
+        first_contact_tag_key: &TagKey,
+        route_hint_key: &TagKey,
+        expires_at: u64,
+        rng: &mut R,
+    ) -> Result<Self, CryptoError> {
+        Self::sign(
+            identity,
+            prekey,
+            first_contact_tag_key,
+            Some(route_hint_key),
+            expires_at,
+            rng,
+        )
+    }
+
+    /// Розбирає картку версії 1 чи 2 (за довжиною). Підпис перевіряє [`Self::verify`].
     ///
     /// # Помилки
     ///
     /// [`CryptoError::InvalidEncoding`] за неправильного формату, [`CryptoError::InvalidKey`],
     /// якщо один із ключів не пройшов перевірку.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
-        if bytes.len() != Self::LEN {
-            return Err(CryptoError::InvalidEncoding);
-        }
+        let v2 = match bytes.len() {
+            Self::LEN => false,
+            Self::LEN_V2 => true,
+            _ => return Err(CryptoError::InvalidEncoding),
+        };
         let (identity, rest) = bytes.split_at(IdentityPublic::LEN);
         let (key, rest) = rest.split_at(HybridKemPublicKey::LEN);
         let (kind, rest) = rest.split_at(1);
         let (tag_key, rest) = rest.split_at(TagKey::LEN);
+        let (route_hint_key, rest) = if v2 {
+            let (route, rest) = rest.split_at(TagKey::LEN);
+            (
+                Some(
+                    <[u8; TagKey::LEN]>::try_from(route)
+                        .map_err(|_| CryptoError::InvalidEncoding)?,
+                ),
+                rest,
+            )
+        } else {
+            (None, rest)
+        };
         let (expires_at, signature) = rest.split_at(8);
 
         let kind = PreKeyKind::from_byte(kind[0]).ok_or(CryptoError::InvalidEncoding)?;
@@ -354,6 +456,7 @@ impl PreKeyBundle {
             first_contact_tag_key: tag_key
                 .try_into()
                 .map_err(|_| CryptoError::InvalidEncoding)?,
+            route_hint_key,
             expires_at: u64::from_le_bytes(
                 expires_at
                     .try_into()
@@ -370,10 +473,17 @@ impl PreKeyBundle {
             &self.identity,
             &self.prekey,
             &self.first_contact_tag_key,
+            self.route_hint_key.as_ref(),
             self.expires_at,
         );
         out.extend_from_slice(&self.signature.to_bytes());
         out
+    }
+
+    /// Версія формату: 1 чи 2.
+    #[must_use]
+    pub const fn version(&self) -> u8 {
+        if self.route_hint_key.is_some() { 2 } else { 1 }
     }
 
     /// Node ID власника картки.
@@ -400,10 +510,14 @@ impl PreKeyBundle {
             &self.identity,
             &self.prekey,
             &self.first_contact_tag_key,
+            self.route_hint_key.as_ref(),
             self.expires_at,
         );
-        self.identity
-            .verify(SigDomain::PreKeyBundle, &signed, &self.signature)?;
+        self.identity.verify(
+            Self::domain(self.route_hint_key.as_ref()),
+            &signed,
+            &self.signature,
+        )?;
         if now >= self.expires_at {
             return Err(CryptoError::PreKeyExpired);
         }
@@ -448,10 +562,28 @@ impl VerifiedPreKeyBundle {
     }
 
     /// `first_contact_tag_key` адресата: дає `dest_tag` повідомлень до першої відповіді
-    /// ([`TagKey::first_contact_tag`]) і `route_hint` ([`TagKey::route_hint`]).
+    /// ([`TagKey::first_contact_tag`]), а в картці версії 1 — і `route_hint`.
     #[must_use]
     pub fn first_contact_tag_key(&self) -> TagKey {
         TagKey::from_bytes(&self.0.first_contact_tag_key)
+    }
+
+    /// Ключ `route_hint` адресата ([`TagKey::route_hint`]): окремий у картці версії 2, ключ першого контакту —
+    /// у версії 1.
+    #[must_use]
+    pub fn route_hint_key(&self) -> TagKey {
+        TagKey::from_bytes(
+            self.0
+                .route_hint_key
+                .as_ref()
+                .unwrap_or(&self.0.first_contact_tag_key),
+        )
+    }
+
+    /// Версія формату картки: 1 чи 2.
+    #[must_use]
+    pub const fn version(&self) -> u8 {
+        self.0.version()
     }
 
     /// Вид pre-key: інтерфейс окремо позначає сесії на запасному ключі.
@@ -561,6 +693,134 @@ mod tests {
         assert_eq!(PreKeyBundle::LEN, 7830);
         assert_eq!(ContactCommitment::LEN, 88);
         assert_eq!(card(b"size").to_bytes().len(), PreKeyBundle::LEN);
+    }
+
+    fn card_v2(label: &[u8]) -> (PreKeyBundle, TagKey, TagKey) {
+        let (identity, _, first, prekey, mut rng) = fixture(label);
+        let route = TagKey::generate(&mut rng);
+        let card =
+            PreKeyBundle::create_v2(&identity, &prekey, &first, &route, EXPIRES, &mut rng).unwrap();
+        (card, first, route)
+    }
+
+    #[test]
+    fn version_2_is_one_key_longer_and_round_trips() {
+        assert_eq!(PreKeyBundle::LEN_V2, 7862);
+        let (card, first, route) = card_v2(b"v2");
+        let bytes = card.to_bytes();
+        assert_eq!(bytes.len(), PreKeyBundle::LEN_V2);
+        assert_eq!(card.version(), 2);
+        let parsed = PreKeyBundle::from_bytes(&bytes).unwrap();
+        assert_eq!(parsed.to_bytes(), bytes);
+        let verified = parsed.verify(EXPIRES - 1).unwrap();
+        assert_eq!(verified.version(), 2);
+        assert_eq!(
+            verified.first_contact_tag_key().as_bytes(),
+            first.as_bytes()
+        );
+        assert_eq!(verified.route_hint_key().as_bytes(), route.as_bytes());
+        assert_ne!(first.as_bytes(), route.as_bytes());
+    }
+
+    /// Версія 1: `route_hint` дає ключ першого контакту, як і раніше.
+    #[test]
+    fn version_1_routes_with_its_first_contact_key() {
+        let original = card(b"v1 route");
+        assert_eq!(original.version(), 1);
+        let verified = original.verify(EXPIRES - 1).unwrap();
+        assert_eq!(
+            verified.route_hint_key().as_bytes(),
+            verified.first_contact_tag_key().as_bytes()
+        );
+    }
+
+    /// Підпис версії 2 — в окремому домені й покриває ключ `route_hint`: підміна ключа чи відрізання його
+    /// (картка стає «версією 1» з тим самим підписом) не проходять перевірки.
+    #[test]
+    fn version_2_signature_covers_the_route_key_and_its_own_domain() {
+        let (card, _, _) = card_v2(b"v2 tamper");
+        let mut bytes = card.to_bytes();
+        let route_at = IdentityPublic::LEN + HybridKemPublicKey::LEN + 1 + TagKey::LEN;
+        bytes[route_at] ^= 1;
+        assert!(
+            PreKeyBundle::from_bytes(&bytes)
+                .unwrap()
+                .verify(EXPIRES - 1)
+                .is_err()
+        );
+        let original = card.to_bytes();
+        let mut cut = original[..route_at].to_vec();
+        cut.extend_from_slice(&original[route_at + TagKey::LEN..]);
+        assert_eq!(cut.len(), PreKeyBundle::LEN);
+        assert!(
+            PreKeyBundle::from_bytes(&cut)
+                .unwrap()
+                .verify(EXPIRES - 1)
+                .is_err()
+        );
+    }
+
+    /// Домен — частина підпису: тіло картки версії 2, підписане в домені версії 1, не проходить перевірки.
+    #[test]
+    fn a_version_2_body_signed_in_the_version_1_domain_is_refused() {
+        let (identity, _, first, prekey, mut rng) = fixture(b"v2 domain");
+        let route = TagKey::generate(&mut rng);
+        let signed = PreKeyBundle::signed_bytes(
+            identity.public(),
+            &prekey,
+            first.as_bytes(),
+            Some(route.as_bytes()),
+            EXPIRES,
+        );
+        let card = PreKeyBundle {
+            identity: identity.public().clone(),
+            prekey: prekey.clone(),
+            first_contact_tag_key: *first.as_bytes(),
+            route_hint_key: Some(*route.as_bytes()),
+            expires_at: EXPIRES,
+            signature: identity
+                .sign(SigDomain::PreKeyBundle, &signed, &mut rng)
+                .unwrap(),
+        };
+        assert_eq!(
+            card.verify(EXPIRES - 1).unwrap_err(),
+            CryptoError::Signature
+        );
+    }
+
+    /// Витіснена чи прострочена картка забирає свій невитрачений pre-key з пулу (ADR-0102); запасний лишається.
+    #[test]
+    fn a_discarded_one_time_key_leaves_the_pool() {
+        let (_, mut pool, _, prekey, mut rng) = fixture(b"discard");
+        let other = pool.generate_one_time(&mut rng).unwrap();
+        let id = PreKeyId::of(&prekey.key);
+        assert!(pool.has_one_time(id));
+        assert!(pool.discard_one_time(id));
+        assert!(!pool.has_one_time(id));
+        assert!(pool.find(id).is_none(), "ключа немає й для розшифрування");
+        assert!(!pool.discard_one_time(id), "другий раз — нічого");
+        assert!(pool.has_one_time(PreKeyId::of(&other.key)));
+        let last_resort = PreKeyId::of(pool.last_resort.public_key());
+        assert!(!pool.discard_one_time(last_resort));
+        assert!(
+            pool.find(last_resort).is_some(),
+            "запасний ключ не чіпається"
+        );
+    }
+
+    #[test]
+    fn other_lengths_are_refused() {
+        let (card, _, _) = card_v2(b"lengths");
+        let bytes = card.to_bytes();
+        for len in [
+            PreKeyBundle::LEN - 1,
+            PreKeyBundle::LEN + 1,
+            PreKeyBundle::LEN_V2 + 1,
+        ] {
+            let mut copy = bytes.clone();
+            copy.resize(len, 0);
+            assert!(PreKeyBundle::from_bytes(&copy).is_err(), "{len}");
+        }
     }
 
     #[test]

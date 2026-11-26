@@ -464,9 +464,10 @@ class AppModel(
         update { it.copy(preview = preview) }
     }
 
-    fun addContact(mutual: Boolean, verified: Boolean, label: String) = launch(on = { it == Screen.AddContact }) { started ->
+    /** Додає контакт із картки звіреним: інакшого додавання немає (рішення власника 2026-11-25, ADR-0102). */
+    fun addContact(mutual: Boolean, label: String) = launch(on = { it == Screen.AddContact }) { started ->
         val preview = mutable.value.preview ?: return@launch
-        val node = bridge.addContact(preview.token, mutual, verified, label)
+        val node = bridge.addContact(preview.token, mutual, label)
         if (started != epoch) return@launch
         update { it.copy(stack = it.stack.replace(Screen.Conversation(node)), preview = null, conversation = emptyList(), loading = true) }
         refresh()

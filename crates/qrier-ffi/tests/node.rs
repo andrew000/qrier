@@ -186,7 +186,7 @@ fn commands_need_an_open_profile_and_check_their_input() {
             Err(QrierError::BadCard { .. })
         ));
         assert_eq!(
-            node.add_contact(99, true, false, String::new()).await,
+            node.add_contact(99, true, String::new()).await,
             Err(QrierError::NoCard)
         );
         let other = "ab".repeat(32);
@@ -227,7 +227,7 @@ fn cards_travel_between_two_nodes_by_token() {
         assert!(!preview.expired && !preview.known);
         assert_eq!(preview.fingerprint, a.my_fingerprint().await.unwrap());
         let id = b
-            .add_contact(preview.token, true, true, "Аліса".to_owned())
+            .add_contact(preview.token, true, "Аліса".to_owned())
             .await
             .unwrap();
         assert_eq!(id, preview.node_id);
@@ -236,8 +236,7 @@ fn cards_travel_between_two_nodes_by_token() {
         assert_eq!(contacts[0].label.as_deref(), Some("Аліса"));
         assert!(contacts[0].verified && contacts[0].mutual);
         assert_eq!(
-            b.add_contact(preview.token, true, true, String::new())
-                .await,
+            b.add_contact(preview.token, true, String::new()).await,
             Err(QrierError::NoCard),
             "токен одноразовий"
         );
@@ -248,7 +247,7 @@ fn cards_travel_between_two_nodes_by_token() {
         b.lock().await.unwrap();
         b.unlock(pin(PIN)).await.unwrap();
         assert_eq!(
-            b.add_contact(token, true, false, String::new()).await,
+            b.add_contact(token, true, String::new()).await,
             Err(QrierError::NoCard)
         );
     });
@@ -322,15 +321,9 @@ fn no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses() {
         let card_a = a.export_card(7).await.unwrap();
         let card_b = b.export_card(7).await.unwrap();
         let token = b.inspect_card(card_a).await.unwrap().token;
-        let id_a = b
-            .add_contact(token, true, false, "A".to_owned())
-            .await
-            .unwrap();
+        let id_a = b.add_contact(token, true, "A".to_owned()).await.unwrap();
         let token = a.inspect_card(card_b).await.unwrap().token;
-        let id_b = a
-            .add_contact(token, true, false, "B".to_owned())
-            .await
-            .unwrap();
+        let id_b = a.add_contact(token, true, "B".to_owned()).await.unwrap();
 
         const TEXT: &str = "таємний текст 7319 для приватності";
         a.send(id_b.clone(), TEXT.to_owned()).await.unwrap();

@@ -195,6 +195,39 @@ fn large_node_sends_the_larger_filter() {
     assert_eq!(b.stats().hello, 4_218);
 }
 
+/// Кожна непогашена картка понад першу займає місце однієї сесії (ADR-0102): 92 сесії й дві картки — ще K2,
+/// 93 сесії й дві картки — уже K4; теги кожної картки — у фільтрі.
+#[test]
+fn every_open_card_beyond_the_first_takes_a_session_slot() {
+    for (sessions, class) in [(92, FilterClass::K2), (93, FilterClass::K4)] {
+        let mut rng = TestRng::new(b"cards");
+        let cards = [TagKey::generate(&mut rng), TagKey::generate(&mut rng)];
+        let mut a = Session::with_first_contacts(
+            Role::Initiator,
+            BLE,
+            &LinkKey::generate(&mut rng),
+            PeerLabel([7; 16]),
+            cards
+                .iter()
+                .map(|key| TagKey::from_bytes(key.as_bytes()))
+                .collect(),
+            0,
+        )
+        .unwrap();
+        let mut b = start(Role::Responder, BLE, &mut rng);
+        give_local(&mut a, local(&mut rng, sessions), &mut rng);
+        give_local(&mut b, local(&mut rng, 0), &mut rng);
+        pump(&mut a, &mut b, &mut rng);
+        let filter = b.peer_filter().unwrap();
+        assert_eq!(filter.bits().len(), class.bytes(), "{sessions} сесій");
+        for key in &cards {
+            for tag in qrier_sync::recognition_window(key, Epoch::from_unix(NOW)) {
+                assert!(filter.contains(tag.as_bytes()));
+            }
+        }
+    }
+}
+
 #[test]
 fn filter_reaches_the_peer_and_holds_every_tag_of_the_window() {
     let mut rng = TestRng::new(b"tags");

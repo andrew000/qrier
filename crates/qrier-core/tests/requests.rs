@@ -559,10 +559,11 @@ fn an_open_request_gets_no_last_copy_and_no_handoffs_until_accepted() {
     stranger.send(&holder.id(), b"hello", NOW);
     meet(&mut stranger, &mut holder, NOW);
     assert!(holder.node.store().is_request(&stranger.id()).unwrap());
-    // Обидва знають адресата, а не відправника: підказка веде до контакта.
-    let card_dest = dest.card();
-    holder.node.add_contact(&card_dest, NOW).unwrap();
-    stranger.node.add_contact(&card_dest, NOW).unwrap();
+    // Обидва знають адресата, а не відправника: підказка веде до контакта. Картки одноразові — кожному своя
+    // (ADR-0102).
+    let (card_for_holder, card_for_stranger) = (dest.card(), dest.card());
+    holder.node.add_contact(&card_for_holder, NOW).unwrap();
+    stranger.node.add_contact(&card_for_stranger, NOW).unwrap();
     let (card_holder, card_stranger) = (holder.card(), stranger.card());
     dest.node.add_contact(&card_holder, NOW).unwrap();
     dest.node.add_contact(&card_stranger, NOW).unwrap();

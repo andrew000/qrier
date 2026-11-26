@@ -212,8 +212,8 @@ async fn a_message_sent_through_core_is_delivered_and_acknowledged() {
         ),
         rng_b,
     );
-    core_a.add_contact(card_b, true).await.unwrap();
-    core_b.add_contact(card_a, true).await.unwrap();
+    core_a.add_verified_contact(card_b, true).await.unwrap();
+    core_b.add_verified_contact(card_a, true).await.unwrap();
     // Перша зустріч — одразу після появи співрозмовника, ще до повідомлення.
     assert!(
         wait_for(&mut events_a, |e| matches!(
@@ -309,8 +309,8 @@ async fn a_courier_with_two_transports_carries_a_message_and_its_ack() {
     );
     let (core_a, mut events_a) = Core::spawn(node_a, vec![Box::new(at_alice)], listener, rng_a);
     let (core_b, mut events_b) = Core::spawn(node_b, vec![Box::new(at_bob)], listener, rng_b);
-    core_a.add_contact(card_b, true).await.unwrap();
-    core_b.add_contact(card_a, true).await.unwrap();
+    core_a.add_verified_contact(card_b, true).await.unwrap();
+    core_b.add_verified_contact(card_a, true).await.unwrap();
     let sent = core_a.send(bob_id, b"via carol".to_vec()).await.unwrap();
     // Статуси (ADR-0079): поки кур'єра немає — «у черзі».
     assert!(matches!(
@@ -407,11 +407,15 @@ async fn first_message_form_follows_the_heard_mark() {
             ),
             rng,
         );
-        core.add_contact(card, mutual).await.unwrap();
+        core.add_verified_contact(card, mutual).await.unwrap();
         let sent = core.send(to, b"first".to_vec()).await.unwrap();
         let (node, result) = core.stop().await;
         result.unwrap();
         let node = node.unwrap();
+        let marks = node.store().contact_marks(&to).unwrap();
+        // Додано з картки — отже, звірено, і та сама команда ставить позначку (ADR-0102).
+        assert!(marks.verified);
+        assert_eq!(marks.mutual, mutual);
         let meta = node.store().relay_meta(&sent.bundle_id).unwrap().unwrap();
         sizes.push(meta.size);
         node.into_store().close(NOW).unwrap();
@@ -440,7 +444,7 @@ async fn label_status_and_presence_are_kept_in_the_profile() {
         ),
         rng,
     );
-    core.add_contact(card_b, false).await.unwrap();
+    core.add_verified_contact(card_b, false).await.unwrap();
     assert_eq!(core.contacts().await.unwrap()[0].label, None);
     core.set_label(bob_id, "  Боб  ".to_owned()).await.unwrap();
     assert_eq!(
@@ -539,7 +543,7 @@ async fn the_longest_text_fits_the_16_kib_class() {
         ),
         rng,
     );
-    core.add_contact(card, false).await.unwrap();
+    core.add_verified_contact(card, false).await.unwrap();
     let text = "ї".repeat(qrier_core::run::MAX_TEXT_BYTES / 2).into_bytes();
     assert_eq!(text.len(), qrier_core::run::MAX_TEXT_BYTES);
     let sent = core.send(to, text).await.unwrap();
@@ -567,7 +571,7 @@ async fn the_storage_warning_comes_before_the_file_is_full() {
         ),
         rng,
     );
-    core.add_contact(card, true).await.unwrap();
+    core.add_verified_contact(card, true).await.unwrap();
     let text = vec![b'x'; qrier_core::run::MAX_TEXT_BYTES];
     let mut warned = None;
     let mut sent = 0;
@@ -758,8 +762,8 @@ async fn new_outgoing_calls_at_once_and_simultaneous_calls_settle() {
     );
     let (core_a, mut events_a) = Core::spawn(node_a, vec![Box::new(transport_a)], run, rng_a);
     let (core_b, mut events_b) = Core::spawn(node_b, vec![Box::new(transport_b)], run, rng_b);
-    core_a.add_contact(card_b, true).await.unwrap();
-    core_b.add_contact(card_a, true).await.unwrap();
+    core_a.add_verified_contact(card_b, true).await.unwrap();
+    core_b.add_verified_contact(card_a, true).await.unwrap();
     let (mut seen_a, mut seen_b) = (Vec::new(), Vec::new());
     // Перша зустріч — за правилом, щойно сусіди побачили одне одного.
     assert!(
@@ -876,8 +880,8 @@ async fn simultaneous_calls_without_a_known_peer_do_not_loop() {
     );
     let (core_a, mut events_a) = Core::spawn(node_a, vec![Box::new(transport_a)], run, rng_a);
     let (core_b, mut events_b) = Core::spawn(node_b, vec![Box::new(transport_b)], run, rng_b);
-    core_a.add_contact(card_b, true).await.unwrap();
-    core_b.add_contact(card_a, true).await.unwrap();
+    core_a.add_verified_contact(card_b, true).await.unwrap();
+    core_b.add_verified_contact(card_a, true).await.unwrap();
     let (mut seen_a, mut seen_b) = (Vec::new(), Vec::new());
     assert!(
         within(

@@ -59,7 +59,7 @@ impl Party {
     }
 
     pub fn card(&mut self) -> PreKeyBundle {
-        self.node.card(NOW + 365 * DAY, &mut self.rng).unwrap()
+        self.node.card(NOW, NOW + 365 * DAY, &mut self.rng).unwrap()
     }
 
     pub fn send(&mut self, to: &NodeId, body: &[u8], now: u64) -> [u8; 32] {

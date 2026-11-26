@@ -7,9 +7,10 @@ use std::collections::BTreeMap;
 use qrier_bundle::{
     AckProof, Body, Bundle, BundleParams, Envelope, Flags, Kind, SizeClass, pad, unpad,
 };
+use qrier_crypto::kdf::derive_key;
 use qrier_crypto::{
-    AckSecret, Epoch, FirstMessage, IdentityKeys, LinkKey, NodeId, PowParams, PreKeyBundle,
-    PreKeyPool, SenderForm, Session, SessionConfig, TagKey, VerifiedPreKeyBundle,
+    AckSecret, CryptoError, Epoch, FirstMessage, IdentityKeys, LinkKey, NodeId, PowParams,
+    PreKeyBundle, PreKeyPool, SenderForm, Session, SessionConfig, TagKey, VerifiedPreKeyBundle,
 };
 use qrier_router::{
     Estimates, Gc, Hints, MeetingPolicy, Prophet, Strategy, Suspicion, gc_due, initial_copies,
@@ -20,14 +21,33 @@ use qrier_store::{
     StoreError,
 };
 use qrier_sync::{
-    Command, Event, Input, LOCAL_LIMIT, LinkCaps, Outcome, PhaseStats, Reply, Role,
-    Session as Meet, Stage, execute,
+    CLOCK_SKEW_DAYS, Command, Event, Input, LOCAL_LIMIT, LinkCaps, Outcome, PhaseStats,
+    RECOGNITION_TTL_DAYS, Reply, Role, Session as Meet, Stage, execute,
 };
 use rand_core::CryptoRng;
 use zeroize::Zeroizing;
 
 use crate::error::NodeError;
 use crate::message;
+
+/// Скільки непогашених власних карток вузол тримає одночасно (ADR-0102): понад це найдавніша витісняється
+/// разом зі своїм одноразовим pre-key. Кожна займає у фільтрі адресата місце однієї сесії.
+pub const MAX_OPEN_CARDS: usize = 32;
+
+/// Скільки погашена картка ще діє після першого повідомлення за тегами її сесії (ADR-0102): листи за ключем
+/// першого контакту, написані до відповіді, живуть щонайбільше TTL від створення, плюс збитий годинник.
+pub const CARD_GRACE_SECONDS: u64 = (RECOGNITION_TTL_DAYS + CLOCK_SKEW_DAYS) * 86_400;
+
+/// Контекст KDF ключа `route_hint` вузла: сталий, однаковий у всіх його картках (ADR-0102).
+const CONTEXT_ROUTE: &str = "qrier 2026-11-25 route-hint key v1";
+/// Контекст KDF ключа першого контакту одноразової картки: із секрету карток і номера картки (ADR-0102).
+const CONTEXT_CARD: &str = "qrier 2026-11-25 one-time card first-contact key v1";
+
+/// Ключі контакта з його картки: перший контакт (до першої відповіді) і `route_hint`.
+struct ContactKeys {
+    first_contact: TagKey,
+    route: TagKey,
+}
 
 /// Ротація `ephemeral_id` і статичного ключа лінка за архітектурою, секунди.
 pub const LINK_ROTATION_SECONDS: u64 = 900;
@@ -216,14 +236,18 @@ impl Meeting {
 pub struct Node {
     store: Store,
     me: Box<IdentityKeys>,
-    first_contact: Box<TagKey>,
+    /// Секрет карток: з нього виводяться ключ `route_hint` і ключ першого контакту кожної картки. У картках
+    /// його немає (ADR-0102).
+    card_secret: Box<TagKey>,
+    /// Ключ `route_hint` вузла, виведений із секрету карток.
+    route_key: Box<TagKey>,
     link_key: Box<LinkKey>,
     /// Окремі випадкові байти, а не частина ключа лінка: статичний ключ Noise розкривається лише в
     /// рукостисканні (ADR-0060).
     ephemeral: [u8; 16],
     link_rotated_at: u64,
     params: NodeParams,
-    contact_keys: BTreeMap<[u8; 32], TagKey>,
+    contact_keys: BTreeMap<[u8; 32], ContactKeys>,
     hints: Hints,
     hints_epoch: Option<u64>,
     /// Час останнього оновлення оцінки за зустріччю. Лише в пам'яті: база не зберігає часу зустрічей, а
@@ -257,16 +281,21 @@ impl Node {
     /// [`NodeError::NoIdentity`], [`NodeError::Store`].
     pub fn new<R: CryptoRng + ?Sized>(
         store: Store,
-        first_contact: TagKey,
+        card_secret: TagKey,
         params: NodeParams,
         now: u64,
         rng: &mut R,
     ) -> Result<Self, NodeError> {
         let me = Box::new(store.identity()?.ok_or(NodeError::NoIdentity)?);
+        let route_key = Box::new(TagKey::from_bytes(&derive_key(
+            CONTEXT_ROUTE,
+            &[card_secret.as_bytes()],
+        )));
         Ok(Self {
             store,
             me,
-            first_contact: Box::new(first_contact),
+            card_secret: Box::new(card_secret),
+            route_key,
             link_key: Box::new(LinkKey::generate(rng)),
             ephemeral: random_label(rng),
             link_rotated_at: now,
@@ -324,25 +353,54 @@ impl Node {
         self.store
     }
 
-    /// Контактна картка на запасному pre-key. Одноразові картки додасть наступна зупинка разом із
-    /// командами.
+    /// Ключ першого контакту картки з номером `index` (ADR-0102).
+    fn card_key(&self, index: u64) -> TagKey {
+        TagKey::from_bytes(&derive_key(
+            CONTEXT_CARD,
+            &[self.card_secret.as_bytes(), &index.to_le_bytes()],
+        ))
+    }
+
+    /// Нова одноразова картка версії 2 (ADR-0102): свій номер, свій ключ першого контакту, свій одноразовий
+    /// pre-key (запасний — лише коли одноразових у пулі вже межа) і сталий ключ `route_hint` вузла. Понад
+    /// [`MAX_OPEN_CARDS`] непогашених найдавніша витісняється.
     ///
     /// # Помилки
     ///
     /// [`NodeError::Store`], [`NodeError::Crypto`].
     pub fn card<R: CryptoRng + ?Sized>(
-        &self,
+        &mut self,
+        now: u64,
         expires_at: u64,
         rng: &mut R,
     ) -> Result<PreKeyBundle, NodeError> {
-        let pool = self.store.prekey_pool()?.ok_or(NodeError::NoIdentity)?;
-        Ok(PreKeyBundle::create(
+        let (index, prekey) = self
+            .store
+            .issue_card(now, expires_at, MAX_OPEN_CARDS, |pool| {
+                match pool.generate_one_time(&mut *rng) {
+                    Ok(public) => Ok(public),
+                    Err(CryptoError::PoolFull) => Ok(pool.last_resort_public()),
+                    Err(error) => Err(StoreError::Crypto(error)),
+                }
+            })?;
+        Ok(PreKeyBundle::create_v2(
             &self.me,
-            &pool.last_resort_public(),
-            &self.first_contact,
+            &prekey,
+            &self.card_key(index),
+            &self.route_key,
             expires_at,
             rng,
         )?)
+    }
+
+    /// Ключі першого контакту карток, що ще діють: за ними сесія зустрічі будує фільтр адресата.
+    fn open_card_keys(&self, now: u64) -> Result<Vec<TagKey>, NodeError> {
+        Ok(self
+            .store
+            .open_cards(now)?
+            .iter()
+            .map(|card| self.card_key(card.index))
+            .collect())
     }
 
     /// Додає контакт.
@@ -488,12 +546,12 @@ impl Node {
             return Err(NodeError::Banned);
         }
         self.refresh_contacts(config.now)?;
-        let session = Meet::new(
+        let session = Meet::with_first_contacts(
             config.role,
             config.caps,
             &self.link_key,
             config.peer,
-            TagKey::from_bytes(self.first_contact.as_bytes()),
+            self.open_card_keys(config.now)?,
             config.now_ms,
         )?;
         self.in_meeting = true;
@@ -572,6 +630,8 @@ impl Node {
             return Ok(Vec::new());
         };
         let result = self.store.sweep(now, budget)?;
+        // Картки зі строком, що минув, ідуть разом зі своїми невитраченими pre-key (ADR-0102).
+        self.store.sweep_cards(now)?;
         // Порцію обмежив бюджет: решта піде наступним викликом, а не через годину.
         if !result.more {
             self.last_sweep = now;
@@ -611,14 +671,19 @@ impl Node {
             let node = card.node_id();
             // Прострочена картка не дає ні підказок, ні нової сесії.
             if let Ok(verified) = card.verify(now) {
-                self.contact_keys
-                    .insert(*node.as_bytes(), verified.first_contact_tag_key());
+                self.contact_keys.insert(
+                    *node.as_bytes(),
+                    ContactKeys {
+                        first_contact: verified.first_contact_tag_key(),
+                        route: verified.route_hint_key(),
+                    },
+                );
             }
         }
         self.hints = Hints::new(
             self.contact_keys
                 .iter()
-                .map(|(node, key)| (NodeId::from_bytes(*node), key)),
+                .map(|(node, keys)| (NodeId::from_bytes(*node), &keys.route)),
         );
         self.hints_epoch = Some(epoch);
         Ok(())
@@ -837,17 +902,31 @@ impl Node {
                     open_message(session, plain, &spec, rng)
                 });
                 if let Some(delivery) = keep_foreign(result)? {
+                    // Відправник уже пише за тегами цієї сесії: нових листів за ключем першого контакту картки,
+                    // що її створила, не буде (ADR-0102). Але давніші ще можуть бути в дорозі, тож картка діє
+                    // ще `CARD_GRACE_SECONDS`. Лише ця: за одночасного початку в другій сесії він може ще
+                    // чекати відповіді (ADR-0007).
+                    self.store.retire_card_of_session(
+                        delivery.sid,
+                        now.saturating_add(CARD_GRACE_SECONDS),
+                    )?;
                     return Ok(Some(delivery));
                 }
             }
         }
-        if self.first_contact.dest_tag(epoch) != tag {
+        // Перше повідомлення — за ключем однієї з власних карток, що ще діють (ADR-0102).
+        let cards = self.store.open_cards(now)?;
+        let Some((index, key)) = cards
+            .iter()
+            .map(|card| (card.index, self.card_key(card.index)))
+            .find(|(_, key)| key.dest_tag(epoch) == tag)
+        else {
             return Ok(None);
-        }
+        };
         // Відкинуте перше повідомлення з нашим тегом пам'ятається в `seen` (рішення власника 2026-11-13,
         // ADR-0085): наступна пропозиція того самого bundle відхиляється за заголовком і не забирає бюджету
         // перших повідомлень. ACK немає.
-        let Ok(first) = FirstMessage::open(bundle.payload(), &self.first_contact) else {
+        let Ok(first) = FirstMessage::open(bundle.payload(), &key) else {
             self.store.remember_refused(bundle, now)?;
             return Ok(None);
         };
@@ -859,8 +938,11 @@ impl Node {
             |session, plain| open_message(session, plain, &spec, rng),
         );
         let delivery = keep_foreign(result)?;
-        if delivery.is_none() {
-            self.store.remember_refused(bundle, now)?;
+        match &delivery {
+            // Картку погашено: її одноразовий pre-key витратила нова сесія, інший відправник за нею вже не
+            // напише (ADR-0102).
+            Some(delivery) => self.store.bind_card(index, &delivery.peer, delivery.sid)?,
+            None => self.store.remember_refused(bundle, now)?,
         }
         Ok(delivery)
     }
@@ -893,7 +975,7 @@ fn keep_foreign(result: Result<Delivery, NodeError>) -> Result<Option<Delivery>,
 }
 
 struct SealSpec<'a> {
-    contact_key: Option<&'a TagKey>,
+    contact_key: Option<&'a ContactKeys>,
     copies: u8,
     ttl: u32,
     now: u64,
@@ -916,6 +998,7 @@ fn seal<R: CryptoRng + ?Sized>(
     let dest_tag = if session.awaiting_reply() {
         spec.contact_key
             .ok_or(NodeError::NoContact)?
+            .first_contact
             .first_contact_tag(epoch)
     } else {
         session.send_tag_key().dest_tag(epoch)
@@ -926,7 +1009,7 @@ fn seal<R: CryptoRng + ?Sized>(
             kind: Kind::Direct,
             flags: Flags::NONE,
             dest_tag,
-            route_hint: spec.contact_key.map(|key| key.route_hint(epoch)),
+            route_hint: spec.contact_key.map(|keys| keys.route.route_hint(epoch)),
             ack_commit: Some(commit),
             // `prepare` сам округлює вниз до години, як вимагає формат.
             created_at: spec.now,

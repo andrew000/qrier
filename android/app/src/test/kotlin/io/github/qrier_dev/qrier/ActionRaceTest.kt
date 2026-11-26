@@ -105,7 +105,7 @@ class ActionRaceTest {
         at(Screen.AddContact)
         model.inspectCard(ByteArray(8))
         race("addContact", listOf(Screen.Conversations, Screen.Conversation(FakeBridge.ALICE.nodeId))) {
-            model.addContact(mutual = true, verified = false, label = "Оля")
+            model.addContact(mutual = true, label = "Оля")
         }
     }
 

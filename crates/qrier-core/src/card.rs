@@ -1,5 +1,6 @@
 //! Файл картки `.qrier-card` (рішення власника 2026-11-10, ADR-0073):
-//! `магія "QRCARD" (6) ‖ версія (1) ‖ довжина (4, LE) ‖ байти PreKeyBundle`.
+//! `магія "QRCARD" (6) ‖ версія (1) ‖ довжина (4, LE) ‖ байти PreKeyBundle`. Версія файла — версія картки
+//! всередині: 2 для одноразових карток (ADR-0102), 1 — для старих; читаються обидві.
 //!
 //! На етапі 1 картка передається файлом, а не QR: один QR-код вміщує щонайбільше 2 953 байти, а картка
 //! займає близько 7,8 КБ (`docs/plan-core.md`, «QR — відкладено»). Файл — недовірений вхід, тому розбір
@@ -12,8 +13,9 @@ use qrier_crypto::PreKeyBundle;
 pub const EXTENSION: &str = "qrier-card";
 /// Магія на початку файла.
 pub const MAGIC: &[u8; 6] = b"QRCARD";
-/// Версія формату файла.
-pub const VERSION: u8 = 1;
+/// Версія формату файла, яку пишуть нові картки (ADR-0102). Читаються 1 і 2: версія файла дорівнює версії
+/// картки всередині.
+pub const VERSION: u8 = 2;
 /// Довжина заголовка: магія, версія, довжина.
 pub const HEADER_LEN: usize = 11;
 /// Найбільша довжина картки у файлі: з запасом понад нинішні 7,8 КБ, але не безмежна.
@@ -51,7 +53,7 @@ pub fn encode(card: &PreKeyBundle) -> Vec<u8> {
     let body = card.to_bytes();
     let mut out = Vec::with_capacity(HEADER_LEN + body.len());
     out.extend_from_slice(MAGIC);
-    out.push(VERSION);
+    out.push(card.version());
     out.extend_from_slice(&u32::try_from(body.len()).unwrap_or(u32::MAX).to_le_bytes());
     out.extend_from_slice(&body);
     out
@@ -70,7 +72,7 @@ pub fn decode(bytes: &[u8]) -> Result<PreKeyBundle, CardFileError> {
         return Err(CardFileError::NotACard);
     }
     let (&version, rest) = rest.split_first().ok_or(CardFileError::Length)?;
-    if version != VERSION {
+    if !(1..=VERSION).contains(&version) {
         return Err(CardFileError::Version(version));
     }
     let (len, body) = rest.split_first_chunk::<4>().ok_or(CardFileError::Length)?;
@@ -78,7 +80,12 @@ pub fn decode(bytes: &[u8]) -> Result<PreKeyBundle, CardFileError> {
     if len > MAX_CARD_LEN || len != body.len() {
         return Err(CardFileError::Length);
     }
-    PreKeyBundle::from_bytes(body).map_err(|_| CardFileError::Card)
+    let card = PreKeyBundle::from_bytes(body).map_err(|_| CardFileError::Card)?;
+    // Картка іншої версії, ніж заголовок, — пошкоджений чи підроблений файл.
+    if card.version() != version {
+        return Err(CardFileError::Card);
+    }
+    Ok(card)
 }
 
 #[cfg(test)]
@@ -117,8 +124,12 @@ mod tests {
         );
         assert_eq!(decode_err(b"QRCARD"), Some(CardFileError::Length));
         assert_eq!(
-            decode_err(b"QRCARD\x02\0\0\0\0"),
-            Some(CardFileError::Version(2))
+            decode_err(b"QRCARD\x03\0\0\0\0"),
+            Some(CardFileError::Version(3))
+        );
+        assert_eq!(
+            decode_err(b"QRCARD\x00\0\0\0\0"),
+            Some(CardFileError::Version(0))
         );
         assert_eq!(decode_err(b"QRCARD\x01\0\0"), Some(CardFileError::Length));
         assert_eq!(

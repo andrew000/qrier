@@ -8,10 +8,11 @@ use common::{
     proof, seal_tagged, send_text, stranger, whole,
 };
 use qrier_bundle::{Kind, SizeClass};
-use qrier_crypto::Epoch;
-use qrier_store::{Accepted, Limits};
+use qrier_crypto::{Epoch, LinkKey, TagKey};
+use qrier_store::{Accepted, Limits, PeerLabel};
 use qrier_sync::{
-    BATCH_BUNDLES, BATCH_MS, Command, DeclineReason, Event, Input, Message, Outcome, Reply,
+    BATCH_BUNDLES, BATCH_MS, Command, DeclineReason, Event, Input, Message, Outcome, Reply, Role,
+    Session,
 };
 
 /// Ту саму зустріч перевіряють обидва способи передачі: кадри й потік.
@@ -175,6 +176,41 @@ fn first_contact_message_reaches_the_card_owner() {
     assert!(a.store.queue_own(&first, 4, NOW).unwrap());
 
     let mut meeting = Meeting::new(&a, &b, BLE);
+    meeting.run(&mut a, &mut b);
+    assert_eq!(b.store.inbox(10).unwrap().len(), 1);
+    assert!(meeting.closed());
+}
+
+/// Вузол із кількома картками впізнає перше повідомлення за будь-якою з них, а не лише за першою (ADR-0102).
+#[test]
+fn first_contact_message_matches_any_open_card() {
+    let (mut a, mut b) = (node("cards a"), node("cards b"));
+    let mut rng = TestRng::new(b"cards");
+    let mut session = initiate(&a.keys.me, &b.keys.last_resort_card, &mut rng);
+    let text = Text {
+        lamport: 1,
+        sent_at: NOW,
+        secret: 701,
+        body: b"second card",
+    };
+    let tag = b.keys.tag_key.first_contact_tag(Epoch::from_unix(NOW));
+    let first = seal_tagged(&mut session, text, tag, &mut rng);
+    assert!(a.store.queue_own(&first, 4, NOW).unwrap());
+
+    let mut meeting = Meeting::new(&a, &b, BLE);
+    // Ключ картки, за якою написано, — другий із двох.
+    meeting.b = Session::with_first_contacts(
+        Role::Responder,
+        BLE,
+        &LinkKey::generate(&mut rng),
+        PeerLabel([2; 16]),
+        vec![
+            TagKey::generate(&mut rng),
+            TagKey::from_bytes(b.keys.tag_key.as_bytes()),
+        ],
+        0,
+    )
+    .unwrap();
     meeting.run(&mut a, &mut b);
     assert_eq!(b.store.inbox(10).unwrap().len(), 1);
     assert!(meeting.closed());

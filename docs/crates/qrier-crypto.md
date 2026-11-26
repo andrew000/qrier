@@ -19,7 +19,7 @@
 | `kem` | `HybridKemSecretKey`, `HybridKemPublicKey`, `HybridCiphertext`, `SharedSecret` |
 | `sig` | `HybridSignature`, `HybridVerifyingKey`, `SigDomain` |
 | `identity` | `IdentityKeys`, `IdentityPublic`, `NodeId` |
-| `prekey` | `PreKeyPool`, `PreKeyBundle`, `VerifiedPreKeyBundle`, `ContactCommitment`, `PreKeyPublic`, `PreKeyId`, `PreKeyKind` |
+| `prekey` | `PreKeyPool` (`generate_one_time`, `has_one_time`, `discard_one_time`; одноразові секрети — у `Box`, щоб вузли `BTreeMap` не тримали байтів ключа, знахідка №24), `PreKeyBundle` (`create` — версія 1, `create_v2` — версія 2 з окремим ключем `route_hint`, `version`, `LEN`/`LEN_V2`; ADR-0102), `VerifiedPreKeyBundle` (`first_contact_tag_key`, `route_hint_key`, `version`), `ContactCommitment`, `PreKeyPublic`, `PreKeyId` (`from_bytes`), `PreKeyKind`. `SigDomain::PreKeyBundleV2` — домен підпису картки версії 2 |
 | `session` | `Session`, `FirstMessage`, `Responded`, `SenderForm` |
 | `ratchet` | `SessionConfig`, `MAX_KEM_EVERY_K`, `SKIPPED_KEY_TTL_SECONDS` |
 | `sender_keys` | `SenderKeyChain`, `SenderKeyDistribution`, `SenderKeyReceiver`, `chain_id_of` |

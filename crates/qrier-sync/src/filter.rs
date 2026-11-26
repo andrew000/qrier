@@ -270,18 +270,19 @@ pub fn reconcile_log2(count: usize, max_log2: u8) -> u8 {
         .unwrap_or(max_log2)
 }
 
-/// Фільтр адресата: вікно впізнавання кожної сесії плюс власні теги першого контакту за тим самим вікном.
+/// Фільтр адресата: вікно впізнавання кожної сесії плюс власні теги першого контакту (кожної непогашеної
+/// картки, ADR-0102) за тим самим вікном.
 pub(crate) fn recipient_filter<R: CryptoRng + ?Sized>(
     class: FilterClass,
     sessions: &[SessionKeys],
-    first_contact: &TagKey,
+    first_contact: &[TagKey],
     now: Epoch,
     rng: &mut R,
 ) -> Result<(Filter, u32), SyncError> {
     let tags: Vec<[u8; 16]> = sessions
         .iter()
         .map(|session| &session.recv_tag_key)
-        .chain(core::iter::once(first_contact))
+        .chain(first_contact)
         .flat_map(|key| recognition_window(key, now))
         .map(|tag| *tag.as_bytes())
         .collect();
@@ -538,14 +539,15 @@ mod tests {
                 recv_tag_key: TagKey::generate(&mut rng),
             })
             .collect();
-        let own = TagKey::generate(&mut rng);
+        // Два ключі першого контакту: дві непогашені картки (ADR-0102).
+        let own = [TagKey::generate(&mut rng), TagKey::generate(&mut rng)];
         let other = TagKey::generate(&mut rng);
         let now = Epoch::from_unix(1_800_000_000);
         let (filter, _) = recipient_filter(FilterClass::K2, &keys, &own, now, &mut rng).unwrap();
         for key in keys
             .iter()
             .map(|session| &session.recv_tag_key)
-            .chain(core::iter::once(&own))
+            .chain(own.iter())
         {
             for tag in recognition_window(key, now) {
                 assert!(filter.contains(tag.as_bytes()));

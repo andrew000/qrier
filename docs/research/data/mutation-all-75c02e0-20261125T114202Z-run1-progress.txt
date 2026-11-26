@@ -1,0 +1,59 @@
+2026-11-25T11:42:02Z begin всього=18 commit=75c02e065f19cec765ef0986abf35768fc0ac7eb змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=docs/research/data/mutation-cards-v2.txt
+2026-11-25T11:43:06Z control start qrier-core
+2026-11-25T11:43:58Z control qrier-core збірка=52s
+2026-11-25T11:44:35Z control qrier-core тестів=147 разом=89s найповільніший=18s secrets_freed_unzeroized_across_the_profile_lifecycle
+2026-11-25T11:44:35Z control start qrier-crypto
+2026-11-25T11:44:43Z control qrier-crypto збірка=8s
+2026-11-25T11:44:48Z control qrier-crypto тестів=226 разом=13s найповільніший=1s version_1_files_open_with_no_pin
+2026-11-25T11:44:48Z control start qrier-desktop
+2026-11-25T11:45:32Z control qrier-desktop збірка=44s
+2026-11-25T11:45:35Z control qrier-desktop тестів=51 разом=47s найповільніший=3s both_profiles_look_the_same_in_the_window
+2026-11-25T11:45:35Z control start qrier-store
+2026-11-25T11:45:41Z control qrier-store збірка=6s
+2026-11-25T11:46:09Z control qrier-store тестів=187 разом=34s найповільніший=9s the_earlier_born_file_is_the_first_profile_only_about_half_the_time
+2026-11-25T11:46:09Z control start qrier-sync
+2026-11-25T11:46:13Z control qrier-sync збірка=4s
+2026-11-25T11:46:39Z control qrier-sync тестів=339 разом=30s найповільніший=11s sync_follows_the_model
+2026-11-25T11:48:51Z прогрів worker=0 39s
+2026-11-25T11:48:52Z start worker=0 store/cards | витіснена картка лишає pre-key
+2026-11-25T11:50:26Z done=1/18 worker=0 caught 94s (збірка 5s, найдовший тест 29s store_follows_the_model_with_tight_row_limits) store/cards | витіснена картка лишає pre-key
+2026-11-25T11:50:26Z start worker=0 core/node | усі картки з одним ключем
+2026-11-25T11:52:56Z done=2/18 worker=0 caught 150s (збірка 2s, найдовший тест 121s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | усі картки з одним ключем
+2026-11-25T11:52:56Z start worker=0 desktop/ui/state | додати без звірки
+2026-11-25T11:53:33Z done=3/18 worker=0 caught 37s (збірка 18s, найдовший тест 17s both_profiles_look_the_same_in_the_window) desktop/ui/state | додати без звірки
+2026-11-25T11:55:10Z прогрів worker=3 419s
+2026-11-25T11:55:12Z start worker=3 prekey | витіснення не прибирає pre-key з пулу
+2026-11-25T11:55:13Z прогрів worker=2 433s
+2026-11-25T11:55:13Z прогрів worker=4 433s
+2026-11-25T11:55:14Z start worker=2 prekey | route_hint v2 — з ключа першого контакту
+2026-11-25T11:55:14Z прогрів worker=5 434s
+2026-11-25T11:55:14Z start worker=4 store/cards | номер картки повторюється
+2026-11-25T11:55:14Z start worker=5 store/cards | витісняється найновіша
+2026-11-25T11:55:14Z прогрів worker=1 428s
+2026-11-25T11:55:15Z start worker=1 prekey | картка v2 підписується в домені v1
+2026-11-25T11:55:15Z done=4/18 worker=2 nocompile 1s (збірка 1s, найдовший тест немає) prekey | route_hint v2 — з ключа першого контакту
+2026-11-25T11:55:15Z start worker=2 store/cards | прострочені картки впізнаються
+2026-11-25T11:55:24Z done=5/18 worker=3 survived 12s (збірка 5s, найдовший тест 2s model_k1) prekey | витіснення не прибирає pre-key з пулу
+2026-11-25T11:55:24Z start worker=3 store/cards | прострочена лишає pre-key
+2026-11-25T11:55:26Z done=6/18 worker=1 survived 11s (збірка 4s, найдовший тест 1s skipped_keys_expire) prekey | картка v2 підписується в домені v1
+2026-11-25T11:55:26Z start worker=1 store/cards | погашену картку перепризначено
+2026-11-25T11:56:02Z done=7/18 worker=4 caught 48s (збірка 1s, найдовший тест 21s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/cards | номер картки повторюється
+2026-11-25T11:56:02Z start worker=4 sync/session | картки не займають місця у фільтрі
+2026-11-25T11:56:02Z done=8/18 worker=5 caught 48s (збірка 2s, найдовший тест 20s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/cards | витісняється найновіша
+2026-11-25T11:56:02Z start worker=5 sync/session | впізнається лише перша картка
+2026-11-25T11:56:03Z done=9/18 worker=2 caught 48s (збірка 2s, найдовший тест 21s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/cards | прострочені картки впізнаються
+2026-11-25T11:56:03Z start worker=2 core/node | картка не гаситься
+2026-11-25T11:56:09Z done=10/18 worker=3 caught 45s (збірка 1s, найдовший тест 21s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/cards | прострочена лишає pre-key
+2026-11-25T11:56:09Z start worker=3 core/node | прострочені картки не прибираються
+2026-11-25T11:56:10Z done=11/18 worker=1 caught 44s (збірка 2s, найдовший тест 20s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/cards | погашену картку перепризначено
+2026-11-25T11:56:10Z start worker=1 core/node | картка не знімається після переходу
+2026-11-25T11:56:34Z done=12/18 worker=4 caught 32s (збірка 1s, найдовший тест 12s sync_follows_the_model) sync/session | картки не займають місця у фільтрі
+2026-11-25T11:56:34Z start worker=4 core/node | зустріч без ключів карток
+2026-11-25T11:56:34Z done=13/18 worker=5 survived 32s (збірка 2s, найдовший тест 12s sync_follows_the_model) sync/session | впізнається лише перша картка
+2026-11-25T11:56:34Z start worker=5 core/run | додавання без позначки звірки
+2026-11-25T11:56:49Z done=14/18 worker=2 caught 46s (збірка 3s, найдовший тест 23s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | картка не гаситься
+2026-11-25T11:56:58Z done=15/18 worker=3 caught 49s (збірка 5s, найдовший тест 24s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | прострочені картки не прибираються
+2026-11-25T11:56:59Z done=16/18 worker=1 caught 49s (збірка 7s, найдовший тест 21s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | картка не знімається після переходу
+2026-11-25T11:57:18Z done=17/18 worker=5 survived 44s (збірка 6s, найдовший тест 19s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | додавання без позначки звірки
+2026-11-25T11:58:13Z done=18/18 worker=4 caught 99s (збірка 4s, найдовший тест 60s simultaneous_calls_without_a_known_peer_do_not_loop) core/node | зустріч без ключів карток
+2026-11-25T11:58:13Z finished найбільше_в_пам'яті=448МіБ

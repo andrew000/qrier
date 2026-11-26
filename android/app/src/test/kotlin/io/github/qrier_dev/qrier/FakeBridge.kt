@@ -104,7 +104,7 @@ class FakeBridge(var phase: Phase = Phase.NO_PROFILE, var level: VaultLevel = Va
 
     override suspend fun exportCard(days: UInt) = ByteArray(16) { 1 }
     override suspend fun inspectCard(bytes: ByteArray) = PREVIEW
-    override suspend fun addContact(token: ULong, mutual: Boolean, verified: Boolean, label: String): String {
+    override suspend fun addContact(token: ULong, mutual: Boolean, label: String): String {
         call("addContact")
         return ALICE.nodeId
     }
