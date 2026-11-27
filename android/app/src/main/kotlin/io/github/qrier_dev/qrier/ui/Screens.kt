@@ -1226,7 +1226,7 @@ fun DiagnosticsScreen(state: UiState, local: Local, actions: Actions) {
             items(state.diagnostics.size) { index ->
                 val entry = state.diagnostics[index]
                 Column(Modifier.animated(this)) {
-                    Text("${Clock.time(entry.at)} · ${entry.kind.name.lowercase()}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text("${Clock.seconds(entry.at)} · ${entry.kind.name.lowercase()}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     if (entry.detail.isNotEmpty()) Text(entry.detail, style = MaterialTheme.typography.bodySmall)
                 }
             }

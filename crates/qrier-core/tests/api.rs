@@ -626,12 +626,17 @@ struct Neighbours {
     barrier: tokio::sync::Barrier,
     /// Наступний виклик цієї сторони не доходить: лінк співрозмовнику не передається, зустріч обривається.
     dead_call: [std::sync::atomic::AtomicBool; 2],
+    /// Ця сторона не бачить співрозмовника (знахідка №26): поки прапорець стоїть, транспорт дає `PeerGone`, а
+    /// після — `PeerSeen` з тим самим `ephemeral_id`, як після повернення в Wi-Fi.
+    away: [std::sync::atomic::AtomicBool; 2],
 }
 
 struct NeighbourTransport {
     side: usize,
     shared: Arc<Neighbours>,
     announced: bool,
+    /// Чи бачить зараз співрозмовника (`away`).
+    visible: bool,
     /// Вхідний лінк без `peer`: адресу не впізнано, обмін лінками неможливий.
     hide_peer: bool,
     incoming: mpsc::UnboundedReceiver<DuplexStream>,
@@ -661,10 +666,21 @@ impl Transport for NeighbourTransport {
 
     async fn next_event(&mut self) -> Result<TransportEvent, TransportError> {
         loop {
-            if !self.announced
+            let away = self.shared.away[self.side].load(Ordering::SeqCst);
+            if self.announced
+                && self.visible
+                && away
+                && let Some(ephemeral) = self.other()
+            {
+                self.visible = false;
+                return Ok(TransportEvent::PeerGone { ephemeral });
+            }
+            if !away
+                && (!self.announced || !self.visible)
                 && let Some(ephemeral) = self.other()
             {
                 self.announced = true;
+                self.visible = true;
                 return Ok(TransportEvent::PeerSeen {
                     addr: PeerAddr::new(7, vec![1]),
                     ephemeral,
@@ -722,6 +738,10 @@ fn neighbours(hide_peer: bool) -> (NeighbourTransport, NeighbourTransport, Arc<N
             std::sync::atomic::AtomicBool::new(false),
             std::sync::atomic::AtomicBool::new(false),
         ],
+        away: [
+            std::sync::atomic::AtomicBool::new(false),
+            std::sync::atomic::AtomicBool::new(false),
+        ],
     });
     let (to_b, from_a) = mpsc::unbounded_channel();
     let (to_a, from_b) = mpsc::unbounded_channel();
@@ -729,6 +749,7 @@ fn neighbours(hide_peer: bool) -> (NeighbourTransport, NeighbourTransport, Arc<N
         side,
         shared: Arc::clone(&shared),
         announced: false,
+        visible: false,
         hide_peer,
         incoming,
         outgoing,
@@ -889,6 +910,172 @@ async fn new_outgoing_calls_at_once_and_simultaneous_calls_settle() {
         "зіткнення не було: {seen_a:?} {seen_b:?}"
     );
 
+    for core in [core_a, core_b] {
+        let (node, result) = core.stop().await;
+        result.unwrap();
+        node.unwrap().into_store().close(NOW).unwrap();
+    }
+}
+
+/// Двоє сусідів зустрілись, потім обидва втратили одне одного (Wi-Fi одного зник, `PeerGone` з обох боків), і за
+/// цей час в одного з'явилося повідомлення для іншого. Співрозмовник повертається з тим самим `ephemeral_id`
+/// (знахідка №26). Зустріч має відбутися за секунди, хоч би хто з двох кликав за правилом, а не через `remeet`
+/// 900 с: до виправлення ACK не повертався.
+#[tokio::test(flavor = "current_thread")]
+async fn a_neighbour_back_with_the_same_id_is_met_within_seconds() {
+    let (mut alice, mut bob) = (party("back alice"), party("back bob"));
+    let (card_a, card_b) = (alice.card(), bob.card());
+    let bob_id = bob.id();
+    let (node_a, rng_a, _temp_a) = split(alice);
+    let (node_b, rng_b, _temp_b) = split(bob);
+    let (transport_a, transport_b, shared) = neighbours(false);
+    let run = config(
+        Presence::Announce,
+        Duration::from_secs(900),
+        Duration::from_secs(2),
+    );
+    let (core_a, mut events_a) = Core::spawn(node_a, vec![Box::new(transport_a)], run, rng_a);
+    let (core_b, mut events_b) = Core::spawn(node_b, vec![Box::new(transport_b)], run, rng_b);
+    core_a.add_verified_contact(card_b, true).await.unwrap();
+    core_b.add_verified_contact(card_a, true).await.unwrap();
+    let (mut seen_a, mut seen_b) = (Vec::new(), Vec::new());
+    let finished = |e: &CoreEvent| matches!(e, CoreEvent::MeetingFinished { .. });
+    assert!(
+        within(
+            &mut events_a,
+            Duration::from_secs(30),
+            finished,
+            &mut seen_a
+        )
+        .await
+    );
+    assert!(
+        within(
+            &mut events_b,
+            Duration::from_secs(30),
+            finished,
+            &mut seen_b
+        )
+        .await
+    );
+    // Той, хто за правилом не кличе (більший `ephemeral_id`) й нічого не тримає, пояснює, чому не кличе (журнал
+    // діагностики). Його `PeerSeen` може прийти й після вхідної зустрічі, тож подію чекаємо окремо.
+    let ids = *shared.ids.lock().unwrap();
+    let (listener_events, listener_seen) = if ids[0] > ids[1] {
+        (&mut events_a, &mut seen_a)
+    } else {
+        (&mut events_b, &mut seen_b)
+    };
+    assert!(
+        within(
+            listener_events,
+            Duration::from_secs(5),
+            |e| matches!(
+                e,
+                CoreEvent::PeerWaiting {
+                    reason: qrier_core::run::PeerWait::ByRule,
+                    ..
+                }
+            ),
+            listener_seen
+        )
+        .await,
+        "{listener_seen:?}"
+    );
+    for side in &shared.away {
+        side.store(true, Ordering::SeqCst);
+    }
+    let gone = |e: &CoreEvent| matches!(e, CoreEvent::PeerGone { .. });
+    assert!(within(&mut events_a, Duration::from_secs(5), gone, &mut seen_a).await);
+    assert!(within(&mut events_b, Duration::from_secs(5), gone, &mut seen_b).await);
+    let sent = core_a.send(bob_id, b"while away".to_vec()).await.unwrap();
+    for side in &shared.away {
+        side.store(false, Ordering::SeqCst);
+    }
+    let started = tokio::time::Instant::now();
+    assert!(
+        within(
+            &mut events_a,
+            Duration::from_secs(30),
+            |e| *e
+                == CoreEvent::Delivered {
+                    bundle_id: sent.bundle_id
+                },
+            &mut seen_a
+        )
+        .await,
+        "після повернення сусіда зустрічі за 30 с не було: {seen_a:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(30));
+    assert!(
+        no_violations(&seen_a) && no_violations(&seen_b),
+        "{seen_a:?} {seen_b:?}"
+    );
+    for core in [core_a, core_b] {
+        let (node, result) = core.stop().await;
+        result.unwrap();
+        node.unwrap().into_store().close(NOW).unwrap();
+    }
+}
+
+/// Повернення бачить лише одна сторона (знахідка №26: S21 бачив S25, а S25 S21 — ні). Та, якій є що передати,
+/// кличе сама й усупереч правилу, як із новим власним вихідним (ADR-0083): лист доходить за секунди.
+#[tokio::test(flavor = "current_thread")]
+async fn the_side_with_something_to_give_calls_a_returned_neighbour_itself() {
+    let (mut alice, mut bob) = (party("one-sided alice"), party("one-sided bob"));
+    let (card_a, card_b) = (alice.card(), bob.card());
+    let bob_id = bob.id();
+    let (node_a, rng_a, _temp_a) = split(alice);
+    let (node_b, rng_b, _temp_b) = split(bob);
+    let (transport_a, transport_b, shared) = neighbours(false);
+    let run = config(
+        Presence::Announce,
+        Duration::from_secs(900),
+        Duration::from_secs(2),
+    );
+    let (core_a, mut events_a) = Core::spawn(node_a, vec![Box::new(transport_a)], run, rng_a);
+    let (core_b, mut events_b) = Core::spawn(node_b, vec![Box::new(transport_b)], run, rng_b);
+    core_a.add_verified_contact(card_b, true).await.unwrap();
+    core_b.add_verified_contact(card_a, true).await.unwrap();
+    let (mut seen_a, mut seen_b) = (Vec::new(), Vec::new());
+    let finished = |e: &CoreEvent| matches!(e, CoreEvent::MeetingFinished { .. });
+    assert!(
+        within(
+            &mut events_a,
+            Duration::from_secs(30),
+            finished,
+            &mut seen_a
+        )
+        .await
+    );
+    assert!(
+        within(
+            &mut events_b,
+            Duration::from_secs(30),
+            finished,
+            &mut seen_b
+        )
+        .await
+    );
+    for side in &shared.away {
+        side.store(true, Ordering::SeqCst);
+    }
+    let gone = |e: &CoreEvent| matches!(e, CoreEvent::PeerGone { .. });
+    assert!(within(&mut events_a, Duration::from_secs(5), gone, &mut seen_a).await);
+    assert!(within(&mut events_b, Duration::from_secs(5), gone, &mut seen_b).await);
+    core_a.send(bob_id, b"one-sided".to_vec()).await.unwrap();
+    // Повертається лише бачення A: B співрозмовника так і не бачить.
+    shared.away[0].store(false, Ordering::SeqCst);
+    assert!(
+        within(
+            &mut events_b,
+            Duration::from_secs(30),
+            |e| matches!(e, CoreEvent::MessageReceived { .. }),
+            &mut seen_b
+        )
+        .await,
+        "A, якому є що передати, не покликав сам: {seen_a:?} {seen_b:?}"
+    );
     for core in [core_a, core_b] {
         let (node, result) = core.stop().await;
         result.unwrap();

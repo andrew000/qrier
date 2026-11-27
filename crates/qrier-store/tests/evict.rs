@@ -1482,3 +1482,29 @@ fn own_duplicate_is_not_stored_twice() {
     assert!(!store.queue_own(&own, 2, NOW).unwrap());
     assert_eq!(push(&mut store, &own, 1, 3, 1, NOW), Accepted::Duplicate);
 }
+
+/// Знахідка №26 (ADR-0106): «є що передати» — хоч один bundle, і зникає разом з останнім.
+#[test]
+fn holds_bundles_tells_an_empty_store_from_a_carrying_one() {
+    let (_temp, mut store) = store_with(Limits::default(), "holds");
+    assert!(!store.holds_bundles().unwrap());
+    let carried = item(1);
+    let outcome = store
+        .accept(
+            &Incoming {
+                bundle: &carried,
+                priority: 3,
+                copies: 1,
+                source: label(1),
+            },
+            NOW,
+        )
+        .unwrap();
+    assert!(matches!(outcome, Accepted::Stored { .. }));
+    assert!(store.holds_bundles().unwrap());
+    store.sweep(NOW + 400 * 86_400, 1_000).unwrap();
+    assert!(
+        !store.holds_bundles().unwrap(),
+        "прострочений прибрано — нести нічого"
+    );
+}

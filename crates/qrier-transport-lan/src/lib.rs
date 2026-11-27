@@ -32,7 +32,7 @@ use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mdns_sd::{ResolvedService, ServiceDaemon, ServiceEvent, ServiceInfo};
 use qrier_transport::{
@@ -69,6 +69,8 @@ pub const PER_ADDR_OPEN: usize = 1;
 /// із новим власним повідомленням чи ACK кличе сам і не частіше ніж раз на 10 с (ADR-0083), тож чесні
 /// повторні зустрічі з обох боків дають до 12 з'єднань за хвилину (рішення власника 2026-11-11).
 pub const PER_ADDR_PER_MINUTE: usize = 12;
+/// Не частіше за цей проміжок транспорт повторює власний анонс, коли знаходить нового сусіда (знахідка №26, ADR-0106).
+pub const REANNOUNCE_MIN: Duration = Duration::from_secs(5);
 
 /// Межі транспорту.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,6 +124,10 @@ pub struct LanTransport {
     networks: Arc<Source>,
     /// Адреси тунелів, на яких mDNS уже вимкнено ([`Rules::muted_addrs`], ADR-0088, ревізія 3).
     muted: Vec<IpAddr>,
+    /// Поточний анонс і коли його востаннє повторено (знахідка №26): новий сусід — привід повторити анонс.
+    announced: Option<(ServiceInfo, Instant)>,
+    /// Скільки разів анонс повторено: для тестів крейта.
+    reannounced: u32,
 }
 
 impl LanTransport {
@@ -179,6 +185,8 @@ impl LanTransport {
             loopback: false,
             networks: Arc::new(networks),
             muted,
+            announced: None,
+            reannounced: 0,
         })
     }
 
@@ -201,6 +209,13 @@ impl LanTransport {
     /// переноситься: нова ознака ставиться, щойно цей транспорт почує анонс.
     pub fn set_heard(&mut self, heard: Arc<AtomicBool>) {
         self.heard = heard;
+    }
+
+    /// Скільки разів транспорт повторив власний анонс через нового сусіда (знахідка №26): лише тести крейта.
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub const fn reannounced(&self) -> u32 {
+        self.reannounced
     }
 
     /// Дозволяє з'єднання з петлевих адрес і на них (ADR-0088): лише тести цього крейта, що з'єднуються з
@@ -245,6 +260,7 @@ impl LanTransport {
 
     /// Знімає анонс і закриває прослуховування.
     fn withdraw(&mut self) {
+        self.announced = None;
         if let Some(full) = self.registered.take() {
             // Відмова тут лише залишить запис до кінця його TTL у кеші сусідів.
             let _ = self.daemon.unregister(&full);
@@ -283,7 +299,8 @@ impl LanTransport {
         )
         .map_err(discovery)?
         .enable_addr_auto();
-        self.daemon.register(info).map_err(discovery)?;
+        self.daemon.register(info.clone()).map_err(discovery)?;
+        self.announced = Some((info, Instant::now()));
         self.registered = Some(full_name(&ephemeral));
         self.listeners = listeners;
         Ok(())
@@ -303,6 +320,24 @@ impl LanTransport {
                 Some(TransportEvent::PeerGone { ephemeral })
             }
             _ => None,
+        }
+    }
+
+    /// Повторює власний анонс тим самим іменем і портом (знахідка №26), не частіше за [`REANNOUNCE_MIN`]. Новий
+    /// сусід міг не почути первинного анонсу: вузол щойно повернувся в мережу, і пакети анонсу пішли до того, як
+    /// інтерфейс отримав адресу, а запит сусіда mDNS повторює дедалі рідше (до години). Повторна реєстрація того
+    /// самого запису в `mdns-sd` — лише нова непрохана відповідь з поточними адресами інтерфейсів, без прощання,
+    /// тож сусіди, які вже бачать вузол, нічого не помічають. Помилка демона тут не зупиняє транспорт.
+    fn reannounce(&mut self) {
+        let Some((info, at)) = &mut self.announced else {
+            return;
+        };
+        if at.elapsed() < REANNOUNCE_MIN {
+            return;
+        }
+        *at = Instant::now();
+        if self.daemon.register(info.clone()).is_ok() {
+            self.reannounced = self.reannounced.saturating_add(1);
         }
     }
 
@@ -359,8 +394,12 @@ impl LanTransport {
             self.known.retain(|_, known| *known != ephemeral);
             return outside.then_some(TransportEvent::PeerOutside { ephemeral });
         }
+        let fresh = !self.known.values().any(|known| *known == ephemeral);
         for socket in &sockets {
             self.known.insert(socket.ip().to_canonical(), ephemeral);
+        }
+        if fresh {
+            self.reannounce();
         }
         Some(TransportEvent::PeerSeen {
             addr: encode(&sockets),
@@ -388,7 +427,7 @@ impl LanTransport {
         };
         let open = self
             .admission
-            .admit(from.ip(), std::time::Instant::now(), admit)
+            .admit(from.ip(), Instant::now(), admit)
             .ok()?;
         let slot = self.pending.try_take(self.limits.pending)?;
         let _ = stream.set_nodelay(true);
@@ -515,7 +554,7 @@ fn dual_stack(v6: &std::net::TcpListener, port: u16) -> std::io::Result<bool> {
         return Ok(false);
     };
     v6.set_nonblocking(true)?;
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     let accepted = loop {
         match v6.accept() {
             Ok(_) => break true,

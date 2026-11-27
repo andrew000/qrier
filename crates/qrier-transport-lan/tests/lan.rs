@@ -160,6 +160,42 @@ async fn rotation_moves_to_a_new_port_and_passive_withdraws() {
     assert!(a.local_port().is_some());
 }
 
+/// Знахідка №26 (ADR-0106): транспорт, що знайшов нового сусіда, повторює власний анонс, бо сусід міг не почути
+/// первинного (вузол щойно повернувся в мережу), — але не частіше за раз на `REANNOUNCE_MIN`. Пасивний вузол анонсу не
+/// має й не повторює. Тести цього файла йдуть паралельно в тій самій мережі й чують анонси одне одного, тож лічильник
+/// перевіряється властивостями, що тримаються за будь-якої кількості чужих вузлів, а не точним числом.
+#[tokio::test(flavor = "current_thread")]
+async fn a_new_neighbour_makes_the_transport_announce_again_at_most_every_few_seconds() {
+    let started = std::time::Instant::now();
+    let mut a = LanTransport::new(Presence::Announce, Limits::default()).unwrap();
+    a.allow_loopback();
+    a.set_identity([0xf1; 16]).unwrap();
+    assert_eq!(a.reannounced(), 0);
+    // Перший анонс щойно пішов: повтор можливий лише після REANNOUNCE_MIN.
+    tokio::time::sleep(qrier_transport_lan::REANNOUNCE_MIN).await;
+    let mut b = LanTransport::new(Presence::Announce, Limits::default()).unwrap();
+    b.allow_loopback();
+    b.set_identity([0xf2; 16]).unwrap();
+    seen(&mut a, [0xf2; 16]).await;
+    assert!(a.reannounced() >= 1, "новий сусід — повтор анонсу");
+    let mut c = LanTransport::new(Presence::Announce, Limits::default()).unwrap();
+    c.allow_loopback();
+    c.set_identity([0xf3; 16]).unwrap();
+    seen(&mut a, [0xf3; 16]).await;
+    let windows = started.elapsed().as_secs() / qrier_transport_lan::REANNOUNCE_MIN.as_secs();
+    assert!(
+        u64::from(a.reannounced()) <= windows,
+        "не частіше за раз на REANNOUNCE_MIN: {} повторів за {windows} проміжків",
+        a.reannounced()
+    );
+    let mut passive = LanTransport::new(Presence::Passive, Limits::default()).unwrap();
+    passive.allow_loopback();
+    passive.set_identity([0xf4; 16]).unwrap();
+    seen(&mut passive, [0xf1; 16]).await;
+    assert_eq!(passive.reannounced(), 0, "пасивному повторювати нічого");
+    drop((b, c));
+}
+
 /// Сусід бачить ротацію: старий `ephemeral_id` зникає з ефіру, новий з'являється.
 #[tokio::test(flavor = "current_thread")]
 async fn neighbour_sees_the_old_identity_go_and_the_new_one_come() {

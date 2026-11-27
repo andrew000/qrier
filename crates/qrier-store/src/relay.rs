@@ -196,6 +196,20 @@ impl Store {
             .transpose()
     }
 
+    /// Чи тримає вузол хоч один bundle — власний чи чужий (знахідка №26): тоді йому є що передати сусідові, що
+    /// повернувся, і він кличе сам (`qrier-core`, ADR-0106).
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`].
+    pub fn holds_bundles(&self) -> Result<bool, StoreError> {
+        Ok(self
+            .conn
+            .query_row("SELECT EXISTS (SELECT 1 FROM bundles)", [], |row| {
+                row.get::<_, bool>(0)
+            })?)
+    }
+
     /// Чи бачив вузол цей `bundle_id`.
     ///
     /// # Помилки

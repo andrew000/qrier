@@ -1,0 +1,55 @@
+2026-11-27T14:06:38Z begin всього=19 перенесено=0 commit=c76edb04dd639390fae386c5e582008ef7547ad2 змінених=9 workers=6 jobs=2 таймаут_тесту=120s target=/mutation-tmpfs/target результат=dist/mutation-tier-fast.txt since=c76edb04dd639390fae386c5e582008ef7547ad2
+2026-11-27T14:07:34Z control start qrier-core
+2026-11-27T14:08:13Z control qrier-core збірка=39s
+2026-11-27T14:09:52Z control qrier-core тестів=179 разом=138s найповільніший=33s secrets_freed_unzeroized_across_the_profile_lifecycle
+2026-11-27T14:09:52Z control start qrier-ffi
+2026-11-27T14:10:03Z control qrier-ffi збірка=11s
+2026-11-27T14:10:44Z control qrier-ffi тестів=37 разом=52s найповільніший=35s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side
+2026-11-27T14:10:45Z control start qrier-transport-lan
+2026-11-27T14:10:47Z control qrier-transport-lan збірка=2s
+2026-11-27T14:11:05Z control qrier-transport-lan тестів=56 разом=20s найповільніший=8s a_link_local_ipv6_address_with_a_scope_connects
+2026-11-27T14:12:29Z прогрів worker=0 18s target=1230МіБ
+2026-11-27T14:12:40Z start worker=0 core/run | повернення — через remeet
+2026-11-27T14:14:45Z прогрів worker=2 161s target=1251МіБ
+2026-11-27T14:14:45Z прогрів worker=3 161s target=1251МіБ
+2026-11-27T14:14:46Z прогрів worker=4 157s target=1251МіБ
+2026-11-27T14:14:46Z прогрів worker=1 162s target=1251МіБ
+2026-11-27T14:14:47Z start worker=2 ffi/diagnostics | очищення кільця порожнє
+2026-11-27T14:14:47Z start worker=3 ffi/diagnostics | ефемерна мітка сусіда в журналі
+2026-11-27T14:14:47Z done=1/19 worker=3 notapplied 0s (збірка 0s, найдовший тест немає) ffi/diagnostics | ефемерна мітка сусіда в журналі
+2026-11-27T14:14:47Z start worker=4 core/run | поза підмережею лишається в переліку
+2026-11-27T14:14:47Z done=2/19 worker=4 notapplied 0s (збірка 0s, найдовший тест немає) core/run | поза підмережею лишається в переліку
+2026-11-27T14:14:47Z start worker=3 core/run | завершена лишає повернення
+2026-11-27T14:14:48Z start worker=1 core/run | співрозмовник лише за ephemeral_id
+2026-11-27T14:14:48Z done=3/19 worker=1 notapplied 0s (збірка 0s, найдовший тест немає) core/run | співрозмовник лише за ephemeral_id
+2026-11-27T14:14:48Z start worker=4 core/run | зниклий лишається поверненим
+2026-11-27T14:14:49Z прогрів worker=5 161s target=1251МіБ
+2026-11-27T14:14:49Z start worker=1 core/run | повернення не позначається
+2026-11-27T14:14:51Z start worker=5 core/run | поспішний чекає повний проміжок
+2026-11-27T14:14:51Z done=4/19 worker=5 notapplied 0s (збірка 0s, найдовший тест немає) core/run | поспішний чекає повний проміжок
+2026-11-27T14:14:51Z start worker=5 core/run | причина очікування не надсилається
+2026-11-27T14:15:43Z done=5/19 worker=2 survived 56s (збірка 1s, найдовший тест 41s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side) ffi/diagnostics | очищення кільця порожнє
+2026-11-27T14:15:43Z start worker=2 core/run | тримач не кличе сам
+2026-11-27T14:15:49Z done=6/19 worker=0 caught 189s (збірка 4s, найдовший тест 78s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | повернення — через remeet
+2026-11-27T14:15:49Z start worker=0 core/run | поступка як правило
+2026-11-27T14:16:42Z done=7/19 worker=3 caught 115s (збірка 2s, найдовший тест 42s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | завершена лишає повернення
+2026-11-27T14:16:42Z start worker=3 lan/lib | новий сусід без повтору анонсу
+2026-11-27T14:16:42Z done=8/19 worker=4 caught 114s (збірка 1s, найдовший тест 43s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | зниклий лишається поверненим
+2026-11-27T14:16:42Z start worker=4 lan/lib | повтор анонсу без межі
+2026-11-27T14:16:47Z done=9/19 worker=1 caught 118s (збірка 1s, найдовший тест 43s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | повернення не позначається
+2026-11-27T14:16:47Z start worker=1 core/run | очікування без проміжку повернення
+2026-11-27T14:16:48Z done=10/19 worker=5 caught 117s (збірка 1s, найдовший тест 41s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | причина очікування не надсилається
+2026-11-27T14:16:48Z start worker=5 lan/lib | повтор і пасивного
+2026-11-27T14:17:01Z done=11/19 worker=4 caught 19s (збірка 1s, найдовший тест 8s a_link_local_ipv6_address_with_a_scope_connects) lan/lib | повтор анонсу без межі
+2026-11-27T14:17:11Z done=12/19 worker=3 caught 29s (збірка 0s, найдовший тест 28s a_link_local_ipv6_address_with_a_scope_connects) lan/lib | новий сусід без повтору анонсу
+2026-11-27T14:17:25Z done=13/19 worker=5 caught 37s (збірка 0s, найдовший тест 28s a_link_local_ipv6_address_with_a_scope_connects) lan/lib | повтор і пасивного
+2026-11-27T14:17:35Z done=14/19 worker=2 caught 112s (збірка 1s, найдовший тест 38s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | тримач не кличе сам
+2026-11-27T14:17:35Z start worker=2 store/relay | завжди є що передати
+2026-11-27T14:17:40Z done=15/19 worker=0 caught 111s (збірка 1s, найдовший тест 37s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | поступка як правило
+2026-11-27T14:17:40Z start worker=0 ffi/diagnostics | сусід без номера
+2026-11-27T14:18:31Z done=16/19 worker=0 caught 51s (збірка 1s, найдовший тест 36s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side) ffi/diagnostics | сусід без номера
+2026-11-27T14:18:31Z done=17/19 worker=1 survived 104s (збірка 1s, найдовший тест 38s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | очікування без проміжку повернення
+2026-11-27T14:18:31Z start worker=1 ffi/diagnostics | номери не скидаються
+2026-11-27T14:19:18Z done=18/19 worker=2 caught 103s (збірка 1s, найдовший тест 34s secrets_freed_unzeroized_across_the_profile_lifecycle) store/relay | завжди є що передати
+2026-11-27T14:19:21Z done=19/19 worker=1 survived 50s (збірка 2s, найдовший тест 35s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side) ffi/diagnostics | номери не скидаються
+2026-11-27T14:19:21Z finished найбільше_в_пам'яті=204МіБ найбільше_каталогів_збірки_tmpfs=7528МіБ найменше_MemAvailable=43525МіБ

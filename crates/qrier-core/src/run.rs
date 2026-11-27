@@ -337,6 +337,20 @@ pub enum Command {
     Stop,
 }
 
+/// Чому зустріч із видимим співрозмовником не починається одразу (знахідка №26, ADR-0106): для діагностики.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PeerWait {
+    /// За правилом [`dials_first`] кличе співрозмовник, а цьому вузлу кликати всупереч правилу нема чого.
+    ByRule,
+    /// Цей вузол поступився після зустрічних викликів: кличе співрозмовник.
+    Yielded,
+    /// Кличе цей вузол, але проміжок після попередньої зустрічі ще не минув.
+    Remeet {
+        /// Скільки секунд лишилось.
+        seconds: u32,
+    },
+}
+
 /// Чому не вдалося з'єднатися: для діагностики, без адрес.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ConnectFailure {
@@ -382,6 +396,16 @@ pub enum CoreEvent {
         transport_id: u16,
         /// `ephemeral_id`.
         ephemeral: Ephemeral,
+    },
+    /// Співрозмовника знайдено (знову), але зустріч із ним не починається одразу, і чому (знахідка №26,
+    /// ADR-0106). Подія — одна на появу співрозмовника.
+    PeerWaiting {
+        /// Транспорт.
+        transport_id: u16,
+        /// `ephemeral_id`.
+        ephemeral: Ephemeral,
+        /// Причина.
+        reason: PeerWait,
     },
     /// Співрозмовника видно, але правило транспорту не дозволяє з'єднання з жодною його адресою (LAN: «лише
     /// своя підмережа», ADR-0088). Кликати його нема куди; [`CoreEvent::PeerSeen`] пізніше знову робить його
@@ -506,6 +530,12 @@ struct Peers {
     low: BTreeSet<usize>,
     /// Видимі, але поза правилом транспорту ([`TransportEvent::PeerOutside`]): кликати нікуди.
     outside: BTreeSet<Key>,
+    /// Повернулись після [`TransportEvent::PeerGone`] з тим самим `ephemeral_id` (знахідка №26): зустріч із ними
+    /// вже була, але після неї співрозмовник зникав, і за цей час у будь-кого з двох могло з'явитися, що
+    /// передати. Їх кличуть через `min_remeet`, а не через `remeet`, доки зустріч не завершиться.
+    returned: BTreeSet<Key>,
+    /// Щойно знайдені: цикл один раз пояснює, чому зустріч із ними не почалась одразу ([`CoreEvent::PeerWaiting`]).
+    fresh: BTreeSet<Key>,
 }
 
 impl Peers {
@@ -525,7 +555,7 @@ impl Peers {
                     || (self.urgent.contains(*key) && !self.yielded.contains(*key))
             })
             .filter(|(key, _)| {
-                let wait = if self.urgent.contains(*key) {
+                let wait = if self.urgent.contains(*key) || self.returned.contains(*key) {
                     self.min_for(key.0, wait)
                 } else {
                     wait.remeet
@@ -534,6 +564,33 @@ impl Peers {
             })
             .map(|(key, addr)| (*key, addr.clone()))
             .collect()
+    }
+
+    /// Чому співрозмовника `key` зараз не кличуть; `None` — кличуть.
+    fn wait_of(
+        &self,
+        own: &Ephemeral,
+        key: &Key,
+        presence: Presence,
+        wait: Intervals,
+    ) -> Option<PeerWait> {
+        let urgent = self.urgent.contains(key) && !self.yielded.contains(key);
+        if !Self::by_rule(own, key, presence) && !urgent {
+            return Some(if self.yielded.contains(key) {
+                PeerWait::Yielded
+            } else {
+                PeerWait::ByRule
+            });
+        }
+        let interval = if self.urgent.contains(key) || self.returned.contains(key) {
+            self.min_for(key.0, wait)
+        } else {
+            wait.remeet
+        };
+        let left = interval.saturating_sub(self.met.get(key)?.elapsed());
+        (!left.is_zero()).then(|| PeerWait::Remeet {
+            seconds: u32::try_from(left.as_secs().max(1)).unwrap_or(u32::MAX),
+        })
     }
 
     /// Найменший проміжок для транспорту: `Low` чи `High`.
@@ -550,18 +607,40 @@ impl Peers {
         self.urgent.extend(self.seen.keys().copied());
     }
 
-    /// Підсумок зустрічі з `key`: завершена знімає й поспіх, і поступку.
+    /// Підсумок зустрічі з `key`: завершена знімає поспіх, поступку й позначку повернення.
     fn finished(&mut self, key: Key, completed: bool) {
         if completed {
             self.urgent.remove(&key);
             self.yielded.remove(&key);
+            self.returned.remove(&key);
         }
+    }
+
+    /// Співрозмовника знайдено (знову). `true`, якщо це нова звістка для інтерфейсу. Той, з ким уже була
+    /// зустріч, — повернувся (знахідка №26): його кличуть через `min_remeet`. Якщо цьому вузлу є що передати
+    /// (`holds`), він кличе й усупереч правилу, як із новим власним вихідним (ADR-0083): інакше співрозмовник, що
+    /// не бачить повернення, чекав би `remeet` або не кликав зовсім.
+    fn seen(&mut self, key: Key, addr: PeerAddr, holds: bool) -> bool {
+        let was_outside = self.outside.remove(&key);
+        let fresh = self.seen.insert(key, addr).is_none();
+        if fresh {
+            self.fresh.insert(key);
+        }
+        if fresh && self.met.contains_key(&key) {
+            self.returned.insert(key);
+            if holds {
+                self.urgent.insert(key);
+            }
+        }
+        fresh || was_outside
     }
 
     /// Співрозмовник зник.
     fn gone(&mut self, key: &Key) -> bool {
         self.urgent.remove(key);
         self.yielded.remove(key);
+        self.returned.remove(key);
+        self.fresh.remove(key);
         let was_outside = self.outside.remove(key);
         self.seen.remove(key).is_some() || was_outside
     }
@@ -570,6 +649,7 @@ impl Peers {
     fn outside(&mut self, key: Key) -> bool {
         self.urgent.remove(&key);
         self.yielded.remove(&key);
+        self.returned.remove(&key);
         self.seen.remove(&key);
         self.outside.insert(key)
     }
@@ -668,6 +748,16 @@ where
             own = current;
             for transport in transports.iter_mut() {
                 transport.set_identity(own)?;
+            }
+        }
+        // Співрозмовник, якого щойно знайдено й не кличуть: один раз — чому (знахідка №26, ADR-0106).
+        for key in core::mem::take(&mut peers.fresh) {
+            if let Some(reason) = peers.wait_of(&own, &key, presence, Intervals::of(&config)) {
+                let _ = events.send(CoreEvent::PeerWaiting {
+                    transport_id: transports[key.0].transport_id(),
+                    ephemeral: key.1,
+                    reason,
+                });
             }
         }
         for (key, addr) in peers.due(&own, presence, Intervals::of(&config)) {
@@ -1044,8 +1134,11 @@ async fn on_event<R: CryptoRng + ?Sized>(
     let transport_id = transports[index].transport_id();
     match event {
         TransportEvent::PeerSeen { addr, ephemeral } => {
-            let was_outside = peers.outside.remove(&(index, ephemeral));
-            if peers.seen.insert((index, ephemeral), addr).is_none() || was_outside {
+            let holds = node
+                .store()
+                .holds_bundles()
+                .map_err(|error| RunError::Node(NodeError::Store(error)))?;
+            if peers.seen((index, ephemeral), addr, holds) {
                 let _ = events.send(CoreEvent::PeerSeen {
                     transport_id,
                     ephemeral,
@@ -1403,6 +1496,108 @@ mod tests {
         peers.hurry();
         assert!(peers.gone(&below));
         assert!(peers.urgent.is_empty(), "зниклий не лишається в поспіху");
+    }
+
+    /// Знахідка №26 (ADR-0106): сусід, що повернувся з тим самим `ephemeral_id`, — через `min_remeet`, а не через
+    /// `remeet`, доки зустріч не завершиться; той, кому є що передати, кличе й усупереч правилу. Новий сусід, з яким
+    /// зустрічі ще не було, поверненням не є.
+    #[test]
+    fn a_returned_peer_is_due_after_the_short_interval_and_the_holder_calls_it_itself() {
+        let own = [0x50; 16];
+        let (above, below) = ((0, [0x60; 16]), (0, [0x40; 16]));
+        let mut peers = Peers::default();
+        assert!(peers.seen(above, addr(1), true));
+        assert!(
+            peers.returned.is_empty() && peers.urgent.is_empty(),
+            "зустрічі ще не було"
+        );
+        peers.met.insert(above, ago(MIN_REMEET_HIGH.as_secs()));
+        peers.finished(above, true);
+        assert!(
+            peers.due(&own, Presence::Announce, WAIT).is_empty(),
+            "звичайний `remeet`"
+        );
+        assert!(peers.gone(&above));
+        assert!(peers.seen(above, addr(1), false));
+        assert!(peers.returned.contains(&above));
+        assert!(
+            !peers.urgent.contains(&above),
+            "нічого не тримає — не поспішає"
+        );
+        assert_eq!(
+            peers.due(&own, Presence::Announce, WAIT).len(),
+            1,
+            "повернувся — короткий проміжок"
+        );
+        peers.finished(above, false);
+        assert!(peers.returned.contains(&above), "незавершена не знімає");
+        peers.finished(above, true);
+        assert!(peers.returned.is_empty());
+        // Повернення того, хто за правилом кличе сам: цей вузол кличе, лише коли йому є що передати.
+        peers.seen(below, addr(2), false);
+        peers.met.insert(below, ago(MIN_REMEET_HIGH.as_secs()));
+        peers.gone(&below);
+        peers.seen(below, addr(2), false);
+        assert!(
+            peers.due(&own, Presence::Announce, WAIT).is_empty(),
+            "за правилом кличе він"
+        );
+        peers.gone(&below);
+        peers.seen(below, addr(2), true);
+        assert_eq!(
+            peers.due(&own, Presence::Announce, WAIT),
+            vec![(below, addr(2))],
+            "тримає bundle — кличе сам"
+        );
+        assert!(peers.gone(&below));
+        assert!(
+            peers.returned.is_empty() && peers.urgent.is_empty() && !peers.fresh.contains(&below),
+            "зниклий нічого не лишає, крім часу зустрічі"
+        );
+    }
+
+    /// Чому зустріч із видимим співрозмовником не починається (знахідка №26): правило, поступка або проміжок.
+    #[test]
+    fn the_wait_of_a_visible_peer_names_its_reason() {
+        let own = [0x50; 16];
+        let (above, below) = ((0, [0x60; 16]), (0, [0x40; 16]));
+        let mut peers = Peers::default();
+        peers.seen(above, addr(1), false);
+        peers.seen(below, addr(2), false);
+        assert_eq!(peers.fresh.len(), 2);
+        assert_eq!(
+            peers.wait_of(&own, &above, Presence::Announce, WAIT),
+            None,
+            "кличемо одразу"
+        );
+        assert_eq!(
+            peers.wait_of(&own, &below, Presence::Announce, WAIT),
+            Some(PeerWait::ByRule)
+        );
+        peers.urgent.insert(below);
+        peers.yielded.insert(below);
+        assert_eq!(
+            peers.wait_of(&own, &below, Presence::Announce, WAIT),
+            Some(PeerWait::Yielded)
+        );
+        peers.met.insert(above, Instant::now());
+        let Some(PeerWait::Remeet { seconds }) =
+            peers.wait_of(&own, &above, Presence::Announce, WAIT)
+        else {
+            panic!("щойно зустрілися — чекаємо проміжку");
+        };
+        assert!(
+            seconds > 0 && u64::from(seconds) <= REMEET.as_secs(),
+            "{seconds}"
+        );
+        // Той, що повернувся, чекає лише короткого проміжку, а не `remeet`.
+        peers.returned.insert(above);
+        let Some(PeerWait::Remeet { seconds }) =
+            peers.wait_of(&own, &above, Presence::Announce, WAIT)
+        else {
+            panic!("щойно зустрілися — чекаємо короткого проміжку");
+        };
+        assert!(u64::from(seconds) <= MIN_REMEET_HIGH.as_secs(), "{seconds}");
     }
 
     #[test]

@@ -11,10 +11,10 @@
 //! вимикають і коли профіль знищують. У release-бібліотеці цього коду немає взагалі: перевіряє
 //! `tools/android-check-elf.sh` за символами UniFFI.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Mutex, PoisonError};
 
-use qrier_core::run::{CoreEvent, SyncRole};
+use qrier_core::run::{CoreEvent, PeerWait, SyncRole};
 
 /// Скільки записів тримає кільце.
 pub const RING: usize = 500;
@@ -34,6 +34,8 @@ pub enum DiagnosticKind {
     PeerSeen,
     /// Співрозмовник зник.
     PeerGone,
+    /// Співрозмовника видно, але зустріч не починається одразу, і чому (знахідка №26, ADR-0106).
+    PeerWaiting,
     /// Зустріч закінчилася.
     MeetingFinished,
     /// З'єднання не вдалося.
@@ -119,13 +121,14 @@ impl PlatformEvent {
 
 impl DiagnosticKind {
     #[cfg(any(feature = "debug-diagnostics", test))]
-    const ALL: [Self; 18] = [
+    const ALL: [Self; 19] = [
         Self::Opened,
         Self::Locked,
         Self::Stopped,
         Self::Failed,
         Self::PeerSeen,
         Self::PeerGone,
+        Self::PeerWaiting,
         Self::MeetingFinished,
         Self::ConnectFailed,
         Self::PeerOutside,
@@ -150,6 +153,7 @@ impl DiagnosticKind {
             Self::Failed => "failed",
             Self::PeerSeen => "peerSeen",
             Self::PeerGone => "peerGone",
+            Self::PeerWaiting => "peerWaiting",
             Self::MeetingFinished => "meetingFinished",
             Self::ConnectFailed => "connectFailed",
             Self::PeerOutside => "peerOutside",
@@ -182,19 +186,74 @@ pub struct DiagnosticEntry {
     pub detail: String,
 }
 
+/// Номери сусідів у межах запуску (знахідка №26): «сусід 3» у журналі замість `ephemeral_id`. Номер видає перша поява
+/// `ephemeral_id`, тож після ротації (раз на 15 хв) той самий вузол дістає новий номер; `node_id` номер не розкриває.
+#[derive(Debug, Default)]
+pub(crate) struct Neighbours(Mutex<BTreeMap<[u8; 16], u32>>);
+
+impl Neighbours {
+    /// Номер сусіда; новий `ephemeral_id` — наступний номер.
+    pub(crate) fn number(&self, ephemeral: &[u8; 16]) -> u32 {
+        let mut map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let next = u32::try_from(map.len()).map_or(u32::MAX, |len| len.saturating_add(1));
+        *map.entry(*ephemeral).or_insert(next)
+    }
+
+    fn clear(&self) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+}
+
+/// Причина очікування словами.
+fn wait_words(reason: PeerWait) -> String {
+    match reason {
+        PeerWait::ByRule => "кличе сусід за правилом".to_owned(),
+        PeerWait::Yielded => "поступився після зустрічних викликів, кличе сусід".to_owned(),
+        PeerWait::Remeet { seconds } => format!("наступна зустріч через {seconds} с"),
+    }
+}
+
 /// Запис із події ядра.
-pub(crate) fn entry_of(event: &CoreEvent, at: u64) -> DiagnosticEntry {
+pub(crate) fn entry_of(event: &CoreEvent, at: u64, neighbours: &Neighbours) -> DiagnosticEntry {
     let (kind, detail) = match event {
-        CoreEvent::PeerSeen { transport_id, .. } => (
+        CoreEvent::PeerSeen {
+            transport_id,
+            ephemeral,
+        } => (
             DiagnosticKind::PeerSeen,
-            format!("транспорт {transport_id}"),
+            format!(
+                "транспорт {transport_id}, сусід {}",
+                neighbours.number(ephemeral)
+            ),
         ),
-        CoreEvent::PeerGone { transport_id, .. } => (
+        CoreEvent::PeerGone {
+            transport_id,
+            ephemeral,
+        } => (
             DiagnosticKind::PeerGone,
-            format!("транспорт {transport_id}"),
+            format!(
+                "транспорт {transport_id}, сусід {}",
+                neighbours.number(ephemeral)
+            ),
+        ),
+        CoreEvent::PeerWaiting {
+            transport_id,
+            ephemeral,
+            reason,
+        } => (
+            DiagnosticKind::PeerWaiting,
+            format!(
+                "транспорт {transport_id}, сусід {}, {}",
+                neighbours.number(ephemeral),
+                wait_words(*reason)
+            ),
         ),
         CoreEvent::MeetingFinished {
             transport_id,
+            peer,
             role,
             outcome,
             received,
@@ -203,7 +262,8 @@ pub(crate) fn entry_of(event: &CoreEvent, at: u64) -> DiagnosticEntry {
         } => (
             DiagnosticKind::MeetingFinished,
             format!(
-                "транспорт {transport_id}, {}, наслідок {}, отримано {received}, підтверджено {acked}",
+                "транспорт {transport_id}, сусід {}, {}, наслідок {}, отримано {received}, підтверджено {acked}",
+                neighbours.number(peer),
                 match role {
                     SyncRole::Initiator => "ініціатор",
                     SyncRole::Responder => "відповідач",
@@ -257,6 +317,7 @@ fn reason_word(reason: qrier_core::run::ConnectFailure) -> &'static str {
 /// Журнал: кільце й, у debug-збірці застосунку, файл.
 pub(crate) struct Journal {
     ring: Mutex<VecDeque<DiagnosticEntry>>,
+    neighbours: Neighbours,
     #[cfg(feature = "debug-diagnostics")]
     file: persist::File,
 }
@@ -269,12 +330,17 @@ impl Journal {
         {
             let file = persist::File::new(dir);
             let ring = Mutex::new(file.read().into_iter().collect());
-            Self { ring, file }
+            Self {
+                ring,
+                neighbours: Neighbours::default(),
+                file,
+            }
         }
         #[cfg(not(feature = "debug-diagnostics"))]
         {
             Self {
                 ring: Mutex::new(VecDeque::new()),
+                neighbours: Neighbours::default(),
             }
         }
     }
@@ -306,6 +372,13 @@ impl Journal {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
+        // Наступний профіль не має бачити номерів сусідів цього (ADR-0098, п. 7).
+        self.neighbours.clear();
+    }
+
+    /// Номери сусідів цього запуску.
+    pub(crate) fn neighbours(&self) -> &Neighbours {
+        &self.neighbours
     }
 
     /// Очищає все: знищення профілю. Файл (debug) видаляється, вимикач вимикається.
@@ -466,6 +539,7 @@ mod tests {
                 sent_at: 9,
             },
             1,
+            &Neighbours::default(),
         );
         assert_eq!(entry.detail, "", "без відправника");
         let entry = entry_of(
@@ -475,6 +549,7 @@ mod tests {
                 reason: qrier_core::run::ConnectFailure::OutsideSubnet,
             },
             1,
+            &Neighbours::default(),
         );
         assert_eq!(
             entry.detail, "транспорт 2, відкинуто правилом підмережі",
@@ -496,6 +571,7 @@ mod tests {
                     reason,
                 },
                 1,
+                &Neighbours::default(),
             );
             assert_eq!(entry.detail, format!("транспорт 1, {word}"));
         }
@@ -505,9 +581,90 @@ mod tests {
                 ephemeral: [0xcd; 16],
             },
             1,
+            &Neighbours::default(),
         );
         assert_eq!(entry.kind, DiagnosticKind::PeerOutside);
         assert_eq!(entry.detail, "транспорт 1, поза своєю підмережею");
+    }
+
+    /// Номери сусідів скидаються разом із кільцем (блокування, ADR-0098, п. 7): наступний профіль починає з першого.
+    #[test]
+    fn clearing_the_journal_restarts_the_neighbour_numbers() {
+        let journal = Journal::new(&std::env::temp_dir().join("qrier-ffi-neighbours-unused"));
+        assert_eq!(journal.neighbours().number(&[0x31; 16]), 1);
+        assert_eq!(journal.neighbours().number(&[0x32; 16]), 2);
+        journal.clear();
+        assert_eq!(journal.neighbours().number(&[0x32; 16]), 1, "номери з нуля");
+    }
+
+    /// Знахідка №26: сусід — номером у межах запуску, причина очікування — словами, `ephemeral_id` немає.
+    #[test]
+    fn neighbours_are_numbered_and_waiting_is_explained() {
+        let neighbours = Neighbours::default();
+        let (one, two) = ([0x11; 16], [0x22; 16]);
+        let seen = |ephemeral| CoreEvent::PeerSeen {
+            transport_id: 1,
+            ephemeral,
+        };
+        assert_eq!(
+            entry_of(&seen(one), 1, &neighbours).detail,
+            "транспорт 1, сусід 1"
+        );
+        assert_eq!(
+            entry_of(&seen(two), 1, &neighbours).detail,
+            "транспорт 1, сусід 2"
+        );
+        let gone = entry_of(
+            &CoreEvent::PeerGone {
+                transport_id: 1,
+                ephemeral: one,
+            },
+            1,
+            &neighbours,
+        );
+        assert_eq!(
+            gone.detail, "транспорт 1, сусід 1",
+            "той самий сусід — той самий номер"
+        );
+        for (reason, words) in [
+            (PeerWait::ByRule, "кличе сусід за правилом"),
+            (
+                PeerWait::Yielded,
+                "поступився після зустрічних викликів, кличе сусід",
+            ),
+            (
+                PeerWait::Remeet { seconds: 851 },
+                "наступна зустріч через 851 с",
+            ),
+        ] {
+            let entry = entry_of(
+                &CoreEvent::PeerWaiting {
+                    transport_id: 1,
+                    ephemeral: two,
+                    reason,
+                },
+                1,
+                &neighbours,
+            );
+            assert_eq!(entry.kind, DiagnosticKind::PeerWaiting);
+            assert_eq!(entry.detail, format!("транспорт 1, сусід 2, {words}"));
+        }
+        let finished = entry_of(
+            &CoreEvent::MeetingFinished {
+                transport_id: 1,
+                peer: one,
+                role: SyncRole::Initiator,
+                outcome: None,
+                received: 3,
+                acked: 0,
+            },
+            1,
+            &neighbours,
+        );
+        assert_eq!(
+            finished.detail,
+            "транспорт 1, сусід 1, ініціатор, наслідок немає, отримано 3, підтверджено 0"
+        );
     }
 
     #[test]

@@ -96,7 +96,7 @@ class MainActivity : ComponentActivity() {
     private val saveDiagnostics = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         filing = false
         if (uri != null) {
-            val events = viewModel.model.state.value.diagnostics.joinToString("\n") { "${Clock.time(it.at)}\t${it.kind.name}\t${it.detail}" }
+            val events = viewModel.model.state.value.diagnostics.joinToString("\n") { "${Clock.seconds(it.at)}\t${it.kind.name}\t${it.detail}" }
             // Debug-збірка: журнал жесту «назад» — окремим розділом (у release `gestureJournal` — `null`).
             val withGesture = gestureJournal?.let { journal -> events + "\n\n# gesture\n" + journal.lines().joinToString("\n") } ?: events
             // «Виміряти відбиток»: таблиця — окремим розділом, якщо вимір уже був.

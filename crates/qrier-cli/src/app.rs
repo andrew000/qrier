@@ -1078,6 +1078,9 @@ fn describe(event: &CoreEvent) -> String {
         } => {
             format!("connect {} failed {reason:?}", hex(ephemeral))
         }
+        CoreEvent::PeerWaiting {
+            ephemeral, reason, ..
+        } => format!("waiting {} {reason:?}", hex(ephemeral)),
         CoreEvent::LargeDeferred { count } => format!("large deferred {count}"),
         CoreEvent::HandedOver { bundle_ids } => ids_line("handed", bundle_ids),
         CoreEvent::Expired { bundle_ids } => ids_line("expired", bundle_ids),

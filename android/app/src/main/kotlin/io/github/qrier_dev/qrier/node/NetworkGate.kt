@@ -44,7 +44,10 @@ data class NetState(
  * транспорт будується заново; Wi-Fi зник або дозвіл відкликано — транспорт зупиняється, профіль працює як «блокнот».
  *
  * Адреси інтерфейсу Wi-Fi з префіксами (`LinkProperties`) ворота передають у місток на кожну зміну, доки відчинені:
- * за ними Rust вирішує, хто «у своїй підмережі» (ADR-0088, ревізія 2). Зачинено — порожній перелік.
+ * за ними Rust вирішує, хто «у своїй підмережі» (ADR-0088, ревізія 2). Зачинено — порожній перелік. Нову мережу ворота
+ * відчиняють лише після її першого `LinkProperties` (знахідка №26, ADR-0106): транспорт стартує з уже відомими
+ * підмережами, і перший анонс mDNS іде з адресою, а не до неї. Android кличе `onLinkPropertiesChanged` після
+ * `onAvailable` завжди (API 26+), тож затримка — мілісекунди.
  *
  * Події мережі приходять із потоку `ConnectivityManager`, дії інтерфейсу — з головного: методи синхронізовано.
  */
@@ -63,6 +66,9 @@ class NetworkGate(private val system: NetworkSystem, private val bridge: Bridge,
 
     /** Адреси з префіксами поточної мережі Wi-Fi; нова мережа — порожньо, доки не прийдуть її `LinkProperties`. */
     private var addresses: List<LocalAddress> = emptyList()
+
+    /** Чи прийшли вже `LinkProperties` поточної мережі: до того ворота не відчиняються. */
+    private var linked = false
 
     @Synchronized
     fun start(permitted: Boolean) {
@@ -84,6 +90,7 @@ class NetworkGate(private val system: NetworkSystem, private val bridge: Bridge,
         if (network == this.network) return
         this.network = network
         addresses = emptyList()
+        linked = false
         bridge.note(PlatformEvent.WIFI_AVAILABLE)
         apply()
     }
@@ -91,7 +98,14 @@ class NetworkGate(private val system: NetworkSystem, private val bridge: Bridge,
     /** Нові `LinkProperties` мережі Wi-Fi: адреси з префіксами. Чужу мережу ігнорує. */
     @Synchronized
     fun linkProperties(network: Any, addresses: List<LocalAddress>) {
-        if (network != this.network || addresses == this.addresses) return
+        if (network != this.network) return
+        if (!linked) {
+            linked = true
+            this.addresses = addresses
+            apply()
+            return
+        }
+        if (addresses == this.addresses) return
         this.addresses = addresses
         if (openFor != null) bridge.setLocalNetworks(addresses)
     }
@@ -101,6 +115,7 @@ class NetworkGate(private val system: NetworkSystem, private val bridge: Bridge,
         if (network != this.network) return
         this.network = null
         addresses = emptyList()
+        linked = false
         bridge.note(PlatformEvent.WIFI_LOST)
         apply()
     }
@@ -114,7 +129,7 @@ class NetworkGate(private val system: NetworkSystem, private val bridge: Bridge,
     }
 
     private fun apply() {
-        val target = network.takeIf { running && permitted }
+        val target = network.takeIf { running && permitted && linked }
         if (target != openFor) {
             if (openFor != null) close()
             if (target != null) open(target)

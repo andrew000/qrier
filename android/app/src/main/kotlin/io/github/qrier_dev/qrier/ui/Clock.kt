@@ -10,6 +10,7 @@ object Clock {
     var zone: ZoneId = ZoneId.systemDefault()
 
     private val TIME = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+    private val SECONDS = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss")
     private val DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy")
     private val HM = DateTimeFormatter.ofPattern("HH:mm")
     private val DM = DateTimeFormatter.ofPattern("dd.MM")
@@ -19,6 +20,9 @@ object Clock {
     var now: () -> Long = { Instant.now().epochSecond }
 
     fun time(unix: ULong): String = TIME.format(Instant.ofEpochSecond(unix.toLong()).atZone(zone))
+
+    /** З секундами — журнал діагностики (знахідка №26): події однієї хвилини мають іти в порядку. */
+    fun seconds(unix: ULong): String = SECONDS.format(Instant.ofEpochSecond(unix.toLong()).atZone(zone))
 
     fun date(unix: ULong): String = DATE.format(Instant.ofEpochSecond(unix.toLong()).atZone(zone))
 

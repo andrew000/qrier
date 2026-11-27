@@ -1,0 +1,22 @@
+# мутаційна перевірка
+# commit=c76edb04dd639390fae386c5e582008ef7547ad2 змінених файлів у crates=9 rustc=rustc 1.100.0 (0ef1bc386 2026-11-09) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+1082|core/run|notapplied|співрозмовник лише за ephemeral_id|0|
+1121|ffi/diagnostics|survived|очищення кільця порожнє|0|
+1123|ffi/diagnostics|notapplied|ефемерна мітка сусіда в журналі|0|
+1247|core/run|notapplied|поза підмережею лишається в переліку|0|
+1313|core/run|notapplied|поспішний чекає повний проміжок|0|
+1484|core/run|caught|повернення — через remeet|1|a_returned_peer_is_due_after_the_short_interval_and_the_holder_calls_it_itself
+1485|core/run|caught|повернення не позначається|1|a_returned_peer_is_due_after_the_short_interval_and_the_holder_calls_it_itself
+1486|core/run|caught|тримач не кличе сам|1|a_returned_peer_is_due_after_the_short_interval_and_the_holder_calls_it_itself
+1487|core/run|caught|завершена лишає повернення|1|a_returned_peer_is_due_after_the_short_interval_and_the_holder_calls_it_itself
+1488|core/run|caught|зниклий лишається поверненим|1|a_returned_peer_is_due_after_the_short_interval_and_the_holder_calls_it_itself
+1489|core/run|caught|причина очікування не надсилається|1|a_neighbour_back_with_the_same_id_is_met_within_seconds
+1490|core/run|caught|поступка як правило|1|the_wait_of_a_visible_peer_names_its_reason
+1491|core/run|survived|очікування без проміжку повернення|0|
+1492|store/relay|caught|завжди є що передати|1|a_neighbour_back_with_the_same_id_is_met_within_seconds
+1493|lan/lib|caught|новий сусід без повтору анонсу|2|a_link_local_ipv6_address_with_a_scope_connects a_new_neighbour_makes_the_transport_announce_again_at_most_every_few_seconds
+1494|lan/lib|caught|повтор анонсу без межі|2|a_dead_first_address_leaves_time_for_the_next a_new_neighbour_makes_the_transport_announce_again_at_most_every_few_seconds
+1495|lan/lib|caught|повтор і пасивного|2|a_link_local_ipv6_address_with_a_scope_connects a_new_neighbour_makes_the_transport_announce_again_at_most_every_few_seconds
+1496|ffi/diagnostics|caught|сусід без номера|1|neighbours_are_numbered_and_waiting_is_explained
+1497|ffi/diagnostics|survived|номери не скидаються|0|

@@ -236,7 +236,7 @@ fn hooks(
         }),
         on_event: Arc::new(move |event| {
             let at = now();
-            event_journal.push(entry_of(event, at));
+            event_journal.push(entry_of(event, at, event_journal.neighbours()));
             let changed = event_nearby
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
