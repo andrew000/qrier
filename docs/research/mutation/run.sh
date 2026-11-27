@@ -777,7 +777,7 @@ mutations() {
     mut store/session "deliver_first: стан наявної сесії не зберігається" 's/(\.decrypt\(first\.ratchet_wire\(\), &aad, now\)\s*\.map_err\(StoreError::from\)\?;\s*let delivered = open\(&session, &plaintext\)\?;\s*)save_session\(&tx, sid, &session, at\)\?;/$1/'
     mut store/session "send: стан сесії не зберігається" 's/(let outgoing = seal\(&mut session, lamport\)\?;\s*)save_session\(&tx, sid, &session, at\)\?;/$1/'
     mut store/session "send: лічильник не записується" 's/inbox::note_sent\(&tx, &peer, lamport\)\?;//'
-    mut store/session "send: відомий bundle не відхиляється" 's/if !queue_own_in\(&tx, &limits, &outgoing\.bundle, outgoing\.copies, at\)\? \{\s*return Err\(StoreError::InvalidArgument\("bundle"\)\.into\(\)\);\s*\}/let _ = queue_own_in(&tx, &limits, &outgoing.bundle, outgoing.copies, at)?;/'
+    mut store/session "send: відомий bundle не відхиляється" 's/(failpoint::hit\("send:after_session"\);\n\s+)if !queue_own_in\(&tx, &limits, &outgoing\.bundle, outgoing\.copies, at\)\? \{\s*return Err\(StoreError::InvalidArgument\("bundle"\)\.into\(\)\);\s*\}/${1}let _ = queue_own_in(\&tx, \&limits, \&outgoing.bundle, outgoing.copies, at)?;/'
     mut store/session "send: прострочені ключі лишаються" 's/session\.expire_skipped\(now\);\s*let peer = session\.peer\(\);/let peer = session.peer();/'
     mut store/session "доказ не звіряється з bundle" 's/if !own\.proof\.matches\(bundle\) \{\s*return Err\(StoreError::InvalidArgument\("ack"\)\);\s*\}//'
     mut store/session "ACK не застосовується" 's/ack::apply_in\(conn, limits, &own\.proof, now\)\?;//'
@@ -1985,7 +1985,6 @@ mutations() {
     mut core/node "сесія без відповіді — будь-якої картки" 's/\.find\(\|\(_, session\)\| session\.pending_prekey_id\(\) == Some\(current\)\)/.find(|(_, session)| session.pending_prekey_id().is_some() || current == current)/'
     mut core/node "повтор не надсилається" 's/        self\.resend_undelivered\(peer, sid, all, now, rng\)\?;\n//'
     # Ревізія 1 ADR-0104 (2026-11-27): повтор у сесії, яку обрано для надсилання, зокрема в сесії співрозмовника.
-    mut core/node "повтор і вже повтореного" 's/let waiting = entry\.sid != Some\(sid\)\n(\s+)&& /let waiting = true\n${1}\&\& /'
     mut core/node "застаріла — будь-яка без відповіді" 's/(\.filter\(\|\(_, session\)\| \{\n\s+session\n\s+\.pending_prekey_id\(\)\n\s+)\.is_some_and\(\|prekey\| prekey != current\)/${1}.is_some()/'
     mut core/node "повтор лише за трьох сесій" 's/if sessions\.len\(\) < 2 \{/if sessions.len() < 3 {/'
     mut core/node "повтор лише в новій сесії" 's/        self\.resend_undelivered\(peer, sid, all, now, rng\)\?;/        if all {\n            self.resend_undelivered(peer, sid, all, now, rng)?;\n        }/'

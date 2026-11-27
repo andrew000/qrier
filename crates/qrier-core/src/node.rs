@@ -746,7 +746,7 @@ impl Node {
     /// самими лічильником, часом і текстом (ADR-0104). Заново йдуть записи, чия остання копія лишилась у сесії без
     /// відповіді на заміненій картці; з `all` — усі недоставлені (нова сесія, коли інших, придатних, немає). Сесію
     /// для надсилання могла почати й інша сторона (ревізія 1): тоді повтор іде в її сесії. Запис, уже повторений у
-    /// `sid`, вдруге не йде: його сесія — вже `sid`.
+    /// `sid`, вдруге не йде: його сесія — вже `sid`, а обрана сесія застарілою не буває (нова — ще без записів).
     fn resend_undelivered<R: CryptoRng + ?Sized>(
         &mut self,
         peer: &NodeId,
@@ -770,8 +770,7 @@ impl Node {
             now,
         };
         for entry in self.store.undelivered_outbox(peer)? {
-            let waiting = entry.sid != Some(sid)
-                && (all || entry.sid.is_some_and(|from| stale.contains(&from)));
+            let waiting = all || entry.sid.is_some_and(|from| stale.contains(&from));
             if !waiting {
                 continue;
             }
