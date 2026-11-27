@@ -1,0 +1,4 @@
+# мутаційна перевірка
+# commit=3224001ac2d01ec05ecb7986b722b05301c9e069 змінених файлів у crates=0 rustc=rustc 1.100.0 (0ef1bc386 2026-11-09) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+1123|ffi/diagnostics|caught|ефемерна мітка сусіда в журналі|2|neighbours_are_numbered_and_waiting_is_explained no_event_and_no_diagnostic_entry_carries_text_node_ids_or_addresses

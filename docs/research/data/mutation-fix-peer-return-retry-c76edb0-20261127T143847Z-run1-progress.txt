@@ -1,0 +1,28 @@
+2026-11-27T14:38:47Z begin всього=7 перенесено=0 commit=c76edb04dd639390fae386c5e582008ef7547ad2 змінених=9 workers=6 jobs=2 таймаут_тесту=120s target=/mutation-tmpfs/target результат=dist/mutation-peer-retry.txt
+2026-11-27T14:39:39Z control start qrier-core
+2026-11-27T14:40:18Z control qrier-core збірка=39s
+2026-11-27T14:41:56Z control qrier-core тестів=179 разом=137s найповільніший=33s secrets_freed_unzeroized_across_the_profile_lifecycle
+2026-11-27T14:41:56Z control start qrier-ffi
+2026-11-27T14:42:07Z control qrier-ffi збірка=11s
+2026-11-27T14:42:47Z control qrier-ffi тестів=38 разом=51s найповільніший=35s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side
+2026-11-27T14:44:11Z прогрів worker=0 16s target=1174МіБ
+2026-11-27T14:44:13Z start worker=0 core/run | очікування без проміжку повернення
+2026-11-27T14:46:25Z прогрів worker=1 159s target=1194МіБ
+2026-11-27T14:46:25Z прогрів worker=4 159s target=1194МіБ
+2026-11-27T14:46:25Z start worker=1 core/run | співрозмовник лише за ephemeral_id
+2026-11-27T14:46:25Z start worker=4 core/run | поза підмережею лишається в переліку
+2026-11-27T14:46:27Z прогрів worker=3 153s target=1194МіБ
+2026-11-27T14:46:27Z start worker=3 ffi/diagnostics | ефемерна мітка сусіда в журналі
+2026-11-27T14:46:27Z done=1/7 worker=3 notapplied 0s (збірка 0s, найдовший тест немає) ffi/diagnostics | ефемерна мітка сусіда в журналі
+2026-11-27T14:46:28Z прогрів worker=2 158s target=1194МіБ
+2026-11-27T14:46:28Z start worker=2 ffi/diagnostics | очищення кільця порожнє
+2026-11-27T14:46:29Z прогрів worker=5 155s target=1194МіБ
+2026-11-27T14:46:29Z start worker=5 core/run | поспішний чекає повний проміжок
+2026-11-27T14:47:23Z done=2/7 worker=2 caught 55s (збірка 1s, найдовший тест 40s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side) ffi/diagnostics | очищення кільця порожнє
+2026-11-27T14:47:30Z done=3/7 worker=0 caught 197s (збірка 5s, найдовший тест 79s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | очікування без проміжку повернення
+2026-11-27T14:48:15Z done=4/7 worker=4 caught 110s (збірка 2s, найдовший тест 38s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | поза підмережею лишається в переліку
+2026-11-27T14:48:28Z done=5/7 worker=1 caught 123s (збірка 2s, найдовший тест 37s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | співрозмовник лише за ephemeral_id
+2026-11-27T14:48:28Z start worker=1 ffi/diagnostics | номери не скидаються
+2026-11-27T14:49:18Z done=6/7 worker=1 caught 50s (збірка 1s, найдовший тест 35s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side) ffi/diagnostics | номери не скидаються
+2026-11-27T14:49:23Z done=7/7 worker=5 caught 174s (збірка 2s, найдовший тест 61s simultaneous_calls_without_a_known_peer_do_not_loop) core/run | поспішний чекає повний проміжок
+2026-11-27T14:49:23Z finished найбільше_в_пам'яті=147МіБ найбільше_каталогів_збірки_tmpfs=7171МіБ найменше_MemAvailable=43643МіБ

@@ -1650,7 +1650,7 @@ mutations() {
     mut ffi/diagnostics "кільце без межі" 's/        if ring\.len\(\) == RING \{\n            ring\.pop_front\(\);\n        \}\n//'
     mut ffi/diagnostics "очищення кільця порожнє" 's/(        self\.ring\n            \.lock\(\)\n            \.unwrap_or_else\(PoisonError::into_inner\)\n)            \.clear\(\);/${1}            .len();/'
     mut ffi/diagnostics "ефемерна мітка в записі збою з.єднання" 's/            format!\("транспорт \{transport_id\}, \{\}", reason_word\(\*reason\)\),/            format!("транспорт {transport_id}, {} {:?}", reason_word(*reason), event),/'
-    mut ffi/diagnostics "ефемерна мітка сусіда в журналі" 's/(DiagnosticKind::PeerSeen,\n\s+)format!\("транспорт \{transport_id\}, сусід \{\}", neighbours\.number\(ephemeral\)\),/${1}format!("транспорт {transport_id}, сусід {} {ephemeral:?}", neighbours.number(ephemeral)),/'
+    mut ffi/diagnostics "ефемерна мітка сусіда в журналі" 's/(DiagnosticKind::PeerSeen,\n\s+format!\(\n\s+)"транспорт \{transport_id\}, сусід \{\}",/${1}"транспорт {transport_id}, сусід {} {ephemeral:?}",/'
     mut ffi/diagnostics "знищення лишає файл журналу" 's/        #\[cfg\(feature = "debug-diagnostics"\)\]\n        let _ = self\.file\.set_enabled\(false\);\n//'
     mut ffi/diagnostics "вимкнення журналу створює файл" 's/            if enabled \{/            if true {/'
     mut ffi/diagnostics "файл журналу без межі" 's/if \*lines >= 2 \* RING \{/if false {/'
