@@ -700,6 +700,28 @@ fn last_copy_goes_to_the_contact_that_knows_the_destination_better() {
     assert!(stats.handed >= 1, "передачу записано для статистики");
 }
 
+/// Видалений контакт (ADR-0105) одразу зникає з підказок маршруту: у ту саму добу вузол уже не впізнає bundle до
+/// нього й останньої копії за оцінкою співрозмовника не віддає.
+#[test]
+fn a_deleted_contact_leaves_the_route_hints_at_once() {
+    let mut w = last_copy("deleted", NodeParams::new());
+    let dest = w
+        .holder
+        .node
+        .store()
+        .contacts()
+        .unwrap()
+        .iter()
+        .map(|card| card.node_id())
+        .find(|node| *node != w.better.id())
+        .unwrap();
+    w.holder.node.delete_contact(&dest).unwrap();
+    let (report, _) = meet(&mut w.holder, &mut w.better, NOW + 2 * HOUR);
+    assert_eq!(report.peer, Some(w.better.id()));
+    assert!(w.holder.holds(&w.id), "остання копія лишилася");
+    assert_eq!(w.better.copies(&w.id), None);
+}
+
 /// Вузол, що сам знає адресата краще, останньої копії не віддає: діє власна оцінка цієї зустрічі.
 #[test]
 fn last_copy_stays_when_the_holder_knows_the_destination_better() {

@@ -33,6 +33,15 @@ pub struct OutboxEntry {
     pub delivered_at: Option<u64>,
 }
 
+/// Недоставлений запис історії: його bundle і сесія, у якій його надіслано востаннє.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Undelivered {
+    /// `bundle_id` останньої копії.
+    pub bundle_id: [u8; 32],
+    /// Сесія останньої копії; `None` — запис зроблено до схеми 10 (ADR-0104, ревізія 1).
+    pub sid: Option<i64>,
+}
+
 /// Позначки контакта.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ContactMarks {
@@ -45,23 +54,26 @@ pub struct ContactMarks {
 }
 
 /// Записує власне повідомлення в історію в уже відкритій транзакції й обрізає її до межі.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn record_in(
     conn: &Connection,
     limits: &Resolved,
     peer: &NodeId,
+    sid: i64,
     bundle_id: &[u8; 32],
     lamport: u64,
     sent_at: i64,
     body: &[u8],
 ) -> Result<(), StoreError> {
     conn.execute(
-        "INSERT INTO outbox (peer, bundle_id, lamport, sent_at, body) VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO outbox (peer, bundle_id, lamport, sent_at, body, sid) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
             &peer.as_bytes()[..],
             &bundle_id[..],
             to_i64(lamport, "lamport")?,
             sent_at,
-            body
+            body,
+            sid
         ],
     )?;
     let row = to_i64(OUTBOX_ROW_BYTES, "outbox_row")?;
@@ -151,34 +163,27 @@ impl Store {
         Ok(out)
     }
 
-    /// Ще не доставлені записи історії контакту за порядком розмови. Їх `qrier-core` надсилає заново в новій
-    /// сесії, коли картку контакта оновлено, а попередні сесії лишились без відповіді (знахідка №25, ADR-0104).
+    /// Ще не доставлені записи історії контакту за порядком розмови, кожен із сесією, у якій його надіслано
+    /// востаннє. Їх `qrier-core` надсилає заново, коли картку контакта оновлено, а сесії, у яких вони пішли,
+    /// лишились без відповіді на заміненій картці (знахідка №25, ADR-0104).
     ///
     /// # Помилки
     ///
     /// [`StoreError::Sql`], [`StoreError::Corrupt`].
-    pub fn undelivered_outbox(&self, peer: &NodeId) -> Result<Vec<OutboxEntry>, StoreError> {
+    pub fn undelivered_outbox(&self, peer: &NodeId) -> Result<Vec<Undelivered>, StoreError> {
         let mut statement = self.conn.prepare(
-            "SELECT bundle_id, lamport, sent_at, body FROM outbox \
+            "SELECT bundle_id, sid FROM outbox \
              WHERE peer = ?1 AND delivered_at IS NULL ORDER BY lamport, oid",
         )?;
         let rows = statement.query_map([&peer.as_bytes()[..]], |row| {
-            Ok((
-                row.get::<_, Vec<u8>>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, Vec<u8>>(3)?,
-            ))
+            Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, Option<i64>>(1)?))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (id, lamport, sent_at, body) = row?;
-            out.push(OutboxEntry {
+            let (id, sid) = row?;
+            out.push(Undelivered {
                 bundle_id: id.try_into().map_err(|_| StoreError::Corrupt)?,
-                lamport: u64::try_from(lamport).map_err(|_| StoreError::Corrupt)?,
-                sent_at: u64::try_from(sent_at).map_err(|_| StoreError::Corrupt)?,
-                body: Zeroizing::new(body),
-                delivered_at: None,
+                sid,
             });
         }
         Ok(out)

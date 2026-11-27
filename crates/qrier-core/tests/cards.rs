@@ -442,6 +442,129 @@ fn simultaneous_start_after_a_card_update() {
     b.assert_consistent();
 }
 
+/// A написав B за карткою, яку вже витратив C, отримав від B нову картку, а B тим часом першим почав сесію з A
+/// (ADR-0104, ревізія 1). Наступний лист A іде в сесії B, і разом із ним — те, що чекало за витраченою карткою.
+/// Повтор не йде вдруге з наступним листом.
+#[test]
+fn the_other_side_starts_first_after_a_card_update() {
+    let (mut a, mut b, mut c) = (party("first a"), party("first b"), party("first c"));
+    let (a_id, b_id) = (a.id(), b.id());
+    let shared = b.card();
+    a.node.add_contact(&shared, NOW).unwrap();
+    c.node.add_contact(&shared, NOW).unwrap();
+    c.send(&b_id, b"c first", NOW);
+    meet(&mut c, &mut b, NOW);
+    let a1 = recorded(&mut a, &b_id, b"a1", NOW + 1);
+    meet(&mut a, &mut b, NOW + 1);
+    assert_eq!(received(&b), 1, "картку витратив C");
+    let fresh = b.card();
+    a.node.add_contact(&fresh, NOW + 2).unwrap();
+    let card_a = a.card();
+    b.node.add_contact(&card_a, NOW + 2).unwrap();
+    recorded(&mut b, &a_id, b"b1", NOW + 3);
+    meet(&mut a, &mut b, NOW + 3);
+    assert_eq!(a.bodies(), [b"b1".to_vec()]);
+    assert_eq!(
+        sessions(&a, &b_id),
+        2,
+        "сесія за витраченою карткою і сесія B"
+    );
+    recorded(&mut a, &b_id, b"a2", NOW + 4);
+    let outbox = a.node.store().outbox(&b_id, 10).unwrap();
+    assert_ne!(outbox[0].bundle_id, a1, "a1 пішов заново");
+    let resent = outbox[0].bundle_id;
+    recorded(&mut a, &b_id, b"a3", NOW + 5);
+    assert_eq!(
+        a.node.store().outbox(&b_id, 10).unwrap()[0].bundle_id,
+        resent,
+        "уже повторене вдруге не йде"
+    );
+    meet(&mut a, &mut b, NOW + 6);
+    let mut at_b = b.bodies();
+    at_b.sort();
+    assert_eq!(
+        at_b,
+        [
+            b"a1".to_vec(),
+            b"a2".to_vec(),
+            b"a3".to_vec(),
+            b"c first".to_vec()
+        ],
+        "у B — кожне один раз"
+    );
+    a.assert_consistent();
+    b.assert_consistent();
+}
+
+/// Одночасний початок з обох боків після оновлення картки (ADR-0007, ADR-0104 ревізія 1): A повторює за новою
+/// карткою те, що чекало за витраченою, а B тим часом пише першим. Далі A пише в сесії B, і повтор у сесії A за
+/// поточною карткою вдруге не йде: адресат її відкриє. Усе доходить один раз в обидва боки.
+#[test]
+fn simultaneous_start_after_a_card_update_does_not_resend_twice() {
+    let (mut a, mut b, mut c) = (party("both a"), party("both b"), party("both c"));
+    let (a_id, b_id) = (a.id(), b.id());
+    let shared = b.card();
+    a.node.add_contact(&shared, NOW).unwrap();
+    c.node.add_contact(&shared, NOW).unwrap();
+    c.send(&b_id, b"c first", NOW);
+    meet(&mut c, &mut b, NOW);
+    recorded(&mut a, &b_id, b"a1", NOW + 1);
+    meet(&mut a, &mut b, NOW + 1);
+    let fresh = b.card();
+    a.node.add_contact(&fresh, NOW + 2).unwrap();
+    let card_a = a.card();
+    b.node.add_contact(&card_a, NOW + 2).unwrap();
+    recorded(&mut a, &b_id, b"a2", NOW + 3);
+    recorded(&mut b, &a_id, b"b1", NOW + 3);
+    let before: Vec<[u8; 32]> = a
+        .node
+        .store()
+        .outbox(&b_id, 10)
+        .unwrap()
+        .iter()
+        .map(|entry| entry.bundle_id)
+        .collect();
+    meet(&mut a, &mut b, NOW + 4);
+    recorded(&mut a, &b_id, b"a3", NOW + 5);
+    recorded(&mut b, &a_id, b"b2", NOW + 5);
+    let after: Vec<[u8; 32]> = a
+        .node
+        .store()
+        .outbox(&b_id, 10)
+        .unwrap()
+        .iter()
+        .map(|entry| entry.bundle_id)
+        .take(2)
+        .collect();
+    assert_eq!(
+        after, before,
+        "a1 і a2 у сесії за поточною карткою не повторюються"
+    );
+    meet(&mut a, &mut b, NOW + 6);
+    meet(&mut a, &mut b, NOW + 7);
+    let mut at_b = b.bodies();
+    at_b.sort();
+    assert_eq!(
+        at_b,
+        [
+            b"a1".to_vec(),
+            b"a2".to_vec(),
+            b"a3".to_vec(),
+            b"c first".to_vec()
+        ],
+        "у B — кожне один раз"
+    );
+    let mut at_a = a.bodies();
+    at_a.sort();
+    assert_eq!(
+        at_a,
+        [b"b1".to_vec(), b"b2".to_vec()],
+        "в A — кожне один раз"
+    );
+    a.assert_consistent();
+    b.assert_consistent();
+}
+
 /// Видалення контакта (ADR-0105): немає ні картки, ні сесій, ні історії; старі листи не повертаються, а лист за
 /// новою карткою приходить запитом.
 #[test]

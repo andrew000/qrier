@@ -675,8 +675,8 @@ impl Store {
             return Err(StoreError::InvalidArgument("bundle").into());
         }
         tx.execute(
-            "UPDATE outbox SET bundle_id = ?1 WHERE oid = ?2",
-            params![&outgoing.bundle.id()[..], oid],
+            "UPDATE outbox SET bundle_id = ?1, sid = ?2 WHERE oid = ?3",
+            params![&outgoing.bundle.id()[..], sid, oid],
         )
         .map_err(StoreError::from)?;
         tx.execute(
@@ -795,7 +795,16 @@ impl Store {
         }
         inbox::note_sent(&tx, &peer, lamport)?;
         if let Some(body) = record {
-            history::record_in(&tx, &limits, &peer, outgoing.bundle.id(), lamport, at, body)?;
+            history::record_in(
+                &tx,
+                &limits,
+                &peer,
+                sid,
+                outgoing.bundle.id(),
+                lamport,
+                at,
+                body,
+            )?;
         }
         failpoint::hit("send:before_commit");
         tx.commit().map_err(StoreError::from)?;

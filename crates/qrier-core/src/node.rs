@@ -495,18 +495,15 @@ impl Node {
             return Err(NodeError::NoContact);
         }
         self.refresh_contacts(now)?;
-        let sid = match self.chosen_session(peer)? {
-            Choice::Session(sid) => sid,
+        let (sid, all) = match self.chosen_session(peer)? {
+            Choice::Session(sid) => (sid, false),
             Choice::New { resend } => {
                 let card = self.verified_card(peer, now)?;
                 let session = Session::initiate(&self.me, &card, self.params.session, form, rng)?;
-                let sid = self.store.create_session(&session, now)?;
-                if resend {
-                    self.resend_undelivered(peer, sid, now, rng)?;
-                }
-                sid
+                (self.store.create_session(&session, now)?, resend)
             }
         };
+        self.resend_undelivered(peer, sid, all, now, rng)?;
         let spec = SealSpec {
             contact_key: self.contact_keys.get(peer.as_bytes()),
             copies: self.params.direct_copies,
@@ -717,15 +714,55 @@ impl Node {
         Ok(removed)
     }
 
-    /// Надсилає заново в сесії `sid` усі ще не доставлені записи історії контакту, з тими самими лічильником,
-    /// часом і текстом (ADR-0104): попередні листи пішли сесією за витраченою карткою.
+    /// Сесії з контактом, що лишились без відповіді на картці, яку вже замінено новою (ADR-0104): листів у них
+    /// адресат не відкриє, якщо попередню картку витратив хтось інший.
+    fn stale_sessions(&self, peer: &NodeId) -> Result<Vec<i64>, NodeError> {
+        let sessions = self.store.sessions_with(peer)?;
+        // Одна сесія — та, якою й надсилають: повторювати нікуди. Так звичайне надсилання не розбирає карток.
+        if sessions.len() < 2 {
+            return Ok(Vec::new());
+        }
+        let Some(card) = self
+            .store
+            .contacts()?
+            .into_iter()
+            .find(|card| card.node_id() == *peer)
+        else {
+            return Ok(Vec::new());
+        };
+        let current = card.prekey_id();
+        Ok(sessions
+            .into_iter()
+            .filter(|(_, session)| {
+                session
+                    .pending_prekey_id()
+                    .is_some_and(|prekey| prekey != current)
+            })
+            .map(|(sid, _)| sid)
+            .collect())
+    }
+
+    /// Надсилає заново в сесії `sid`, обраній для надсилання, ще не доставлені записи історії контакту, з тими
+    /// самими лічильником, часом і текстом (ADR-0104). Заново йдуть записи, чия остання копія лишилась у сесії без
+    /// відповіді на заміненій картці; з `all` — усі недоставлені (нова сесія, коли інших, придатних, немає). Сесію
+    /// для надсилання могла почати й інша сторона (ревізія 1): тоді повтор іде в її сесії. Запис, уже повторений у
+    /// `sid`, вдруге не йде: його сесія — вже `sid`.
     fn resend_undelivered<R: CryptoRng + ?Sized>(
         &mut self,
         peer: &NodeId,
         sid: i64,
+        all: bool,
         now: u64,
         rng: &mut R,
     ) -> Result<(), NodeError> {
+        let stale = if all {
+            Vec::new()
+        } else {
+            self.stale_sessions(peer)?
+        };
+        if !all && stale.is_empty() {
+            return Ok(());
+        }
         let spec = SealSpec {
             contact_key: self.contact_keys.get(peer.as_bytes()),
             copies: self.params.direct_copies,
@@ -733,6 +770,11 @@ impl Node {
             now,
         };
         for entry in self.store.undelivered_outbox(peer)? {
+            let waiting = entry.sid != Some(sid)
+                && (all || entry.sid.is_some_and(|from| stale.contains(&from)));
+            if !waiting {
+                continue;
+            }
             self.store.resend_recorded(
                 sid,
                 &entry.bundle_id,
