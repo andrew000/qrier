@@ -249,6 +249,9 @@ where
         ("decline", [profile, secrets, peer]) => {
             decide(profile, secrets, peer, Decision::Decline, &options, env)
         }
+        ("delete-contact", [profile, secrets, peer]) => {
+            decide(profile, secrets, peer, Decision::Delete, &options, env)
+        }
         ("pin", [profile, secrets]) => pin(profile, secrets, &options, env),
         ("wipe", [profile, secrets]) => wipe(profile, secrets, &options, env),
         ("run", [profile, secrets]) => run_node(profile, secrets, &options, env, node_rng()),
@@ -277,6 +280,7 @@ pub fn usage() -> String {
         "  qrier-cli inbox <профіль> <секрети>",
         "  qrier-cli requests <профіль> <секрети>",
         "  qrier-cli accept <профіль> <секрети> <node_id> | decline <профіль> <секрети> <node_id>",
+        "  qrier-cli delete-contact <профіль> <секрети> <node_id>",
         "  qrier-cli pin <профіль> <секрети> --own|--second-profile|--nuke",
         "  qrier-cli wipe <профіль> <секрети>",
         "  qrier-cli run <профіль> <секрети> [--passive] [--seconds N] [--remeet N]",
@@ -789,10 +793,12 @@ fn requests<R: CryptoRng + ?Sized>(
 enum Decision {
     Accept,
     Decline,
+    /// Видалити контакт (ADR-0105).
+    Delete,
 }
 
-/// Приймає або відхиляє запит тією самою логікою ядра, що й вікно (`Node::accept_request`,
-/// `Node::decline_request`).
+/// Приймає або відхиляє запит, або видаляє контакт тією самою логікою ядра, що й вікно
+/// (`Node::accept_request`, `Node::decline_request`, `Node::delete_contact`).
 fn decide<R: CryptoRng + ?Sized>(
     profile: &str,
     secrets: &str,
@@ -814,12 +820,14 @@ fn decide<R: CryptoRng + ?Sized>(
     let result = match decision {
         Decision::Accept => node.accept_request(&peer, env.now),
         Decision::Decline => node.decline_request(&peer, env.now),
+        Decision::Delete => node.delete_contact(&peer),
     };
     close(node, env.now)?;
     result?;
     let word = match decision {
         Decision::Accept => "accepted",
         Decision::Decline => "declined",
+        Decision::Delete => "deleted",
     };
     writeln!(env.out, "{word} {}", hex(peer.as_bytes()))?;
     Ok(())
@@ -1074,6 +1082,7 @@ fn describe(event: &CoreEvent) -> String {
         CoreEvent::HandedOver { bundle_ids } => ids_line("handed", bundle_ids),
         CoreEvent::Expired { bundle_ids } => ids_line("expired", bundle_ids),
         CoreEvent::StorageWarning { percent } => format!("storage {percent}%"),
+        CoreEvent::SpentCardTried { cards } => format!("spent card tried {cards}"),
     }
 }
 

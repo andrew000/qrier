@@ -433,6 +433,12 @@ impl PreKeyBundle {
         self.expires_at
     }
 
+    /// Id pre-key картки: у кожної одноразової картки свій (ADR-0102).
+    #[must_use]
+    pub const fn prekey_id(&self) -> PreKeyId {
+        self.prekey.id()
+    }
+
     /// Перевіряє підпис і термін дії. Лише результат можна передати до
     /// [`crate::Session::initiate`].
     ///

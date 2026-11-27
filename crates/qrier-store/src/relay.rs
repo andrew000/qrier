@@ -226,6 +226,24 @@ impl Store {
             .transpose()
     }
 
+    /// Коли bundle закінчить TTL (`first_seen + ttl`, секунди Unix), якщо він ще в сховищі. Для власного,
+    /// надісланого заново (ADR-0104), TTL рахується від нового bundle, а не від часу запису історії.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`], [`StoreError::Corrupt`].
+    pub fn expires_at(&self, id: &[u8; 32]) -> Result<Option<u64>, StoreError> {
+        self.conn
+            .query_row(
+                "SELECT expires_at FROM bundles WHERE id = ?1",
+                [&id[..]],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?
+            .map(|at| u64::try_from(at).map_err(|_| StoreError::Corrupt))
+            .transpose()
+    }
+
     /// Локальні значення bundle за `bundle_id`. Обхід [`Self::for_each_relay`] читає лише покривний
     /// індекс, тому ці значення вибираються окремо й лише для bundle, яких бракує співрозмовнику.
     ///

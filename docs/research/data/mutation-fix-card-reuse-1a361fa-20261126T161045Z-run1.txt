@@ -1,0 +1,53 @@
+# мутаційна перевірка
+# commit=1a361fabae32eaca44bf26d039973f0c893f3702 змінених файлів у crates=0 rustc=rustc 1.100.0 (0ef1bc386 2026-11-09) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+1092|core/node|caught|відкинуте перше повідомлення не памʼятається|6|a_card_after_a_decline_lets_the_next_message_through a_card_wakes_the_session_after_refused_messages a_declined_sender_s_session_sleeps beyond_the_skip_limit_the_session_does_not_recover node_id_only_from_an_unknown_sender_is_refused_and_remembered refused_first_messages_are_remembered_and_free_the_budget_for_contacts
+1335|core/run|caught|TTL лише за очищенням|1|an_undelivered_message_expires_after_its_ttl
+1419|desktop/ui/state|caught|інша панель лишає підтвердження|1|a_request_that_disappears_closes_its_screen_and_a_card_reloads_requests
+1433|core/node|caught|сесія без відповіді — будь-якої картки|4|a_late_first_letter_and_its_resend_arrive_once a_new_card_over_a_spent_one_starts_a_new_session a_session_left_on_a_replaced_card_goes_after_its_window simultaneous_start_after_a_card_update
+1434|core/node|caught|повтор не надсилається|3|a_late_first_letter_and_its_resend_arrive_once a_new_card_over_a_spent_one_starts_a_new_session simultaneous_start_after_a_card_update
+1435|core/node|caught|повтор із часом повтору|2|a_new_card_over_a_spent_one_starts_a_new_session secrets_freed_unzeroized_across_the_profile_lifecycle(timeout)
+1436|core/node|caught|сповіщення про картку не лічиться|1|a_spent_card_gives_one_notice_and_the_first_sender_none
+1437|core/node|caught|сповіщення без перевірки сховища|1|a_spent_card_gives_one_notice_and_the_first_sender_none
+1438|core/node|caught|стара сесія — і сесія нової картки|1|a_session_left_on_a_replaced_card_goes_after_its_window
+1439|core/node|caught|стара сесія знімається одразу|1|a_session_left_on_a_replaced_card_goes_after_its_window
+1440|core/node|survived|вікно старої сесії без годинника|0|
+1441|core/node|survived|підказка без перевірки відповіді|0|
+1442|core/node|caught|підказка й після ACK|1|the_no_reply_hint_needs_four_days_without_ack_or_reply
+1443|core/node|survived|підказка без листів|0|
+1444|core/node|caught|підказка одразу|3|a_courier_with_two_transports_carries_a_message_and_its_ack an_undelivered_message_expires_after_its_ttl the_no_reply_hint_needs_four_days_without_ack_or_reply
+1445|core/node|survived|поріг підказки 3 доби|0|
+1446|core/node|survived|видалення не скидає підказки|0|
+1447|core/node|caught|видалення неіснуючого без помилки|1|a_deleted_contact_comes_back_only_as_a_request
+1448|core/run|survived|повтор сповіщається|0|
+1449|core/run|survived|подія картки не надсилається|0|
+1450|core/run|caught|підказка не в розмові|1|an_undelivered_message_expires_after_its_ttl
+1451|core/run|survived|строк за часом запису|0|
+1452|store/session|caught|дублікат не впізнається|1|the_same_message_again_is_one_inbox_row
+1453|store/session|caught|дублікат лише за лічильником|3|conversation_orders_by_counter_and_time_before_applying_the_limit equal_counters_are_ordered_by_the_time_in_the_message repeated_counter_above_a_hole_leaves_the_hole_alone
+1454|store/session|survived|повтор не переносить bundle_id|0|
+1455|store/session|survived|повтор не пам.ятає старого bundle|0|
+1456|store/session|survived|повтор зі зміною лічильника|0|
+1457|store/session|survived|повтор доставленого|0|
+1458|store/session|survived|повтор у чужій сесії|0|
+1459|store/session|survived|видалення лишає сесії|0|
+1460|store/session|survived|видалення лишає розмову|0|
+1461|store/session|survived|видалення лишає свою історію|0|
+1462|store/session|survived|видалення роздає свої bundle|0|
+1463|store/session|survived|видалення лишає картку|0|
+1464|store/session|survived|видалення неіснуючого вдається|0|
+1465|store/session|survived|видалення лишає картки його сесій|0|
+1466|store/history|survived|ACK старого bundle не позначає повтор|0|
+1467|store/history|survived|повтор і доставлених|0|
+1468|store/cards|survived|сповіщення щоразу|0|
+1469|store/cards|survived|сповіщення й за непогашеною|0|
+1470|store/relay|survived|строк bundle — завжди в майбутньому|0|
+1471|session|survived|pre-key очікування не видно|0|
+1472|prekey|survived|id pre-key картки сталий|0|
+1473|desktop/ui/state|caught|видалення без пояснення|1|deleting_a_contact_asks_first_and_needs_the_hold
+1474|desktop/ui/state|caught|видалення не закриває розмову|1|deleting_a_contact_asks_first_and_needs_the_hold
+1475|desktop/ui/state|caught|інша розмова не закриває пояснення|1|deleting_a_contact_asks_first_and_needs_the_hold
+1476|desktop/ui/state|caught|подія картки без рядка|1|a_spent_card_event_shows_a_banner
+1477|desktop/app|survived|подія картки не пересилається|0|
+1478|ffi/events|caught|подія картки не доходить до Kotlin|1|a_spent_card_try_becomes_its_own_event
+1479|cli/app|caught|delete-contact відхиляє запит|1|delete_contact_removes_the_contact_and_its_history

@@ -46,6 +46,8 @@ pub enum DiagnosticKind {
     StorageWarning,
     /// Прийшло повідомлення.
     MessageReceived,
+    /// Хтось написав за погашеною карткою.
+    SpentCardTried,
     /// Власні повідомлення в кур'єрів.
     HandedOver,
     /// Власне повідомлення доставлено.
@@ -117,7 +119,7 @@ impl PlatformEvent {
 
 impl DiagnosticKind {
     #[cfg(any(feature = "debug-diagnostics", test))]
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 18] = [
         Self::Opened,
         Self::Locked,
         Self::Stopped,
@@ -130,6 +132,7 @@ impl DiagnosticKind {
         Self::LargeDeferred,
         Self::StorageWarning,
         Self::MessageReceived,
+        Self::SpentCardTried,
         Self::HandedOver,
         Self::Delivered,
         Self::Expired,
@@ -153,6 +156,7 @@ impl DiagnosticKind {
             Self::LargeDeferred => "largeDeferred",
             Self::StorageWarning => "storageWarning",
             Self::MessageReceived => "messageReceived",
+            Self::SpentCardTried => "spentCardTried",
             Self::HandedOver => "handedOver",
             Self::Delivered => "delivered",
             Self::Expired => "expired",
@@ -226,6 +230,7 @@ pub(crate) fn entry_of(event: &CoreEvent, at: u64) -> DiagnosticEntry {
             (DiagnosticKind::StorageWarning, format!("{percent} %"))
         }
         CoreEvent::MessageReceived { .. } => (DiagnosticKind::MessageReceived, String::new()),
+        CoreEvent::SpentCardTried { cards } => (DiagnosticKind::SpentCardTried, format!("{cards}")),
         CoreEvent::HandedOver { bundle_ids } => {
             (DiagnosticKind::HandedOver, format!("{}", bundle_ids.len()))
         }

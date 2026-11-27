@@ -95,6 +95,10 @@ class QrierApplication : Application(), NodeHost {
                 Notifier.channels(this)
                 runCatching { NotificationManagerCompat.from(this).notify(Notifier.MESSAGE_ID, Notifier.message(this)) }
             }
+            is NodeEvent.SpentCardTried -> if (resumed == 0 && NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+                Notifier.channels(this)
+                runCatching { NotificationManagerCompat.from(this).notify(Notifier.SPENT_CARD_ID, Notifier.spentCard(this)) }
+            }
             is NodeEvent.NearbyChanged -> if (network.state.value.running) wake.hold()
             is NodeEvent.Stopped -> {
                 wake.release()

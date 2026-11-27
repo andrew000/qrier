@@ -20,11 +20,23 @@ pub struct Migration {
 }
 
 /// Усі кроки в порядку зростання версії. Версія 8 — базова схема після заміни криптографії; бази версій 1–7
-/// не відкриваються.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    to: 8,
-    sql: include_str!("schema_v8.sql"),
-}];
+/// не відкриваються. Версія 9 — повторне надсилання після оновлення картки і сповіщення про погашену картку
+/// (знахідка №25, ADR-0104). Версія 10 — сесія запису історії: повтор у сесії, яку почав співрозмовник (ADR-0104,
+/// ревізія 1).
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        to: 8,
+        sql: include_str!("schema_v8.sql"),
+    },
+    Migration {
+        to: 9,
+        sql: include_str!("schema_v9.sql"),
+    },
+    Migration {
+        to: 10,
+        sql: include_str!("schema_v10.sql"),
+    },
+];
 
 /// Найстаріша версія бази, яку ще можна довести до останньої: 0 (нова база) або перший крок списку й новіші.
 fn oldest_known(steps: &[Migration]) -> u32 {

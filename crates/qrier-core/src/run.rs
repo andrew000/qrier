@@ -154,6 +154,12 @@ pub enum HistoryItem {
         /// Останнє значення.
         last: u64,
     },
+    /// Відповіді на перші повідомлення немає вже [`crate::NO_REPLY_HINT_SECONDS`]: підказка попросити нову
+    /// картку (знахідка №25, ADR-0104). Завжди остання.
+    NoReply {
+        /// Коли надіслано найдавніший лист без ACK.
+        since: u64,
+    },
 }
 
 impl HistoryItem {
@@ -161,6 +167,7 @@ impl HistoryItem {
         match self {
             Self::Received { lamport, .. } | Self::Sent { lamport, .. } => *lamport,
             Self::Waiting { first, .. } => *first,
+            Self::NoReply { .. } => u64::MAX,
         }
     }
 }
@@ -307,6 +314,13 @@ pub enum Command {
         /// Відповідь.
         reply: oneshot::Sender<Result<(), NodeError>>,
     },
+    /// Видалити контакт (ADR-0105).
+    DeleteContact {
+        /// Контакт.
+        node: NodeId,
+        /// Відповідь.
+        reply: oneshot::Sender<Result<(), NodeError>>,
+    },
     /// Відхилити запит: повідомлення й сесія видаляються, відправник — у списку відхилених.
     DeclineRequest {
         /// Відправник.
@@ -435,6 +449,12 @@ pub enum CoreEvent {
     LargeDeferred {
         /// Скільки.
         count: u32,
+    },
+    /// Хтось написав за власною карткою, яку вже погасив інший відправник, і розшифрувати лист нічим
+    /// (знахідка №25, ADR-0102 ревізія 2). Один раз на картку; хто і що — невідомо.
+    SpentCardTried {
+        /// Скільки карток уперше отримали такий лист за цю зустріч.
+        cards: u32,
     },
 }
 
@@ -835,6 +855,10 @@ fn handle<R: CryptoRng + ?Sized>(node: &mut Node, command: Command, now: u64, rn
             let _ = reply.send(node.decline_request(&id, now));
             false
         }
+        Command::DeleteContact { node: id, reply } => {
+            let _ = reply.send(node.delete_contact(&id));
+            false
+        }
         Command::SetPresence { .. } | Command::Status { .. } | Command::Stop => false,
     }
 }
@@ -944,19 +968,26 @@ fn conversation(node: &Node, with: &NodeId, now: u64) -> Result<Vec<HistoryItem>
         });
     }
     items.sort_by_key(HistoryItem::lamport);
+    if let Some(since) = node.silent_since(with, now)? {
+        items.push(HistoryItem::NoReply { since });
+    }
     Ok(items)
 }
 
 /// Статус власного повідомлення за ACK і числом копій у сховищі (ADR-0079): власний bundle стартує з L
 /// копіями й лишається з однією до ACK або кінця TTL, тож менше за L — копію вже прийняв інший вузол, а
-/// відсутній рядок без ACK — TTL минув. TTL рахується й від часу надсилання: очищення йде лише після
-/// зустрічей, а вузол без зустрічей інакше показував би прострочене як «у черзі».
+/// відсутній рядок без ACK — TTL минув. TTL перевіряється й за строком bundle: очищення йде лише після
+/// зустрічей, а вузол без зустрічей інакше показував би прострочене як «у черзі». Строк — самого bundle, а не
+/// часу запису: повідомлення, надіслане заново після оновлення картки (ADR-0104), має новий bundle зі своїм TTL.
 fn sent_state(node: &Node, entry: &OutboxEntry, now: u64) -> Result<SentState, NodeError> {
     if entry.delivered_at.is_some() {
         return Ok(SentState::Delivered);
     }
-    let ttl = u64::from(node.params().direct_ttl);
-    if now >= entry.sent_at.saturating_add(ttl) {
+    if node
+        .store()
+        .expires_at(&entry.bundle_id)?
+        .is_none_or(|expires_at| now >= expires_at)
+    {
         return Ok(SentState::Expired);
     }
     Ok(match node.store().copies_left(&entry.bundle_id)? {
@@ -1168,6 +1199,10 @@ fn after_meeting(
     events: &mpsc::UnboundedSender<CoreEvent>,
 ) -> Result<(), NodeError> {
     for received in &report.received {
+        // Той самий лист, що вже дійшов іншою сесією (ADR-0104): ACK відправлено, а для інтерфейсу нового немає.
+        if received.delivery.duplicate {
+            continue;
+        }
         let from = received.delivery.peer;
         let mut marks = node.store().contact_marks(&from)?;
         if !marks.heard {
@@ -1203,6 +1238,11 @@ fn after_meeting(
     if !report.own_expired.is_empty() {
         let _ = events.send(CoreEvent::Expired {
             bundle_ids: report.own_expired.clone(),
+        });
+    }
+    if report.spent_cards_tried > 0 {
+        let _ = events.send(CoreEvent::SpentCardTried {
+            cards: report.spent_cards_tried,
         });
     }
     if report.large_deferred > 0 {

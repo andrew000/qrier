@@ -1110,11 +1110,30 @@ fn repeated_counter_above_a_hole_leaves_the_hole_alone() {
     let mut w = world("aboveHole");
     let mut alice = peer(b"alice", &w.keys.last_resort_card);
     let node = alice.node();
-    for (lamport, secret) in [(2, 1), (3, 2), (3, 3)] {
-        let message = alice.write(lamport, secret, b"x");
+    // Різні тексти з тим самим лічильником: той самий текст із тим самим лічильником — уже повтор (ADR-0104).
+    for (lamport, secret, body) in [(2, 1, &b"x"[..]), (3, 2, b"x"), (3, 3, b"y")] {
+        let message = alice.write(lamport, secret, body);
         deliver_first_text(&mut w.store, &message, &w.keys.tag_key, NOW).unwrap();
     }
     assert_eq!(messages(&w.store, &node), ["?1-1", "2", "3", "3"]);
+    assert_eq!(w.store.check_invariants().unwrap(), None);
+}
+
+/// Повтор того самого повідомлення (той самий відправник, лічильник і текст) іншим bundle, як після оновлення
+/// картки (ADR-0104): другого запису в `inbox` немає, а доставка й `seen` — як для першого.
+#[test]
+fn the_same_message_again_is_one_inbox_row() {
+    let mut w = world("sameAgain");
+    let mut alice = peer(b"alice", &w.keys.last_resort_card);
+    let node = alice.node();
+    let first = alice.write(1, 1, b"x");
+    let again = alice.write(1, 2, b"x");
+    let one = deliver_first_text(&mut w.store, &first, &w.keys.tag_key, NOW).unwrap();
+    let two = deliver_first_text(&mut w.store, &again, &w.keys.tag_key, NOW).unwrap();
+    assert!(!one.duplicate && two.duplicate);
+    assert_eq!(one.mid, two.mid);
+    assert_eq!(messages(&w.store, &node), ["1"]);
+    assert!(w.store.has_seen(again.id()).unwrap());
     assert_eq!(w.store.check_invariants().unwrap(), None);
 }
 
@@ -1451,4 +1470,66 @@ fn undelivered_own_keeps_only_recorded_messages_without_ack() {
         vec![first]
     );
     assert!(w.store.undelivered_own(&[]).unwrap().is_empty());
+}
+
+/// Повтор запису історії в новій сесії (ADR-0104): лише ще не доставленого й лише в сесії того самого
+/// співрозмовника, з тими самими лічильником, часом і текстом. Запис переходить на новий bundle, а ACK старого
+/// теж позначає його доставленим.
+#[test]
+fn resend_moves_an_undelivered_row_to_a_new_bundle_of_the_same_peer() {
+    let (mut w, sid, peer, mut rng) = history_world("resend");
+    let old = send_text(&mut w, sid, b"hello", true, &mut rng);
+    let stranger = node_keys(b"resend stranger");
+    let foreign = initiate(&w.keys.me, &stranger.last_resort_card, &mut rng);
+    let foreign_sid = w.store.create_session(&foreign, NOW).unwrap();
+    let refused = w
+        .store
+        .resend_recorded(foreign_sid, &old, NOW + 1, |session, lamport, _, _| {
+            Ok::<_, StoreError>(own_outgoing(session, lamport, NOW + 1, 501, &mut rng))
+        });
+    assert!(
+        matches!(refused, Err(StoreError::InvalidArgument("sid"))),
+        "сесія іншого співрозмовника: {refused:?}"
+    );
+    let same = node_keys(b"history peer");
+    let fresh = initiate(&w.keys.me, &same.last_resort_card, &mut rng);
+    let fresh_sid = w.store.create_session(&fresh, NOW).unwrap();
+    let sent = w
+        .store
+        .resend_recorded(
+            fresh_sid,
+            &old,
+            NOW + 1,
+            |session, lamport, sent_at, body| {
+                assert_eq!((lamport, sent_at, body), (1, NOW, &b"hello"[..]));
+                Ok::<_, StoreError>(own_outgoing(session, lamport, NOW + 1, 502, &mut rng))
+            },
+        )
+        .unwrap();
+    assert_eq!(sent.lamport, 1, "лічильник той самий");
+    let entries = w.store.outbox(&peer, 10).unwrap();
+    assert_eq!(entries.len(), 1, "запис один");
+    assert_eq!(
+        entries[0].bundle_id, sent.bundle_id,
+        "запис — на новому bundle"
+    );
+    assert_eq!(entries[0].sent_at, NOW, "час першого надсилання");
+    assert_eq!(
+        w.store.mark_delivered(&[old], NOW + 2).unwrap(),
+        1,
+        "ACK старого bundle позначає запис"
+    );
+    let again = w.store.resend_recorded(
+        fresh_sid,
+        &sent.bundle_id,
+        NOW + 3,
+        |session, lamport, _, _| {
+            Ok::<_, StoreError>(own_outgoing(session, lamport, NOW + 3, 503, &mut rng))
+        },
+    );
+    assert!(
+        matches!(again, Err(StoreError::InvalidArgument("outbox"))),
+        "доставлений не надсилається заново: {again:?}"
+    );
+    assert_eq!(w.store.check_invariants().unwrap(), None);
 }

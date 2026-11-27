@@ -6,7 +6,9 @@ use common::{
     DAY, HOUR, NOW, Party, ROOM, STREAM, befriend, configs, meet, party, party_with, rand_fill,
     store_common, talk,
 };
-use qrier_bundle::{BundleParams, Envelope, Flags, Kind, SizeClass, pad, split_frames};
+use qrier_bundle::{
+    BundleParams, Envelope, Flags, Kind, MAX_PRIORITY, SizeClass, pad, split_frames,
+};
 use qrier_core::node::{BAN_SECONDS, LINK_ROTATION_SECONDS};
 use qrier_core::{NodeError, NodeParams};
 use qrier_crypto::{Epoch, SenderForm};
@@ -648,6 +650,7 @@ fn gamma_of_the_node_decays_the_estimates_it_shares() {
 
 /// Вузол із однією копією чужого bundle до контакта D зустрічає контакта, що знає D краще.
 struct LastCopy {
+    sender: Party,
     holder: Party,
     better: Party,
     id: [u8; 32],
@@ -685,7 +688,12 @@ fn last_copy(name: &str, params: NodeParams) -> LastCopy {
     let id = sender.send(&dest_id, b"for dest", NOW + HOUR);
     meet(&mut sender, &mut holder, NOW + HOUR);
     assert_eq!(holder.copies(&id), Some(1));
-    LastCopy { holder, better, id }
+    LastCopy {
+        sender,
+        holder,
+        better,
+        id,
+    }
 }
 
 #[test]
@@ -698,6 +706,40 @@ fn last_copy_goes_to_the_contact_that_knows_the_destination_better() {
     assert_eq!(w.better.copies(&w.id), Some(1));
     let stats = w.holder.node.store().contact_stats(&w.better.id()).unwrap();
     assert!(stats.handed >= 1, "передачу записано для статистики");
+}
+
+/// Видалений контакт (ADR-0105) одразу зникає з підказок маршруту: у ту саму добу вузол уже не впізнає bundle до
+/// нього. Чужий bundle до контакта вузол приймає з пріоритетом свого (`priority_of`), а до видаленого — як будь-який
+/// інший, найнижчим. Останньої копії він і так не віддав би: оцінок видаленого вже не обмінюють.
+#[test]
+fn a_deleted_contact_leaves_the_route_hints_at_once() {
+    let mut w = last_copy("deleted", NodeParams::new());
+    let dest = w
+        .holder
+        .node
+        .store()
+        .contacts()
+        .unwrap()
+        .iter()
+        .map(|card| card.node_id())
+        .find(|node| *node != w.better.id())
+        .unwrap();
+    let related = w.holder.node.store().relay_meta(&w.id).unwrap().unwrap();
+    assert!(
+        related.priority < MAX_PRIORITY,
+        "до контакта — пріоритет свого"
+    );
+    w.holder.node.delete_contact(&dest).unwrap();
+    let later = w.sender.send(&dest, b"after the delete", NOW + 2 * HOUR);
+    meet(&mut w.sender, &mut w.holder, NOW + 2 * HOUR);
+    let meta = w
+        .holder
+        .node
+        .store()
+        .relay_meta(&later)
+        .unwrap()
+        .expect("bundle прийнято");
+    assert_eq!(meta.priority, MAX_PRIORITY, "до видаленого — як до чужого");
 }
 
 /// Вузол, що сам знає адресата краще, останньої копії не віддає: діє власна оцінка цієї зустрічі.

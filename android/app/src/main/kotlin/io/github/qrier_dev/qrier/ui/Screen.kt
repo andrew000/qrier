@@ -18,6 +18,9 @@ sealed interface Screen {
     data object Requests : Screen
     data class Request(val node: String) : Screen
     data class Label(val node: String) : Screen
+
+    /** Підтвердження видалення контакта утриманням (ADR-0105). */
+    data class DeleteContact(val node: String) : Screen
     data object Settings : Screen
     data class ExtraPin(val nuke: Boolean) : Screen
 

@@ -1,0 +1,126 @@
+2026-11-26T16:10:45Z begin всього=50 перенесено=0 commit=1a361fabae32eaca44bf26d039973f0c893f3702 змінених=0 workers=6 jobs=2 таймаут_тесту=120s результат=dist/mutation-card.txt
+2026-11-26T16:12:07Z control start qrier-cli
+2026-11-26T16:12:46Z control qrier-cli збірка=39s
+2026-11-26T16:13:38Z control qrier-cli тестів=16 разом=91s найповільніший=52s two_processes_deliver_both_ways_also_with_a_passive_node
+2026-11-26T16:13:38Z control start qrier-core
+2026-11-26T16:13:45Z control qrier-core збірка=7s
+2026-11-26T16:15:18Z control qrier-core тестів=165 разом=100s найповільніший=33s secrets_freed_unzeroized_across_the_profile_lifecycle
+2026-11-26T16:15:18Z control start qrier-crypto
+2026-11-26T16:15:22Z control qrier-crypto збірка=4s
+2026-11-26T16:15:26Z control qrier-crypto тестів=238 разом=8s найповільніший=1s signature_generation
+2026-11-26T16:15:26Z control start qrier-desktop
+2026-11-26T16:15:56Z control qrier-desktop збірка=30s
+2026-11-26T16:16:00Z control qrier-desktop тестів=57 разом=34s найповільніший=3s both_profiles_look_the_same_in_the_window
+2026-11-26T16:16:00Z control start qrier-ffi
+2026-11-26T16:16:10Z control qrier-ffi збірка=10s
+2026-11-26T16:16:50Z control qrier-ffi тестів=36 разом=50s найповільніший=35s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side
+2026-11-26T16:16:50Z control start qrier-store
+2026-11-26T16:16:54Z control qrier-store збірка=4s
+2026-11-26T16:17:34Z control qrier-store тестів=190 разом=44s найповільніший=12s the_earlier_born_file_is_the_first_profile_only_about_half_the_time
+2026-11-26T16:19:16Z прогрів worker=0 34s target=3085МіБ
+2026-11-26T16:19:21Z start worker=0 core/node | повтор із часом повтору
+2026-11-26T16:23:27Z done=1/50 worker=0 caught 246s (збірка 5s, найдовший тест 120s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | повтор із часом повтору
+2026-11-26T16:23:29Z start worker=0 core/node | підказка без перевірки відповіді
+2026-11-26T16:23:49Z прогрів worker=5 313s target=3112МіБ
+2026-11-26T16:23:50Z прогрів worker=4 317s target=3112МіБ
+2026-11-26T16:23:50Z прогрів worker=1 317s target=3112МіБ
+2026-11-26T16:23:50Z прогрів worker=2 317s target=3112МіБ
+2026-11-26T16:23:50Z прогрів worker=3 317s target=3112МіБ
+2026-11-26T16:23:50Z start worker=5 core/node | повтор не надсилається
+2026-11-26T16:23:50Z start worker=1 core/node | відкинуте перше повідомлення не памʼятається
+2026-11-26T16:23:50Z start worker=4 core/node | сесія без відповіді — будь-якої картки
+2026-11-26T16:23:50Z start worker=2 core/run | TTL лише за очищенням
+2026-11-26T16:23:51Z start worker=3 desktop/ui/state | інша панель лишає підтвердження
+2026-11-26T16:23:58Z done=2/50 worker=3 caught 7s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | інша панель лишає підтвердження
+2026-11-26T16:23:58Z start worker=3 core/node | стара сесія — і сесія нової картки
+2026-11-26T16:25:20Z done=3/50 worker=0 survived 111s (збірка 2s, найдовший тест 41s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | підказка без перевірки відповіді
+2026-11-26T16:25:20Z start worker=0 core/node | видалення неіснуючого без помилки
+2026-11-26T16:25:35Z done=4/50 worker=5 caught 105s (збірка 2s, найдовший тест 40s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | повтор не надсилається
+2026-11-26T16:25:35Z start worker=5 core/node | вікно старої сесії без годинника
+2026-11-26T16:25:37Z done=5/50 worker=4 caught 107s (збірка 2s, найдовший тест 46s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | сесія без відповіді — будь-якої картки
+2026-11-26T16:25:38Z start worker=4 core/node | стара сесія знімається одразу
+2026-11-26T16:25:40Z done=6/50 worker=3 caught 102s (збірка 1s, найдовший тест 40s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | стара сесія — і сесія нової картки
+2026-11-26T16:25:40Z done=7/50 worker=1 caught 110s (збірка 2s, найдовший тест 44s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | відкинуте перше повідомлення не памʼятається
+2026-11-26T16:25:40Z start worker=3 core/node | підказка одразу
+2026-11-26T16:25:40Z done=8/50 worker=2 caught 110s (збірка 2s, найдовший тест 41s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | TTL лише за очищенням
+2026-11-26T16:25:40Z start worker=2 core/node | сповіщення без перевірки сховища
+2026-11-26T16:25:40Z start worker=1 core/node | сповіщення про картку не лічиться
+2026-11-26T16:27:04Z done=9/50 worker=0 caught 104s (збірка 1s, найдовший тест 45s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | видалення неіснуючого без помилки
+2026-11-26T16:27:04Z start worker=0 store/session | дублікат лише за лічильником
+2026-11-26T16:27:19Z done=10/50 worker=3 caught 99s (збірка 1s, найдовший тест 40s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | підказка одразу
+2026-11-26T16:27:19Z start worker=3 core/run | підказка не в розмові
+2026-11-26T16:27:23Z done=11/50 worker=2 caught 103s (збірка 2s, найдовший тест 41s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | сповіщення без перевірки сховища
+2026-11-26T16:27:23Z start worker=2 core/node | підказка без листів
+2026-11-26T16:27:24Z done=12/50 worker=4 caught 106s (збірка 1s, найдовший тест 45s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | стара сесія знімається одразу
+2026-11-26T16:27:24Z start worker=4 core/node | поріг підказки 3 доби
+2026-11-26T16:27:24Z done=13/50 worker=5 survived 109s (збірка 2s, найдовший тест 43s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | вікно старої сесії без годинника
+2026-11-26T16:27:25Z start worker=5 core/node | видалення не скидає підказки
+2026-11-26T16:27:29Z done=14/50 worker=1 caught 109s (збірка 2s, найдовший тест 44s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | сповіщення про картку не лічиться
+2026-11-26T16:27:29Z start worker=1 core/node | підказка й після ACK
+2026-11-26T16:27:51Z done=15/50 worker=0 caught 47s (збірка 1s, найдовший тест 16s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/session | дублікат лише за лічильником
+2026-11-26T16:27:51Z start worker=0 store/session | видалення лишає сесії
+2026-11-26T16:28:37Z done=16/50 worker=0 survived 46s (збірка 1s, найдовший тест 12s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/session | видалення лишає сесії
+2026-11-26T16:28:37Z start worker=0 store/session | видалення лишає картки його сесій
+2026-11-26T16:29:05Z done=17/50 worker=3 caught 106s (збірка 1s, найдовший тест 42s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | підказка не в розмові
+2026-11-26T16:29:05Z start worker=3 store/session | повтор зі зміною лічильника
+2026-11-26T16:29:08Z done=18/50 worker=2 survived 105s (збірка 1s, найдовший тест 43s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | підказка без листів
+2026-11-26T16:29:08Z start worker=2 core/run | подія картки не надсилається
+2026-11-26T16:29:12Z done=19/50 worker=5 survived 107s (збірка 1s, найдовший тест 47s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | видалення не скидає підказки
+2026-11-26T16:29:12Z start worker=5 store/session | дублікат не впізнається
+2026-11-26T16:29:15Z done=20/50 worker=4 survived 111s (збірка 1s, найдовший тест 46s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | поріг підказки 3 доби
+2026-11-26T16:29:16Z start worker=4 core/run | строк за часом запису
+2026-11-26T16:29:18Z done=21/50 worker=1 caught 109s (збірка 1s, найдовший тест 42s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | підказка й після ACK
+2026-11-26T16:29:18Z start worker=1 core/run | повтор сповіщається
+2026-11-26T16:29:21Z done=22/50 worker=0 survived 44s (збірка 1s, найдовший тест 12s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/session | видалення лишає картки його сесій
+2026-11-26T16:29:22Z start worker=0 session | pre-key очікування не видно
+2026-11-26T16:29:27Z done=23/50 worker=0 survived 5s (збірка 1s, найдовший тест 1s ratchet::tests::kem_seed_is_erased_after_the_ciphertext_arrives) session | pre-key очікування не видно
+2026-11-26T16:29:27Z start worker=0 desktop/app | подія картки не пересилається
+2026-11-26T16:29:33Z done=24/50 worker=0 survived 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/app | подія картки не пересилається
+2026-11-26T16:29:52Z done=25/50 worker=3 survived 47s (збірка 1s, найдовший тест 14s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/session | повтор зі зміною лічильника
+2026-11-26T16:29:52Z start worker=3 store/session | видалення роздає свої bundle
+2026-11-26T16:29:59Z done=26/50 worker=5 caught 47s (збірка 1s, найдовший тест 15s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/session | дублікат не впізнається
+2026-11-26T16:30:00Z start worker=5 store/session | повтор у чужій сесії
+2026-11-26T16:30:37Z done=27/50 worker=3 survived 45s (збірка 1s, найдовший тест 13s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/session | видалення роздає свої bundle
+2026-11-26T16:30:37Z start worker=3 store/cards | сповіщення щоразу
+2026-11-26T16:30:44Z done=28/50 worker=5 survived 44s (збірка 0s, найдовший тест 15s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/session | повтор у чужій сесії
+2026-11-26T16:30:45Z start worker=5 store/session | видалення неіснуючого вдається
+2026-11-26T16:30:50Z done=29/50 worker=2 survived 102s (збірка 1s, найдовший тест 42s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | подія картки не надсилається
+2026-11-26T16:30:51Z start worker=2 store/session | повтор не пам.ятає старого bundle
+2026-11-26T16:30:56Z done=30/50 worker=4 survived 100s (збірка 1s, найдовший тест 39s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | строк за часом запису
+2026-11-26T16:30:56Z start worker=4 store/session | повтор доставленого
+2026-11-26T16:30:59Z done=31/50 worker=1 survived 101s (збірка 1s, найдовший тест 39s secrets_freed_unzeroized_across_the_profile_lifecycle) core/run | повтор сповіщається
+2026-11-26T16:31:00Z start worker=1 store/session | повтор не переносить bundle_id
+2026-11-26T16:31:21Z done=32/50 worker=3 survived 44s (збірка 1s, найдовший тест 15s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/cards | сповіщення щоразу
+2026-11-26T16:31:22Z start worker=3 desktop/ui/state | видалення не закриває розмову
+2026-11-26T16:31:27Z done=33/50 worker=3 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | видалення не закриває розмову
+2026-11-26T16:31:30Z done=34/50 worker=5 survived 45s (збірка 0s, найдовший тест 14s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/session | видалення неіснуючого вдається
+2026-11-26T16:31:30Z start worker=5 store/relay | строк bundle — завжди в майбутньому
+2026-11-26T16:31:38Z done=35/50 worker=2 survived 47s (збірка 0s, найдовший тест 17s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/session | повтор не пам.ятає старого bundle
+2026-11-26T16:31:38Z start worker=2 store/session | видалення лишає свою історію
+2026-11-26T16:31:44Z done=36/50 worker=4 survived 48s (збірка 1s, найдовший тест 17s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/session | повтор доставленого
+2026-11-26T16:31:44Z start worker=4 store/session | видалення лишає картку
+2026-11-26T16:31:46Z done=37/50 worker=1 survived 46s (збірка 0s, найдовший тест 16s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/session | повтор не переносить bundle_id
+2026-11-26T16:31:47Z start worker=1 store/session | видалення лишає розмову
+2026-11-26T16:32:15Z done=38/50 worker=5 survived 45s (збірка 1s, найдовший тест 14s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/relay | строк bundle — завжди в майбутньому
+2026-11-26T16:32:15Z start worker=5 desktop/ui/state | подія картки без рядка
+2026-11-26T16:32:21Z done=39/50 worker=5 caught 6s (збірка 2s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | подія картки без рядка
+2026-11-26T16:32:23Z done=40/50 worker=2 survived 45s (збірка 0s, найдовший тест 15s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/session | видалення лишає свою історію
+2026-11-26T16:32:24Z start worker=2 store/history | повтор і доставлених
+2026-11-26T16:32:30Z done=41/50 worker=4 survived 46s (збірка 0s, найдовший тест 16s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/session | видалення лишає картку
+2026-11-26T16:32:30Z start worker=4 store/cards | сповіщення й за непогашеною
+2026-11-26T16:32:33Z done=42/50 worker=1 survived 46s (збірка 0s, найдовший тест 16s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/session | видалення лишає розмову
+2026-11-26T16:32:33Z start worker=1 store/history | ACK старого bundle не позначає повтор
+2026-11-26T16:33:07Z done=43/50 worker=2 survived 43s (збірка 0s, найдовший тест 14s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/history | повтор і доставлених
+2026-11-26T16:33:07Z start worker=2 desktop/ui/state | видалення без пояснення
+2026-11-26T16:33:12Z done=44/50 worker=2 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | видалення без пояснення
+2026-11-26T16:33:12Z start worker=2 cli/app | delete-contact відхиляє запит
+2026-11-26T16:33:14Z done=45/50 worker=4 survived 44s (збірка 1s, найдовший тест 15s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/cards | сповіщення й за непогашеною
+2026-11-26T16:33:14Z start worker=4 desktop/ui/state | інша розмова не закриває пояснення
+2026-11-26T16:33:17Z done=46/50 worker=1 survived 44s (збірка 1s, найдовший тест 15s the_earlier_born_file_is_the_first_profile_only_about_half_the_time) store/history | ACK старого bundle не позначає повтор
+2026-11-26T16:33:17Z start worker=1 prekey | id pre-key картки сталий
+2026-11-26T16:33:19Z done=47/50 worker=4 caught 5s (збірка 1s, найдовший тест 3s both_profiles_look_the_same_in_the_window) desktop/ui/state | інша розмова не закриває пояснення
+2026-11-26T16:33:21Z done=48/50 worker=1 survived 4s (збірка 0s, найдовший тест 1s signature_verification) prekey | id pre-key картки сталий
+2026-11-26T16:33:21Z start worker=1 ffi/events | подія картки не доходить до Kotlin
+2026-11-26T16:34:06Z done=49/50 worker=2 caught 54s (збірка 1s, найдовший тест 53s two_processes_deliver_both_ways_also_with_a_passive_node) cli/app | delete-contact відхиляє запит
+2026-11-26T16:34:11Z done=50/50 worker=1 caught 50s (збірка 2s, найдовший тест 36s pins_and_unwrapped_secrets_are_wiped_on_the_rust_side) ffi/events | подія картки не доходить до Kotlin
+2026-11-26T16:34:11Z finished найбільше_в_пам'яті=631МіБ

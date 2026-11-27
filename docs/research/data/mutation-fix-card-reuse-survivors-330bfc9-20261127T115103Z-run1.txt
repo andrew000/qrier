@@ -1,0 +1,5 @@
+# мутаційна перевірка
+# commit=330bfc913be39584bf5e5a2ae5a39a67bd5ee455 змінених файлів у crates=2 rustc=rustc 1.100.0 (0ef1bc386 2026-11-09) таймаут тесту=120s
+# індекс|модуль|стан|мутація|кількість тестів|тести
+314|store/session|caught|send: відомий bundle не відхиляється|1|send_refuses_a_bundle_that_is_already_known
+1448|core/node|caught|видалення не скидає підказки|1|a_deleted_contact_leaves_the_route_hints_at_once

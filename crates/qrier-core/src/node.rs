@@ -43,6 +43,24 @@ const CONTEXT_ROUTE: &str = "qrier 2026-11-25 route-hint key v1";
 /// Контекст KDF ключа першого контакту одноразової картки: із секрету карток і номера картки (ADR-0102).
 const CONTEXT_CARD: &str = "qrier 2026-11-25 one-time card first-contact key v1";
 
+/// Скільки чекати першої відповіді, перш ніж підказати попросити в людини нову картку (знахідка №25, ADR-0104):
+/// 4 доби. У S1 (`run-557497f`) через 96 год без доставки лишається 1,1 % доставлених листів, а без ACK за
+/// наближенням незалежних плечей — 3,0 %; до кінця TTL (7 діб) лишається ще 3 доби, щоб отримати нову картку.
+pub const NO_REPLY_HINT_SECONDS: u64 = 4 * 86_400;
+
+/// Скільки тримати сесію, що лишилась без відповіді на вже заміненій картці, після останнього запису в ній
+/// (ADR-0104): 16 діб. Її останній лист живе щонайбільше TTL (7 діб), відповідь на нього — ще TTL у дорозі, плюс
+/// збитий годинник (2 доби). Відповідь у ній можлива, якщо перший лист просто запізнився.
+pub const STALE_SESSION_SECONDS: u64 = (2 * RECOGNITION_TTL_DAYS + CLOCK_SKEW_DAYS) * 86_400;
+
+/// Яку сесію брати для надсилання.
+enum Choice {
+    /// Наявну.
+    Session(i64),
+    /// Нову за збереженою карткою; `resend` — надіслати в ній заново ще не доставлене з попередніх сесій.
+    New { resend: bool },
+}
+
 /// Ключі контакта з його картки: перший контакт (до першої відповіді) і `route_hint`.
 struct ContactKeys {
     first_contact: TagKey,
@@ -153,6 +171,9 @@ pub struct MeetingReport {
     pub filter_truncated: bool,
     /// Співрозмовника заблоковано.
     pub banned: bool,
+    /// Скільки власних погашених карток уперше отримали лист від когось іншого (знахідка №25): інтерфейс
+    /// сповіщає один раз на картку.
+    pub spent_cards_tried: u32,
     /// Скільки разів сховище не виконало дію під час зустрічі.
     pub store_failures: u32,
     /// Байти лінка за фазами.
@@ -474,14 +495,15 @@ impl Node {
             return Err(NodeError::NoContact);
         }
         self.refresh_contacts(now)?;
-        let sid = match self.chosen_session(peer)? {
-            Some(sid) => sid,
-            None => {
+        let (sid, all) = match self.chosen_session(peer)? {
+            Choice::Session(sid) => (sid, false),
+            Choice::New { resend } => {
                 let card = self.verified_card(peer, now)?;
                 let session = Session::initiate(&self.me, &card, self.params.session, form, rng)?;
-                self.store.create_session(&session, now)?
+                (self.store.create_session(&session, now)?, resend)
             }
         };
+        self.resend_undelivered(peer, sid, all, now, rng)?;
         let spec = SealSpec {
             contact_key: self.contact_keys.get(peer.as_bytes()),
             copies: self.params.direct_copies,
@@ -622,6 +644,7 @@ impl Node {
         let result = self.store.sweep(now, budget)?;
         // Картки зі строком, що минув, ідуть разом зі своїми невитраченими pre-key (ADR-0102).
         self.store.sweep_cards(now)?;
+        self.sweep_stale_sessions(now)?;
         // Порцію обмежив бюджет: решта піде наступним викликом, а не через годину.
         if !result.more {
             self.last_sweep = now;
@@ -630,14 +653,186 @@ impl Node {
     }
 
     /// Обирає сесію для надсилання: за одночасного початку їх дві, і перевага в тієї, на яку вже
-    /// відповіли; серед рівних новіша (`docs/plan-core.md`, вимога 5).
-    fn chosen_session(&self, peer: &NodeId) -> Result<Option<i64>, NodeError> {
+    /// відповіли; серед рівних новіша (`docs/plan-core.md`, вимога 5). Якщо відповіді немає в жодній, годиться
+    /// лише сесія, почата за карткою, збереженою зараз: картку оновили, бо попередню витратив хтось інший, і
+    /// листи за нею не розшифрувати (знахідка №25, ADR-0104). Тоді — нова сесія за новою карткою з повторним
+    /// надсиланням ще не доставленого. Та сама картка, додана вдруге, нічого не змінює: сесію почато за нею.
+    fn chosen_session(&self, peer: &NodeId) -> Result<Choice, NodeError> {
         let sessions = self.store.sessions_with(peer)?;
-        let answered = sessions
+        if let Some((sid, _)) = sessions
             .iter()
             .rev()
-            .find(|(_, session)| !session.awaiting_reply());
-        Ok(answered.or(sessions.last()).map(|(sid, _)| *sid))
+            .find(|(_, session)| !session.awaiting_reply())
+        {
+            return Ok(Choice::Session(*sid));
+        }
+        let Some((newest, _)) = sessions.last() else {
+            return Ok(Choice::New { resend: false });
+        };
+        // Контакт без картки (прийнятий запит) почати нову сесію не може: лишається найновіша.
+        let Some(card) = self
+            .store
+            .contacts()?
+            .into_iter()
+            .find(|card| card.node_id() == *peer)
+        else {
+            return Ok(Choice::Session(*newest));
+        };
+        let current = card.prekey_id();
+        Ok(sessions
+            .iter()
+            .rev()
+            .find(|(_, session)| session.pending_prekey_id() == Some(current))
+            .map_or(Choice::New { resend: true }, |(sid, _)| {
+                Choice::Session(*sid)
+            }))
+    }
+
+    /// Знімає сесії, що лишились без відповіді на картці, яку вже замінено новою (ADR-0104), якщо від останнього
+    /// запису в них минуло [`STALE_SESSION_SECONDS`]: тоді жодна відповідь у ній прийти вже не може. Повертає,
+    /// скільки знято.
+    fn sweep_stale_sessions(&mut self, now: u64) -> Result<usize, NodeError> {
+        let cutoff = now.saturating_sub(STALE_SESSION_SECONDS);
+        let mut removed = 0;
+        for card in self.store.contacts()? {
+            let current = card.prekey_id();
+            for (sid, session) in &self.store.sessions_with(&card.node_id())? {
+                let stale = session
+                    .pending_prekey_id()
+                    .is_some_and(|prekey| prekey != current);
+                if stale
+                    && self
+                        .store
+                        .session_updated_at(*sid)?
+                        .is_some_and(|at| at <= cutoff)
+                    && self.store.delete_session(*sid)?
+                {
+                    removed += 1;
+                }
+            }
+        }
+        Ok(removed)
+    }
+
+    /// Сесії з контактом, що лишились без відповіді на картці, яку вже замінено новою (ADR-0104): листів у них
+    /// адресат не відкриє, якщо попередню картку витратив хтось інший.
+    fn stale_sessions(&self, peer: &NodeId) -> Result<Vec<i64>, NodeError> {
+        let sessions = self.store.sessions_with(peer)?;
+        // Одна сесія — та, якою й надсилають: повторювати нікуди. Так звичайне надсилання не розбирає карток.
+        if sessions.len() < 2 {
+            return Ok(Vec::new());
+        }
+        let Some(card) = self
+            .store
+            .contacts()?
+            .into_iter()
+            .find(|card| card.node_id() == *peer)
+        else {
+            return Ok(Vec::new());
+        };
+        let current = card.prekey_id();
+        Ok(sessions
+            .into_iter()
+            .filter(|(_, session)| {
+                session
+                    .pending_prekey_id()
+                    .is_some_and(|prekey| prekey != current)
+            })
+            .map(|(sid, _)| sid)
+            .collect())
+    }
+
+    /// Надсилає заново в сесії `sid`, обраній для надсилання, ще не доставлені записи історії контакту, з тими
+    /// самими лічильником, часом і текстом (ADR-0104). Заново йдуть записи, чия остання копія лишилась у сесії без
+    /// відповіді на заміненій картці; з `all` — усі недоставлені (нова сесія, коли інших, придатних, немає). Сесію
+    /// для надсилання могла почати й інша сторона (ревізія 1): тоді повтор іде в її сесії. Запис, уже повторений у
+    /// `sid`, вдруге не йде: його сесія — вже `sid`, а обрана сесія застарілою не буває (нова — ще без записів).
+    fn resend_undelivered<R: CryptoRng + ?Sized>(
+        &mut self,
+        peer: &NodeId,
+        sid: i64,
+        all: bool,
+        now: u64,
+        rng: &mut R,
+    ) -> Result<(), NodeError> {
+        let stale = if all {
+            Vec::new()
+        } else {
+            self.stale_sessions(peer)?
+        };
+        if !all && stale.is_empty() {
+            return Ok(());
+        }
+        let spec = SealSpec {
+            contact_key: self.contact_keys.get(peer.as_bytes()),
+            copies: self.params.direct_copies,
+            ttl: self.params.direct_ttl,
+            now,
+        };
+        for entry in self.store.undelivered_outbox(peer)? {
+            let waiting = all || entry.sid.is_some_and(|from| stale.contains(&from));
+            if !waiting {
+                continue;
+            }
+            self.store.resend_recorded(
+                sid,
+                &entry.bundle_id,
+                now,
+                |session, lamport, sent_at, body| {
+                    seal(
+                        session,
+                        &message::encode(lamport, sent_at, body),
+                        &spec,
+                        rng,
+                    )
+                },
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Видаляє контакт (рішення власника 2026-11-26, ADR-0105): картку, сесії, історію, позначки, мітку й
+    /// відбиток; `seen` лишається. Цим шляхом видаляють і вікно, і `qrier-cli`.
+    ///
+    /// # Помилки
+    ///
+    /// [`NodeError::NoContact`], якщо такого контакта немає (ні з карткою, ні прийнятого); [`NodeError::Store`].
+    pub fn delete_contact(&mut self, peer: &NodeId) -> Result<(), NodeError> {
+        if !self.store.delete_contact(peer)? {
+            return Err(NodeError::NoContact);
+        }
+        self.contact_keys.remove(peer.as_bytes());
+        self.hints_epoch = None;
+        Ok(())
+    }
+
+    /// Від коли контакт мовчить: з усіма сесіями з ним вузол ще чекає першої відповіді, жоден власний лист не
+    /// підтверджено ACK, а найдавніший непідтверджений надіслано щонайменше [`NO_REPLY_HINT_SECONDS`] тому
+    /// (знахідка №25, ADR-0104). Тоді інтерфейс підказує попросити нову картку. Час надсилання того листа або
+    /// `None`.
+    ///
+    /// # Помилки
+    ///
+    /// [`NodeError::Store`].
+    pub fn silent_since(&self, peer: &NodeId, now: u64) -> Result<Option<u64>, NodeError> {
+        // Без сесій немає й листів до контакта: тоді нижче `min` порожній.
+        if self
+            .store
+            .sessions_with(peer)?
+            .iter()
+            .any(|(_, session)| !session.awaiting_reply())
+        {
+            return Ok(None);
+        }
+        let outbox = self.store.outbox(peer, u32::MAX)?;
+        if outbox.iter().any(|entry| entry.delivered_at.is_some()) {
+            return Ok(None);
+        }
+        Ok(outbox
+            .iter()
+            .map(|entry| entry.sent_at)
+            .min()
+            .filter(|sent_at| now.saturating_sub(*sent_at) >= NO_REPLY_HINT_SECONDS))
     }
 
     fn verified_card(&self, peer: &NodeId, now: u64) -> Result<VerifiedPreKeyBundle, NodeError> {
@@ -840,7 +1035,7 @@ impl Node {
                 }
             };
         }
-        match self.deliver(&bundle, meeting.now, rng) {
+        match self.deliver(&bundle, meeting.now, &mut meeting.report, rng) {
             Ok(Some(delivery)) => {
                 meeting.report.received.push(Received {
                     bundle_id: *bundle.id(),
@@ -863,6 +1058,7 @@ impl Node {
         &mut self,
         bundle: &Bundle,
         now: u64,
+        report: &mut MeetingReport,
         rng: &mut R,
     ) -> Result<Option<Delivery>, NodeError> {
         // Тег рахується від епохи створення з заголовка, без перебору вікна (ADR-0059).
@@ -932,7 +1128,16 @@ impl Node {
             // Картку погашено: її одноразовий pre-key витратила нова сесія, інший відправник за нею вже не
             // напише (ADR-0102).
             Some(delivery) => self.store.bind_card(index, &delivery.peer, delivery.sid)?,
-            None => self.store.remember_refused(bundle, now)?,
+            None => {
+                self.store.remember_refused(bundle, now)?;
+                // Лист за погашеною карткою, який не розшифровано: лист того, хто написав першим, знайшовся б за
+                // `init_id`, а тут pre-key уже витрачено. Хтось інший має ту саму картку (знахідка №25, ADR-0102,
+                // ревізія 2). Непогашену картку `note_card_reuse` не чіпає (відмова за межами запитів тощо). Одне
+                // сповіщення на картку, скільки б таких листів не прийшло.
+                if self.store.note_card_reuse(index)? {
+                    report.spent_cards_tried += 1;
+                }
+            }
         }
         Ok(delivery)
     }

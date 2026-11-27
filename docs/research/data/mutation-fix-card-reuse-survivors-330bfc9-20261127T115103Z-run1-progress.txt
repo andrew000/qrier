@@ -1,0 +1,14 @@
+2026-11-27T11:51:03Z begin всього=2 перенесено=0 commit=330bfc913be39584bf5e5a2ae5a39a67bd5ee455 змінених=2 workers=2 jobs=2 таймаут_тесту=120s target=/mutation-tmpfs/target результат=dist/mutation-survivors.txt
+2026-11-27T11:52:11Z control start qrier-core
+2026-11-27T11:52:50Z control qrier-core збірка=39s
+2026-11-27T11:54:28Z control qrier-core тестів=175 разом=137s найповільніший=33s secrets_freed_unzeroized_across_the_profile_lifecycle
+2026-11-27T11:54:28Z control start qrier-store
+2026-11-27T11:54:33Z control qrier-store збірка=5s
+2026-11-27T11:55:11Z control qrier-store тестів=192 разом=43s найповільніший=9s a_card_wakes_the_session_up_to_the_skip_limit
+2026-11-27T11:56:09Z прогрів worker=0 3s target=1024МіБ
+2026-11-27T11:56:09Z start worker=0 core/node | видалення не скидає підказки
+2026-11-27T11:56:53Z прогрів worker=1 47s target=1029МіБ
+2026-11-27T11:56:53Z start worker=1 store/session | send: відомий bundle не відхиляється
+2026-11-27T11:57:33Z done=1/2 worker=1 caught 40s (збірка 1s, найдовший тест 9s a_card_wakes_the_session_up_to_the_skip_limit) store/session | send: відомий bundle не відхиляється
+2026-11-27T11:57:52Z done=2/2 worker=0 caught 103s (збірка 1s, найдовший тест 36s secrets_freed_unzeroized_across_the_profile_lifecycle) core/node | видалення не скидає підказки
+2026-11-27T11:57:52Z finished найбільше_в_пам'яті=406МіБ найбільше_каталогів_збірки_tmpfs=2056МіБ найменше_MemAvailable=50390МіБ

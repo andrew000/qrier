@@ -75,6 +75,10 @@ pub struct Delivery {
     pub mid: i64,
     /// Вид використаного pre-key, якщо сесію створено цією доставкою.
     pub new_session: Option<PreKeyKind>,
+    /// Те саме повідомлення вже є в `inbox` (той самий відправник, лічильник і текст): відправник надіслав його
+    /// заново в новій сесії після оновлення картки, і дійшли обидва листи (ADR-0104). Другий запис не
+    /// створюється, `mid` — наявного, а ACK і `seen` записуються, як завжди.
+    pub duplicate: bool,
 }
 
 /// Власний bundle, який створило шифрування.
@@ -85,6 +89,9 @@ pub struct Outgoing {
     /// Скільки копій він має.
     pub copies: u8,
 }
+
+/// Рядок `outbox` для повторного надсилання: номер запису, співрозмовник, лічильник, час, текст.
+type OutboxRow = (i64, Vec<u8>, i64, i64, Vec<u8>);
 
 /// Результат надсилання.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -214,17 +221,35 @@ fn finish(
     peer: &NodeId,
     delivered: &Delivered,
     now: i64,
-) -> Result<i64, StoreError> {
-    // Від незнайомого — лише в межах запитів; інакше вся транзакція відкочується (ADR-0085).
-    crate::requests::admit(conn, peer, delivered.body.len())?;
-    let mid = inbox::insert(
-        conn,
-        peer,
-        delivered.lamport,
-        delivered.sent_at,
-        &delivered.body,
-        now,
-    )?;
+) -> Result<(i64, bool), StoreError> {
+    // Повтор того самого повідомлення в новій сесії (ADR-0104): лічильник розмови спільний для сесій пари, тож той
+    // самий відправник, лічильник і текст — це те саме повідомлення.
+    let duplicate: Option<i64> = conn
+        .query_row(
+            "SELECT mid FROM inbox WHERE peer = ?1 AND lamport = ?2 AND body = ?3 LIMIT 1",
+            params![
+                &peer.as_bytes()[..],
+                to_i64(delivered.lamport, "lamport")?,
+                &delivered.body[..]
+            ],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let mid = match duplicate {
+        Some(mid) => mid,
+        None => {
+            // Від незнайомого — лише в межах запитів; інакше вся транзакція відкочується (ADR-0085).
+            crate::requests::admit(conn, peer, delivered.body.len())?;
+            inbox::insert(
+                conn,
+                peer,
+                delivered.lamport,
+                delivered.sent_at,
+                &delivered.body,
+                now,
+            )?
+        }
+    };
     failpoint::hit("deliver:after_inbox");
     if let Some(own) = &delivered.ack {
         if !own.proof.matches(bundle) {
@@ -237,7 +262,7 @@ fn finish(
     }
     conn.execute("DELETE FROM bundles WHERE id = ?1", [&bundle.id()[..]])?;
     remember_seen(conn, limits, bundle, now)?;
-    Ok(mid)
+    Ok((mid, duplicate.is_some()))
 }
 
 impl Store {
@@ -474,7 +499,7 @@ impl Store {
         save_session(&tx, sid, &session, at)?;
         failpoint::hit("deliver:after_session");
         let peer = session.peer();
-        let mid = finish(&tx, &limits, bundle, &peer, &delivered, at)?;
+        let (mid, duplicate) = finish(&tx, &limits, bundle, &peer, &delivered, at)?;
         failpoint::hit("deliver:before_commit");
         tx.commit().map_err(StoreError::from)?;
         failpoint::hit("deliver:after_commit");
@@ -483,6 +508,7 @@ impl Store {
             peer,
             mid,
             new_session: None,
+            duplicate,
         })
     }
 
@@ -547,7 +573,7 @@ impl Store {
                 )
             }
         };
-        let mid = finish(&tx, &limits, bundle, &peer, &delivered, at)?;
+        let (mid, duplicate) = finish(&tx, &limits, bundle, &peer, &delivered, at)?;
         failpoint::hit("deliver:before_commit");
         tx.commit().map_err(StoreError::from)?;
         failpoint::hit("deliver:after_commit");
@@ -556,6 +582,7 @@ impl Store {
             peer,
             mid,
             new_session,
+            duplicate,
         })
     }
 
@@ -592,6 +619,157 @@ impl Store {
         self.send_in(sid, now, Some(body), seal)
     }
 
+    /// Надсилає заново ще не доставлений запис історії з `bundle_id` у сесії `sid` (знахідка №25, ADR-0104):
+    /// замикання отримує сесію, значення лічильника, час і текст запису — ті самі, що й першого разу, тож
+    /// адресат, якому дійдуть обидва листи, побачить повідомлення один раз ([`Delivery::duplicate`]). Запис історії
+    /// отримує новий `bundle_id`, а попередній лягає в `outbox_resent`: ACK будь-якого з них позначає запис
+    /// доставленим. Лічильник розмови не змінюється. Стан сесії, bundle й історія — одна транзакція.
+    ///
+    /// # Помилки
+    ///
+    /// Помилка замикання; [`StoreError::InvalidArgument`] за `sid` без сесії, запису без недоставленого
+    /// `bundle_id`, сесії з іншим співрозмовником або вже відомого bundle; [`StoreError::Full`].
+    pub fn resend_recorded<E: From<StoreError>>(
+        &mut self,
+        sid: i64,
+        bundle_id: &[u8; 32],
+        now: u64,
+        seal: impl FnOnce(&mut Session, u64, u64, &[u8]) -> Result<Outgoing, E>,
+    ) -> Result<Sent, E> {
+        let limits = self.limits;
+        let at = to_i64(now, "now")?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(StoreError::from)?;
+        let row: Option<OutboxRow> = tx
+            .query_row(
+                "SELECT oid, peer, lamport, sent_at, body FROM outbox \
+                 WHERE bundle_id = ?1 AND delivered_at IS NULL",
+                [&bundle_id[..]],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(StoreError::from)?;
+        let (oid, peer, lamport, sent_at, body) =
+            row.ok_or(StoreError::InvalidArgument("outbox"))?;
+        let body = Zeroizing::new(body);
+        let mut session = load_session(&tx, sid)?;
+        if session.peer().as_bytes()[..] != peer[..] {
+            return Err(StoreError::InvalidArgument("sid").into());
+        }
+        session.expire_skipped(now);
+        let lamport = u64::try_from(lamport).map_err(|_| StoreError::Corrupt)?;
+        let sent_at = u64::try_from(sent_at).map_err(|_| StoreError::Corrupt)?;
+        let outgoing = seal(&mut session, lamport, sent_at, &body)?;
+        save_session(&tx, sid, &session, at)?;
+        if !queue_own_in(&tx, &limits, &outgoing.bundle, outgoing.copies, at)? {
+            return Err(StoreError::InvalidArgument("bundle").into());
+        }
+        tx.execute(
+            "UPDATE outbox SET bundle_id = ?1, sid = ?2 WHERE oid = ?3",
+            params![&outgoing.bundle.id()[..], sid, oid],
+        )
+        .map_err(StoreError::from)?;
+        tx.execute(
+            "INSERT INTO outbox_resent (bundle_id, oid) VALUES (?1, ?2) ON CONFLICT (bundle_id) DO NOTHING",
+            params![&bundle_id[..], oid],
+        )
+        .map_err(StoreError::from)?;
+        tx.commit().map_err(StoreError::from)?;
+        Ok(Sent {
+            lamport,
+            bundle_id: *outgoing.bundle.id(),
+        })
+    }
+
+    /// Коли стан сесії `sid` записано востаннє (секунди Unix); `None` — такої немає.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`], [`StoreError::Corrupt`].
+    pub fn session_updated_at(&self, sid: i64) -> Result<Option<u64>, StoreError> {
+        self.conn
+            .query_row(
+                "SELECT updated_at FROM sessions WHERE sid = ?1",
+                [sid],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?
+            .map(|at| u64::try_from(at).map_err(|_| StoreError::Corrupt))
+            .transpose()
+    }
+
+    /// Видаляє сесію `sid`: `qrier-core` знімає так сесію, що лишилась без відповіді на витраченій картці
+    /// (ADR-0104). `false`, якщо такої немає.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`].
+    pub fn delete_session(&mut self, sid: i64) -> Result<bool, StoreError> {
+        Ok(self
+            .conn
+            .execute("DELETE FROM sessions WHERE sid = ?1", [sid])?
+            == 1)
+    }
+
+    /// Видаляє контакт (рішення власника 2026-11-26, ADR-0105): картку, сесії, історію в обидва боки, позначки,
+    /// мітку, відбиток, оцінку PRoPHET, статистику передач, прийняття запиту, власні ще не доставлені bundle до
+    /// нього і власні картки, які погасили його сесії. Лишається `seen` (і `acked`): bundle, що вже приходили,
+    /// не повернуться ні повідомленням, ні запитом. Відхиленим не стає: якщо він колись напише за новою карткою,
+    /// це буде звичайний запит від незнайомого. `false`, якщо такого контакта (з карткою чи прийнятого) немає.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`].
+    pub fn delete_contact(&mut self, peer: &NodeId) -> Result<bool, StoreError> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let key = &peer.as_bytes()[..];
+        let card = tx.execute("DELETE FROM contacts WHERE node_id = ?1", [key])?;
+        let accepted = tx.execute("DELETE FROM accepted WHERE node_id = ?1", [key])?;
+        if card + accepted == 0 {
+            return Ok(false);
+        }
+        // Власні bundle до нього: ще не доставлені записи історії й попередні bundle повторно надісланих.
+        tx.execute(
+            "DELETE FROM bundles WHERE origin = 1 AND id IN \
+             (SELECT bundle_id FROM outbox WHERE peer = ?1 AND delivered_at IS NULL \
+              UNION SELECT r.bundle_id FROM outbox_resent r JOIN outbox o ON o.oid = r.oid \
+              WHERE o.peer = ?1 AND o.delivered_at IS NULL)",
+            [key],
+        )?;
+        tx.execute("DELETE FROM outbox WHERE peer = ?1", [key])?;
+        tx.execute(
+            "DELETE FROM own_cards WHERE sid IN (SELECT sid FROM sessions WHERE peer = ?1)",
+            [key],
+        )?;
+        tx.execute("DELETE FROM sessions WHERE peer = ?1", [key])?;
+        tx.execute("DELETE FROM inbox WHERE peer = ?1", [key])?;
+        tx.execute("DELETE FROM inbox_gaps WHERE peer = ?1", [key])?;
+        tx.execute("DELETE FROM conversations WHERE peer = ?1", [key])?;
+        tx.execute("DELETE FROM contact_marks WHERE node_id = ?1", [key])?;
+        tx.execute("DELETE FROM contact_labels WHERE node_id = ?1", [key])?;
+        tx.execute("DELETE FROM fingerprints WHERE node_id = ?1", [key])?;
+        tx.execute("DELETE FROM prophet WHERE contact_node_id = ?1", [key])?;
+        tx.execute("DELETE FROM handoffs WHERE contact_node_id = ?1", [key])?;
+        tx.execute(
+            "DELETE FROM contact_stats WHERE contact_node_id = ?1",
+            [key],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     fn send_in<E: From<StoreError>>(
         &mut self,
         sid: i64,
@@ -617,7 +795,16 @@ impl Store {
         }
         inbox::note_sent(&tx, &peer, lamport)?;
         if let Some(body) = record {
-            history::record_in(&tx, &limits, &peer, outgoing.bundle.id(), lamport, at, body)?;
+            history::record_in(
+                &tx,
+                &limits,
+                &peer,
+                sid,
+                outgoing.bundle.id(),
+                lamport,
+                at,
+                body,
+            )?;
         }
         failpoint::hit("send:before_commit");
         tx.commit().map_err(StoreError::from)?;

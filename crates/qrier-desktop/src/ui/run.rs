@@ -207,6 +207,13 @@ impl Shell {
                 },
                 move |result| Message::RequestDeclined(node.clone(), result),
             ),
+            Effect::DeleteContact(node) => Task::perform(
+                {
+                    let node = node.clone();
+                    async move { reply(app.delete_contact(&node).await) }
+                },
+                move |result| Message::ContactDeleted(node.clone(), result),
+            ),
             Effect::Send { node, text } => Task::perform(
                 {
                     let node = node.clone();

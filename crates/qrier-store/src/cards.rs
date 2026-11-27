@@ -177,6 +177,22 @@ impl Store {
         )?)
     }
 
+    /// Відзначає спробу написати за вже погашеною карткою `index` (знахідка №25, ADR-0102 ревізія 2): перше
+    /// повідомлення за її ключем першого контакту прийшло з іншої сесії, а одноразовий pre-key вже витрачено.
+    /// `true` лише першого разу для цієї картки: сповіщення одне на картку, скільки б таких листів не прийшло.
+    /// Непогашену картку не чіпає.
+    ///
+    /// # Помилки
+    ///
+    /// [`StoreError::Sql`], [`StoreError::InvalidArgument`] за номера поза межами `i64`.
+    pub fn note_card_reuse(&mut self, index: u64) -> Result<bool, StoreError> {
+        Ok(self.conn.execute(
+            "UPDATE own_cards SET reuse_noticed = 1 \
+             WHERE idx = ?1 AND peer IS NOT NULL AND reuse_noticed = 0",
+            [to_i64(index, "index")?],
+        )? == 1)
+    }
+
     /// Прибирає картки, строк яких минув (`expires_at <= now`), разом з одноразовими pre-key непогашених.
     /// Повертає, скільки прибрано.
     ///

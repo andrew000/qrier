@@ -46,6 +46,8 @@ interface Bridge {
     suspend fun requestFingerprint(node: String): List<String>
     suspend fun acceptRequest(node: String)
     suspend fun declineRequest(node: String)
+    /** Видаляє контакт (ADR-0105): картку, сесії, історію, позначки, мітку й відбиток. */
+    suspend fun deleteContact(node: String)
     suspend fun send(node: String, text: String): Sent
     suspend fun setPresence(passive: Boolean)
     suspend fun status(): Status
@@ -112,6 +114,7 @@ class NodeBridge(private val node: QrierNode, override val persistentJournal: Pe
     override suspend fun requestFingerprint(node: String): List<String> = this.node.requestFingerprint(node)
     override suspend fun acceptRequest(node: String) = this.node.acceptRequest(node)
     override suspend fun declineRequest(node: String) = this.node.declineRequest(node)
+    override suspend fun deleteContact(node: String) = this.node.deleteContact(node)
     override suspend fun send(node: String, text: String): Sent = this.node.send(node, text)
     override suspend fun setPresence(passive: Boolean) = node.setPresence(passive)
     override suspend fun status(): Status = node.status()

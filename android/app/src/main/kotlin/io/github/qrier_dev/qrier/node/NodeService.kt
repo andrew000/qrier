@@ -183,6 +183,7 @@ class AndroidNetworkSystem(context: Context) : NetworkSystem {
 object Notifier {
     const val SERVICE_ID = 1
     const val MESSAGE_ID = 2
+    const val SPENT_CARD_ID = 3
     const val CHANNEL_SERVICE = "node"
     const val CHANNEL_MESSAGES = "messages"
 
@@ -224,6 +225,15 @@ object Notifier {
             .addAction(0, context.getString(R.string.lock), lock)
             .build()
     }
+
+    /** Хтось написав за вже використаною карткою (ADR-0102, ревізія 2): без імені й вмісту, бо їх ніхто не знає. */
+    fun spentCard(context: Context): Notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+        .setSmallIcon(R.drawable.ic_stat_qrier)
+        .setContentTitle(context.getString(R.string.notification_spent_card))
+        .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+        .setAutoCancel(true)
+        .setContentIntent(openApp(context))
+        .build()
 
     fun message(context: Context): Notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
         .setSmallIcon(R.drawable.ic_stat_qrier)
