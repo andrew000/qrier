@@ -618,25 +618,30 @@ check: versions-check fmt clippy boundaries windows test deny doc fuzz-build
 tier-fast:
     bash tools/tier.sh fast
 
-# Повний рівень — перед злиттям у master (гілка чи пачка): ci, ffi-test, android-check, test-windows, S1, мутації, фаззинг
+# Мета — до 90 хв; S1 іде у фоні, мутації — нового коду від останнього злиття, фаззинг — цілей змінених крейтів по 10 хв.
+# Повний рівень — перед злиттям у master: ci, платформи, S1, мутації нового коду, фаззинг змінених крейтів
 tier-full:
     bash tools/tier.sh full
 
-# Випускний — перед випуском 0.x: повний із фаззингом по 1 год, build-repro, android-apk-repro.
+# Перед випуском 0.x, лише на слово власника «проганяй довге»: повний, але з повними мутаціями й фаззингом усіх цілей по
+# 1 год, build-repro, android-apk-repro.
+# Випускний — повні мутації, годинний фаззинг, відтворюваність; лише з TIER_LONG=1
 tier-release:
     bash tools/tier.sh release
 
-# Фаззинг усіх цілей по `seconds`, `jobs` одночасно (у контейнері dev; tools/fuzz-all.sh). Падіння — помилка.
-fuzz-all seconds="600" jobs="6":
-    bash tools/fuzz-all.sh {{ seconds }} {{ jobs }}
+# Фаззинг цілей по `seconds`, `jobs` одночасно (у контейнері dev; tools/fuzz-all.sh); `targets` — через пробіл, порожньо —
+# усі. Падіння — помилка.
+fuzz-all seconds="600" jobs="6" targets="":
+    bash tools/fuzz-all.sh {{ seconds }} {{ jobs }} "{{ targets }}"
 
 # Запуск на Windows-хості: debug-APK і unsigned release-APK у dist/android/, release qrier-desktop і qrier-cli для
-# Windows у dist/ — усе із SHA-256.
+# Windows у dist/windows-<commit>/ — усе із SHA-256.
 # Збірки для власника одразу після зеленого швидкого рівня
 [windows]
 owner-builds:
     just android-apk
     just build-windows
+    bash tools/owner-windows-dist.sh
 
 # Локальний прогін GitHub Actions у тому самому образі: docker compose run --rm ci just ci
 ci:

@@ -1,19 +1,35 @@
 #!/usr/bin/env bash
-# Фаззинг усіх цілей fuzz/fuzz_targets по SECONDS секунд, JOBS цілей одночасно (рівні перевірок, AGENTS.md §8).
-# Запуск у контейнері dev: just fuzz-all [секунд] [одночасно]. Спершу одна збірка всіх цілей, потім кожна ціль —
-# своїм процесом libFuzzer з корпусом fuzz/corpus/<ціль>; журнали — dist/fuzz-all/<ціль>.log. Падіння будь-якої
-# цілі (код не 0, файл у fuzz/artifacts/<ціль>/) — помилка рецепта; підсумок друкується в кінці.
+# Фаззинг цілей fuzz/fuzz_targets по SECONDS секунд, JOBS цілей одночасно (рівні перевірок, AGENTS.md §8).
+# Запуск у контейнері dev: just fuzz-all [секунд] [одночасно] [цілі]. Цілі — через пробіл; порожньо — усі (так їх бере
+# випускний рівень, а повний — лише цілі змінених крейтів). Спершу одна збірка цілей, потім кожна ціль — своїм процесом
+# libFuzzer з корпусом fuzz/corpus/<ціль>; журнали — dist/fuzz-all/<ціль>.log. Падіння будь-якої цілі (код не 0, файл
+# у fuzz/artifacts/<ціль>/) — помилка рецепта; підсумок друкується в кінці.
 set -euo pipefail
 
 seconds="${1:-600}"
 jobs="${2:-6}"
+wanted="${3:-}"
 toolchain=+nightly-2026-11-01
 logs=dist/fuzz-all
 mkdir -p "$logs"
-bash tools/disk-guard.sh "фаззинг усіх цілей"
+bash tools/disk-guard.sh "фаззинг цілей"
 cargo "$toolchain" fuzz build
-targets="$(cargo "$toolchain" fuzz list)"
+all="$(cargo "$toolchain" fuzz list)"
+if [ -n "${wanted// /}" ]; then
+    targets=""
+    for target in $wanted; do
+        if ! echo "$all" | grep -qx "$target"; then
+            echo "немає такої цілі: $target" >&2
+            exit 2
+        fi
+        targets+="$target"$'\n'
+    done
+    targets="${targets%$'\n'}"
+else
+    targets="$all"
+fi
 echo "цілей: $(echo "$targets" | wc -l), по ${seconds} с, одночасно $jobs"
+: > "$logs/summary.txt"
 # Збірка вже є: cargo fuzz run лише перевіряє її під блокуванням каталогу збірки й запускає ціль.
 echo "$targets" | xargs -P "$jobs" -I{} bash -c '
     start=$SECONDS
