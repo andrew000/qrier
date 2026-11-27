@@ -210,7 +210,9 @@ measure seed="1":
     } | tee docs/research/data/store-row-churn.txt
     just bench-store {{ seed }}
 
-# Мутаційна перевірка в окремих target-томі й копії коду (AGENTS.md §8). Кожен тест має таймаут:
+# Мутаційна перевірка в окремих каталозі збірки й копії коду (AGENTS.md §8). Каталоги збірки процесів — на tmpfs
+# /dev/shm (MUTATION_TARGET=/mutation-target — іменований том) із запобіжником пам'яті MUTATION_MEM_MIN_GIB (8 ГіБ).
+# MUTATION_SINCE=<commit> — лише мутації нового й зміненого коду (швидкий рівень). Кожен тест має таймаут:
 # MUTATION_TEST_TIMEOUT 120 с, модельні MUTATION_MODEL_TIMEOUT 300 с. Стан: dist/mutation-progress.txt
 # Лише цей рецепт вмикає мутаційний режим: файли тестів у /dev/shm (ADR-0035).
 mutation *args:
@@ -609,6 +611,32 @@ s1-check run:
 
 # Повна перевірка перед злиттям
 check: versions-check fmt clippy boundaries windows test deny doc fuzz-build
+
+# Рівні перевірок (рішення власника 2026-11-27, AGENTS.md §8, «Рівні перевірок»). Запуск на хості: tools/tier.sh
+# сам іде в контейнери й на Windows-хост, друкує час кожного кроку й пише підсумок у dist/tier/.
+# Швидкий рівень — кожна гілка: check, мутації нового коду, test-windows / ffi-test / android-check за зміненим
+tier-fast:
+    bash tools/tier.sh fast
+
+# Повний рівень — перед злиттям у master (гілка чи пачка): ci, ffi-test, android-check, test-windows, S1, мутації, фаззинг
+tier-full:
+    bash tools/tier.sh full
+
+# Випускний — перед випуском 0.x: повний із фаззингом по 1 год, build-repro, android-apk-repro.
+tier-release:
+    bash tools/tier.sh release
+
+# Фаззинг усіх цілей по `seconds`, `jobs` одночасно (у контейнері dev; tools/fuzz-all.sh). Падіння — помилка.
+fuzz-all seconds="600" jobs="6":
+    bash tools/fuzz-all.sh {{ seconds }} {{ jobs }}
+
+# Запуск на Windows-хості: debug-APK і unsigned release-APK у dist/android/, release qrier-desktop і qrier-cli для
+# Windows у dist/ — усе із SHA-256.
+# Збірки для власника одразу після зеленого швидкого рівня
+[windows]
+owner-builds:
+    just android-apk
+    just build-windows
 
 # Локальний прогін GitHub Actions у тому самому образі: docker compose run --rm ci just ci
 ci:
