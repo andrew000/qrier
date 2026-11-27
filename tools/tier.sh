@@ -103,8 +103,11 @@ background() {
     background_start=$SECONDS
     echo "== $(date -u +%T) $name (у фоні): $*"
     (
+        start=$SECONDS
         "$@" > "$dir/$name.log" 2>&1
         echo $? > "$dir/$name.code"
+        # Власний час кроку, а не до кінця рівня.
+        echo $((SECONDS - start)) > "$dir/$name.secs"
     ) &
     background_pid=$!
 }
@@ -112,7 +115,7 @@ background() {
 join_background() {
     [ -n "$background_pid" ] || return 0
     wait "$background_pid"
-    record "$background_name" "$(cat "$dir/$background_name.code" 2> /dev/null || echo 1)" $((SECONDS - background_start)) "$dir/$background_name.log"
+    record "$background_name" "$(cat "$dir/$background_name.code" 2> /dev/null || echo 1)"         "$(cat "$dir/$background_name.secs" 2> /dev/null || echo $((SECONDS - background_start)))" "$dir/$background_name.log"
     background_pid=""
 }
 
@@ -181,12 +184,13 @@ ci() {
 }
 
 s1() {
-    local out=dist/sim/s1-100x7 run
+    # Симулятор кладе прогін у <каталог>/<назва сценарію>/run-<commit>-<час>.
+    local out=dist/sim run
     # Окремий каталог збірки: інакше збірка симулятора чекала б на блокування тому cargo-target, поки йде ci.
     dc run --rm -T -e CARGO_TARGET_DIR=/cargo-target/tier-s1 dev just sim tests/sim/scenarios/s1-100x7.toml "$out" || return 1
-    run="$(ls -td "$out"/run-"$commit"*/ 2> /dev/null | head -1)"
+    run="$(ls -td "$out"/s1-100x7/run-"$commit"*/ 2> /dev/null | head -1)"
     if [ -z "$run" ]; then
-        echo "немає каталогу прогону S1 для $commit у $out" >&2
+        echo "немає каталогу прогону S1 для $commit у $out/s1-100x7" >&2
         return 1
     fi
     echo "прогін: $run"
