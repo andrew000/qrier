@@ -34,7 +34,12 @@ export PROPTEST_MAX_SHRINK_ITERS=0
 # Файли тестів у пам'яті: атомарність перевіряється через abort, а не через fsync.
 export MUTATION_TMP="${MUTATION_TMP:-/dev/shm/qrier-mutation}"
 BUILD_TIMEOUT="${MUTATION_BUILD_TIMEOUT:-1800}"
-TARGET_ROOT="${MUTATION_TARGET:-/mutation-target}"
+# Каталоги збірки процесів — у пам'яті, на tmpfs /mutation-tmpfs контейнера dev з exec (рішення власника 2026-11-27,
+# mutation-testing.md, «Каталоги збірки на tmpfs»): записи мутацій не ростять віртуальний диск Docker. /dev/shm не
+# годиться: Docker монтує його з noexec. MUTATION_TARGET=/mutation-target повертає іменований том.
+TARGET_ROOT="${MUTATION_TARGET:-/mutation-tmpfs/target}"
+mkdir -p "$TARGET_ROOT"
+TARGET_FSTYPE="$(df --output=fstype "$TARGET_ROOT" | tail -1 | tr -d ' ')"
 OUT="${1:-docs/research/data/mutation-all.txt}"
 COMMIT="$(git -c safe.directory='*' rev-parse HEAD 2>/dev/null || echo unknown)"
 DIRTY="$(git -c safe.directory='*' status --porcelain -- crates 2>/dev/null | wc -l)"
@@ -66,7 +71,12 @@ DISK_GUARD="$ROOT/tools/disk-guard.sh"
 # виріс більш ніж на TARGET_SLACK_GIB, incremental-каталог видаляється цілком (наступна збірка мутованого
 # крейта — з нуля, залежності лишаються). Каталог іншого процесу ніхто не чіпає.
 TARGET_CHECK_EVERY="${MUTATION_TARGET_CHECK_EVERY:-5}"
-TARGET_SLACK_GIB="${MUTATION_TARGET_SLACK_GIB:-4}"
+# На tmpfs кожен ГіБ росту — пам'ять, тож типова межа там 1 ГіБ (4,5 ГіБ на процес разом із прогрівом).
+if [ "$TARGET_FSTYPE" = tmpfs ]; then
+    TARGET_SLACK_GIB="${MUTATION_TARGET_SLACK_GIB:-1}"
+else
+    TARGET_SLACK_GIB="${MUTATION_TARGET_SLACK_GIB:-4}"
+fi
 WARM_KIB=""
 
 prune_target() {
@@ -88,15 +98,50 @@ prune_target() {
     fi
 }
 
+# Запобіжник пам'яті (рішення власника 2026-11-27): каталоги збірки на tmpfs і файли тестів займають пам'ять ВМ, а
+# її нестача вбиває rustc (OOM) і дає хибний `nocompile`. Перед прогрівом і перед кожною мутацією: MemAvailable ВМ
+# не менше MEM_MIN_GIB, а вільне місце tmpfs, на якому лежать каталоги збірки (межа 36 ГіБ у compose), — не менше
+# TMPFS_MIN_GIB. Повний tmpfs дає помилку запису в rustc, а не OOM, але наслідок той самий: хибний `nocompile`. Інакше той самий файл зупинки,
+# що й для диска: решта мутацій дістає `stopped`, прогін продовжується з файлу результату.
+MEM_MIN_GIB="${MUTATION_MEM_MIN_GIB:-8}"
+TMPFS_MIN_GIB="${MUTATION_TMPFS_MIN_GIB:-2}"
+
+mem_ok() {
+    local avail_kib shm_kib
+    avail_kib="$(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo)"
+    if [ -n "$avail_kib" ] && [ "$avail_kib" -lt $((MEM_MIN_GIB * 1024 * 1024)) ]; then
+        note "memory stop: $1: MemAvailable $((avail_kib / 1024)) МіБ, менше за ${MEM_MIN_GIB} ГіБ"
+        echo "мало пам'яті" > "$DISK_STOP"
+        return 1
+    fi
+    if [ "$TARGET_FSTYPE" = tmpfs ]; then
+        shm_kib="$(df -k --output=avail "$TARGET_ROOT" | tail -1 | tr -d ' ')"
+        if [ "$shm_kib" -lt $((TMPFS_MIN_GIB * 1024 * 1024)) ]; then
+            note "memory stop: $1: на tmpfs каталогів збірки вільно $((shm_kib / 1024)) МіБ, менше за ${TMPFS_MIN_GIB} ГіБ"
+            echo "мало пам'яті" > "$DISK_STOP"
+            return 1
+        fi
+    fi
+    return 0
+}
+
 disk_ok() {
     local message
     if message="$(bash "$DISK_GUARD" "$1" 2>&1)"; then
-        return 0
+        mem_ok "$1"
+        return
     fi
     note "disk stop: $(echo "$message" | tr '\n' ' ')"
     echo "$message" >&2
-    touch "$DISK_STOP"
+    echo "мало місця на диску" > "$DISK_STOP"
     return 1
+}
+
+# Причина зупинки з файлу DISK_STOP: місце на диску чи пам'ять.
+stop_reason() {
+    local reason
+    reason="$(cat "$DISK_STOP" 2> /dev/null)"
+    echo "${reason:-мало місця на диску}"
 }
 
 # Записує результат мутації і стан прогону. Використовує змінні mut() через динамічну область видимості.
@@ -157,6 +202,86 @@ run_tests() {
             echo "$code $((SECONDS - start)) $1 $limit"'
     )
     rm -rf "$TEST_TMP"
+}
+
+# Мутації нового й зміненого коду (швидкий рівень, рішення власника 2026-11-27): MUTATION_SINCE — commit, від
+# якого рахуються зміни (типово tools/tier.sh дає merge-base з master). Мутація виконується, якщо:
+# - її рядок у цьому списку новий або змінений від MUTATION_SINCE;
+# - або вона змінює рядок файла, який від MUTATION_SINCE додано чи змінено (git diff -U0 робочого дерева);
+# - або її шаблон більше не знаходить коду в зміненому файлі: тоді вона дасть `notapplied`, дефект списку.
+# Вибір робиться один раз, у плані прогону, і лягає у файл SINCE_KEYS; робочі процеси лише читають його.
+SINCE_KEYS=/tmp/mutation-since-keys
+SINCE_FILE=/tmp/mutation-since-file.rs
+declare -A SINCE_LINES=() SINCE_NEW=()
+
+load_since() {
+    local base="$1" line file="" c d key
+    if ! git -c safe.directory='*' cat-file -e "$base^{commit}" 2> /dev/null; then
+        echo "MUTATION_SINCE: commit $base не знайдено" >&2
+        return 1
+    fi
+    while IFS= read -r line; do
+        case "$line" in
+            '+++ b/'*) file="${line#+++ b/}" ;;
+            '+++ '*) file="" ;;
+            '@@ '*)
+                [ -n "$file" ] || continue
+                c="$(echo "$line" | sed -n 's/^@@ -[0-9,]* +\([0-9]*\)\(,\([0-9]*\)\)\{0,1\} @@.*/\1/p')"
+                d="$(echo "$line" | sed -n 's/^@@ -[0-9,]* +\([0-9]*\)\(,\([0-9]*\)\)\{0,1\} @@.*/\3/p')"
+                d="${d:-1}"
+                # Вилучені рядки (d = 0) — між рядками c і c + 1 нового файла.
+                if [ "$d" -eq 0 ]; then
+                    SINCE_LINES["$file"]+="$c-$((c + 1)) "
+                else
+                    SINCE_LINES["$file"]+="$c-$((c + d - 1)) "
+                fi
+                ;;
+        esac
+    done < <(git -c safe.directory='*' diff -U0 --no-color "$base" -- 'crates/*.rs')
+    while IFS= read -r key; do
+        SINCE_NEW["$key"]=1
+    done < <(git -c safe.directory='*' diff --no-color "$base" -- docs/research/mutation/run.sh \
+        | sed -n 's/^+    mut \([^ ]*\) "\([^"]*\)".*/\1|\2/p' | sed 's/@[^|]*|/|/')
+    : > "$SINCE_KEYS"
+}
+
+# Чи змінює мутація expr рядки файла file, змінені від MUTATION_SINCE.
+mutates_changed_lines() {
+    local file="$1" expr="$2" ranges="${SINCE_LINES["$1"]:-}" a b lo hi r
+    [ -n "$ranges" ] || return 1
+    cp "$file" "$SINCE_FILE"
+    perl -0pi -e "$expr" "$SINCE_FILE"
+    # Шаблон не знайшов коду в зміненому файлі: мутація має виконатися й показати `notapplied`.
+    if cmp -s "$file" "$SINCE_FILE"; then
+        return 0
+    fi
+    while read -r a b; do
+        lo="$a"
+        if [ "$b" -eq 0 ]; then
+            hi=$((a + 1))
+        else
+            hi=$((a + b - 1))
+        fi
+        for r in $ranges; do
+            if [ "${r%-*}" -le "$hi" ] && [ "${r#*-}" -ge "$lo" ]; then
+                return 0
+            fi
+        done
+    done < <(diff -U0 "$file" "$SINCE_FILE" | sed -n 's/^@@ -\([0-9]*\)\(,\([0-9]*\)\)\{0,1\} .*/\1 \3/p' | awk '{ print $1, ($2 == "" ? 1 : $2) }')
+    return 1
+}
+
+since_selected() {
+    local key="$1" file="$2" expr="$3"
+    if [ "$PLAN" -ne 1 ]; then
+        grep -qxF -- "$key" "$SINCE_KEYS"
+        return
+    fi
+    if [ -n "${SINCE_NEW["$key"]+x}" ] || mutates_changed_lines "$file" "$expr"; then
+        echo "$key" >> "$SINCE_KEYS"
+        return 0
+    fi
+    return 1
 }
 
 # Кожен робочий процес обробляє свою частину списку.
@@ -232,6 +357,9 @@ mut() {
             ;;
     esac
     local test_crate="${tests_of:-$crate}"
+    if [ -n "${MUTATION_SINCE:-}" ] && ! since_selected "$module|$name" "crates/$crate/src/$stem.rs" "$expr"; then
+        return 0
+    fi
     if [ "$PLAN" -eq 1 ]; then
         echo "run|$test_crate"
         return 0
@@ -247,7 +375,7 @@ mut() {
         disk_ok "мутація $INDEX, процес $WORKER" || true
     fi
     if [ -e "$DISK_STOP" ]; then
-        report stopped 0 "мало місця на диску"
+        report stopped 0 "$(stop_reason)"
         return 0
     fi
     prune_target
@@ -1997,6 +2125,9 @@ header() {
 if [ -n "${MUTATION_RESUME:-}" ]; then
     load_resume "$MUTATION_RESUME" || exit 1
 fi
+if [ -n "${MUTATION_SINCE:-}" ]; then
+    load_since "$MUTATION_SINCE" || exit 1
+fi
 
 PLAN=1
 INDEX=0
@@ -2008,6 +2139,11 @@ TOTAL="$(echo "$SELECTED" | grep -c .)"
 KEPT="$(echo "$KEPT_LINES" | grep -c .)"
 CRATES="$(echo "$SELECTED" | sort -u)"
 if [ "$TOTAL" -eq 0 ] && [ "$KEPT" -eq 0 ]; then
+    # Гілка без зміненого коду Rust і без нових мутацій: швидкому рівню нічого мутувати, це не помилка.
+    if [ -n "${MUTATION_SINCE:-}" ]; then
+        echo "MUTATION_SINCE=$MUTATION_SINCE: нових і змінених мутацій немає"
+        exit 0
+    fi
     echo "MUTATION_ONLY не вибрав жодної мутації" >&2
     exit 1
 fi
@@ -2019,7 +2155,7 @@ if [ -n "${MUTATION_PLAN_ONLY:-}" ]; then
 fi
 : > "$PROGRESS"
 STARTED=$(date -u +%Y%m%dT%H%M%SZ)
-note "begin всього=$TOTAL перенесено=$KEPT commit=$COMMIT змінених=$DIRTY workers=$WORKERS jobs=$JOBS таймаут_тесту=${TEST_TIMEOUT}s результат=$OUT"
+note "begin всього=$TOTAL перенесено=$KEPT commit=$COMMIT змінених=$DIRTY workers=$WORKERS jobs=$JOBS таймаут_тесту=${TEST_TIMEOUT}s target=$TARGET_ROOT результат=$OUT${MUTATION_SINCE:+ since=$MUTATION_SINCE}"
 if [ -n "$RESUME_NOTE" ]; then
     note "$RESUME_NOTE"
 fi
@@ -2032,13 +2168,26 @@ fi
 } > "$PARTIAL"
 # Найбільша зайнята пам'ять каталогу тестів: сталий розмір файлів помножено на кількість тестів.
 mkdir -p "$MUTATION_TMP"
+# Найменша MemAvailable ВМ за прогін — для оцінки запасу пам'яті (каталоги збірки на tmpfs).
 (
     peak=0
+    low=""
     while sleep 2; do
         used="$(df -m --output=used "$MUTATION_TMP" | tail -1 | tr -d ' ')"
         if [ "$used" -gt "$peak" ]; then
             peak="$used"
             echo "$peak" > /tmp/mutation-peak
+        fi
+        if [ "$TARGET_FSTYPE" = tmpfs ]; then
+            target_used="$(df -m --output=used "$TARGET_ROOT" | tail -1 | tr -d ' ')"
+            if [ "$target_used" -gt "$(cat /tmp/mutation-target-peak 2> /dev/null || echo 0)" ]; then
+                echo "$target_used" > /tmp/mutation-target-peak
+            fi
+        fi
+        avail="$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)"
+        if [ -z "$low" ] || [ "$avail" -lt "$low" ]; then
+            low="$avail"
+            echo "$low" > /tmp/mutation-memlow
         fi
     done
 ) > /dev/null 2>&1 &
@@ -2068,12 +2217,12 @@ fi
         fi
     } | sort -t'|' -k1,1n
 } > "$OUT"
-note "finished найбільше_в_пам'яті=$(cat /tmp/mutation-peak 2> /dev/null)МіБ"
+note "finished найбільше_в_пам'яті=$(cat /tmp/mutation-peak 2> /dev/null)МіБ найбільше_каталогів_збірки_tmpfs=$(cat /tmp/mutation-target-peak 2> /dev/null || echo 0)МіБ найменше_MemAvailable=$(cat /tmp/mutation-memlow 2> /dev/null)МіБ"
 STOPPED=0
 if [ -e "$DISK_STOP" ]; then
     STOPPED=1
-    echo "# ЗУПИНЕНО: мало місця на диску даних Docker (tools/disk-guard.sh); рядки stopped не виконувались; продовження: just mutation-resume $OUT" >> "$OUT"
-    note "ЗУПИНЕНО: мало місця на диску; результат неповний, продовження: just mutation-resume $OUT"
+    echo "# ЗУПИНЕНО: $(stop_reason) (tools/disk-guard.sh, MUTATION_MEM_MIN_GIB); рядки stopped не виконувались; продовження: just mutation-resume $OUT" >> "$OUT"
+    note "ЗУПИНЕНО: $(stop_reason); результат неповний, продовження: just mutation-resume $OUT"
 fi
 
 # Кожен прогін лишає свої файли, навіть проміжний (mutation-testing.md, «Збереження прогонів»).
@@ -2094,6 +2243,6 @@ echo "Збережено: $PREFIX-$STARTED-run$RUN.txt"
 echo "Результат: $OUT"
 grep -v '^#' "$OUT" | cut -d'|' -f2,3 | sort | uniq -c
 if [ "$STOPPED" -eq 1 ]; then
-    echo "ЗУПИНЕНО: на диску даних Docker лишилося менше за поріг (tools/disk-guard.sh); прогін неповний, див. $PROGRESS. Звільніть місце й продовжіть: just mutation-resume $OUT" >&2
+    echo "ЗУПИНЕНО: $(stop_reason) (поріг tools/disk-guard.sh або MUTATION_MEM_MIN_GIB); прогін неповний, див. $PROGRESS. Звільніть місце чи пам'ять і продовжіть: just mutation-resume $OUT" >&2
     exit 2
 fi
