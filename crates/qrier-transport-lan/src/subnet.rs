@@ -342,14 +342,8 @@ mod tests {
     fn carrier_grade_nat_range_in_our_subnet_is_allowed() {
         // Знахідка №15: мережа 100.64.1.0/24 (RFC 6598).
         let nets = [net("100.64.1.200", 24)];
-        assert_eq!(
-            verdict(&v4("100.64.1.202"), &nets, false),
-            Verdict::Allowed
-        );
-        assert_eq!(
-            verdict(&v4("100.64.2.202"), &nets, false),
-            Verdict::Outside
-        );
+        assert_eq!(verdict(&v4("100.64.1.202"), &nets, false), Verdict::Allowed);
+        assert_eq!(verdict(&v4("100.64.2.202"), &nets, false), Verdict::Outside);
     }
 
     #[test]

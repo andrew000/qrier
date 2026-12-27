@@ -587,9 +587,11 @@ sim-profile scenario="tests/sim/scenarios/sa-10x7.toml" out="dist/sim-profile":
 sim-plots timing png="":
     docker compose run --rm plots python3 -I docs/research/plots/meeting_cost.py {{ timing }} {{ png }}
 
-# Видаляє dist/: журнали, результати прогонів, демонстрацію, відтворювану збірку; docs/research/data не чіпає
-clean:
-    rm -rf dist/* dist/.[!.]*
+# Запуск на хості (tools/clean.sh); `just clean dry` — лише показати. Лишаються архіви dist/sim-raw*, журнали dist/diag-*,
+# .env і незакомічене; томів Docker не чіпає.
+# Прибирає збірки, журнали й результати прогонів (target, dist, android, spikes), щоб теку можна було архівувати
+clean mode="":
+    bash tools/clean.sh {{ mode }}
 
 # Симулятор: сценарій TOML (усі параметри там) і каталог результатів; --trace-only будує лише слід.
 # Commit і rustc ідуть у заголовок кожного файла результату; зміни відстежуваних файлів позначаються -dirty.

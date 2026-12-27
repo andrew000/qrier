@@ -160,7 +160,7 @@ docker compose run --rm dev bash
 
 ### Доставка без радіо
 
-`just demo` створює два профілі в `dist/demo`, обмінює картки, надсилає повідомлення, проводить зустріч двох вузлів в одному процесі й показує вхідні адресата. Кожен профіль займає два файли по 256 МіБ, PIN демонстрації сталі, картки передаються файлами `.qrier-card`, а секрети лежать у файлі поруч (`--insecure-secrets-file`, див. попередження вище). Перший запуск збирає release і триває кілька хвилин. Повторний запуск вимагає порожнього `dist/demo`: `just clean` видаляє весь `dist/`.
+`just demo` створює два профілі в `dist/demo`, обмінює картки, надсилає повідомлення, проводить зустріч двох вузлів в одному процесі й показує вхідні адресата. Кожен профіль займає два файли по 256 МіБ, PIN демонстрації сталі, картки передаються файлами `.qrier-card`, а секрети лежать у файлі поруч (`--insecure-secrets-file`, див. попередження вище). Перший запуск збирає release і триває кілька хвилин. Повторний запуск вимагає порожнього `dist/demo`: видаліть цей каталог (`just clean` прибирає і його, і всі збірки).
 
 ```bash
 docker compose run --rm dev just demo
@@ -421,7 +421,7 @@ just versions-outdated
 | `docker compose run --rm dev just sync-coverage` | покриття `qrier-sync` власними тестами, дані в `docs/research/data/coverage-qrier-sync*.txt` | працює |
 | `docker compose run --rm dev just router-coverage` | покриття `qrier-router` власними тестами, дані в `docs/research/data/coverage-qrier-router*.txt` | працює |
 | `docker compose run --rm dev just demo` | два профілі, картки `.qrier-card`, повідомлення й зустріч через `qrier-cli`, файли в `dist/demo` | працює |
-| `docker compose run --rm dev just clean` | видаляє `dist/`: журнали, результати прогонів, файли демонстрації й відтворюваної збірки; дані в `docs/research/data` не чіпає | працює |
+| `just clean` | готує теку до архівування: видаляє `target/`, збірки Android, завантажене й зібране у `spikes/`, `dist/`, чисті робочі дерева `.claude/worktrees`, пакує об'єкти git. Лишає невідтворюване: `dist/sim-raw*`, `dist/diag-*`, `dist/resume-note.md`, `.env`, знайдені фаззингом падіння й усе незакомічене. Томів Docker не чіпає. `just clean dry` — лише показати | працює, запускається на хості |
 | `docker compose run --rm dev just cli-coverage` | покриття `qrier-cli` власними тестами, дані в `docs/research/data/coverage-qrier-cli*.txt` | працює |
 | `docker compose run --rm dev just boundaries` | перевірка меж: крейти ядра етапу 0 не тягнуть `tokio`, а транспорти й `qrier-keystore` — ядра, сховища й C-коду; входить до `just check` | працює |
 | `docker compose run --rm dev just fuzz-coverage <крейт>` | покриття fuzz-цілями `qrier-crypto`, `qrier-bundle` або `qrier-sync` | працює |

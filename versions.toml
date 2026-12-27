@@ -88,9 +88,9 @@ policy = "normal"
 id = "cargo:serde"
 name = "serde"
 kind = "cargo"
-version = "1.0.229"
-pinned = "2026-11-04"
-published = "2026-07-18"
+version = "1.0.230"
+pinned = "2026-12-27"
+published = "2026-12-08"
 locations = [
     { cargo = "serde" },
 ]
@@ -218,9 +218,9 @@ policy = "normal"
 id = "cargo:serde_json"
 name = "serde_json"
 kind = "cargo"
-version = "1.0.154"
-pinned = "2026-11-04"
-published = "2026-10-11"
+version = "1.0.157"
+pinned = "2026-12-27"
+published = "2026-12-07"
 locations = [
     { cargo = "serde_json" },
 ]
@@ -309,9 +309,9 @@ policy = "normal"
 id = "cargo:snow"
 name = "snow"
 kind = "cargo"
-version = "0.10.0"
-pinned = "2026-11-04"
-published = "2025-07-19"
+version = "0.10.3"
+pinned = "2026-12-27"
+published = "2026-12-01"
 locations = [
     { cargo = "snow" },
 ]
@@ -444,10 +444,15 @@ version = "6.2.1"
 pinned = "2026-11-10"
 published = "2026-11-01"
 locations = [
+    { deny = "RUSTSEC-2026-0724" },
     { cargo = "zbus" },
 ]
 upstream = { source = "crates.io", osv = "crates.io" }
-policy = "normal"
+policy = "security-exception"
+until = "2027-01-09"
+adr = "ADR-0107"
+advisory = "RUSTSEC-2026-0724"
+note = "виправлення в 6.9.0 (2026-12-26); до 2027-01-09 не проходить правило 14 днів (ADR-0092)"
 
 [[pin]]
 id = "cargo:futures-core"
@@ -655,20 +660,6 @@ policy = "normal"
 note = "транзитивна: криптографія або код C"
 
 [[pin]]
-id = "crate:chacha20@0.9.1"
-name = "chacha20"
-kind = "crate"
-version = "0.9.1"
-pinned = "2026-11-04"
-published = "2023-04-01"
-locations = [
-    { file = "Cargo.lock", lock = "chacha20" },
-]
-upstream = { source = "crates.io", osv = "crates.io" }
-policy = "normal"
-note = "транзитивна: криптографія або код C"
-
-[[pin]]
 id = "crate:chacha20@0.10.2"
 name = "chacha20"
 kind = "crate"
@@ -678,34 +669,6 @@ published = "2026-08-27"
 locations = [
     { file = "Cargo.lock", lock = "chacha20" },
     { file = "fuzz/Cargo.lock", lock = "chacha20" },
-]
-upstream = { source = "crates.io", osv = "crates.io" }
-policy = "normal"
-note = "транзитивна: криптографія або код C"
-
-[[pin]]
-id = "crate:chacha20poly1305"
-name = "chacha20poly1305"
-kind = "crate"
-version = "0.10.1"
-pinned = "2026-11-04"
-published = "2022-08-10"
-locations = [
-    { file = "Cargo.lock", lock = "chacha20poly1305" },
-]
-upstream = { source = "crates.io", osv = "crates.io" }
-policy = "normal"
-note = "транзитивна: криптографія або код C"
-
-[[pin]]
-id = "crate:cipher@0.4.4"
-name = "cipher"
-kind = "crate"
-version = "0.4.4"
-pinned = "2026-11-04"
-published = "2023-03-09"
-locations = [
-    { file = "Cargo.lock", lock = "cipher" },
 ]
 upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"
@@ -756,26 +719,12 @@ policy = "normal"
 note = "транзитивна: криптографія або код C"
 
 [[pin]]
-id = "crate:curve25519-dalek@4.1.3"
+id = "crate:curve25519-dalek@5.1.0"
 name = "curve25519-dalek"
 kind = "crate"
-version = "4.1.3"
-pinned = "2026-11-04"
-published = "2024-06-18"
-locations = [
-    { file = "Cargo.lock", lock = "curve25519-dalek" },
-]
-upstream = { source = "crates.io", osv = "crates.io" }
-policy = "normal"
-note = "транзитивна: криптографія або код C"
-
-[[pin]]
-id = "crate:curve25519-dalek@5.0.0"
-name = "curve25519-dalek"
-kind = "crate"
-version = "5.0.0"
-pinned = "2026-11-04"
-published = "2026-07-06"
+version = "5.1.0"
+pinned = "2026-12-27"
+published = "2026-11-29"
 locations = [
     { file = "Cargo.lock", lock = "curve25519-dalek" },
     { file = "fuzz/Cargo.lock", lock = "curve25519-dalek" },
@@ -853,20 +802,6 @@ published = "2026-05-03"
 locations = [
     { file = "Cargo.lock", lock = "ed25519" },
     { file = "fuzz/Cargo.lock", lock = "ed25519" },
-]
-upstream = { source = "crates.io", osv = "crates.io" }
-policy = "normal"
-note = "транзитивна: криптографія або код C"
-
-[[pin]]
-id = "crate:fiat-crypto@0.2.9"
-name = "fiat-crypto"
-kind = "crate"
-version = "0.2.9"
-pinned = "2026-11-04"
-published = "2024-05-12"
-locations = [
-    { file = "Cargo.lock", lock = "fiat-crypto" },
 ]
 upstream = { source = "crates.io", osv = "crates.io" }
 policy = "normal"
@@ -1006,20 +941,6 @@ policy = "normal"
 note = "транзитивна: криптографія або код C"
 
 [[pin]]
-id = "crate:poly1305@0.8.0"
-name = "poly1305"
-kind = "crate"
-version = "0.8.0"
-pinned = "2026-11-04"
-published = "2022-07-31"
-locations = [
-    { file = "Cargo.lock", lock = "poly1305" },
-]
-upstream = { source = "crates.io", osv = "crates.io" }
-policy = "normal"
-note = "транзитивна: криптографія або код C"
-
-[[pin]]
 id = "crate:poly1305@0.9.1"
 name = "poly1305"
 kind = "crate"
@@ -1140,20 +1061,6 @@ until = "2027-05-31"
 adr = "ADR-0084"
 advisory = "RUSTSEC-2026-0192"
 note = "транзитивна: криптографія або код C; unmaintained, розбір шрифтів у iced"
-
-[[pin]]
-id = "crate:universal-hash@0.5.1"
-name = "universal-hash"
-kind = "crate"
-version = "0.5.1"
-pinned = "2026-11-04"
-published = "2023-05-19"
-locations = [
-    { file = "Cargo.lock", lock = "universal-hash" },
-]
-upstream = { source = "crates.io", osv = "crates.io" }
-policy = "normal"
-note = "транзитивна: криптографія або код C"
 
 [[pin]]
 id = "crate:universal-hash@0.6.1"

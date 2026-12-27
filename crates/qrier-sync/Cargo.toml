@@ -33,6 +33,6 @@ hmac = { version = "=0.13.0", default-features = false }
 sha2 = { version = "=0.11.1", default-features = false }
 proptest = "=1.12.0"
 qrier-store = { path = "../qrier-store", features = ["test-support"] }
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 # Незалежний співрозмовник у тестах: вбудований резолвер `snow` (його власні SHA-256, X25519, ChaChaPoly).
-snow = { version = "=0.10.0", default-features = false, features = ["use-sha2", "use-chacha20poly1305", "use-curve25519", "use-getrandom"] }
+snow = { version = "=0.10.3", default-features = false, features = ["use-sha2", "use-chacha20poly1305", "use-curve25519", "use-getrandom"] }
