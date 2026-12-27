@@ -34,7 +34,7 @@ sha3 = { version = "=0.12.0", default-features = false, features = ["zeroize"] }
 sha2 = { version = "=0.11.1", default-features = false, features = ["zeroize"] }
 # Без вбудованого резолвера: SHA-256, X25519, ChaChaPoly і випадковість дає власний резолвер `noise.rs` на крейтах
 # цього ж дерева (рішення власника 2026-11-25, питання 5 research/crypto-v2.md).
-snow = { version = "=0.10.0", default-features = false }
+snow = { version = "=0.10.3", default-features = false }
 # Випадковість ефемерних ключів Noise (раніше — `getrandom` 0.3 усередині `snow`).
 getrandom = { version = "=0.4.3", features = ["sys_rng"] }
 subtle = "=2.6.1"
@@ -48,4 +48,4 @@ zeroize = "=1.9.1"
 hex = "=0.4.3"
 ml-kem = { version = "=0.3.4", default-features = false, features = ["hazmat", "zeroize"] }
 proptest = "=1.12.0"
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
