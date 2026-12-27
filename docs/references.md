@@ -187,3 +187,7 @@
 - **[Ref 137]** C. Percival, S. Josefsson. *The scrypt Password-Based Key Derivation Function.* RFC 7914, 2016. <https://www.rfc-editor.org/rfc/rfc7914>
 - **[Ref 138]** Microsoft. *Windows Subsystem for Linux, release 2.5.6.* Нотатки до випуску: «Put sparse vhd support behind an --allow-unsafe flag». <https://github.com/microsoft/WSL/releases/tag/2.5.6>
 - **[Ref 139]** Docker Inc. *Docker Desktop release notes.* Випуски 4.34.0 (2024-08-29, автоматичне повернення місця для WSL2) і 4.59.0 (2026-02-02, тимчасово вимкнене стискання диска даних WSL). <https://docs.docker.com/desktop/release-notes/>
+- **[Ref 140]** Zetetic LLC. *SQLCipher — випуски 4.15.0–4.22.0 і 5.0.0-rc.1*, нотатки до випусків. <https://github.com/sqlcipher/sqlcipher/releases> (стан на 2026-12-27)
+- **[Ref 141]** OpenSSL Library. *Release Strategy* — строки підтримки гілок. <https://openssl-library.org/policies/releasestrat/index.html> (стан на 2026-12-27)
+- **[Ref 142]** OpenSSL Library. *Vulnerabilities* — перелік вразливостей із версіями виправлень. <https://openssl-library.org/news/vulnerabilities/index.html> (стан на 2026-12-27)
+- **[Ref 143]** crates.io. *Крейти, залежні від `rusqlite`* (API `reverse_dependencies`: 7 367 крейтів, підрахунок за полем `features`). <https://crates.io/crates/rusqlite/reverse_dependencies> (стан на 2026-12-27)
